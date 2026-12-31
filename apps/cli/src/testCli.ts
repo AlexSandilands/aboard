@@ -51,6 +51,7 @@ export function testCli(own: Partial<Cli> = {}): TestCli {
     interrupted: interrupter.signal,
     browse: async (url) => Boolean(opened.push(url)),
     launch: async () => false,
+    gitOrigin: async () => null,
     keychain: null,
     localCortex: NOBODY,
     localRunner: NOBODY,

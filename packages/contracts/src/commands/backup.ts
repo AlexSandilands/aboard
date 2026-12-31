@@ -33,6 +33,14 @@ export const BACKUP_COMMANDS = [
     name: "backup status",
     group: "backup",
     summary: "Show where boards are backed up, when they last were, and what is wrong",
+    mcp: {
+      name: "backup_status",
+      title: "How the backups are",
+      description: () =>
+        "Where the user's boards are backed up, when they last were, and what is wrong if something is.",
+      agents: false,
+      apps: true,
+    },
   }),
   command({
     name: "backup run",
@@ -40,6 +48,14 @@ export const BACKUP_COMMANDS = [
     summary: "Back up every board now",
     keywords: ["now", "save"],
     changes: true,
+    mcp: {
+      name: "run_backup",
+      title: "Back up every board now",
+      description: () =>
+        "Back up every board now, instead of waiting for the next one by itself. Answers once it is done, which can take a minute.",
+      agents: false,
+      apps: true,
+    },
   }),
   command({
     name: "backup boards",

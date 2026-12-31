@@ -5,37 +5,30 @@ import {
   SAIL_START_PLANNED,
   AGENT_HARNESSES,
   agentAtWorkOn,
-  PLAN_DEPTHS,
   type HandoffMode,
   type PlanDepth,
   taskLabel,
   deliveryHintApplies,
-  DueDate,
   activeProviderIds,
   AgentHarness,
   type AppSettings,
   type CallToolReply,
   ExplicitModel,
   INHERIT,
-  MAX_PR_REVIEWERS,
   type ModelChoice,
   type TaskPrReviewers,
   TaskOperationId,
   type TaskOperationModelsInput,
-  MODEL_TIERS,
   ModelTier,
   PlanInput,
   parsePlanMarkdown,
-  selfLinkLookups,
-  SUGGESTED_MODEL_REASON_MAX,
-  TargetBranchName,
   type Project,
   type TaskDetail,
   type LogbookEntry,
   type TaskSummary,
   codeBranch,
   checkFlags,
-  CheckWithUser,
+  type CheckWithUser,
 } from "@repo/contracts";
 import { currentRequester } from "../services/requester.ts";
 import { machineLine } from "./machineNames.ts";
@@ -79,6 +72,12 @@ export interface ToolContext {
    * Cortex last told it, on Cortex as the machine says. The connector needs none of it.
    */
   approves?: boolean;
+  /** The request calls a tool rather than asking what there is: one that isn't listed answers it all the same. */
+  calling?: boolean;
+  /** The server has several boards, and the caller reaches them all. */
+  severalBoards?: boolean;
+  /** An app connected at one board's own address, which gets nothing that is about the whole server. */
+  oneBoard?: boolean;
 }
 
 /** A call a runner of a Cortex passed on from one of its agents. */
@@ -122,104 +121,16 @@ export function boardWhere(tc: Pick<ToolContext, "ctx" | "forMachine">): string 
 
 export type ToolRegistrar = (server: McpServer, tc: ToolContext) => void;
 
-// ── Shared input fields ──────────────────────────────────────────────────
+// ── Arguments ────────────────────────────────────────────────────────────
 
-export const projectFields = {
-  projectId: z
-    .string()
-    .optional()
-    .describe("Project id. Usually omit it and pass workspacePath or repository, as the server's instructions say."),
-  workspacePath: z
-    .string()
-    .optional()
-    .describe(
-      "Absolute path of the repo/workspace you are working in (your cwd). Identifies the project when you call through " +
-        "the runner on your machine. A path inside a git worktree finds the main checkout's project. Cortex itself reads " +
-        "no folders and refuses it alone: pass repository there.",
-    ),
-  repository: z
-    .string()
-    .optional()
-    .describe(
-      "The project's repository: its git remote (git remote get-url origin) or host/owner/repo. Identifies the " +
-        "project when you call Cortex directly, which reads no folders; there a folder with no git remote is named by " +
-        "workspacePath through the runner on the machine it is on, or by projectId. Through a runner, workspacePath is " +
-        "enough: the runner reads the folder's remote for you.",
-    ),
-};
-
-export const generalField = z
-  .boolean()
-  .optional()
-  .describe(
-    "File the task in the General project instead: for work that belongs to no code project (a document to " +
-      "update, something to review). Use it instead of workspacePath, repository and projectId, never with them.",
-  );
-
-export const epicField = z
-  .string()
-  .min(1)
-  .describe('The epic this task belongs to: "#12", "12" or its uuid. It must be in the same project.');
-
-export const blockedByField = z
-  .array(z.string().min(1))
-  .describe(
-    'Tasks that must be Done before this one is ready: "#42", "42" or uuids. They may be in other ' +
-      "projects; a relation that would make a cycle is refused.",
-  );
-
-export const labelsField = z
-  .array(z.string().min(1))
-  .describe(
-    'Short type labels such as "ui", "backend", "server", "docs", "bug" or "tech-debt". Lowercased and deduped; ' +
-      "reuse labels already on the board (board_overview lists them) rather than inventing near-duplicates.",
-  );
-
-export const suggestedModelField = z
-  .object({
-    tier: ModelTier.describe(MODEL_TIERS.map((t) => `${t.value}: ${t.description}`).join(" ")),
-    reason: z
-      .string()
-      .max(SUGGESTED_MODEL_REASON_MAX)
-      .optional()
-      .describe("One short sentence on why, e.g. 'Mechanical rename across 3 files'."),
-  })
-  .describe(
-    "The model tier you suggest for implementing this task, judged by its complexity and risk. The user maps each " +
-      "tier to a model, so the session that picks the task up starts on (or is reminded to switch to) that model.",
-  );
-
-export const sailField = z
-  .enum(["default", "on", "off"])
-  .describe(
-    "Whether Sail may start this task by itself once it is planned. on: flag it. default and off: it is never " +
-      "started automatically. Set it only when the user has said so; ask first, never on your own. Flagging approves " +
-      'nothing: a task that says "Approval: needed" then waits in one list with the others, at the top of Needs ' +
-      "attention on the board, and starts once the user has said yes, there or to their connector. Flag every task they " +
-      "named, then tell them to look there, or record their yes with approve_task if you have that tool. You can't change Sail's own settings.",
-  );
-
-export const autoMergeField = z
-  .enum(["default", "on", "off"])
-  .describe(
-    "The older form of checkWithUser: pass that instead. on is never; default and off let it merge only when the user does.",
-  );
-
-export const checkWithUserField = CheckWithUser.describe(
-  "When the task checks with the user. never: its pull request may be merged into its target branch without them once it " +
-    "is reviewed and green, by merge_task_pr or by Sail's Merge ready PRs (which merges into the default branch only where " +
-    "the user has also switched on its Into main). before_merge, the default: the user looks at the pull request and " +
-    "merges it. mockup_first: the agent makes a mockup, stops until the user picks a version, then builds it in the same " +
-    "session, and the user merges it. Whatever it says, a task whose epic has its own branch merges into that without the user, so " +
-    'there only mockup_first changes anything. never signs off what PR reviewers have asked the user to settle so far ("Needs a person: …") only when the user sets it on the board or through the app they talk to: set by a coding agent, those still wait for them. The user changing it from never takes their sign-offs back. ' +
-    "Not for an epic or a manual task. Set it only when the user has said so; ask first, never on your own.",
-);
+/** A flag as a tool takes it. */
+type FlagChoice = "default" | "on" | "off";
 
 /** The task's stored flags for a tool's `checkWithUser`, or the `autoMerge` that skills installed before it name. */
-export function checkValue(args: {
-  checkWithUser?: CheckWithUser | undefined;
-  autoMerge?: z.infer<typeof autoMergeField> | undefined;
-}): { autoMerge?: boolean | null; mockupFirst?: boolean } {
+export function checkValue(args: { checkWithUser?: CheckWithUser | undefined; autoMerge?: FlagChoice | undefined }): {
+  autoMerge?: boolean | null;
+  mockupFirst?: boolean;
+} {
   const { checkWithUser, autoMerge } = args;
   if (checkWithUser === undefined) return autoMerge === undefined ? {} : { autoMerge: sailValue(autoMerge) };
   if (autoMerge !== undefined && (autoMerge === "on") !== (checkWithUser === "never")) {
@@ -230,88 +141,6 @@ export function checkValue(args: {
   }
   return checkFlags(checkWithUser);
 }
-
-export const targetBranchField = TargetBranchName.describe(
-  "The branch the task starts from and its pull request goes into, when that isn't where its epic or its project already " +
-    "sends it (get_task's Delivery or Target line says where that is; without one it is the repository's default branch). It must exist on the git host: the board makes none for a task. Set it when " +
-    "the user names one, or while planning when the work belongs on a branch that already exists; it isn't for the task's own new " +
-    "branch, nor for another open task's (use blockedBy). Once the task has started only the user can change it, on the board.",
-);
-
-export const deliveryBranchField = TargetBranchName.describe(
-  "With delivery integration: a branch that already exists to deliver the epic through, instead of one the board " +
-    "makes. The tasks start from it and go into it. The board uses it as it is and never deletes it. Not the default branch. Set it only when the user has named it.",
-);
-
-export const dueDateField = DueDate.describe(
-  "The due date as YYYY-MM-DD, with no time or timezone. Set it only when the user gives you a date; never invent one. " +
-    "Pass null on update_task to clear it.",
-);
-
-export const priorityField = z
-  .boolean()
-  .describe(
-    "True marks the task as priority: it shows in a lane above every project on the board, and Sail starts it " +
-      "before other planned tasks. False takes it out. Set it only when the user has asked for it; never on your own.",
-  );
-
-export const manualField = z
-  .boolean()
-  .describe(
-    "True makes a manual task: a to-do for a person (a call to make, something to sign off), not code. It needs no " +
-      "plan, and agents and Sail leave it alone: no hand-off, session or review, no Sail flag and no " +
-      "checkWithUser. It can still block code tasks. False makes it a code task again.",
-  );
-
-export const deliveryField = z
-  .enum(["main", "integration"])
-  .describe(
-    "How the epic's tasks are delivered. main: each task opens a pull request to its project's target branch, the " +
-      "default branch unless the user set another, and the user merges it. integration: the board makes the branch epic/<number>-<slug> on origin, or uses the one deliveryBranch names; the tasks start from it " +
-      "and open their pull requests against it, Sail merges each one there once it is reviewed and green, and " +
-      "the user merges the epic's own pull request into the default branch; the epic stays in Review after its " +
-      "tasks are done until that branch has merged. Either way a task with a targetBranch of its own goes there instead. Set it only after the user has chosen; " +
-      "ask first, never on your own. Once one of its tasks has started only the user changes where they go, and " +
-      "back to main isn't possible.",
-  );
-
-export const reviewModelField = z
-  .string()
-  .trim()
-  .min(1)
-  .describe(
-    "The model that reviews this task's changes, for both the reviewer subagent and the board's own reviewer: a tier " +
-      "(light, standard or deep, which the user maps to a model), the id of one of the user's custom models, or a " +
-      'model on one provider as provider:model (e.g. "claude-code:claude-opus-5-5", "codex:gpt-5.5"). null follows ' +
-      "the project's setting, then the board's. Set it only when the user has asked for it; never on your own.",
-  );
-
-export const prReviewersField = z
-  .union([z.number().int().min(1).max(MAX_PR_REVIEWERS), z.array(reviewModelField).min(1).max(MAX_PR_REVIEWERS)])
-  .describe(
-    "How many independent reviewers Sail's Review PRs runs on this task's pull requests: a number takes that " +
-      "many of the reviewers the user set up for Review PRs, in their order; a list of models (each a tier, a custom " +
-      "model's id, or provider:model) runs exactly those. Each reviewer posts its own review, and fixes wait for all " +
-      "of them. null follows Review PRs' own setting. Set it only when the user has asked for it; never on your own.",
-  );
-
-const operationModelArg = (what: string) =>
-  reviewModelField.nullable().optional().describe(`${what} null follows the automation's, then the board's setting.`);
-
-export const operationModelsField = z
-  // Strict, so a misspelt or unsupported operation is refused rather than quietly dropped.
-  .strictObject({
-    taskRun: operationModelArg("Start planned tasks: the run that implements the task."),
-    prFix: operationModelArg("Fix PRs: runs that address review feedback and failing CI on its pull request."),
-    customTask: operationModelArg("The user's own automations that act on this task."),
-  })
-  .describe(
-    "The model Sail runs this task's work on, per operation: each a tier (light, standard or deep), the id of " +
-      "one of the user's custom models, or provider:model. Operations left out stay as they are; null for the whole " +
-      "field clears them all. A provider:model always runs headless on that provider's CLI, never in T3 Code; a tier " +
-      "or custom model runs where the automation's runner says. Setting one replaces a T3 Code pick made in the task " +
-      "panel. Set it only when the user has asked for it; never on your own.",
-  );
 
 /**
  * The change a tool's `operationModels` argument makes, each model read as `reviewModelValue` reads it. A model set
@@ -374,48 +203,7 @@ export const reviewModelValue = (
 };
 
 /** The task's stored flag (null is Default) for a tool's `sail` or `autoMerge` argument. */
-export const sailValue = (choice: z.infer<typeof sailField>): boolean | null =>
-  choice === "default" ? null : choice === "on";
-
-export const t3ThreadField = z
-  .object({
-    environmentId: z.string().min(1).describe("From the T3 tool t3_environment_read."),
-    threadId: z
-      .string()
-      .min(1)
-      .describe(`The thread's id, from ${selfLinkLookups("t3-code")}.`),
-  })
-  .describe(
-    "The T3 Code thread doing this work, so the user can jump back to it from the board. Simpler: pass the bare thread " +
-      "id, which needs no environmentId and which the board checks.",
-  );
-
-/** `t3ThreadField` for an agent calling Cortex itself, which can't tell its thread or look up a bare id: another thread. */
-export const t3ThreadFieldOnCortex = z
-  .object({
-    environmentId: z.string().min(1).describe("The T3 Code environment the thread is in."),
-    threadId: z.string().min(1).describe("The thread's id."),
-  })
-  .describe(
-    "A T3 Code thread to link, by its environment and id. Not your own: this server can't tell which is yours.",
-  );
-
-export const planPhasesField = z
-  .array(
-    z.object({
-      id: z.string().optional().describe("Existing phase id (from get_task) to keep it."),
-      title: z.string().min(1),
-      steps: z.array(
-        z.object({
-          id: z.string().optional().describe("Existing step id (from get_task) to keep its status/notes."),
-          title: z.string().min(1).describe("Concrete, verifiable action, e.g. 'Add migration for links table'."),
-          notes: z.string().optional(),
-          status: z.enum(["todo", "in_progress", "done", "blocked", "skipped"]).optional(),
-        }),
-      ),
-    }),
-  )
-  .describe("Ordered phases, each with 3-8 concrete, verifiable steps.");
+export const sailValue = (choice: FlagChoice): boolean | null => (choice === "default" ? null : choice === "on");
 
 // ── Results ──────────────────────────────────────────────────────────────
 
@@ -502,11 +290,6 @@ export const directOnCortex = (tc: Pick<ToolContext, "ctx" | "fromRun">): boolea
  */
 export const offersTaskImage = (tc: Pick<ToolContext, "ctx" | "fromRun" | "passedOn">): boolean =>
   directOnCortex(tc) && !tc.passedOn;
-
-/** What a tool's text says in place of linking the agent's own session or thread, for an agent calling Cortex itself. */
-export const NO_SELF_LINK_ON_CORTEX =
-  "Don't link your own session or T3 thread here: this server can't tell which one is yours. Link it through the " +
-  "runner on your machine, if you have one.";
 
 /** What the caller named the project by, for a result that says there is none. */
 export const projectRefText = (args: ProjectRefArgs): string =>
@@ -666,7 +449,7 @@ export const agentsMayStart = (tc: Pick<ToolContext, "services" | "fromRun">): b
  * starts a thread). The owner may, as may a Sail run's agent (`fromRun`), an agent of this
  * computer's runner under `local` sign-in, and an agent of a Trusted or Full machine in that same machine's T3 Code
  * or tmux. An app's credential made by hand (`client`), and an agent of a machine at Ask or of another machine, may not.
- * A connected app (`connector`) is never given either tool (LEFT_OUT_OF_CONNECTOR).
+ * A connected app (`connector`) may message one, on the owner's spoken yes, and is offered no tool that starts one.
  */
 export function threadCallerRefusal(
   fromRun: boolean | undefined,
@@ -687,15 +470,6 @@ export function threadCallerRefusal(
   }
   return null;
 }
-
-/** How deep a planning prompt goes, on the two tools that give one. */
-export const planDepthField = z
-  .enum(PLAN_DEPTHS)
-  .optional()
-  .describe(
-    "For mode plan, which it implies: with_user (default) asks the user and agrees the plan with them; quick has the " +
-      "agent decide what it can by itself, save the plan and stop, asking only what is really the user's to decide. Pass quick only when the user wants that.",
-  );
 
 /** The mode a call asks for: a depth without a mode asks for a plan, and one with another mode means nothing. */
 export function askedMode(args: { mode?: HandoffMode | undefined; planDepth?: PlanDepth | undefined }) {
@@ -792,10 +566,6 @@ export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string
  * capture step) is only for a call a runner passed on (`passedOn`): its agent is on a machine, where the board opens a
  * linked session or thread and the runner reads the screenshots it names. An agent calling Cortex itself has neither.
  */
-export const taskResult = (...args: Parameters<typeof taskResultText>): CallToolResult =>
-  textResult(taskResultText(...args));
-
-/** `taskResult`'s text alone. */
 export function taskResultText(
   ctx: AppContext,
   taskId: string,
@@ -892,25 +662,6 @@ export function planFromArgs(args: {
     ...(args.suggestedModel !== undefined ? { suggestedModel: args.suggestedModel } : {}),
   };
 }
-
-/** Added to the description and plan context fields, the long texts the task window shows (skill: Writing descriptions). */
-export const RICH_MARKDOWN_HINT =
-  "Headings, tables and > [!NOTE] alerts render; use them where the text is long enough to need them.";
-
-export const planInputFields = {
-  phases: planPhasesField.optional(),
-  markdown: z
-    .string()
-    .optional()
-    .describe(
-      "Alternative to phases: a markdown plan. '## Heading' = phase, '- [ ] item' = step ([x] done, [~] in progress, [!] blocked, [-] skipped); nested lines become step notes.",
-    ),
-  context: z
-    .string()
-    .optional()
-    .describe(`Markdown: approach, key decisions, constraints. Shown above the plan. ${RICH_MARKDOWN_HINT}`),
-  suggestedModel: suggestedModelField.optional(),
-};
 
 /** The branch a Done task's code is on while it isn't on the default one (contracts' `codeBranch`), for a follow-up. */
 export function codeBranchOf(services: Services, task: TaskSummary): string | null {

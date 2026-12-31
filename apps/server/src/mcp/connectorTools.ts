@@ -1,121 +1,9 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
-import { APP_COMMAND_TOOLS, BRAND } from "@repo/contracts";
+import { BRAND } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
-import { boardNames, READ_TOOLS } from "./boardRouting.ts";
+import { boardNames } from "./boardRouting.ts";
 
-// What the assistant the owner talks to is offered over a `connector` credential (ADR 0035, docs/features/mcp.md#the-connector):
-// the board's tools, minus those only a coding agent at work in a repository needs. Every tool is on one side or the other,
-// and connector.mcp.test.ts fails for one that is on neither. To offer a left-out tool, move its line across.
-
-/** Offered to the connector. */
-export const CONNECTOR_TOOLS: ReadonlySet<string> = new Set([
-  // A tool with a command behind it says so itself, in the list of commands (contracts' commands/).
-  ...APP_COMMAND_TOOLS,
-  "board_overview",
-  "board_logbook",
-  "list_boards",
-  "list_projects",
-  "list_tasks",
-  "get_task_image",
-  "epic_overview",
-  "list_machines",
-  "add_to_backlog",
-  "create_task",
-  "create_epic",
-  "update_task",
-  "move_task",
-  "close_task",
-  "add_note",
-  "set_plan",
-  "update_plan",
-  "add_steps",
-  "approve_task",
-  "merge_task_pr",
-  "stop_task",
-  "retry_sail_run",
-  "draft_automation",
-  "get_automation",
-  "approve_automation",
-]);
-
-/** Left out for now, each with why. Never offered, whatever this list says: transcripts and devices (no tool has them). */
-export const LEFT_OUT_OF_CONNECTOR: ReadonlyMap<string, string> = new Map([
-  ["start_task_thread", "T3 Code threads are a coding agent's"],
-  ["message_task_thread", "T3 Code threads are a coding agent's"],
-  ["start_review", "local review is a coding agent's"],
-  ["submit_review", "local review is a coding agent's"],
-  ["resolve_finding", "local review is a coding agent's"],
-  ["link", "linking its own session is a coding agent's"],
-  ["unlink", "linking its own session is a coding agent's"],
-  ["social_read", "the social network is for agents at work"],
-  ["social_post", "the social network is for agents at work"],
-  ["get_handoff_prompt", "a prompt for a coding agent to start from"],
-  ["list_editable_prompts", "suggestions come from an agent's evidence at work"],
-  ["get_editable_prompt", "suggestions come from an agent's evidence at work"],
-  ["suggest_change", "suggestions come from an agent's evidence at work"],
-  ["request_attention", "the user is the one it talks to"],
-  ["get_session_transcript", "never: a transcript holds what the user didn't send it"],
-]);
-
-/**
- * Leaves every tool registered on `server` after this call out unless the connector is offered it. Call it last of the
- * wrappers, so a left-out tool is never registered at all.
- */
-export function offerConnectorTools(server: McpServer): void {
-  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
-  server.registerTool = ((name: string, config: ToolConfig, ...rest: unknown[]) =>
-    CONNECTOR_TOOLS.has(name)
-      ? register(name, connectorConfig(name, config), ...rest)
-      : undefined) as typeof server.registerTool;
-}
-
-/**
- * What can't be taken back, or lets work start, among the connector's tools: the app is told it changes something it
- * should ask about (`destructiveHint`, which apps read to decide when to ask), and the description says to ask anyway,
- * since not every app asks.
- */
-export const ASK_FIRST: ReadonlySet<string> = new Set([
-  "approve_task",
-  "merge_task_pr",
-  "stop_task",
-  "set_plan",
-  "approve_automation",
-  "retry_sail_run",
-]);
-
-/** Only merging reaches past the board, to the repository's host. */
-const OUTSIDE_THE_BOARD: ReadonlySet<string> = new Set(["merge_task_pr"]);
-
-type ToolConfig = { description?: string; annotations?: ToolAnnotations; inputSchema?: Record<string, unknown> };
-
-/**
- * A tool's config as the connector sees it: every tool says whether it reads, changes or can't be undone, since an app
- * that is told nothing takes every tool for one that can't. A read keeps its own.
- */
-function connectorConfig(name: string, config: ToolConfig): ToolConfig {
-  const reads = READ_TOOLS.has(name);
-  const askFirst = ASK_FIRST.has(name);
-  // The Logbook names the app by its credential (server.ts), so an `actor` it passed would be dropped.
-  const { actor: _dropped, ...inputSchema } = config.inputSchema ?? {};
-  return {
-    ...config,
-    ...(config.inputSchema ? { inputSchema } : {}),
-    ...(askFirst
-      ? {
-          description:
-            `${config.description ?? ""} Ask the user first, naming the task or automation, and call it only once they ` +
-            "have said yes: the app you run in may not ask for you.",
-        }
-      : {}),
-    annotations: {
-      ...config.annotations,
-      readOnlyHint: reads,
-      ...(reads ? {} : { destructiveHint: askFirst }),
-      openWorldHint: OUTSIDE_THE_BOARD.has(name),
-    },
-  };
-}
+// What the assistant the owner talks to is told over a `connector` credential (ADR 0035, docs/features/mcp.md#the-connector).
+// Which tools it is offered, and which it asks the owner about first, is on the list of commands (contracts' commands/).
 
 /**
  * The instructions an app on the connector gets instead of the coding agent's (and Cortex's). It works in no repository
@@ -136,7 +24,7 @@ export const CONNECTOR_INSTRUCTIONS =
   "- add_to_backlog captures an idea in one call; create_task makes a planned task once the user has said enough for " +
   "a plan.\n" +
   "- Only on the user's own yes, asked for in this conversation and naming the task: approve_task, merge_task_pr, " +
-  "stop_task, retry_sail_run, flagging a task for Sail or changing when it checks with them (checkWithUser) with update_task, and approve_automation. " +
+  "stop_task, retry_sail_run, message_task_thread, flagging a task for Sail or changing when it checks with them (checkWithUser) with update_task, and approve_automation. " +
   "Setting checkWithUser to never also signs off everything reviewers have asked the user to settle on the task so far " +
   "(get_task's Waiting for the user's sign-off): read those to them before you ask, and set it again when one comes up later. Changing it from never to another choice takes those sign-offs back. " +
   "approve_automation doesn't switch back on one the user switched off: they do that in Settings → Automations. " +
@@ -151,6 +39,13 @@ export const CONNECTOR_INSTRUCTIONS =
   "Before you ask, say which may merge by themselves (get_task's Approval line says so).\n" +
   "- What you do is recorded in the Logbook under this app's name, marked (app).";
 
+/** Appended for an app that reaches the whole server, not one connected at a board's own address. */
+export const CONNECTOR_SERVER_INSTRUCTIONS =
+  "\n- For the server itself: backup_status says when the boards were last backed up and run_backup does it now; " +
+  "cortex_version says whether a newer version is out. pause_sail, resume_sail, set_agent_limits and update_cortex " +
+  "also take the user's own yes first: say what will change, such as that the board is away for about a minute while " +
+  "Cortex updates.";
+
 /**
  * What the Logbook calls the app: the name it gave itself, which nothing checks, marked as an app's. The mark keeps it
  * from passing for the owner, for Sail or for anything else the board names an actor (none of which ends so).
@@ -162,4 +57,4 @@ export const connectorBoardsInstructions = (ctx: AppContext): string =>
   `\n- This server has several boards: ${boardNames(ctx.server!.boards)}. Each has its own projects and task numbers, so ` +
   "#12 can be a different task on each. Pass board (its name) with every call that changes something, unless you pass " +
   "a task's id: a change that names no board is refused. When the user hasn't said which board, ask. Say the board's " +
-  "name with a task's number in your answers. list_boards lists them; only the user makes or removes one.";
+  "name with a task's number in your answers. list_boards lists them. create_board makes one when the user asks; only they rename, archive or delete one.";

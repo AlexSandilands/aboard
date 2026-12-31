@@ -828,3 +828,9 @@ export function describeCounts(counts: SeverityCounts): string {
   const parts = FINDING_SEVERITIES.filter((s) => counts[s] > 0).map((s) => `${counts[s]} ${s}`);
   return parts.length > 0 ? parts.join(", ") : "no issues";
 }
+
+/**
+ * Fresh budgets one PR can be given for each budget (and for each head commit's attempts): retrying Fix PRs' notice
+ * that it gave up grants one, so neither the user nor Orchestrate can keep a PR going for ever.
+ */
+export const FRESH_BUDGETS_PER_PR = 2;

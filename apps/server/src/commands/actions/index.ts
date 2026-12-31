@@ -1,16 +1,36 @@
 import type { CommandName } from "@repo/contracts";
 import type { AnyAction } from "../types.ts";
+import { automationActions } from "./automations.ts";
 import { backupActions } from "./backup.ts";
 import { boardActions } from "./boards.ts";
 import { cortexActions } from "./cortex.ts";
+import { epicActions } from "./epics.ts";
+import { linkActions } from "./links.ts";
+import { lookActions } from "./look.ts";
+import { planActions } from "./plans.ts";
+import { reviewActions } from "./reviews.ts";
 import { sailActions } from "./sail.ts";
 import { startActions } from "./start.ts";
+import { suggestionActions } from "./suggestions.ts";
+import { taskChangingActions } from "./taskChanges.ts";
+import { taskReadingActions } from "./taskLists.ts";
 import { taskActions } from "./tasks.ts";
+import { taskWorkActions } from "./taskWork.ts";
 
 /** Every command Cortex runs, by its name. commands.test.ts holds it to the list in contracts. */
 export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName, AnyAction>([
   ...startActions,
+  ...lookActions,
   ...taskActions,
+  ...taskReadingActions,
+  ...taskChangingActions,
+  ...taskWorkActions,
+  ...planActions,
+  ...epicActions,
+  ...linkActions,
+  ...reviewActions,
+  ...automationActions,
+  ...suggestionActions,
   ...boardActions,
   ...backupActions,
   ...sailActions,

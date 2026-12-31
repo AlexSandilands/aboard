@@ -377,9 +377,10 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
   it("is offered Cortex's own tools and fields, which reach it as the agent sent them", async () => {
     const { agent, project } = await working();
     const { tools } = await agent.client.listTools();
-    const draft = tools.find((t) => t.name === "draft_automation")!;
-    expect(Object.keys(draft.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(["projects", "machine"]));
-    expect(tools.map((t) => t.name)).toContain("get_automation");
+    const add = tools.find((t) => t.name === "add_to_backlog")!;
+    expect(Object.keys(add.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(["projectId", "cameFrom"]));
+    // Not in the list, as it is seldom used, and answered all the same.
+    expect(tools.map((t) => t.name)).not.toContain("get_automation");
     expect(await agent.call("get_automation")).toMatchObject({ isError: false });
 
     const made = await agent.call("add_to_backlog", { projectId: project.id, title: "From mail", cameFrom: "email" });

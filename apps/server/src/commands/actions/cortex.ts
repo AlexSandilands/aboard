@@ -2,7 +2,7 @@ import { type CortexUpdate, updateSteps } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { latestLines } from "../../logging.ts";
 import { cortexUpdate, startCortexUpdate } from "../../updates/ask.ts";
-import { ago, lines, plural } from "../text.ts";
+import { ago, commandWord, lines, plural } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
 import { serverOf } from "./server.ts";
 
@@ -24,7 +24,7 @@ function progressText({ progress }: CortexUpdate): string | null {
   );
 }
 
-function versionText(update: CortexUpdate): string {
+function versionText(update: CortexUpdate, on: CommandOn): string {
   const { version, release, runBy, checkedAt, outcome, updatesItself } = update;
   const failed =
     outcome?.result === "failed" &&
@@ -33,7 +33,9 @@ function versionText(update: CortexUpdate): string {
     ? lines(
         `v${release.version} is out, released ${ago(release.publishedAt)}: ${release.url}`,
         !progressText(update) &&
-          (updatesItself && !outcome?.needsImage ? "`cortex update` installs it." : stepsText(update)),
+          (updatesItself && !outcome?.needsImage
+            ? `${commandWord(on, "cortex update")} installs it.`
+            : stepsText(update)),
       )
     : runBy === "source"
       ? "It runs from source, so there is no release to update to."
@@ -61,8 +63,8 @@ export const cortexActions = [
         throw new AppError(
           "CONFLICT",
           wanted
-            ? `v${wanted} isn't on offer. \`cortex version\` shows what is`
-            : versionText({ ...update, release: null }),
+            ? `v${wanted} isn't on offer. ${commandWord(on, "cortex version")} shows what is`
+            : versionText({ ...update, release: null }, on),
         );
       }
       if (!update.updatesItself || (update.outcome?.needsImage && update.outcome.to === release.version)) {
@@ -83,10 +85,10 @@ export const cortexActions = [
       };
     },
     run: ({ version }, on) => startCortexUpdate(serverOf(on), version),
-    text: (update) =>
+    text: (update, on) =>
       lines(
         progressText(update) ?? "The update has started.",
-        "`cortex version` shows how far it is, and how it ended.",
+        `${commandWord(on, "cortex version")} shows how far it is, and how it ended.`,
       ),
   }),
 

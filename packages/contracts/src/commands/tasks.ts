@@ -2,17 +2,15 @@ import { z } from "zod";
 import { MAX_LAUNCH_IMAGES } from "../attachments.ts";
 import { StepStatus } from "../schemas.ts";
 import { command, type McpPlace } from "./define.ts";
-import { actorField, NO_IMAGE_PATHS_ON_CORTEX, taskField } from "./fields.ts";
+import { actorField, NO_IMAGE_PATHS_ON_CORTEX, stepField, taskField, typedTask } from "./fields.ts";
+import { TASK_CHANGING_COMMANDS } from "./taskChanges.ts";
+import { TASK_READING_COMMANDS } from "./taskLists.ts";
+import { TASK_WORK_COMMANDS } from "./taskWork.ts";
 
 /** Long enough for a sentence under a screenshot. */
 const MAX_CAPTION_LENGTH = 200;
 
-export const stepField = z
-  .string()
-  .min(1)
-  .describe('Step reference: the "phase.step" label from get_task (e.g. "2.3") or the step id.');
-
-const stepInput = ({ onMachine }: McpPlace) => ({
+const stepInput = ({ onMachine }: Pick<McpPlace, "onMachine">) => ({
   task: taskField,
   step: stepField,
   status: StepStatus.optional(),
@@ -41,10 +39,8 @@ const stepInput = ({ onMachine }: McpPlace) => ({
   actor: actorField,
 });
 
-/** What help says of a task's number, which a shell takes for a comment when it starts with `#`. */
-const typedTask = "The task's number, such as 42, or its id.";
-
 export const TASK_COMMANDS = [
+  ...TASK_READING_COMMANDS,
   command({
     name: "tasks show",
     group: "tasks",
@@ -82,7 +78,7 @@ export const TASK_COMMANDS = [
   }),
   command({
     name: "step",
-    group: "tasks",
+    group: "plans",
     summary: "Update a step of a task's plan: its status, notes and screenshots",
     details:
       "Mark a step in_progress when you start it and done the moment it is finished. `--image` attaches a screenshot from this computer (PNG, JPEG, WebP or GIF, up to 5 MB); give each a `--caption`, in the same order.",
@@ -129,4 +125,6 @@ export const TASK_COMMANDS = [
           : NO_IMAGE_PATHS_ON_CORTEX),
     },
   }),
+  ...TASK_CHANGING_COMMANDS,
+  ...TASK_WORK_COMMANDS,
 ] as const;

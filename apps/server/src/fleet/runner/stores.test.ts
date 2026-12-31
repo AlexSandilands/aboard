@@ -123,6 +123,39 @@ describe("a runner's stores", () => {
     expect(passes()).toEqual([false, false, false]);
   });
 
+  it("lists the tools that start threads as the board that last sent the setting has it, whichever store is first", async () => {
+    const server = await runner();
+    for (const board of ["work1234", "play5678"]) {
+      expect((await call(server, `/b/${board}${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);
+    }
+    const send = async (path: string, settings: Record<string, unknown>) => {
+      const res = await call(server, `${path}${FLEET_SETTINGS_PATH}`, FROM_SERVER, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ settings }),
+      });
+      expect(res.status).toBe(204);
+    };
+    const offered = async () => {
+      const res = await call(server, "/mcp", undefined, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      return (await res.text()).includes('"start_task_thread"');
+    };
+    // The first store's board, archived after this, sends nothing any more.
+    await send("", { agentT3Threads: true });
+    expect(await offered()).toBe(true);
+    await send("/b/play5678", { agentT3Threads: false });
+    expect(await offered()).toBe(false);
+    await send("/b/work1234", { agentT3Threads: true });
+    expect(await offered()).toBe(true);
+    // A server that doesn't send it says nothing about it.
+    await send("/b/play5678", { autoReview: true });
+    expect(server.contexts().map((ctx) => ctx.services.settings.get().agentT3Threads)).toEqual([true, true, true]);
+  });
+
   it("lets no board's folder project use the runner's folder or another board's store", async () => {
     const server = await runner();
     expect((await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);

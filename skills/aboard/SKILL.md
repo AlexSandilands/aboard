@@ -77,8 +77,8 @@ before you finish. If `get_task` has a `Branch:` line, go on on the branch it na
 The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
 them when you connect. You still have one connection, and each call goes to the board that has the task, folder,
 repository or project it names, so keep passing `workspacePath` (or `repository`); a git worktree counts as its
-repository. One that names none reads the default board, and is refused if it would change something; through a
-machine's runner, `draft_automation` and `suggest_change`, which take no project, go to the default board instead. Each board numbers its own tasks: a `#12`
+repository. One that names none reads the default board, and is refused if it would change something, but an automation or a
+suggestion that names none goes to the default board. A command goes by the same rules, and takes `--board <name>`. Each board numbers its own tasks: a `#12`
 that two boards have is refused, with the boards listed, unless you also pass the folder, the task's uuid or `board` (a
 name or id). Two boards can have a project for the same folder or repository: a call that names only that is refused too,
 so pass `board` with it, or the project's `projectId` (from `list_projects` with that `board`) instead of the folder. When the user or your first message names the board, pass `board` on every call. Results end with
@@ -236,13 +236,14 @@ number from before the move is answered with where the task is now and its uuid.
    Automations). When no time is given, tell them.
 
    When the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges,
-   ..."), `draft_automation(automation, note)` saves it switched **off** and returns a link to its page on the board.
+   ..."), write it as a JSON file and save it with `aboard automations draft --file <file> --note <text>` in your shell.
+   It is saved switched **off**, and the result has a link to its page on the board.
    It runs nothing until the user reads it there and says yes, on that page or to their connector: give them the link
-   and never say it is set up. Pass `projects`, and the tools and inputs they named, as there is nowhere to fill them in
-   later. It runs on one of their machines. To change one of their custom automations, pass `replaces` (its id or name)
+   and never say it is set up. Pass the projects (`--project`), and the tools and inputs they named (`--slots`, `--inputs`), as there is nowhere to fill
+   them in later. It runs on one of their machines. To change one of their custom automations, add `--replaces <its id or name>`
    with the whole new version: the change waits beside it until they apply it from a before/after diff, and it keeps
-   its id, switches and run history. `get_automation` reads them. A refused draft lists every problem with where it is;
-   fix them all and call again. Before you write one, use the `aboard-automations` skill if it is installed: it covers
+   its id, switches and run history. `aboard automations show` reads them. A refused draft lists every problem with where
+   it is; fix them all and run it again. Where `aboard` isn't installed, nothing saves it: give the user the file and say so. Before you write one, use the `aboard-automations` skill if it is installed: it covers
    the triggers, actions, inputs, tool slots and script contract, and how to test a script and hand it over.
 
    One the user switched off goes back on only in Settings → Automations, where they pick its projects: no yes does it.
@@ -385,8 +386,8 @@ band across the columns its tasks are in, with a roll-up of how many are done.
 - **Orchestrating** an epic means starting its tasks in other sessions and seeing them through. The user
   usually hands you the epic's orchestrating prompt; follow it. For the tasks `epic_overview` says it can start,
   `start_task_thread(task)` starts a task in its own T3 Code thread and worktree on the machine the task runs on
-  (`via: "session"` starts a CLI session there instead), and `message_task_thread` talks to a T3 thread. Both need
-  the user to have turned on Let agents start threads; on a board in the cloud, an agent on a machine the user
+  (`via: "session"` starts a CLI session there instead), and `message_task_thread` talks to a T3 thread. You
+  have both only while the user has Let agents start threads on; on a board in the cloud, an agent on a machine the user
   hasn't trusted, or on another machine than the thread's, is refused.
   Otherwise `get_handoff_prompt(task)` gives the prompt
   for a session the user starts, and `get_handoff_prompt(task, subagent: true)` the one for a subagent you
@@ -433,8 +434,9 @@ hovering a card draws green lines to the tasks it unblocks and red lines to its 
 ## When no tool does it
 
 The MCP tools leave out most of what is about the board's server rather than its tasks: backups, the boards themselves,
-pausing Sail, the server's version, update and log. The command line, `aboard`, has it where it is installed (`command -v
-aboard`). Use it for something the user asked for, from your shell:
+pausing Sail, the server's version, update and log. They also leave out what is seldom needed: custom automations, suggested
+changes, and how a task's Claude Code session went (`aboard sessions show 42`). The command line, `aboard`, has all of it
+where it is installed (`command -v aboard`). Run it in your shell:
 
 - `aboard help <words>` finds a command by what it does (`aboard help backup`), and `aboard help <command>` explains one.
 - `--json` prints the data instead of text. Exit codes: 0 done, 1 failed or refused, 2 the words make no command, 3 it waits
@@ -444,7 +446,8 @@ aboard`). Use it for something the user asked for, from your shell:
   go on with `aboard requests wait <id>`. A no is their answer: don't ask again, and never look for a way round it.
 - Don't sign in for the user (`aboard login`) or use a key you find: through the runner on a machine you need neither.
 
-Keep using the tools for tasks, plans and steps.
+Everything the tools do has a command too (`aboard help tasks`), for a script or a subagent without the tools. Keep using
+the tools yourself for tasks, plans and steps.
 
 ## Suggesting changes to prompts and skills
 
@@ -452,17 +455,18 @@ The review and planning skills the user chose, the skills chosen in Sail's autom
 prompts and the skills those name steer every agent the board starts. The board holds those skills and installs them on every machine. When you have evidence that one of them misleads agents or wastes their time (reviews missing the same kind of
 bug, a prompt that keeps sending agents the wrong way), suggest a change instead of editing it:
 
-1. `list_editable_prompts` lists what can be changed, each with a `target` key and where it is used.
-2. `get_editable_prompt(target)` returns the current text and its `hash`.
-3. `suggest_change(target, baseHash, proposed, rationale, evidence)`: `proposed` is the whole new text. Change
-   only what your evidence supports and prefer removing or tightening text to adding it; `rationale` says what
-   goes wrong and how the change fixes it; `evidence` lists task refs (`"#42"`), URLs and quoted
-   lines of the text.
+1. `aboard suggestions list` lists what can be changed, each with a target key and where it is used.
+2. `aboard suggestions show <target>` prints the current text and its hash.
+3. `aboard suggestions write <target> --base <hash> --file <file> --why <text> --evidence <text>`: the file has the whole new
+   text. Change only what your evidence supports and prefer removing or tightening text to adding it; `--why` says
+   what goes wrong and how the change fixes it; each `--evidence` is a task ref (`"#42"`), a URL or a quoted
+   line of the text.
 
 The user reads the diff in Settings and accepts or rejects it; nothing changes until then. A `CONFLICT` means the
 text changed since you read it: read it again and rework your change. A newer suggestion for the same target
 replaces your open one. Never edit those skills or prompts yourself (an installed copy is overwritten by the board's
-anyway), and never ask the user to accept a change unseen.
+anyway), and never ask the user to accept a change unseen. Where `aboard` isn't installed, tell the user what you would
+change and why instead.
 
 ## Local review
 

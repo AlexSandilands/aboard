@@ -10,7 +10,6 @@ import {
   taskTarget,
   type TaskTarget,
 } from "@repo/contracts";
-import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import { AppError } from "../errors.ts";
 import { taskRunsOn } from "../services/machines/runOn.ts";
@@ -18,32 +17,6 @@ import { WHOSE_CHOICE } from "./format.ts";
 
 // The machine a task runs on, as agents name it, and what they are told about it (docs/features/mcp.md#machines). Only
 // the user picks one: an agent passes on the machine the user named, and asks when a task has none.
-
-export const machineField = z
-  .string()
-  .trim()
-  .min(1)
-  .describe(
-    "The connected machine the task runs on, by its name or id (list_machines lists them). Set it only when the user " +
-      "has named the machine; ask when it matters and they haven't, and never pick one yourself. Left out, the " +
-      "project's default applies. It only says where the task will run: the task moves there when it starts. " +
-      '"any" lets the board pick a ready machine with room as the task starts; pass it too only when the user has ' +
-      "said so. For several, pass machines or exceptMachines instead. On an epic it is where the epic's tasks run " +
-      "unless a task names its own.",
-  );
-
-export const machineNames = z.array(z.string().trim().min(1)).min(1).max(50);
-
-export const machinesField = machineNames.describe(
-  'Several machines the task may run on, by name or id (["engine", "bridge"]): the board picks a ready one of them ' +
-    "with room as the task starts, and no other. Set it only when the user named these machines. Pass one of machine, " +
-    "machines and exceptMachines.",
-);
-
-export const exceptMachinesField = machineNames.describe(
-  'Any machine but these, by name or id (["shuttle"]): the board picks among the others as the task starts, one ' +
-    "connected later included. Set it only when the user named the machines to leave out.",
-);
 
 export interface MachineArgs {
   machine?: string | null | undefined;

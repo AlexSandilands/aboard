@@ -1136,8 +1136,8 @@ export function renderTaskDetail(
     images?: ReadonlyArray<{ id: string; path: string; filename: string; size: number }>;
     /** In the cloud, where the images are fetched from: their paths are on a computer the agent can't read. */
     imagesUrl?: string;
-    /** For a reader who can fetch none of them: only their names are listed. */
-    imagesOnBoard?: boolean;
+    /** In a terminal, which has no address to fetch them from: the command that saves one, by the id listed. */
+    imageCommand?: string;
     /** The caller has get_task_image: each image is listed with the id to pass it. */
     imageTool?: boolean;
     /** The configured ticket systems, which name ticket links and find the keys a task hasn't linked. */
@@ -1154,6 +1154,8 @@ export function renderTaskDetail(
     boardLine?: string | null;
     /** The caller is the user's connector, which may record their approval (approvalLine). */
     canApprove?: boolean;
+    /** For the command line, which has other words for what to do next than an agent's tools. */
+    inTerminal?: boolean;
     /** The automations that paused themselves in the task's project, a line each (pauseLines). */
     sailPauses?: readonly string[];
     /** Why Sail isn't starting it (whyNotStarting), what `machineLine` says aside. */
@@ -1200,7 +1202,11 @@ export function renderTaskDetail(
     lines.push(`Ran on: ${task.ranOn.machineName} (the machine this task last ran on; it runs on none now)`);
   }
   if (task.sail !== null) lines.push(`Sail: flagged ${task.sail ? "on" : "off"}`);
-  const approval = approvalLine(task, opts.canApprove ?? false);
+  const approval =
+    opts.inTerminal && task.gate?.needed
+      ? `Approval: needed.${task.gate.origin ? ` It came from ${originText(task.gate.origin, "the user")}.` : ""} ` +
+        `Nothing starts on it until then. Say yes on the board, or ask for it with \`tasks approve ${taskLabel(task).slice(1)}\``
+      : approvalLine(task, opts.canApprove ?? false);
   if (approval) lines.push(approval);
   if (task.prReviewers) {
     const which =
@@ -1276,8 +1282,8 @@ export function renderTaskDetail(
   if (task.description?.trim()) lines.push("", "Description:", task.description.trim());
   if (task.planContext?.trim()) lines.push("", "Plan context:", task.planContext.trim());
   if (opts.images?.length) {
-    const how = opts.imagesOnBoard
-      ? "open the task on the board to look at them"
+    const how = opts.imageCommand
+      ? `${opts.imageCommand} saves one`
       : opts.imageTool
         ? `look at one, only when you need it, with get_task_image(task: "${taskLabel(task)}", image: "<id>"), or download it`
         : opts.imagesUrl
@@ -1287,8 +1293,10 @@ export function renderTaskDetail(
     for (const image of opts.images) {
       const size = formatBytes(image.size);
       const where = opts.imagesUrl ? `${opts.imagesUrl}/${image.id}` : image.path;
-      const id = opts.imageTool ? `  [id: ${image.id}]` : "";
-      lines.push(opts.imagesOnBoard ? `- ${image.filename} (${size})` : `- ${where} (${image.filename}, ${size})${id}`);
+      const id = opts.imageTool || opts.imageCommand ? `  [id: ${image.id}]` : "";
+      lines.push(
+        opts.imageCommand ? `- ${image.filename} (${size})${id}` : `- ${where} (${image.filename}, ${size})${id}`,
+      );
     }
   }
 

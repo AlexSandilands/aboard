@@ -14,6 +14,7 @@ import {
   describeCounts,
   isReviewOfLink,
   FIX_GAVE_UP_KEY_PREFIX,
+  FRESH_BUDGETS_PER_PR,
   FIX_VERDICT_KEY_PREFIX,
   FIX_RESOLVE_KEY_PREFIX,
   fixGaveUpPrefix,
@@ -85,12 +86,6 @@ export const CONFLICT_ATTEMPTS_PER_PR = 5;
  * no attempt, so this is what stops a long discussion from starting runs for ever: each costs money all the same.
  */
 export const NO_ACTION_RUNS_PER_PR = 20;
-
-/**
- * Fresh budgets one PR can be given for each budget (and for each head commit's attempts): retrying Fix PRs' notice
- * that it gave up grants one, so neither the user nor Orchestrate can keep a PR going for ever.
- */
-export const FRESH_BUDGETS_PER_PR = 2;
 
 /**
  * What a gave-up notice (`fix:gave_up:<link>:<what>`) says ran out on PR link `linkId`: a budget, or the attempts at

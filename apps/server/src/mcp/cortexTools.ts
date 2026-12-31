@@ -37,7 +37,7 @@ export const CORTEX_INSTRUCTIONS =
   "repository (the app isn't installed there, gh isn't signed in, no project has it), tell the user what the result " +
   "says to do; don't work around it.\n" +
   "- What needs a computer runs on one of the user's machines: start_task_thread starts a T3 Code thread or a CLI " +
-  "session on the machine the task runs on; only the user and agents on machines they trust " +
+  "session on the machine the task runs on, and is offered only while the user lets agents start threads; only they and agents on machines they trust " +
   "start or message threads, not an app whose credential was added by hand. Don't retry what answers NEEDS_RUNNER; " +
   "carry on without it. Don't link your own session or thread, even where a prompt asks you to: this server can't " +
   "tell which one is yours.\n" +

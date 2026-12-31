@@ -133,7 +133,7 @@ describe("attachment files", () => {
   });
 
   // An agent names images by path on its machine: the runner reads them (readImageFile, mcp/runnerTools.ts) and sends
-  // them with the call, and Cortex stores what came (mcp/tools/plans.ts), refusing paths of its own.
+  // them with the call, and Cortex stores what came (commands/actions/plans.ts), refusing paths of its own.
   it("are read from files on disk by the machine, the type from the bytes, and stored all or none", () => {
     const { task, services } = setup();
     const dir = tempDir();

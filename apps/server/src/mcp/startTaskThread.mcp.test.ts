@@ -5,6 +5,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { taskLabel } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { openServerStore } from "../boards/store.ts";
+import { createCommands } from "../commands/index.ts";
 import type { ProcessAnswer } from "../fleet/runner/detachedSessions.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { fakeMachineT3 } from "../test/fakeT3Socket.ts";
@@ -31,6 +33,32 @@ function machineProcesses() {
     return tmux[0] === "has-session" ? Promise.resolve({ code: 1, stdout: "", stderr: "no session" }) : ok();
   };
   return { ran, run };
+}
+
+/** A client with this credential: what it is offered, and its calls. */
+async function clientWith(board: Awaited<ReturnType<typeof createBoardAndRunner>>["board"], token: string | null) {
+  const client = new Client({ name: "test-app", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
+    fetch: (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const headers = new Headers(init?.headers);
+      headers.set("host", "127.0.0.1:4317");
+      if (token) headers.set("authorization", `Bearer ${token}`);
+      return Promise.resolve(board.request(url.pathname + url.search, { ...init, headers }));
+    },
+  });
+  await client.connect(transport);
+  stops.push(() => void client.close());
+  return {
+    names: (await client.listTools()).tools.map((tool) => tool.name),
+    call: async (name: string, args: Record<string, unknown>) => {
+      const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
+      return {
+        isError: result.isError ?? false,
+        text: result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n"),
+      };
+    },
+  };
 }
 
 async function setup({ letAgents = true } = {}) {
@@ -66,24 +94,7 @@ async function setup({ letAgents = true } = {}) {
   };
 
   // An agent with an app's credential made by hand: not the owner, so it starts no thread at all (M3).
-  const client = new Client({ name: "test-agent", version: "1.0.0" });
-  const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
-    fetch: (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      const headers = new Headers(init?.headers);
-      headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(board.request(url.pathname + url.search, { ...init, headers }));
-    },
-  });
-  await client.connect(transport);
-  stops.push(() => void client.close());
-  const asClient = async (name: string, args: Record<string, unknown>) => {
-    const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
-    return {
-      isError: result.isError ?? false,
-      text: result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n"),
-    };
-  };
+  const { call: asClient } = await clientWith(board, board.credential);
   // The orchestrating agent: on engine, which the owner trusts, passed on by its runner.
   board.services.machineTrust.set(machine.id, "full");
   const viaMachine = createMachineToolCaller(board.app, board);
@@ -307,6 +318,74 @@ describe("start_task_thread on Cortex", () => {
     const refused = await call("message_task_thread", { task: taskLabel(task), text: "hi" });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("That thread is on laptop, not engine");
+  });
+
+  it("passes the owner's message on from their app, without agents being let", async () => {
+    const { board, heldTask, call, t3 } = await setup();
+    const task = await heldTask();
+    expect((await call("start_task_thread", { task: taskLabel(task) })).isError).toBe(false);
+    board.services.settings.update({ agentT3Threads: false });
+    const { token } = board.services.devices.add({ kind: "connector", name: "Duet" });
+    const app = await clientWith(board, token);
+    expect(app.names).toContain("message_task_thread");
+    expect(app.names).not.toContain("start_task_thread");
+    const frames = t3.socket.sent.length;
+    const sent = await app.call("message_task_thread", { task: taskLabel(task), text: "Use the old dialog" });
+    expect(sent.text).toContain("Sent to");
+    expect(JSON.stringify(t3.socket.sent.slice(frames))).toContain("From the user, passed on by Duet");
+    expect((await app.call("start_task_thread", { task: taskLabel(task) })).text).toContain("not found");
+  });
+
+  it("starts and messages for the owner's own terminal, not for an agent in it", async () => {
+    const { board, heldTask, launches, t3 } = await setup({ letAgents: false });
+    const store = openServerStore(":memory:");
+    stops.push(() => store.close());
+    const main = { id: "main", name: "Main", archived: false, state: "open", ctx: board };
+    const commands = createCommands({
+      store,
+      boards: { readable: () => [main], all: () => [main], defaultId: () => main.id, atAddress: () => null } as never,
+      now: () => new Date(),
+      log: console,
+    });
+    stops.push(() => commands.close());
+    // What a key that `login` made is for the board.
+    const requester = { kind: "client", id: "key", name: "laptop" } as const;
+    const run = async (command: string, args: Record<string, unknown>, agent = false) => {
+      const caller = { agent, name: "laptop", requester, deviceId: requester.id };
+      return (await commands.run({ command, args }, caller)).run;
+    };
+    const task = taskLabel(await heldTask());
+
+    expect(await run("tasks start", { task })).toMatchObject({ state: "done", error: null });
+    expect(launches()).toHaveLength(1);
+    const frames = t3.socket.sent.length;
+    expect(await run("tasks message", { task, text: "Use the old dialog" })).toMatchObject({ state: "done" });
+    const sent = JSON.stringify(t3.socket.sent.slice(frames));
+    expect(sent).toContain("Use the old dialog");
+    expect(sent).not.toContain("sent through the board");
+
+    // The same key, with an agent at it: let or not, it isn't one of a machine the owner trusts.
+    const byAgent = () => run("tasks message", { task, text: "Hello" }, true);
+    expect((await byAgent())?.error).toContain("Let agents start threads");
+    board.services.settings.update({ agentT3Threads: true });
+    expect((await byAgent())?.error).toContain("not an app added by hand");
+    const other = taskLabel(await heldTask("Another"));
+    expect((await run("tasks start", { task: other }, true))?.error).toContain("not an app added by hand");
+    expect(launches()).toHaveLength(1);
+  });
+
+  it("lists the thread tools only while agents are let, and answers a call all the same", async () => {
+    const { board, heldTask, call } = await setup();
+    const listed = async () => {
+      const { names } = await clientWith(board, board.credential);
+      return names.filter((name) => name.endsWith("_task_thread")).toSorted();
+    };
+    expect(await listed()).toEqual(["message_task_thread", "start_task_thread"]);
+    board.services.settings.update({ agentT3Threads: false });
+    expect(await listed()).toEqual([]);
+    const refused = await call("start_task_thread", { task: taskLabel(await heldTask()) });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("Let agents start threads");
   });
 
   it("refuses a message that would go to another machine holding the task (M3)", async () => {

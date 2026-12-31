@@ -8,6 +8,8 @@ import type { Target } from "./target.ts";
 export interface Shown {
   json: boolean;
   wait: boolean;
+  /** Puts a file the command gave on this computer, and gives what to print instead. */
+  keep?: (data: unknown) => { data: unknown; text: string };
 }
 
 /**
@@ -44,9 +46,10 @@ const ENDED: Partial<Record<CommandRun["state"], (run: CommandRun) => string>> =
 };
 
 /** Prints how a command ended, and says what the command line ends with. */
-function conclude(cli: Cli, { run, result }: CommandReply, { json }: Shown): ExitCode {
+function conclude(cli: Cli, { run, result: given }: CommandReply, { json, keep }: Shown): ExitCode {
   const failed = run && ENDED[run.state];
   if (failed) throw new CliError(failed(run), { code: run.state.toUpperCase() });
+  const result = given && keep ? keep(given.data) : given;
   if (json) print(cli, result?.data ?? null);
   else cli.out(result?.text || "Done.");
   return EXIT.done;

@@ -16,8 +16,10 @@ import type { AppContext } from "../app.ts";
 import { boardMcpUrl, isForRun } from "../config.ts";
 import type { CallTool } from "../fleet/cortex/sync.ts";
 import { asInternal } from "../http/publicGuard.ts";
+import { toolCallOf } from "../http/toolCall.ts";
 import { PASS_ON_YES_INSTRUCTIONS, PASS_THROUGH_INSTRUCTIONS, guardRunnerTools } from "./runnerTools.ts";
 import {
+  atOneBoard,
   boardNames,
   guardArchivedBoard,
   reachesSeveralBoards,
@@ -30,27 +32,13 @@ import { CORTEX_INSTRUCTIONS } from "./cortexTools.ts";
 import { currentRequester } from "../services/requester.ts";
 import {
   CONNECTOR_INSTRUCTIONS,
+  CONNECTOR_SERVER_INSTRUCTIONS,
   appActor,
   connectorBoardsInstructions,
-  offerConnectorTools,
 } from "./connectorTools.ts";
 import { isConnector, toolReply, type PassedOnCall, type ToolContext } from "./shared.ts";
-import { registerSailTools } from "./tools/sail.ts";
-import { registerReadTools } from "./tools/read.ts";
-import { registerTaskTools } from "./tools/tasks.ts";
-import { registerMachineTools } from "./tools/machines.ts";
-import { registerPlanTools } from "./tools/plans.ts";
 import { registerCommandTools } from "./commandTools.ts";
-import { registerLinkTools } from "./tools/links.ts";
-import { registerMergeTools } from "./tools/merge.ts";
-import { registerReviewTools } from "./tools/reviews.ts";
-import { registerApprovalTools } from "./tools/approvals.ts";
-import { registerStopTools } from "./tools/stop.ts";
-import { registerAutomationTools } from "./tools/automations.ts";
-import { registerThreadTools } from "./tools/threads.ts";
 import { registerSocialTools } from "./tools/social.ts";
-import { registerSuggestionTools } from "./tools/suggestions.ts";
-import { registerTranscriptTools } from "./tools/transcripts.ts";
 
 /**
  * How an agent names its project, first thing it reads: a runner turns its folder into Cortex's project (runnerTools.ts),
@@ -83,7 +71,7 @@ const instructionsFor = (
 - Showing the user a draft plan: print it in full as its own message first, and only then ask your questions (a question dialog is never where the plan lives). Once it is saved, end the turn restating what was saved: some apps collapse everything but a turn's last message.
 - To plan several of a project's tasks with the user in one session, follow the prompt get_handoff_prompt(tasks: ["#3", "#4"]) returns; the user copies the same prompt from a lane's Plan tasks. A quick plan (planDepth: "quick", or a prompt that says so) is the exception to showing drafts and asking: the agent decides by itself, saves the plan and says what it decided, and stops to ask (with request_attention) only what is really the user's to decide.
 - Sail, the automation built into the board, can start flagged Planned tasks by itself. When a planning result says the Sail flag isn't set, ask the user whether to flag the task, then apply their answer with update_task(sail: "on" | "off"); never set it unasked. The flag approves nothing: flagged tasks that say "Approval: needed" wait in one list at the top of Needs attention on the board, where the user says yes to all of them with one click, so flag the ones they named and tell them to look there (or, only if you are offered approve_task, record the yes they gave you in this conversation). You can only flag tasks: Sail's own settings are the user's alone, and no tool changes them. When a Sail run on a task failed or was cut short (a board restart, say), retry_sail_run(task) lets it try again once the cause is gone; don't push an empty commit to re-trigger it. An automation that keeps failing pauses itself in the project: get_task, board_overview and epic_overview say so, with why and when it lifts. Only the user can resume it, so tell them, and don't retry meanwhile.
-- Custom automations: when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), draft_automation saves it switched off and returns a link to its page. It runs nothing until the user says yes to it there or to their connector, so give them the link and never say it is set up. To change one of their custom automations, pass replaces (its id or name) with the whole new version: the change waits beside it until the user applies it from a before/after diff, and it keeps its id, switches and run history. get_automation reads them; they run on the user's machines. If the ${BRAND.id}-automations skill is installed, read it before drafting: it covers triggers, inputs, tool slots, the script contract and testing.
+- Custom automations: when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), write it as a JSON file and save it with \`${BRAND.id} automations draft --file <file>\` in your shell: it is saved switched off, and the result has a link to its page. It runs nothing until the user says yes to it there or to their connector, so give them the link and never say it is set up. To change one of their custom automations, add --replaces <its id or name> with the whole new version: the change waits beside it until the user applies it from a before/after diff, and it keeps its id, switches and run history. \`${BRAND.id} automations show\` reads them; they run on the user's machines. Where that command isn't installed, give the user the file and say so. If the ${BRAND.id}-automations skill is installed, read it before drafting: it covers triggers, inputs, tool slots, the script contract and testing.
 - Priority tasks show in a lane above every project, and Sail starts them first. Set it with update_task(priority: true | false), or priority on create_task / add_to_backlog, only when the user has asked for it.
 - Machines: the user can connect other machines, and a task can be set to run on one of them, or follow its project's default. list_machines shows each one and whether it is online and ready. Set it with machine on create_task / add_to_backlog / update_task only when the user has named the machine; never pick one yourself.
 - Target branch: where a task's work starts and its PR goes. The first that is set wins: the task's own (targetBranch on create_task / add_to_backlog / update_task), its epic's branch, its project's default (only the user sets it), else the repository's default branch. get_task's Delivery or Target line names the branch: start from it, open your PR against it and compare with it in review. Set targetBranch while planning when the user names a branch or the work belongs on one that exists, instead of writing it in the plan; the board refuses one that isn't on GitHub or that is another open task's own (block on that task instead). Once a task has started only the user changes where its work goes, its epic and the epic's delivery included.
@@ -94,14 +82,14 @@ const instructionsFor = (
 - A task that changes what the user sees (components, styles, layout, the ui label) needs a Screen capture step in its plan; add_steps one if it has none (then update_plan it ahead of any review or PR step). Open the changed surface in a real browser in each state you introduced (menus open, warnings showing, narrow phone width where relevant), save the screenshots as JPEG or WebP (each under 5 MB), look at every one and fix what's wrong, then ${throughRunner ? 'attach them with update_step(step, status: "done", images: [absolute paths], captions: [what each shows]) before moving the task to review. The reviewer checks them.' : "put them in the PR's description (this server can't read your files) and mark the step done."}
 - Link the task's ticket at creation: pass its key in links (create_task/add_to_backlog) or call link. Keys in the title may be linked automatically; if a link is wrong (a key that is no ticket), take it off with unlink. Task results list any "Missing links"; act on them.
 - Local review: when move_task to review says a review round is open, run the loop it describes (a fresh reviewer subagent per round, on the model the instructions name if they do, submit_review, resolve_finding; the board opens the next round when you resolve the last blocking/major finding, and start_review hands you its brief) before opening the PR, never earlier: a PR opened before the loop ends is reviewed on GitHub too. When the loop ends (a clean round, or the round limit) always open the PR and link it, listing any findings still open in its description, unless the user asked you not to; if the task already has a PR, push to it instead.
-- Epics group the tasks of a large feature in one project: create_epic (optionally with existing tasks), then pass epic: "#N" to create_task/add_to_backlog, or update_task(epic) to move a task in or out. An epic has no plan and no column of its own; its status follows its tasks, so plan, move and review the tasks. An epic that won't be finished (or was delivered or duplicated elsewhere) can be closed with close_task, which closes its open tasks as wont_do; ask the user first. epic_overview (or get_task on the epic) shows how each task is getting on. To start an epic's tasks, use start_task_thread(task) for the tasks epic_overview says it can start: it starts a T3 Code thread, or a CLI session with via: "session", on the machine the task runs on, once the user has let agents start threads and only from a machine they trust, for a thread on that machine (message_task_thread talks to a T3 thread), else give each subagent get_handoff_prompt(task, subagent: true), or give the user get_handoff_prompt(task) to paste; a subagent stops at an open review round and reports back, and the orchestrator runs the loop with start_review.
+- Epics group the tasks of a large feature in one project: create_epic (optionally with existing tasks), then pass epic: "#N" to create_task/add_to_backlog, or update_task(epic) to move a task in or out. An epic has no plan and no column of its own; its status follows its tasks, so plan, move and review the tasks. An epic that won't be finished (or was delivered or duplicated elsewhere) can be closed with close_task, which closes its open tasks as wont_do; ask the user first. epic_overview (or get_task on the epic) shows how each task is getting on. To start an epic's tasks, use start_task_thread(task) for the tasks epic_overview says it can start: it starts a T3 Code thread, or a CLI session with via: "session", on the machine the task runs on, only from a machine the user trusts, for a thread on that machine (message_task_thread talks to a T3 thread). You have both tools only while the user lets agents start threads. Else give each subagent get_handoff_prompt(task, subagent: true), or give the user get_handoff_prompt(task) to paste; a subagent stops at an open review round and reports back, and the orchestrator runs the loop with start_review.
 - An epic is delivered through pull requests to main (the default: each task's PR goes to the project's target branch, the default branch unless the user set another, and the user merges it) or an integration branch (its tasks start from epic/<number>-<slug>, or from an existing branch the user names, passed as deliveryBranch, and open their PRs against it, Sail merges each one there once it is reviewed and green, and the user merges the epic's one PR into the default branch; the epic stays in Review after its tasks are done until that branch has merged, which the board sees from the epic's PR linked on it, or from move_task(epic, done) once the user says it merged). When a result says "Epic delivery not chosen", ask the user which they want and set it with update_task(epic, delivery) only once they've answered; never choose unasked. In an integration epic, branch from its branch and open your PR against it, as get_task's Delivery line says, and don't merge it yourself. Either way a task with a target of its own goes there instead, as its Target line says. Sail merges anywhere else only what never checks with the user.
 - Tasks can block each other, across projects: pass blockedBy on create_task/add_to_backlog, or addBlockedBy / removeBlockedBy on update_task. A task is blocked while any blocker isn't Done (get_task lists "Blocked by" and "Blocks", list_tasks and epic_overview show "blocked by #N"). Don't start a blocked task: tell the user what it waits on, or work a blocker. Cycles are refused.
-- Suggested changes: when you have evidence that one of the prompts or skills the board runs agents with (the review and planning skills, the skills Sail's automations are set to use, custom automations' prompts) misleads agents or wastes their time, list_editable_prompts, read it with get_editable_prompt and propose a rewrite with suggest_change, passing its hash and your evidence. The user accepts or rejects it in Settings; never edit those files yourself.
+- Suggested changes: when you have evidence that one of the prompts or skills the board runs agents with (the review and planning skills, the skills Sail's automations are set to use, custom automations' prompts) misleads agents or wastes their time, find it with \`${BRAND.id} suggestions list\` in your shell, read it and its hash with \`${BRAND.id} suggestions show <target>\`, and propose the whole new text with \`${BRAND.id} suggestions write <target> --base <hash> --file <file> --why <text> --evidence <text>\`. The user accepts or rejects it in Settings; never edit those files yourself. Where that command isn't installed, tell the user what you would change instead.
 - Already delivered by another task, a duplicate, or no longer wanted? close_task (no plan needed) instead of archiving.
 - Manual tasks (marked "manual" in results) are to-dos for a person, not code: they need no plan, and agents and Sail leave them alone, so never work on one, hand it off or link a session or thread to it. When your work waits on something only a person can do (an access request, a sign-off), add it with manual: true on add_to_backlog or create_task and pass it as blockedBy on your task.
 - request_attention(task, message) flags a task for the user (Needs attention plus a notification) when you can't go on without them or they should look at something: you are blocked, unsure, found a problem, or have work ready to review. Say exactly what to look at. It interrupts them, so don't use it for progress (add_note) or when nothing is for them to act on; clear: true removes it once resolved.
-- When no tool here does what the user asks of the board or its server (a backup, the boards themselves, pausing Sail, the server's version or log), the command line may: where \`${BRAND.id}\` is installed, \`${BRAND.id} help <words>\` in your shell finds the command. Some wait for the user's yes on the board: tell them to look at the top of Needs attention, and never look for a way round it.
+- When no tool here does what the user asks of the board or its server (a backup, the boards themselves, pausing Sail, the server's version or log, how a task's session went), the command line may: where \`${BRAND.id}\` is installed, \`${BRAND.id} help <words>\` in your shell finds the command. Some wait for the user's yes on the board: tell them to look at the top of Needs attention, and never look for a way round it.
 - End each session with add_note: a handover of what's done, what's left and the next action.${throughRunner ? linkInstructions : ""}`;
 
 /** Generic HTTP client user agents that say nothing about which agent is calling. */
@@ -129,7 +117,8 @@ function offersApproveTask(ctx: AppContext, request: Request): boolean {
   return stores.some(({ workingCopies }) => workingCopies.passesOnYes());
 }
 
-function createMcpServer(ctx: AppContext, request: Request): McpServer {
+/** `calling`: the request calls a tool, rather than asking what there is. */
+function createMcpServer(ctx: AppContext, request: Request, calling: boolean): McpServer {
   const runner = ctx.config.role === "runner";
   const cortex = !runner;
   // A runner passes every call on to its Cortex, and refuses them all until it has one (guardRunnerTools).
@@ -148,8 +137,9 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
       : "";
   // The assistant the owner talks to is told only what it can do (ADR 0035).
   const connector = cortex && isConnector();
+  const oneBoard = connector && atOneBoard(ctx, request);
   const instructions = connector
-    ? `${CONNECTOR_INSTRUCTIONS}${boards ? connectorBoardsInstructions(ctx) : ""}`
+    ? `${CONNECTOR_INSTRUCTIONS}${oneBoard ? "" : CONNECTOR_SERVER_INSTRUCTIONS}${boards ? connectorBoardsInstructions(ctx) : ""}`
     : `${instructionsFor(runner ? PROJECT_BY_FOLDER : PROJECT_BY_REPOSITORY, runner)}${extra}${boardsText}`;
   // What the server calls itself, a runner too: agents register either as `cortex`, and apps show their own name for it.
   const server = new McpServer({ name: CLOUD_MCP_NAME, version: "0.1.0" }, { instructions });
@@ -166,6 +156,9 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
     services: ctx.services,
     ...(forMachine ? { forMachine: forMachine.name, passedOn: forMachine } : {}),
     ...(approves ? { approves } : {}),
+    ...(boards ? { severalBoards: true } : {}),
+    ...(oneBoard ? { oneBoard } : {}),
+    calling,
     actor: (explicit) =>
       pinnedActor || explicit?.trim() || server.server.getClientVersion()?.name || fallbackActor || "agent",
     client: () => server.server.getClientVersion()?.name || fallbackActor,
@@ -174,8 +167,6 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   guardArchivedBoard(server, ctx);
   // Before the tools: each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc, onMachine);
-  // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0035).
-  if (connector) offerConnectorTools(server);
   registerBoardTools(server, tc, connector ? "apps" : "agents");
   return server;
 }
@@ -185,23 +176,9 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
  * ones through a filter, so a run's tool reads and behaves as on `/mcp`.
  */
 export function registerBoardTools(server: McpServer, tc: ToolContext, audience: "agents" | "apps" = "agents"): void {
-  registerReadTools(server, tc);
-  registerTaskTools(server, tc);
-  registerMachineTools(server, tc);
-  registerPlanTools(server, tc);
   registerCommandTools(server, tc, audience);
-  registerLinkTools(server, tc);
-  registerMergeTools(server, tc);
-  registerReviewTools(server, tc);
-  registerThreadTools(server, tc);
-  registerSailTools(server, tc);
-  registerApprovalTools(server, tc);
-  registerStopTools(server, tc);
-  registerAutomationTools(server, tc);
-  // Only while the user has it on, so it costs nothing otherwise and nothing else points agents to it.
-  if (tc.services.settings.get().socialNetwork) registerSocialTools(server, tc);
-  registerSuggestionTools(server, tc);
-  registerTranscriptTools(server, tc);
+  // Only while the user has it on, so it costs nothing otherwise and nothing else points agents to it. Never an app's.
+  if (audience === "agents" && tc.services.settings.get().socialNetwork) registerSocialTools(server, tc);
 }
 
 const methodNotAllowed = () =>
@@ -270,7 +247,7 @@ export function registerMcp(app: Hono, ctx: AppContext): void {
     // On an address without a board, a call about another board's task is that board's.
     const elsewhere = await routeCall(ctx, c.req.raw, c.env);
     if (elsewhere) return elsewhere;
-    const server = createMcpServer(ctx, c.req.raw);
+    const server = createMcpServer(ctx, c.req.raw, (await toolCallOf(c.req.raw)) !== null);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

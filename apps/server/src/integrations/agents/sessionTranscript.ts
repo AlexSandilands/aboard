@@ -158,7 +158,8 @@ export function createSessionTranscriptReader(deps: {
       return {
         taskNumber: taskNumberValue(task),
         sessionId: ref.sessionId,
-        label: link.label ?? null,
+        // Free text an agent wrote, so it is redacted like the transcript.
+        label: link.label ? redact(link.label) : null,
         ...(others.length ? { otherSessions: others } : {}),
         stats: read.stats,
         page: read.page,

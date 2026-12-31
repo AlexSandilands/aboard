@@ -1,65 +1,9 @@
 import { COMMANDS, COMMAND_TOOLS, commandNamed, LOG_LINES_KEPT } from "@repo/contracts";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { CONNECTOR_TOOLS, LEFT_OUT_OF_CONNECTOR } from "../mcp/connectorTools.ts";
 import { ACTIONS } from "./actions/index.ts";
 
-/**
- * The MCP tools with no command behind them yet. #611 gives each one and empties this. Never add one: a new tool is an
- * entry in the list of commands (contracts' commands/).
- */
-const NO_COMMAND_YET: ReadonlySet<string> = new Set([
-  "add_note",
-  "add_steps",
-  "add_to_backlog",
-  "approve_automation",
-  "approve_task",
-  "board_logbook",
-  "board_overview",
-  "close_task",
-  "create_epic",
-  "create_task",
-  "draft_automation",
-  "epic_overview",
-  "get_automation",
-  "get_editable_prompt",
-  "get_handoff_prompt",
-  "get_session_transcript",
-  "get_task_image",
-  "link",
-  "list_boards",
-  "list_editable_prompts",
-  "list_machines",
-  "list_projects",
-  "list_tasks",
-  "merge_task_pr",
-  "message_task_thread",
-  "move_task",
-  "request_attention",
-  "resolve_finding",
-  "retry_sail_run",
-  "set_plan",
-  "social_post",
-  "social_read",
-  "start_review",
-  "start_task_thread",
-  "stop_task",
-  "submit_review",
-  "suggest_change",
-  "unlink",
-  "update_plan",
-  "update_task",
-]);
-
 describe("the list of commands", () => {
-  // Every tool there is is in one of the connector's two lists: connector.mcp.test.ts holds it to that.
-  const tools = [...CONNECTOR_TOOLS, ...LEFT_OUT_OF_CONNECTOR.keys()];
-
-  it("has a command behind every MCP tool, but those still to come", () => {
-    expect(tools.filter((tool) => !COMMAND_TOOLS.includes(tool) && !NO_COMMAND_YET.has(tool))).toEqual([]);
-    expect([...NO_COMMAND_YET].filter((tool) => COMMAND_TOOLS.includes(tool) || !tools.includes(tool))).toEqual([]);
-  });
-
   it("has an action for each command Cortex runs, and none for another", () => {
     const cortex = COMMANDS.filter((c) => c.runs === "cortex").map((c) => c.name);
     expect([...ACTIONS.keys()].toSorted()).toEqual(cortex.toSorted());
@@ -73,13 +17,35 @@ describe("the list of commands", () => {
   const all = COMMANDS.map((command) => [command.name, command] as const);
 
   it.each(all.filter(([, c]) => c.right !== "anyone"))(
-    "holds %s, which can wait for a yes, to the record, on Cortex, and offers it as no tool",
+    "holds %s, which can wait for a yes, to the record, on Cortex, and offers it to no agent",
     (_name, command) => {
-      expect(command).toMatchObject({ runs: "cortex", changes: true, mcp: null });
+      expect(command).toMatchObject({ runs: "cortex", changes: true });
+      // A tool runs at once, so only somebody who passes on the owner's word gets it: their app, or approve_task's agent.
+      const { mcp } = command;
+      expect(mcp === null || (mcp.askFirst === true && (!mcp.agents || mcp.only === "mayApprove"))).toBe(true);
       // A yes runs what was asked an hour ago, and files aren't kept that long.
       expect(Object.values(command.flags ?? {}).some((flag) => flag?.files)).toBe(false);
     },
   );
+
+  it.each(all.filter(([, c]) => c.mcp !== null))(
+    "takes no argument in the tool of %s it doesn't have",
+    (_name, command) => {
+      for (const onMachine of [true, false]) {
+        for (const app of [true, false]) {
+          const place = { onMachine, app };
+          expect(Object.keys(command.input)).toEqual(
+            expect.arrayContaining(Object.keys(command.mcp!.input?.(place) ?? {})),
+          );
+          expect(command.mcp!.description(place)).toMatch(/\.$/);
+        }
+      }
+    },
+  );
+
+  it("gives each tool a name of its own", () => {
+    expect(new Set(COMMAND_TOOLS).size).toBe(COMMAND_TOOLS.length);
+  });
 
   it("names each command once", () => {
     expect(new Set(COMMANDS.map((c) => c.name)).size).toBe(COMMANDS.length);

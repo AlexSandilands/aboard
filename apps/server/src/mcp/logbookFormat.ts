@@ -182,7 +182,8 @@ function spendLines(logbook: BoardLogbook): string[] {
 }
 
 /** The text board_logbook returns: one section per question, each cut to its cap. */
-export function renderLogbook(logbook: BoardLogbook): string {
+/** `showTask`: what shows one of its tasks, to whoever reads this. */
+export function renderLogbook(logbook: BoardLogbook, showTask = "get_task"): string {
   const scope = logbook.project ? logbook.project.title : "all projects";
   const lines = [`Board Logbook ${stamp(logbook.from)} to ${stamp(logbook.to)} UTC  ·  ${scope}`];
 
@@ -216,6 +217,6 @@ export function renderLogbook(logbook: BoardLogbook): string {
     ...spendLines(logbook),
   );
 
-  lines.push("", "Drill into a task with get_task.");
+  lines.push("", `Drill into a task with ${showTask}.`);
   return lines.join("\n");
 }

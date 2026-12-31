@@ -3,12 +3,13 @@
 
 /**
  * The host and repository an `origin` URL names (`https://github.com/acme/app.git`, `git@github.com:acme/app`),
- * lower-cased, or null for anything else (a local path): then there is nothing to compare a PR's repository with.
+ * lower-cased, or null for anything else (a local path): then there is nothing to compare a PR's repository with. A login
+ * ends at the last `@` before the path, as git reads it, so no part of a password with an `@` is taken for the host.
  */
 export function remoteRepo(url: string): { host: string; repo: string } | null {
   const match =
-    /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i.exec(url) ??
-    /^[^@/\s]+@([^:/\s]+):(.+?)(?:\.git)?\/?$/.exec(url);
+    /^(?:https?|ssh|git):\/\/(?:[^/]*@)?([^@/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i.exec(url) ??
+    /^[^/\s]+@([^@:/\s]+):(.+?)(?:\.git)?\/?$/.exec(url);
   return match ? { host: match[1]!.toLowerCase(), repo: match[2]!.toLowerCase() } : null;
 }
 
@@ -73,6 +74,13 @@ export function mayBeHostAlias(address: string): boolean {
   if (labels.length === 4 && labels.every((label) => /^\d+$/.test(label))) return false;
   return labels.length < 2 || !/^(?:[a-z]+|xn--[a-z\d-]+)$/i.test(labels.at(-1)!);
 }
+
+/** `text` with the user and password taken out of every URL in it: `https://me:token@host/…` is `https://host/…`. */
+export const withoutLogins = (text: string): string => text.replaceAll(/\b([a-z][a-z\d+.-]*:\/\/)[^\s/"<>]*@/gi, "$1");
+
+/** A repository as somebody gave it, without a login: also one in git's form with no scheme, `me:token@host:owner/repo`. */
+export const withoutLogin = (repository: string): string =>
+  withoutLogins(repository.trim()).replace(/^[^\s/@:]+:[^\s/]*@/, "");
 
 /** The repository's own name, the end of its address: a new project's title. */
 export const repositoryName = (address: string): string => address.slice(address.lastIndexOf("/") + 1);

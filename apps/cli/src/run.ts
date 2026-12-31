@@ -1,14 +1,18 @@
-import { resolve } from "node:path";
-import { BRAND, type CarriedFile, type Command } from "@repo/contracts";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { BRAND, originAddressOf, withoutRepositoryLogins, type CarriedFile, type Command } from "@repo/contracts";
 import { readImageFile } from "@repo/server/image-file";
-import { argsOf, parse, type Globals } from "./args.ts";
-import { CliError, EXIT, type Cli, type ExitCode } from "./cli.ts";
+import { argsOf, parse, withTexts, type Globals, type TextSource } from "./args.ts";
+import { CliError, EXIT, usageError, type Cli, type ExitCode } from "./cli.ts";
 import { createClient } from "./client.ts";
 import { complete, COMPLETE } from "./completion.ts";
 import { follow } from "./follow.ts";
 import { commandHelp, described, generalHelp, groupHelp } from "./help.ts";
 import { OWN } from "./onThisComputer.ts";
 import { findTarget, type Asked } from "./target.ts";
+
+/** The longest text a file may hold, far above any plan or transcript. */
+const MAX_TEXT_FILE = 2 * 1024 * 1024;
 
 /** Runs what was typed after the program's name, and says what to exit with. */
 export async function run(cli: Cli, argv: readonly string[]): Promise<ExitCode> {
@@ -39,8 +43,9 @@ export async function run(cli: Cli, argv: readonly string[]): Promise<ExitCode> 
       cli.out(json ? JSON.stringify(described(parsed.command), null, 2) : commandHelp(parsed.command));
       return EXIT.done;
     }
-    const args = await fromStdin(cli, parsed.command, parsed.args);
-    return await start(cli, parsed.command, args, globals);
+    const { command, texts } = parsed;
+    const args = texts.length > 0 ? withTexts(command, parsed.args, await readTexts(cli, command, texts)) : parsed.args;
+    return await start(cli, command, args, globals);
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
     if (json) cli.out(JSON.stringify({ error: { code: error.code, message: error.message } }, null, 2));
@@ -64,28 +69,90 @@ async function start(cli: Cli, command: Command, args: Record<string, unknown>, 
     });
   }
   const files = readFiles(cli, command, args);
+  const saveTo = argsOf(command).find((a) => a.saveTo);
+  const { [saveTo?.key ?? ""]: path, ...asks } = await withFolder(cli, command, withoutRepositoryLogins(args));
   const target = await findTarget(cli, asked);
   const client = createClient(cli, target);
   const reply = await client.run({
     command: command.name,
-    args,
+    args: asks,
     ...(globals.board === undefined ? {} : { board: globals.board }),
     ...(files.length > 0 ? { files } : {}),
     ...(globals.wait ? {} : { wait: false }),
   });
-  return follow(cli, client, target, reply, globals);
+  return follow(cli, client, target, reply, {
+    ...globals,
+    ...(saveTo ? { keep: (data: unknown) => saveFile(cli, data, path as string | undefined) } : {}),
+  });
 }
 
-/** Reads the text of a flag that was given `-`. */
-async function fromStdin(cli: Cli, command: Command, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const from = argsOf(command).filter(
-    (a) => !a.positional && a.type === "text" && a.value === "text" && args[a.key] === "-",
-  );
-  if (from.length === 0) return args;
-  if (from.length > 1) {
-    throw new CliError("Only one text can come from the standard input", { exit: EXIT.usage, code: "USAGE" });
+/** The texts that come from a file or the standard input. */
+async function readTexts(cli: Cli, command: Command, texts: readonly TextSource[]) {
+  const read: Array<{ key: string; text: string }> = [];
+  for (const { key, path } of texts) {
+    if (path === null) {
+      read.push({ key, text: (await cli.stdin()).trimEnd() });
+      continue;
+    }
+    try {
+      const file = resolve(cli.cwd, path);
+      if (statSync(file).size > MAX_TEXT_FILE) {
+        throw usageError(`${path} is too long for \`${command.name}\`: over ${MAX_TEXT_FILE / 1024 / 1024} MB`);
+      }
+      read.push({
+        key,
+        text: readFileSync(file, "utf8")
+          .replace(/^\uFEFF/, "")
+          .trimEnd(),
+      });
+    } catch (error) {
+      if (error instanceof CliError) throw error;
+      throw usageError(`Can't read ${path}: ${reasonOf(error)}`);
+    }
   }
-  return { ...args, [from[0]!.key]: (await cli.stdin()).trimEnd() };
+  return read;
+}
+
+const reasonOf = (error: unknown): string => {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (code === "ENOENT") return "there is no such file or folder";
+  if (code === "EISDIR") return "it is a folder";
+  if (code === "EEXIST") return "there is a file of that name already";
+  return error instanceof Error ? error.message : String(error);
+};
+
+/**
+ * Names the project by the repository of the folder this runs in, where a command wants one and none was typed. Only its
+ * address is sent, never a login that is in the remote.
+ */
+async function withFolder(cli: Cli, command: Command, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const key = Object.keys(command.flags ?? {}).find((name) => command.flags![name]?.folder);
+  if (!key || args[key] !== undefined || args.projectId !== undefined || args.general === true) return args;
+  const origin = await cli.gitOrigin(cli.cwd);
+  const address = origin === null ? null : originAddressOf(origin);
+  if (address) return { ...args, [key]: address };
+  const name = argsOf(command);
+  const ways = name.some((a) => a.key === key)
+    ? "Name the repository by its address"
+    : `Name the project with --project${name.some((a) => a.key === "general") ? ", or pass --general for work that belongs to no repository" : ""}`;
+  throw usageError(
+    `${origin === null ? "This folder is in no repository with a remote called origin" : "This folder's origin is no address on a server"}. ${ways}`,
+  );
+}
+
+/** Saves the file a command gave, and gives its data without what is in the file. Never over one that is there. */
+function saveFile(cli: Cli, data: unknown, to: string | undefined): { data: unknown; text: string } {
+  const { file, ...rest } = data as { file: { filename: string; data: string } };
+  // Its name is what somebody called it: only the last part, so it can't lead to another folder.
+  const own = basename(file.filename.replaceAll("\\", "/")) || "image";
+  let path = resolve(cli.cwd, to ?? own);
+  try {
+    if (to !== undefined && statSync(path, { throwIfNoEntry: false })?.isDirectory()) path = join(path, own);
+    writeFileSync(path, Buffer.from(file.data, "base64"), { flag: "wx" });
+  } catch (error) {
+    throw new CliError(`Can't save ${path}: ${reasonOf(error)}. Give another name with --output`);
+  }
+  return { data: { ...rest, savedTo: path }, text: `Saved ${path}` };
 }
 
 /** The files the arguments name, which go along with the call: Cortex can't read them. */

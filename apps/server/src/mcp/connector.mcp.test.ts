@@ -2,7 +2,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { randomUUID } from "node:crypto";
-import { DEVICES_PATH, prReviewDedupeKey, SAIL_REVIEW_PRS, type PrReviewRunOutput } from "@repo/contracts";
+import {
+  COMMAND_TOOLS,
+  DEVICES_PATH,
+  prReviewDedupeKey,
+  SAIL_REVIEW_PRS,
+  type PrReviewRunOutput,
+} from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { asRequester } from "../services/requester.ts";
@@ -10,7 +16,6 @@ import { connectApp, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
 import { READ_TOOLS } from "./boardRouting.ts";
-import { ASK_FIRST, CONNECTOR_TOOLS, LEFT_OUT_OF_CONNECTOR } from "./connectorTools.ts";
 
 // The assistant the owner talks to, connected by signing in (ADR 0035), as it sees the board over /mcp.
 
@@ -49,34 +54,90 @@ export async function mcpClient(h: Harness, token: string | null, name = "test-a
 
 const cortex = () => createTestHarness({ role: "cortex", readClientMetadata: testMetadata });
 
+// The apps' tools, written out: one that is added, lost or no longer asked about first is seen here.
+const ASK_FIRST: ReadonlySet<string> = new Set([
+  "approve_automation",
+  "approve_task",
+  "merge_task_pr",
+  "message_task_thread",
+  "pause_sail",
+  "resume_sail",
+  "retry_sail_run",
+  "set_agent_limits",
+  "set_plan",
+  "stop_task",
+  "update_cortex",
+]);
+/** Once the server has several boards, `list_boards` too. */
+const APP_TOOLS: readonly string[] = [
+  ...ASK_FIRST,
+  "add_note",
+  "add_steps",
+  "add_to_backlog",
+  "backup_status",
+  "board_logbook",
+  "board_overview",
+  "close_task",
+  "cortex_version",
+  "create_board",
+  "create_epic",
+  "create_task",
+  "draft_automation",
+  "epic_overview",
+  "get_automation",
+  "get_task",
+  "get_task_image",
+  "list_machines",
+  "list_projects",
+  "list_tasks",
+  "move_task",
+  "run_backup",
+  "update_plan",
+  "update_step",
+  "update_task",
+];
+
 describe("the tools the connector is offered", () => {
-  it("puts every tool of the board on one side of the list or the other", async () => {
+  it("has a command behind every tool there is, but the social network's", async () => {
     const board = createTestHarness();
     board.services.settings.update({ socialNetwork: true });
     const everywhere = new Set(await (await mcpClient(board, null)).names());
     const h = cortex();
     h.services.settings.update({ socialNetwork: true });
     for (const name of await (await mcpClient(h, h.credential)).names()) everywhere.add(name);
-    for (const name of await (
-      await mcpClient(h, h.services.devices.add({ kind: "connector", name: "C" }).token)
-    ).names()) {
-      everywhere.add(name);
-    }
-    const placed = new Set([...CONNECTOR_TOOLS, ...LEFT_OUT_OF_CONNECTOR.keys()]);
-    expect([...everywhere].filter((name) => !placed.has(name))).toEqual([]);
-    expect([...CONNECTOR_TOOLS].filter((name) => LEFT_OUT_OF_CONNECTOR.has(name))).toEqual([]);
+    const app = h.services.devices.add({ kind: "connector", name: "C" }).token;
+    for (const name of await (await mcpClient(h, app)).names()) everywhere.add(name);
+    expect([...everywhere].filter((name) => !COMMAND_TOOLS.includes(name))).toEqual(["social_post", "social_read"]);
   });
 
-  it("offers an app that signed in exactly the list, and a coding agent's credential the rest", async () => {
+  it("never offers an app what is a coding agent's, nor another session's transcript", () => {
+    for (const name of [
+      "get_session_transcript",
+      "start_task_thread",
+      "start_review",
+      "submit_review",
+      "resolve_finding",
+      "link",
+      "unlink",
+      "get_handoff_prompt",
+      "suggest_change",
+      "request_attention",
+    ]) {
+      expect(COMMAND_TOOLS).toContain(name);
+      expect(APP_TOOLS).not.toContain(name);
+    }
+  });
+
+  it("offers an app that signed in exactly those tools, and a coding agent's credential the rest", async () => {
     const h = cortex();
     h.services.settings.update({ socialNetwork: true });
     const app = await mcpClient(h, (await connectApp(h)).access_token);
-    // list_boards is there once the server has several boards.
-    expect(await app.names()).toEqual([...CONNECTOR_TOOLS].filter((name) => name !== "list_boards").toSorted());
+    expect(await app.names()).toEqual([...APP_TOOLS].toSorted());
     const agent = await mcpClient(h, h.credential);
     const names = await agent.names();
-    expect(names).toContain("start_task_thread");
+    expect(names).toContain("submit_review");
     expect(names).not.toContain("approve_task");
+    expect(names).not.toContain("pause_sail");
   });
 
   it("tells the app what it is for, not what a coding agent does", async () => {

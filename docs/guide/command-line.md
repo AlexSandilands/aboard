@@ -1,6 +1,6 @@
 # The command line
 
-`aboard` in a terminal manages your server: boards, backups, updates, Sail and more. It works the same with a server in
+`aboard` in a terminal does what the board does: tasks, plans and epics, and your server's boards, backups, updates and Sail. It works the same with a server in
 the cloud and one on your own computer.
 
 ## Get it
@@ -61,6 +61,29 @@ A few to start with:
 | `aboard logs` | The server's latest log lines |
 | `aboard history` | Which commands changed something, who ran them, and how they ended |
 
+## Work with tasks
+
+| Command | What it does |
+| --- | --- |
+| `aboard overview` | What is on the board, project by project |
+| `aboard tasks list --status review` | Your tasks. Narrow them by project, label, epic or words |
+| `aboard tasks add "Fix the login page"` | Adds a task to Backlog, in the project of the folder you are in. `--project` names another |
+| `aboard tasks show 42` | One task with its plan, links and notes |
+| `aboard plan set 42 --file plan.md` | Gives it a plan from a Markdown file. `aboard plan show 42 --markdown` prints one to start from |
+| `aboard tasks move 42 planned` | Moves it to another column |
+| `aboard tasks start 42` | Starts an agent on it, on its machine |
+| `aboard tasks message 42 "Use the new API"` | Tells the agent working on it something |
+| `aboard tasks merge 42` | Merges its pull request, once the board's checks pass |
+| `aboard automations show` | Your own automations. `automations draft` writes one that waits for your yes |
+
+A task is named by its number, without the `#`. Long text can come from a file, or with `-` from another program:
+`git log -5 | aboard tasks note 42 -`.
+
+A task you add in a terminal needs your approval on the board before anything starts on it, as an agent on your computer could
+have typed it. On the computer your server itself runs on it doesn't, when you don't sign in there.
+
+## Complete with Tab
+
 To complete commands with Tab, add one of these to your shell:
 
 ```sh
@@ -95,7 +118,7 @@ These control the desktop app on the same computer, while it runs:
 
 ## When a command waits for your yes
 
-Some commands can't be undone: deleting a board, or restoring one from a backup. They wait for your yes on the board, also when
+Some commands can't be undone, such as deleting a board or restoring one from a backup, and approving a task lets work start. They wait for your yes on the board, also when
 you run them yourself. The terminal says what will happen, and the board shows the request under **Needs attention** and in
 the bell, on your devices that can manage Cortex. Open it, read it, and say yes or no. The terminal goes on by itself.
 
@@ -103,7 +126,8 @@ A request lasts an hour. **Ctrl-C** in the terminal takes it back, and `aboard r
 
 ## Agents
 
-Your agents can use the same commands for what their board tools don't do, such as "restore task 42 from yesterday's backup".
+Your agents can use the same commands for what their board tools don't do, such as "restore task 42 from yesterday's backup" or
+"write me an automation for this".
 Nothing needs setting up on a computer that runs tasks. An agent may read and do small things at once. For anything that
 changes how your server works, such as archiving a board, updating or letting Sail go on, it waits for your yes too.
 

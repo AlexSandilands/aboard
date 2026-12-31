@@ -13,6 +13,8 @@ import {
   type CommandRunState,
   type Requester,
   type RunCommandInput,
+  withoutLogins,
+  withoutRepositoryLogins,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { Boards, ReadableBoard } from "../boards/types.ts";
@@ -20,11 +22,13 @@ import type { CommandRunRecord } from "../db/repos/commandRuns.ts";
 import type { ServerStore } from "../boards/store.ts";
 import { AppError, notFound } from "../errors.ts";
 import { messageOf, type Logger } from "../integrations/util.ts";
-import { chooseBoard } from "../mcp/boardRouting.ts";
+import { chooseBoard, findBoard, NAMELESS_TOOLS } from "../mcp/boardRouting.ts";
 import type { PassedOnCall } from "../mcp/shared.ts";
 import { asRequester } from "../services/requester.ts";
 import { actionOf } from "./actions/index.ts";
+import { projectNamed, projectsNamed } from "./projects.ts";
 import { refusedBoard } from "./refusedBoard.ts";
+import { inCommands } from "./text.ts";
 import type { CommandCaller, CommandOn } from "./types.ts";
 
 // The one way in for commands (docs/features/cli.md, ADR 0061): who may run what, the owner's yes and the record are
@@ -78,9 +82,12 @@ const newId = (): string => {
   return [...randomBytes(8)].map((byte) => letters[byte % letters.length]).join("");
 };
 
-/** The arguments as the record keeps them: long texts and lists cut short, and seen to be. */
+/** The arguments as the record keeps them: no login in a URL, and long texts and lists cut short, and seen to be. */
 function cut(value: unknown): unknown {
-  if (typeof value === "string") return value.length > MAX_KEPT_TEXT ? `${value.slice(0, MAX_KEPT_TEXT)}…` : value;
+  if (typeof value === "string") {
+    const text = withoutLogins(value);
+    return text.length > MAX_KEPT_TEXT ? `${text.slice(0, MAX_KEPT_TEXT)}…` : text;
+  }
   if (Array.isArray(value)) {
     const kept = value.slice(0, MAX_KEPT_ITEMS).map(cut);
     return value.length > kept.length ? [...kept, `… and ${value.length - kept.length} more`] : kept;
@@ -107,11 +114,15 @@ const shown = (r: CommandRunRecord): CommandRun => ({
   error: r.error,
 });
 
-const failureOf = (error: unknown): string => {
-  if (error instanceof AppError) return error.message;
-  if (error instanceof z.ZodError) return issuesOf(error);
-  return messageOf(error);
-};
+/** What went wrong, as the record keeps it and a terminal shows it. */
+const failureOf = (error: unknown): string =>
+  withoutLogins(
+    error instanceof AppError
+      ? inCommands(error.message)
+      : error instanceof z.ZodError
+        ? issuesOf(error)
+        : messageOf(error),
+  );
 
 const issuesOf = (error: z.ZodError): string =>
   error.issues.map((i) => `${i.path.join(".") || "arguments"}: ${i.message}`).join("; ");
@@ -187,6 +198,23 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     if (next) expiry = setTimeout(expire, Date.parse(next.expiresAt!) - now().getTime() + 50).unref();
   }
 
+  /** The board of the projects an automation is for, named as people do. Null when none are named, or no board has them. */
+  const boardOfProjects = (projects: unknown): ReadableBoard | null => {
+    if (!Array.isArray(projects) || projects.length === 0) return null;
+    const having = boards
+      .readable()
+      .filter(
+        ({ archived, ctx }) => !archived && projects.every((p) => projectsNamed(ctx.services, String(p)).length > 0),
+      );
+    if (having.length > 1) {
+      throw new AppError(
+        "CONFLICT",
+        `${having.map((b) => b.name).join(" and ")} each have ${projects.join(", ")}. Name the board with --board`,
+      );
+    }
+    return having[0] ?? null;
+  };
+
   const boardOf = (command: Command, input: RunCommandInput, args: Record<string, unknown>): ReadableBoard => {
     if (command.board === "none") {
       if (input.board !== undefined) {
@@ -196,21 +224,56 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       if (!any) throw new AppError("CONFLICT", "No board here can be opened");
       return any;
     }
-    const choice = chooseBoard(
-      boards,
-      {
-        name: command.name,
-        args: {
-          ...(input.board === undefined ? {} : { board: input.board }),
-          ...(args.task ? { task: args.task } : {}),
-        },
-      },
-      { writes: command.changes },
-    );
+    const theirs = input.board === undefined ? boardOfProjects(args.projects) : null;
+    const choice = theirs
+      ? { board: theirs }
+      : chooseBoard(
+          boards,
+          { name: command.name, args: { ...args, ...(input.board === undefined ? {} : { board: input.board }) } },
+          // A draft or a suggestion that names no board is the default one's, where what it is about is read from.
+          { writes: command.changes, nameless: command.mcp !== null && NAMELESS_TOOLS.has(command.mcp.name) },
+        );
     if ("refused" in choice) throw refusedBoard(choice.refused);
     const refused = command.changes ? (choice.board.ctx.server?.readOnly() ?? null) : null;
     if (refused) throw new AppError("CONFLICT", refused);
     return choice.board;
+  };
+
+  /** `args` with the project named as people do, by its title or repository, given by its id. */
+  const withProject = (input: RunCommandInput, args: Record<string, unknown>): Record<string, unknown> => {
+    if (typeof args.projectId !== "string") return args;
+    const named = args.projectId;
+    let readable = boards.readable();
+    if (input.board !== undefined) {
+      const wanted = findBoard(boards, input.board);
+      // One that is wrong is refused as the board is chosen.
+      if (!wanted || "refused" in wanted) return args;
+      readable = readable.filter((b) => b.id === wanted.id);
+    }
+    const on = (some: readonly ReadableBoard[]) =>
+      some.flatMap((board) => projectsNamed(board.ctx.services, named).map((project) => ({ board, project })));
+    const active = on(readable.filter((b) => !b.archived));
+    const found = active.length > 0 ? active : on(readable);
+    const [only] = found;
+    if (!only) {
+      const known = readable.filter((b) => !b.archived).flatMap((b) => b.ctx.services.projects.list());
+      throw new AppError(
+        "NOT_FOUND",
+        `There is no project ${named}. There ${known.length === 1 ? "is" : "are"}: ${known.map((p) => p.title).join(", ") || "none"}`,
+      );
+    }
+    const names = [...new Set(found.map(({ board }) => board.name))];
+    if (names.length > 1) {
+      throw new AppError(
+        "CONFLICT",
+        `${names.join(" and ")} each have a project ${named}. Name the board with --board`,
+      );
+    }
+    if (found.length > 1) {
+      const ids = found.map(({ project }) => project.id).join(", ");
+      throw new AppError("VALIDATION", `${found.length} projects are called ${named}. Pass the id of one: ${ids}`);
+    }
+    return { ...args, projectId: only.project.id };
   };
 
   const onFor = (board: ReadableBoard, caller: CommandCaller, files: PassedOnCall["files"]): CommandOn => ({
@@ -239,7 +302,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       });
       end(record, "done", { result });
     } catch (error) {
-      if (!(error instanceof AppError)) log.warn(`[commands] ${record.command} failed: ${messageOf(error)}`);
+      if (!(error instanceof AppError)) log.warn(`[commands] ${record.command} failed: ${failureOf(error)}`);
       end(record, "failed", { error: failureOf(error) });
     }
   };
@@ -287,68 +350,83 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
   for (const record of runs.running()) end(record, "failed", { error: "Cortex restarted while this ran" });
   expire();
 
+  const start = async (input: RunCommandInput, caller: CommandCaller): Promise<CommandReply> => {
+    const command = commandNamed(input.command);
+    if (!command || command.runs !== "cortex" || !command.cli) {
+      throw new AppError(
+        "NOT_FOUND",
+        `Cortex has no command \`${input.command}\`. If your command line is newer than Cortex, update Cortex first`,
+      );
+    }
+    const parsed = z.strictObject(command.input).safeParse(input.args);
+    if (!parsed.success) throw new AppError("VALIDATION", issuesOf(parsed.error));
+    const named = withProject(input, withoutRepositoryLogins(parsed.data));
+    const board = boardOf(command, input, named);
+    // Where a task is moved to is on its own board.
+    const given = (
+      typeof named.moveToProjectId === "string"
+        ? { ...named, moveToProjectId: projectNamed(board.ctx.services, named.moveToProjectId).id }
+        : named
+    ) as CommandArgs<CommandName>;
+    const files = (input.files ?? []).map((f) => ({ ...f, bytes: new Uint8Array(Buffer.from(f.data, "base64")) }));
+    const on = onFor(board, caller, files);
+    const action = actionOf(command.name);
+    const args = action.prepare ? await asRequester(caller.requester, async () => action.prepare!(given, on)) : given;
+
+    if (!command.changes) {
+      const result = await asRequester(caller.requester, async () => {
+        const data = await action.run(args, on);
+        return { data, text: action.text(data, on) };
+      });
+      return { run: null, result };
+    }
+
+    const waits = needsYes(command, caller);
+    if (waits) refuseTooMany(caller);
+    const question = waits ? await action.ask!(args, on) : null;
+    const createdAt = now();
+    const record: CommandRunRecord = {
+      id: newId(),
+      command: command.name,
+      args: cutArgs(given),
+      settled: args,
+      board: command.board === "none" ? null : { id: board.id, name: board.name },
+      by: { agent: caller.agent, name: caller.name },
+      deviceId: caller.deviceId,
+      requester: caller.requester,
+      state: waits ? "waiting" : "running",
+      question,
+      createdAt: createdAt.toISOString(),
+      expiresAt: waits ? new Date(createdAt.getTime() + COMMAND_ASK_MS).toISOString() : null,
+      answeredAt: null,
+      answeredBy: null,
+      endedAt: null,
+      error: null,
+      result: null,
+    };
+    store.write(() => {
+      // Again, as others may have come while the question was made.
+      if (waits) refuseTooMany(caller);
+      runs.add(record);
+    });
+    if (waits) {
+      expire();
+      changed(record.id, true);
+      return replyOf(record);
+    }
+    void execute(record, args, on, caller.requester);
+    const answerWithin = input.wait === false ? Math.min(NOT_WAITING_MS, answerWithinMs) : answerWithinMs;
+    return replyOf(await settled(record.id, "running", answerWithin));
+  };
+
   return {
     async run(input, caller) {
-      const command = commandNamed(input.command);
-      if (!command || command.runs !== "cortex" || !command.cli) {
-        throw new AppError(
-          "NOT_FOUND",
-          `Cortex has no command \`${input.command}\`. If your command line is newer than Cortex, update Cortex first`,
-        );
+      try {
+        return await start(input, caller);
+      } catch (error) {
+        if (error instanceof AppError) error.message = failureOf(error);
+        throw error;
       }
-      const parsed = z.strictObject(command.input).safeParse(input.args);
-      if (!parsed.success) throw new AppError("VALIDATION", issuesOf(parsed.error));
-      const given = parsed.data as CommandArgs<CommandName>;
-      const board = boardOf(command, input, given);
-      const files = (input.files ?? []).map((f) => ({ ...f, bytes: new Uint8Array(Buffer.from(f.data, "base64")) }));
-      const on = onFor(board, caller, files);
-      const action = actionOf(command.name);
-      const args = action.prepare ? await asRequester(caller.requester, async () => action.prepare!(given, on)) : given;
-
-      if (!command.changes) {
-        const result = await asRequester(caller.requester, async () => {
-          const data = await action.run(args, on);
-          return { data, text: action.text(data, on) };
-        });
-        return { run: null, result };
-      }
-
-      const waits = needsYes(command, caller);
-      if (waits) refuseTooMany(caller);
-      const question = waits ? await action.ask!(args, on) : null;
-      const createdAt = now();
-      const record: CommandRunRecord = {
-        id: newId(),
-        command: command.name,
-        args: cutArgs(given),
-        settled: args,
-        board: command.board === "none" ? null : { id: board.id, name: board.name },
-        by: { agent: caller.agent, name: caller.name },
-        deviceId: caller.deviceId,
-        requester: caller.requester,
-        state: waits ? "waiting" : "running",
-        question,
-        createdAt: createdAt.toISOString(),
-        expiresAt: waits ? new Date(createdAt.getTime() + COMMAND_ASK_MS).toISOString() : null,
-        answeredAt: null,
-        answeredBy: null,
-        endedAt: null,
-        error: null,
-        result: null,
-      };
-      store.write(() => {
-        // Again, as others may have come while the question was made.
-        if (waits) refuseTooMany(caller);
-        runs.add(record);
-      });
-      if (waits) {
-        expire();
-        changed(record.id, true);
-        return replyOf(record);
-      }
-      void execute(record, args, on, caller.requester);
-      const answerWithin = input.wait === false ? Math.min(NOT_WAITING_MS, answerWithinMs) : answerWithinMs;
-      return replyOf(await settled(record.id, "running", answerWithin));
     },
 
     async look(id, caller, waitMs = 0) {

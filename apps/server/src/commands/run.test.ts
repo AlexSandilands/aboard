@@ -206,6 +206,181 @@ describe("a command from a computer's command line", () => {
     expect(await listed(cli, "history", { agent: "codex" })).toEqual([]);
   });
 
+  it("saves an automation on the board that has its projects, and one that names nothing on the default board", async () => {
+    const s = await start();
+    const home = await s.add("Home");
+    const on = (id: string) => s.host.contexts().find((ctx) => ctx.server?.boardId === id)!.services;
+    const main = s.host.defaultId();
+    on(main).projects.create({ title: "App", repository: "github.com/acme/app" });
+    on(home.id).projects.create({ title: "Shop", repository: "github.com/acme/shop" });
+    const agent = as(s, keyOf(s, "agent", "client").token);
+    const draft = async (name: string, projects?: string[], board?: string) => {
+      const automation = {
+        name,
+        trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
+        action: { kind: "script", language: "node", body: "console.log('done')" },
+      };
+      const { body } = await agent(COMMANDS_PATH, {
+        command: "automations draft",
+        args: { automation, ...(projects ? { projects } : {}) },
+        ...(board ? { board } : {}),
+      });
+      return body.run?.error ?? body.error?.message ?? body.run?.board?.id;
+    };
+    expect(await draft("One", ["Shop"])).toBe(home.id);
+    expect(await draft("Two", ["github.com/acme/app"])).toBe(main);
+    expect(await draft("Three")).toBe(main);
+    expect(await draft("Four", ["Shop", "App"])).toContain("No project");
+    on(main).projects.create({ title: "Shop", repository: "github.com/acme/other" });
+    expect(await draft("Five", ["Shop"])).toContain("Name the board with --board");
+    expect(await draft("Five", ["Shop"], "Home")).toBe(home.id);
+
+    const target = "skill:aboard-review";
+    const shown = await agent(COMMANDS_PATH, { command: "suggestions show", args: { target } });
+    const { prompt } = shown.body.result!.data as { prompt: { text: string; hash: string } };
+    const args = { target, baseHash: prompt.hash, proposed: `${prompt.text}\nBe brief.\n`, rationale: "It rambles" };
+    const written = await agent(COMMANDS_PATH, { command: "suggestions write", args });
+    expect(written.body.run).toMatchObject({ state: "done", board: { id: main } });
+    // Anything else that names no board is asked for it still.
+    const project = { command: "projects add", args: { title: "New" } };
+    expect((await agent(COMMANDS_PATH, project)).body.error?.message).toContain("which board it is for");
+  });
+
+  it("says how to give the yes to an automation so that it is found, whichever of several boards has it", async () => {
+    const s = await start();
+    const automation = (name: string) => ({
+      name,
+      trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
+      action: { kind: "script", language: "node", body: "console.log('done')" },
+    });
+    const cli = as(s, keyOf(s).token);
+    const drafted = async (name: string, projects?: string[]) => {
+      const args = { automation: automation(name), ...(projects ? { projects } : {}) };
+      const text = (await cli(COMMANDS_PATH, { command: "automations draft", args })).body.result!.text;
+      return /`automations approve (\S+?)(?: --board (\S+))?` asks/.exec(text)!.slice(1);
+    };
+    // With one board there is nothing to choose.
+    expect((await drafted("Alone"))[1]).toBeUndefined();
+    const home = await s.add("Home");
+    const on = (id: string) => s.host.contexts().find((ctx) => ctx.server?.boardId === id)!.services;
+    on(home.id).projects.create({ title: "Shop", repository: "github.com/acme/shop" });
+    for (const [name, id, projects] of [
+      ["Tidy", s.host.defaultId()],
+      ["Sweep", home.id, ["Shop"]],
+    ] as const) {
+      const [key, board] = await drafted(name, projects && [...projects]);
+      const asked = await cli(COMMANDS_PATH, { command: "automations approve", args: { automation: key }, board });
+      expect(asked.body.run).toMatchObject({ state: "waiting", board: { id } });
+      await answer(s, asked.body.run!.id, true);
+      await vi.waitFor(async () =>
+        expect((await cli(commandRunPath(asked.body.run!.id))).body.run?.state).toBe("done"),
+      );
+      const made = on(id)
+        .customAutomations.list()
+        .find((c) => c.name === name)!;
+      expect(on(id).automationRequests.get(made.id)).toBeNull();
+    }
+  });
+
+  it("keeps and says no login that came in a repository's URL, whether it worked or not", async () => {
+    const s = await start();
+    servicesOf(s).projects.create({ title: "App", repository: "github.com/acme/app" });
+    const cli = as(s, keyOf(s).token);
+    const url = (name: string) => `https://me:t0ken@github.com/acme/${name}`;
+    const automation = {
+      name: "Tidy",
+      trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
+      action: { kind: "script", language: "node", body: "console.log('done')" },
+    };
+    const said: string[] = [];
+    // As an older command line sends them, or something that is none.
+    for (const [command, args, state] of [
+      ["projects add", { repository: url("new") }, "done"],
+      ["tasks add", { title: "One", projectId: url("app") }, "done"],
+      ["tasks edit", { task: "1", moveToProjectId: url("new") }, "done"],
+      ["tasks note", { task: "1", text: `It was cloned from ${url("app")}` }, "done"],
+      ["automations draft", { automation, projects: [url("app")] }, "done"],
+      ["automations draft", { automation: { ...automation, name: "Sweep" }, projects: [url("gone")] }, "failed"],
+      ["tasks add", { title: "Two", projectId: url("gone") }, undefined],
+    ] as const) {
+      const { body } = await cli(COMMANDS_PATH, { command, args });
+      expect({ command, state: body.run?.state, error: body.run?.error }).toMatchObject({ command, state });
+      said.push(JSON.stringify([body.run, body.error]));
+    }
+    said.push(JSON.stringify((await cli(COMMANDS_PATH, { command: "history" })).body));
+    expect(said.at(-1)).toContain("https://github.com/acme/gone");
+    for (const text of said) expect(text).not.toContain("t0ken");
+    // What was written on the task is the user's own text.
+    const { events } = servicesOf(s).tasks.detail(servicesOf(s).tasks.summaries({})[0]!.id);
+    expect(JSON.stringify(events)).toContain("t0ken");
+  });
+
+  it("answers a yes to tasks for each of them, and fails when none could be approved", async () => {
+    const s = await start();
+    const services = servicesOf(s);
+    services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const cli = as(s, keyOf(s).token);
+    const ids: string[] = [];
+    const add = async (title: string) => {
+      await cli(COMMANDS_PATH, { command: "tasks add", args: { title, projectId: "App" } });
+      ids.push(services.tasks.summaries({}).find((t) => t.title === title)!.id);
+    };
+    for (const title of ["One", "Two", "Three", "Four"]) await add(title);
+    const ask = async (...tasks: string[]) =>
+      (await cli(COMMANDS_PATH, { command: "tasks approve", args: { tasks } })).body.run!.id;
+    const ended = async (id: string) => {
+      await answer(s, id, true);
+      await vi.waitFor(async () => expect((await cli(commandRunPath(id))).body.run?.endedAt).not.toBeNull());
+      return (await cli(commandRunPath(id))).body;
+    };
+
+    const [none, some] = [await ask("1", "2"), await ask("1", "2", "3", "4")];
+    services.tasks.update(ids[0]!, { description: "And more" }, "claude-code");
+    asOwner(() => services.tasks.delete([ids[1]!], {}, "user"));
+
+    const refused = await ended(none);
+    expect(refused).toMatchObject({ run: { state: "failed" }, result: null });
+    expect(refused.run!.error).toMatch(/^#1 is not approved: .*changed since.*\n#2 is not approved: /);
+
+    const mixed = await ended(some);
+    expect(mixed.run).toMatchObject({ state: "done", error: null });
+    expect(mixed.result!.text.split("\n").map((line) => line.slice(0, 18))).toEqual([
+      "#1 is not approved",
+      "#2 is not approved",
+      expect.stringMatching(/^Approved #3/),
+      expect.stringMatching(/^Approved #4/),
+    ]);
+    expect(services.tasks.summary(ids[0]!).gate?.needed).toBe(true);
+    expect(services.tasks.summary(ids[2]!).gate?.needed).toBe(false);
+  });
+
+  it("asks for the yes to a task with how it may merge by itself, into its epic's branch too", async () => {
+    const s = await start();
+    const services = servicesOf(s);
+    services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const cli = as(s, keyOf(s).token);
+    for (const title of ["Alone", "In the epic", "Unasked"]) {
+      await cli(COMMANDS_PATH, { command: "tasks add", args: { title, projectId: "App" } });
+    }
+    await cli(COMMANDS_PATH, { command: "tasks edit", args: { task: "3", checkWithUser: "never" } });
+    await cli(COMMANDS_PATH, { command: "epics create", args: { title: "Checkout", tasks: ["2"], projectId: "App" } });
+    const epic = services.tasks.summaries({}).find((t) => t.kind === "epic")!;
+    services.tasks.setDelivery(epic.id, "integration", "epic/4-checkout", "user");
+    const question = async (...tasks: string[]) =>
+      (await cli(COMMANDS_PATH, { command: "tasks approve", args: { tasks } })).body.run!.question!;
+
+    expect((await question("1")).body).not.toContain("merge");
+    const inEpic = await question("2");
+    expect(inEpic.body).toContain("the pull request may merge without you");
+    expect(inEpic.facts[0]!.value).toContain("may merge into its epic's branch without you");
+    const all = await question("1", "2", "3");
+    expect(all.facts.map((f) => /may merge.*/.exec(f.value)?.[0])).toEqual([
+      undefined,
+      "may merge into its epic's branch without you",
+      "may merge without you",
+    ]);
+  });
+
   it("refuses at once to archive the only board that runs", async () => {
     const s = await start();
     const { body } = await as(s, keyOf(s, "agent", "client").token)(COMMANDS_PATH, {

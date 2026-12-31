@@ -389,7 +389,7 @@ reliably than on instructions they read once.
 | `apps/server/src/db/migrations/042_task_trash.sql` | `deleted_at`, the trash's stamp |
 | `apps/server/src/db/migrations/002_task_resolution.sql`, `003_task_number_counter.sql` | Resolution columns and the number counter |
 | `apps/server/src/db/migrations/006_status_backlog.sql` | Renames the `idea` status to `backlog` (rebuilds `tasks`) |
-| `apps/server/src/mcp/tools/tasks.ts`        | `add_to_backlog`, `create_task`, `move_task`, `close_task`, `update_task`, `add_note` |
+| `apps/server/src/commands/actions/newTask.ts`, `taskChanges.ts` | `add_to_backlog`, `create_task`, `move_task`, `close_task`, `update_task`, `add_note` |
 | `packages/contracts/src/schemas.ts`         | `TaskStatus`, `TaskStatusInput`, `TaskResolution`, `CloseTaskInput`, `MoveTaskInput`              |
 | `packages/contracts/src/derive.ts`          | `deriveAttention`, progress, current step                                      |
 | `packages/contracts/src/providers/sessionHealth.ts`   | `sessionHealth`: a session link's state, whatever runs it                      |

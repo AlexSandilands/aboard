@@ -575,7 +575,7 @@ minutes, as that pull request is rarely linked on the board, and stamps `PrSnaps
 | `apps/web/src/components/task/TargetBranchPicker.tsx`, `targetBranch.logic.ts` | The searched branch picker and the panel's field; what they show (tested) |
 | `apps/server/src/services/mergeClaims.ts`, `integrations/git/mergeBusy.ts` | One merge per task, and what else is at work on it |
 | `apps/server/src/sail/mergeGate.ts`                 | `notMergeable`, the gate shared with Merge ready PRs            |
-| `apps/server/src/mcp/tools/merge.ts`                     | The `merge_task_pr` tool                                        |
+| `apps/server/src/commands/actions/taskWork.ts`                     | The `merge_task_pr` tool                                        |
 | `apps/server/src/services/links.ts`                      | Adding links, `setSnapshot`, `completeOnMerge`                  |
 | `apps/server/src/db/codeMigrations.ts`                   | Re-classifying stored PR links                                  |
 | `apps/server/src/test/fakeGithub.ts`                     | Fake `gh` and GraphQL API, and `createGithubStack`, for tests   |

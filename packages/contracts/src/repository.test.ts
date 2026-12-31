@@ -3,6 +3,8 @@ import {
   isOfRepository,
   mayBeHostAlias,
   originAddressOf,
+  withoutLogin,
+  withoutLogins,
   remoteRepo,
   repositoryAddressOf,
   repositoryName,
@@ -72,6 +74,31 @@ describe("repositoryAddressOf", () => {
   });
 });
 
+describe("a login in a repository's URL", () => {
+  it.each([
+    ["https://me:t0ken@github.com/acme/app.git", "https://github.com/acme/app.git"],
+    ["https://t0ken@github.com/acme/app", "https://github.com/acme/app"],
+    ["https://me:t0k@en@github.com/acme/app", "https://github.com/acme/app"],
+    ["ssh://me:t0ken@forge.example.com:22/team/app", "ssh://forge.example.com:22/team/app"],
+    ["me:t0ken@github.com:acme/app.git", "github.com:acme/app.git"],
+    ["me:t0ken@github.com/acme/app", "github.com/acme/app"],
+  ])("is taken out of %s, which names the same one", (given, clean) => {
+    expect(withoutLogin(given)).toBe(clean);
+    expect(repositoryAddressOf(clean)).toMatch(/^(?:github\.com\/acme|forge\.example\.com\/team)\/app$/);
+  });
+
+  it.each(["git@github.com:acme/app.git", "github.com/acme/app", "My project", "b2f0c6de-1b2c-4d5e-8f90-123456789abc"])(
+    "is not looked for in %s",
+    (given) => expect(withoutLogin(given)).toBe(given),
+  );
+
+  it("is taken out of a text, whose other words stay", () => {
+    expect(withoutLogins('Clone "https://me:t0ken@host.test/a/b" or ask a@b.test, see https://host.test/c')).toBe(
+      'Clone "https://host.test/a/b" or ask a@b.test, see https://host.test/c',
+    );
+  });
+});
+
 describe("originAddressOf", () => {
   it.each([
     ["git@github.com:Acme/App.git"],
@@ -79,6 +106,11 @@ describe("originAddressOf", () => {
     ["ssh://git@ssh.github.com:443/acme/app.git"],
     ["github.com:acme/app.git"],
     [" https://github.com/acme/app.git\n"],
+    // A password with an `@` in it, as git takes it.
+    ["https://me:pass@word@github.com/acme/app.git"],
+    ["https://me:p@ss@w@rd@github.com:443/acme/app"],
+    ["ssh://me:pass@word@github.com/acme/app.git"],
+    ["me:pass@word@github.com:acme/app.git"],
   ])("reads %s as the address it is", (origin) => {
     expect(originAddressOf(origin)).toBe("github.com/acme/app");
   });

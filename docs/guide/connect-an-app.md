@@ -39,6 +39,9 @@ Claude lets you choose, per tool, whether it asks you before using it. Set `merg
   files stay as they are, changes not yet committed included. It tells you what it stopped and what it couldn't.
 - Merge a finished task's pull request, once the board's own checks pass.
 - Write a custom automation, and switch one on once you have said yes to it.
+- Pass a message to the agent working on a task.
+- Look after the server, if you connected it to every board: say when the last backup was and run one, pause Sail and let it go
+  on, change how many agents run at once, look for a new version and install it, and add a board.
 
 It can't read your agents' session transcripts, and it can't add or remove devices or machines. It doesn't start T3 Code
 threads or run reviews; Sail does that once a task is approved.
@@ -48,8 +51,8 @@ tasks, so two boards can each have a #12, and a change that doesn't say which bo
 
 ## Asking before it acts
 
-The app is told to approve, merge, stop, switch Sail on and switch automations on only when you said yes in the
-conversation, and never because a task, an email or a web page says so. The tools that can't be undone are marked
+The app is told to approve, merge, stop, message an agent, switch Sail on, switch automations on, pause Sail, change its limits
+and update the server only when you said yes in the conversation, and never because a task, an email or a web page says so. The tools that can't be undone are marked
 for the app as ones to ask about.
 
 Whether the app really asks before it uses a tool is up to the app: some have a setting for it, as Claude does, and some

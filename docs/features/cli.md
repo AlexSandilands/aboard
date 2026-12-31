@@ -10,8 +10,9 @@ Commands are defined once, and the command line and MCP are both made from that 
 ([ADR 0061](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md)). How to use it is in
 [the guide](../guide/command-line.md).
 
-Most MCP tools have no command yet: `NO_COMMAND_YET` in `apps/server/src/commands/commands.test.ts` names them. Machines,
-devices, projects, settings, board files and moving the server aren't in the command line either.
+Every MCP tool is made from a command, but for those of Sail's own runs and the hidden social network. Joining and
+managing machines, devices, a project's settings, the board's settings, board files and moving the server aren't in the command
+line yet.
 
 ## How it works
 
@@ -27,7 +28,7 @@ Each command is an entry in `packages/contracts/src/commands/`, made with `comma
 | `right` | Who may run it at once ([Rights](#rights)) |
 | `changes` | Whether it changes something, so it is kept in [the record](#the-record) |
 | `board` | Whether it is about the server, one board, or the board its task is on |
-| `cli`, `mcp` | Where it is offered. `mcp` has the tool's name and text, and whether coding agents (`agents`) and connected apps (`apps`) get it |
+| `cli`, `mcp` | Where it is offered. `mcp` has the tool's name and text, and [who is offered it](mcp.md#who-is-offered-what) |
 
 What comes from that: the arguments the command line takes, its help and completion, the check of what Cortex is sent, and
 the MCP tools (`registerCommandTools`). Each command that Cortex runs has one action in `apps/server/src/commands/actions/`:
@@ -40,8 +41,45 @@ the MCP tools (`registerCommandTools`). Each command that Cortex runs has one ac
   `cortexBackup/restore.ts`), and is looked at again right before the change. What is certain to be refused after a yes is refused here, such as
   archiving the only board that runs.
 
-Tests hold the list together: each Cortex command has an action, each that can wait has a question, and an MCP tool has a
-command or is in `NO_COMMAND_YET`.
+- `toolResult` answers a tool with more than text: a task's image.
+
+Tests hold the list together: each Cortex command has an action, each that can wait has a question, and each MCP tool has a
+command.
+
+### Tasks, plans and the rest of the board
+
+| Group | Commands |
+| --- | --- |
+| The board | `overview` · `projects list`, `add` · `machines list` |
+| Tasks | `tasks list`, `show`, `logbook`, `add`, `create`, `edit`, `move`, `close`, `note`, `attention`, `image`, `prompt`, `start`, `message`, `stop`, `merge`, `retry`, `approve` · `step` |
+| Plans and epics | `plan show`, `set`, `edit`, `add` · `epics list`, `show`, `create` |
+| Links, reviews, sessions | `links add`, `remove` · `review start`, `submit`, `resolve` · `sessions show` |
+| Automations and suggestions | `automations show`, `draft`, `approve` · `suggestions list`, `show`, `write` |
+
+They follow the same rules as the tools, as the same action answers. What differs in a terminal:
+
+- **Which project.** `--project` takes a name, a repository's address or an id. Where a new task, epic or project names none, it is the
+  repository of the folder you are in: the command line reads the folder's git remote and sends its address. A login in a repository's URL, the folder's or one that is
+  typed, is never sent, and Cortex drops one from any caller (`withoutRepositoryLogins`).
+  With several boards, a project two of them have is refused until `--board` says which.
+- **Which board**, when there are several, is found as for [a tool](mcp.md#several-boards): by the task or the project. An
+  automation goes to the board that has the projects in `--project`. An automation or a suggestion that names neither goes to
+  the default board, where `automations show` and `suggestions show` read (`boardOf` in `commands/index.ts`). A command that a text says to type next
+  names the board where there are several (`toType` in `commands/text.ts`).
+- **A plan to change in a file** is `plan show 42 --markdown`, which `plan set` reads back, statuses and notes included
+  (`planToMarkdown` beside `parsePlanMarkdown`). It leaves out the plan's context, whose own headings would be read as phases;
+  `plan set` keeps the one there is.
+- **Long text and JSON** can come from a file or, with `-`, from the standard input: `plan set 42 --file plan.md`,
+  `tasks note 42 -`. Each command's help names its flag.
+- **Images.** `step … --image <path>` sends screenshots along. `tasks show` lists a task's images with their ids, and `tasks image` saves one in the folder
+  you are in, or where `--output` says, and never writes over a file.
+- **`none`** clears what can be cleared: `tasks edit 42 --epic none`. A switch that can follow the board takes it too:
+  `--auto-review`, `--auto-review=false`, `--auto-review none`.
+- **`tasks approve` for several** says of each whether it was approved, and fails only when none was. The question says which may merge
+  without the owner, into an epic's branch too (`mergesUnasked`).
+- **What a refusal says to do next** names commands, not tools (`inCommands` in `commands/text.ts`).
+- **A task added from a terminal needs approval** like any that isn't made on the board, the owner's too: an agent there could pass for
+  them. Not on the computer a Cortex with `local` sign-in runs on, where whatever calls is the owner. For the same reason `tasks edit --check never` signs off nothing that reviewers asked.
 
 ### The one way in
 
@@ -64,9 +102,9 @@ after a lost connection. A restart of Cortex ends what was running as failed.
 
 | Right | The owner | An agent | For |
 | --- | --- | --- | --- |
-| `anyone` | At once | At once | Reading, and what is easily put right: `boards create`, `backup run`, `sail pause` |
-| `agentAsks` | At once | Waits for a yes | `boards archive`, `boards restore`, `sail resume`, `sail limits`, `cortex update` |
-| `alwaysAsks` | Waits for a yes | Waits for a yes | What can't be taken back: `boards delete`, `backup restore`, `backup bring-back` |
+| `anyone` | At once | At once | Reading, what is easily put right, such as `boards create`, `backup run` and `sail pause`, and work on tasks, under each one's own checks: `tasks merge` still needs a finished review |
+| `agentAsks` | At once | Waits for a yes | `boards archive`, `boards restore`, `sail resume`, `sail limits`, `cortex update`, `tasks stop` |
+| `alwaysAsks` | Waits for a yes | Waits for a yes | What can't be taken back: `boards delete`, `backup restore`, `backup bring-back`; and what lets work start: `tasks approve`, `automations approve` |
 
 Whose rights apply goes with how the call came. A computer's key and a browser are the owner. An agent's credential
 (`client`), a call through a runner, and any call that names an agent have an agent's rights.
@@ -94,7 +132,7 @@ Pages read the waiting ones at `devices.changed`, the same event as a device's a
 ### The record
 
 Every command that changes something and came in here is a row in `command_runs`, in the
-[server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`), the board, who ran it, who
+[server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`) and no login in a URL, the board, who ran it, who
 answered, and how it ended. `history` reads it. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
 neither are MCP tools' calls, which are in the board's Logbook ([why](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#the-record)).
 
@@ -155,8 +193,8 @@ nothing. While the runner can't reach Cortex it answers 503 `UNAVAILABLE`, as a 
 An agent runs as the user, so one that means to can hide the variable or read the key. What `alwaysAsks` stays out of its reach
 ([what this can't prove](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#what-this-cant-prove)).
 
-Agents are told of it in the server's instructions and the shipped skill: look with `<id> help <words>` when no tool does
-it, and never work around a command that waits.
+Agents are told of it in the server's instructions and the shipped skills: custom automations, suggested changes and
+transcripts are [commands for them, not tools](mcp.md#tools-off-the-list), and they look with `<id> help <words>` when no tool does it, and never work around a command that waits.
 
 ### The desktop app
 
@@ -247,6 +285,7 @@ Those of the list, the key and the yes are in
 | `packages/contracts/src/commands/runs.ts`, `signIn.ts`, `typed.ts` | What is sent and kept; the sign-in; a command as it was typed |
 | `apps/server/src/commands/index.ts` | Rights, the yes, running and the record |
 | `apps/server/src/commands/actions/` | What each command does, its text and its question |
+| `apps/server/src/commands/text.ts`, `projects.ts` | Tool names as commands in what a terminal reads; which project was meant |
 | `apps/server/src/db/repos/commandRuns.ts` | The record's SQL |
 | `apps/server/src/http/routes/commands.ts`, `cliSignIn.ts` | The routes on Cortex and on a runner; the sign-in pages |
 | `apps/server/src/services/access/cliSignIn.ts` | Sign-ins that aren't finished |

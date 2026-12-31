@@ -1,3 +1,4 @@
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { CommandArgs, CommandName, CommandQuestion, Requester } from "@repo/contracts";
 import type { PassedOnCall, ToolContext } from "../mcp/shared.ts";
 
@@ -19,6 +20,8 @@ export interface CommandOn extends ToolContext {
   caller: CommandCaller;
   /** A tool's text tells an agent which tools to call next; the CLI's doesn't. */
   over: "mcp" | "cli";
+  /** The caller is an app the owner talks to: it passes on their word, and works in no repository. */
+  app?: boolean;
   /** The files the arguments name, read where the caller is. Null for a tool call that brought none: Cortex reads no files. */
   files: PassedOnCall["files"] | null;
 }
@@ -33,6 +36,8 @@ export interface CommandAction<N extends CommandName, D, S extends CommandArgs<N
   ask?(args: S, on: CommandOn): CommandQuestion | Promise<CommandQuestion>;
   run(args: S, on: CommandOn): D | Promise<D>;
   text(data: D, on: CommandOn): string;
+  /** The tool's answer where a text isn't all of it: an image, or a failure that did something all the same. */
+  toolResult?(data: D, on: CommandOn): CallToolResult | null;
 }
 
 /** An action whose data is only its own: the list holds them all. */

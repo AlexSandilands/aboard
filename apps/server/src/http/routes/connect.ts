@@ -379,6 +379,9 @@ function reachOf(resource: string, boardName: (id: string) => string | null): st
   return name ? `the board ${name}` : `the board at /b/${board}`;
 }
 
+/** Whether the app asks for the whole server: at a board's own address it gets that board alone. */
+const wholeServer = (resource: string): boolean => !new URL(resource).pathname.startsWith("/b/");
+
 /** The page that asks the owner to allow the app (ADR 0035), every time, once they have signed in. */
 function confirmPage(c: Context, connecting: Connecting, reach: string): Response {
   const name = escapeHtml(connecting.clientName);
@@ -388,6 +391,11 @@ function confirmPage(c: Context, connecting: Connecting, reach: string): Respons
     `<li><strong>${name}</strong><span class="tag">name given by the app, not checked</span></li>`,
     `<li>Sends you back to <strong>${host}</strong><br><span class="note where">${escapeHtml(connecting.redirectUri)}</span></li>`,
     `<li>It can read and change ${escapeHtml(reach)}: create and edit tasks, approve them, start work on your machines, stop it, switch Sail on for a task and merge pull requests.</li>`,
+    ...(wholeServer(connecting.resource)
+      ? [
+          `<li>It can also back up the server, add a board, pause Sail, change how many agents run and install a new version.</li>`,
+        ]
+      : []),
     `<li>It stays connected until you revoke it in Settings → Sign-in &amp; devices.</li>`,
     `</ul>`,
     `<p class="note">Connecting a coding agent? Give it a credential from Settings → Sign-in &amp; devices instead: only the assistant you talk to should be able to approve tasks.</p>`,

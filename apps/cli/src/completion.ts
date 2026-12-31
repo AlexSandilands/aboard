@@ -1,4 +1,4 @@
-import { BRAND, COMMANDS } from "@repo/contracts";
+import { BRAND, COMMANDS, NONE } from "@repo/contracts";
 import { argsOf, commandsUnder, findCommand, GLOBAL_FLAGS } from "./args.ts";
 import type { Cli } from "./cli.ts";
 import { readProfiles } from "./profiles.ts";
@@ -32,8 +32,10 @@ function offersFor(cli: Cli, before: readonly string[], typing: string): readonl
   const last = before.at(-1) ?? "";
   const named = (flag: string, short: string | null) =>
     last === `--${flag}` || (short !== null && last === `-${short}`);
-  const own = args.find((a) => a.type !== "switch" && named(a.flag, a.short));
-  if (own) return own.files ? "files" : (own.choices ?? []).map((choice) => [choice, ""]);
+  const own = args.find((a) => (a.type !== "switch" || a.nullable) && named(a.flag, a.short));
+  if (own?.type === "switch" && !typing.startsWith("-")) return [[NONE, ""]];
+  if (own && own.type !== "switch")
+    return own.files || own.saveTo || own.textOf !== null ? "files" : (own.choices ?? []).map((choice) => [choice, ""]);
   const shared = GLOBAL_FLAGS.find((g) => g.value !== null && named(g.flag, g.short));
   if (shared) return shared.flag === "profile" ? profiles(cli) : [];
   if (typing.startsWith("-")) {

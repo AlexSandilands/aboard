@@ -20,13 +20,16 @@ import {
   safeProject,
   taskResultText,
 } from "../../mcp/shared.ts";
-import { openRoundPointer } from "../../mcp/tools/reviews.ts";
+import { openRoundPointer } from "../../mcp/reviewRound.ts";
 import { fixPrsTrustedBots } from "../../sail/automations/fixPrs.ts";
 import { pauseLines } from "../../sail/pauseText.ts";
+import { toType } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
 
 interface ShownTask {
   task: TaskDetail;
+  /** Those in its text and on its steps, by the ids `tasks image` takes. */
+  images: Array<Pick<TaskAttachment, "id" | "filename" | "mime" | "size">>;
   /** Its page, for a browser. */
   url: string;
   logbook: number;
@@ -49,7 +52,7 @@ function taskText({ task, logbook }: ShownTask, on: CommandOn): string {
     images: passedOn ? images.map((image) => ({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` })) : images,
     // A terminal's key opens commands and nothing else, so it is told of no address.
     ...(on.over === "cli"
-      ? { imagesOnBoard: true }
+      ? { imageCommand: toType(on, `tasks image ${taskLabel(task).slice(1)} <id>`), inTerminal: true }
       : passedOn
         ? {}
         : { imagesUrl: `${boardUrl(ctx)}/api/attachments` }),
@@ -121,7 +124,10 @@ export const taskActions = [
         onlyMachine,
       ) as [TaskDetail];
       const url = `${boardUrl(ctx)}/?task=${encodeURIComponent(taskLabel(task).slice(1))}`;
-      return { task, url, logbook: args.logbook ?? 10 };
+      const images = services.attachments
+        .forTask(task.id)
+        .map(({ id, filename, mime, size }) => ({ id, filename, mime, size }));
+      return { task, images, url, logbook: args.logbook ?? 10 };
     },
     text: taskText,
   }),

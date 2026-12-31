@@ -599,7 +599,7 @@ be read is left out rather than guessed.
 
 ### Transcripts
 
-`get_session_transcript(task, session?, offset?)` lets an agent audit how a task's Claude Code session went: what
+`sessions show` (`get_session_transcript(task, session?, offset?)` over MCP, which [an agent's list leaves out](mcp.md#tools-off-the-list)) lets an agent audit how a task's Claude Code session went: what
 it was asked, what it concluded, what it ran and where it went wrong. Only a session linked to the task can be read,
 found by the link's id and folder as the title is (`transcriptPath`), never by a path the agent gives. Without
 `session` the newest linked session is read and the header names the others; `session` picks another. T3 Code
@@ -766,10 +766,10 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `apps/server/src/db/migrations/015_agent_session_links.sql`                           | Adds the `agent_session` link kind                                                                                                        |
 | `apps/server/src/http/routes/system.ts`                                               | `/api/links/:id/resume`, `/api/links/:id/resume-command`, `/api/terminal`, `/api/providers`, `/api/agent-models`                          |
 | `apps/server/src/http/routes/tasks.ts`                                                | `/api/tasks/:id/session-launch-options`, `/api/tasks/:id/sessions`                                                                        |
-| `apps/server/src/mcp/tools/links.ts`                                                  | `link` with `agentSession`                                                                                                                |
+| `apps/server/src/commands/actions/links.ts`                                                  | `link` with `agentSession`                                                                                                                |
 | `apps/server/src/integrations/agents/claudeTranscript.ts`                                    | Condensing a Claude Code transcript, redaction, paging (tested)                                                                           |
 | `apps/server/src/integrations/agents/sessionTranscript.ts`                                   | Choosing the linked session and finding its transcript (tested)                                                                           |
-| `apps/server/src/mcp/tools/transcripts.ts`                                            | `get_session_transcript`                                                                                                                  |
+| `apps/server/src/commands/actions/reviews.ts`                                            | `get_session_transcript`                                                                                                                  |
 | `apps/web/src/components/sessions/`                                                   | Status and warning copy, the warning dialog, shared menu items, `useSessionActions`                                                       |
 | `apps/web/src/components/handoff/SessionLaunchDialog.tsx`                             | The new-session dialog (`sessionLaunch.logic.ts`)                                                                                         |
 | `apps/web/src/components/handoff/SessionPermissionsPicker.tsx`                        | The permissions pill, its remembered pick per CLI and the Bypass-in-checkout warning                                                      |

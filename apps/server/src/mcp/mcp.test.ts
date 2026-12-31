@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ACTOR_HEADER, attachmentToken, planScreenshots, SELF_LINK_T3_REFUSED } from "@repo/contracts";
+import { ACTOR_HEADER, attachmentToken, COMMANDS, planScreenshots, SELF_LINK_T3_REFUSED } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -51,6 +51,10 @@ const NEVER_IN_A_RUN = new Set([
   "draft_automation",
   "merge_task_pr",
   "start_task_thread",
+  // Passes on the user's yes, which a run has nobody to hear from.
+  "approve_task",
+  // A run is one board's.
+  "list_boards",
 ]);
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
@@ -94,7 +98,9 @@ describe("MCP endpoint", () => {
   it("places every tool in or out of each run's board set, and names only tools that exist", async () => {
     // The social network's tools are registered only while it is on.
     h.services.settings.update({ socialNetwork: true });
-    const registered = (await client.listTools()).tools.map((t) => t.name);
+    const listed = (await client.listTools()).tools.map((t) => t.name);
+    // With those an agent isn't shown but may call, which a run is offered when it names them.
+    const registered = [...new Set([...listed, ...COMMANDS.flatMap((c) => (c.mcp?.agents ? [c.mcp.name] : []))])];
     const served = new Set(Object.values(RUN_BOARD_SETS).flat());
     expect(registered.filter((name) => !served.has(name) && !NEVER_IN_A_RUN.has(name))).toEqual([]);
     for (const [set, names] of Object.entries(RUN_BOARD_SETS)) {

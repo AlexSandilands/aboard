@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { ApiErrorCode } from "../schemas.ts";
 
 // What a command is (docs/features/cli.md, ADR 0061). Each is defined once, in the files beside this one: the CLI's
 // arguments, help and completion, what Cortex takes and the MCP tools are all made from that.
@@ -12,22 +13,49 @@ import type { z } from "zod";
  */
 export type CommandRight = "anyone" | "agentAsks" | "alwaysAsks";
 
-/** Where a tool's text differs: an agent on a machine names files there, and one that calls Cortex itself can't. */
+/** Whom a tool's text is for, where that makes a difference. */
 export interface McpPlace {
+  /** An agent on a machine names files and sessions there, and one that calls Cortex itself can't. */
   onMachine: boolean;
+  /** An app the owner talks to, not an agent at work in a repository. */
+  app: boolean;
 }
 
+/**
+ * When a tool is there at all.
+ *
+ * - `mayApprove`: the owner's app, or an agent on a machine whose agents may pass on the owner's yes (ADR 0056).
+ * - `withoutFiles`: the caller reads no files Cortex names, so it is given an image itself.
+ * - `severalBoards`: the server has more than one board, and the caller reaches them all.
+ * - `agentThreads`: Let agents start threads is on. Without it the tool isn't listed, and says so when it is called.
+ */
+export type ToolCondition = "mayApprove" | "withoutFiles" | "severalBoards" | "agentThreads";
+
 /** The command as an MCP tool. */
-export interface CommandTool<I extends z.ZodRawShape> {
+export interface CommandTool {
   name: string;
   title: string;
   /** Written for an agent (docs/features/mcp.md#writing-tool-descriptions). */
   description: (place: McpPlace) => string;
-  /** The arguments' descriptions for an agent, where they differ by place. The arguments are the command's own. */
-  input?: (place: McpPlace) => I;
-  /** Who it is offered to: coding agents, and the apps the owner talks to. */
-  agents: boolean;
+  /**
+   * The tool's arguments, where they are fewer than the command's or read otherwise by place. Every one of them is an
+   * argument of the command.
+   */
+  input?: (place: McpPlace) => z.ZodRawShape;
+  /** What a refusal with this code ends with: what to do next. */
+  hints?: Partial<Record<ApiErrorCode, string>>;
+  /**
+   * Coding agents, in their list of tools. `unlisted`: used too seldom to cost every agent its definition. It isn't in
+   * the list, but answers when it is called, and a Sail run that names it is offered it.
+   */
+  agents: boolean | "unlisted";
+  /** The apps the owner talks to (ADR 0035). Not offered to them means refused to them. */
   apps: boolean;
+  only?: ToolCondition;
+  /** An app asks the owner before it calls this: it can't be taken back, lets work start, or changes a setting. */
+  askFirst?: true;
+  /** Reaches past the board, to the repository's host. */
+  outside?: true;
 }
 
 /** How the CLI takes an argument, where its name alone doesn't say. */
@@ -39,10 +67,21 @@ export interface CommandFlag {
   value?: string;
   /** What help says of it, where the argument's description is written for an agent. */
   about?: string;
+  /** The CLI can't do without it, though the tool can, which takes others that are hidden here. */
+  needed?: true;
   /** Not taken by the CLI: only an MCP client says it. */
   hidden?: true;
-  /** Paths of files on this computer, which the CLI reads and sends along. */
+  /** Paths of image files on this computer, which the CLI reads and sends along. */
   files?: true;
+  /** Another flag that takes the path of a text file on this computer, whose text becomes this argument. */
+  file?: string;
+  /**
+   * The git remote of the folder the CLI runs in, which it fills in when nothing typed names a project. Not typed
+   * itself.
+   */
+  folder?: true;
+  /** Where to save the file the command gives (`file` in its data). The CLI does that, and Cortex doesn't hear of it. */
+  saveTo?: true;
 }
 
 export interface Command<Name extends string = string, I extends z.ZodRawShape = z.ZodRawShape> {
@@ -76,13 +115,17 @@ export interface Command<Name extends string = string, I extends z.ZodRawShape =
   /** Offered by the CLI. */
   cli: boolean;
   /** Offered over MCP; null when it isn't. */
-  mcp: CommandTool<I> | null;
+  mcp: CommandTool | null;
 }
 
 /** The groups in the order help lists them. */
 export const COMMAND_GROUPS = {
   start: "Sign-in and finding your way",
-  tasks: "Tasks and plans",
+  look: "The board, its projects and machines",
+  tasks: "Tasks",
+  plans: "Plans and epics",
+  reviews: "Links, reviews and sessions",
+  automations: "Automations and suggestions",
   boards: "Boards",
   backup: "Backups",
   sail: "Sail",

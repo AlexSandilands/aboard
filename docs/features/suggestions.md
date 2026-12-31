@@ -35,7 +35,8 @@ Orchestrate's extra instructions (#138) don't exist yet, so they aren't a target
 
 ### Suggesting
 
-Agents use three MCP tools (`apps/server/src/mcp/tools/suggestions.ts`):
+Agents use three commands, `suggestions list`, `show` and `write` (`apps/server/src/commands/actions/suggestions.ts`). Dream's
+runs call them as the MCP tools below, which [a coding agent's list leaves out](mcp.md#tools-off-the-list):
 
 - `list_editable_prompts`: every target with its key, title, where it is used, and whether it is built-in.
 - `get_editable_prompt(target)`: the current text and its hash (the first 16 hex digits of its SHA-256), and the
@@ -205,7 +206,7 @@ how it runs as an automation: [sail.md](sail.md#automations).
 | `apps/server/src/services/suggestions.ts`                | Targets, hashing, suggest, accept (with the built-in fork), reject       |
 | `apps/server/src/sail/automations/improveAutomations.ts` | The built-in weekly agent that writes suggestions |
 | `packages/contracts/src/improveSkill.ts`                 | Its skill text                                                            |
-| `apps/server/src/mcp/tools/suggestions.ts`               | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`          |
+| `apps/server/src/commands/actions/suggestions.ts`            | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`          |
 | `apps/server/src/http/routes/suggestions.ts`             | List, accept, reject                                                      |
 | `apps/web/src/components/settings/SuggestionsSection.tsx` | The Settings section                                                     |
 | `apps/web/src/components/settings/suggestions.logic.ts`  | Line diff, folding, evidence parsing                                      |

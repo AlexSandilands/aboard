@@ -25,6 +25,8 @@ export interface Cli {
   browse: (url: string) => Promise<boolean>;
   /** Starts a program that goes on by itself. False when it couldn't be started. */
   launch: (command: string, args: readonly string[]) => Promise<boolean>;
+  /** The remote called origin of the git checkout a folder is in, as git has it. Null when there is none. */
+  gitOrigin: (folder: string) => Promise<string | null>;
   /** Null where there is none that answers. */
   keychain: Keychain | null;
   /** Where this computer's own Cortex and runner are, when it has them. */

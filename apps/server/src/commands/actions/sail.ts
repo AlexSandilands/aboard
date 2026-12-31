@@ -1,6 +1,6 @@
 import { SailLimits, taskLabel, type SailMachine } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import { ago, columns, lines, plural } from "../text.ts";
+import { ago, columns, commandWord, lines, plural } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
 import { serverOf } from "./server.ts";
 
@@ -77,9 +77,11 @@ export const sailActions = [
       limits: limitsNow(on),
       running: sailRunning(on),
     }),
-    text: ({ paused, limits, running }) =>
+    text: ({ paused, limits, running }, on) =>
       lines(
-        paused ? "Sail is paused: it starts nothing new. `sail resume` lets it go on." : "Sail is on.",
+        paused
+          ? `Sail is paused: it starts nothing new. ${commandWord(on, "sail resume")} lets it go on.`
+          : "Sail is on.",
         limitsText(limits),
         running.length === 0 ? "Nothing runs now." : `Running now: ${running.length}`,
         running.length > 0 &&
@@ -125,7 +127,11 @@ export const sailActions = [
   action("sail limits", {
     prepare: (args, on) => {
       if (args.max === "default") {
-        if (!args.machine) throw new AppError("VALIDATION", "`default` is for one machine: name it with --machine");
+        if (!args.machine)
+          throw new AppError(
+            "VALIDATION",
+            `"default" is for one machine: name it${on.over === "cli" ? " with --machine" : ""}`,
+          );
       } else if (!SailLimits.shape.maxConcurrent.safeParse(Number(args.max)).success) {
         const { minValue, maxValue } = SailLimits.shape.maxConcurrent;
         throw new AppError("VALIDATION", `The limit is a number from ${minValue} to ${maxValue}`);
