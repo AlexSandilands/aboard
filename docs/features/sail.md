@@ -1729,7 +1729,7 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
     | Either: working, or waiting on the user | Yes |
     | A thread: waiting on its subagents | Yes |
     | Either: unknown, unreadable or never read | Yes |
-    | A thread not settled or archived, or an idle session: its machine is connected but couldn't say how it does | Yes |
+    | A session, or a thread not settled or archived: its machine is connected but couldn't say how it does | Yes |
 
     A thread's word and a session's idle count only when they were asked for after the last run that launched or
     messaged it ended (`agentRunsForTask`: every real run of the task that may have an agent, with no limit). The two
@@ -1740,10 +1740,12 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
     still read, and the thread's last word says nothing of what one does since. A user who types into an idle one again before the task starts is
     seen at the next read, and the last check before the launch asks again.
 
-    A quiet word loses its time (`syncedAt`) when a later read of a Planned task's link fails (`links.readFailed`): its
-    T3 Code can't be asked, another T3 Code answers there, or the machine's whole answer fails. The user may have gone
-    on in it since, so it counts until it is read again, settled, archived or unlinked. This holds for a thread by
-    itself as for one beside a session. A thread that its T3 Code was asked for and no longer has keeps its last word,
+    An old word stops counting as done when a later read of a Planned task's link fails (`links.readFailed`): its T3
+    Code can't be asked, another T3 Code answers there, the answer leaves a session out, or it fails as a whole. The
+    user may have gone on in it since. A thread then loses its time (`syncedAt`) and counts until it is read again,
+    settled, archived or unlinked, by itself or beside a session. A session becomes `unknown`, so it counts until it is
+    read again or unlinked, whatever a thread beside it says: a session that was in T3 Code may run in a terminal by
+    now. A thread that its T3 Code was asked for and no longer has keeps its last word,
     and so does everything on a machine that is away: a chat on a laptop that sleeps holds nothing back.
 
     A session in a terminal says nothing of subagents it left in the background as its turn ended: whether Claude Code

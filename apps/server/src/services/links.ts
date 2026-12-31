@@ -689,17 +689,21 @@ export function createLinksService(
       });
     },
 
-    readFailed(linkId, { readAt, machineId }) {
+    readFailed(linkId, read) {
       const row = rowOrThrow(linkId);
-      // Unheard already: a read that goes on failing writes nothing.
-      if (!row.snapshot_json || !row.synced_at || Date.parse(row.synced_at) > Date.parse(readAt)) return;
       const link = toLink(row);
-      if (linkMachineOf(link) !== machineId || deps.task(row.task_id).status !== "planned") return;
-      const quiet =
-        link.kind === "t3_thread"
-          ? link.snapshot && !isThreadAtWork(link.snapshot.status) && !link.snapshot.settled && !link.snapshot.archived
-          : link.kind === "agent_session" && link.snapshot?.status === "idle";
-      if (!quiet) return;
+      if (linkMachineOf(link) !== read.machineId || deps.task(row.task_id).status !== "planned") return;
+      if (row.synced_at && Date.parse(row.synced_at) > Date.parse(read.readAt)) return;
+      // What is stored as unheard or unknown already is left, so a read that goes on failing writes nothing.
+      if (link.kind === "agent_session") {
+        const { snapshot } = link;
+        if (!snapshot || snapshot.status === "unknown") return;
+        if (snapshot.status === "busy" || isWaitingSession(snapshot.status)) return;
+        service.setSnapshot(linkId, { ...snapshot, status: "unknown" }, read);
+        return;
+      }
+      if (link.kind !== "t3_thread" || !link.snapshot || !row.synced_at) return;
+      if (isThreadAtWork(link.snapshot.status) || link.snapshot.settled || link.snapshot.archived) return;
       core.write((fx) => {
         repos.links.setSnapshot(linkId, row.snapshot_json, null);
         fx.task(row.task_id);

@@ -592,9 +592,11 @@ export interface LinksService {
    */
   setSnapshot(linkId: string, snapshot: LinkSnapshot | null, opts?: SnapshotRead): void;
   /**
-   * A read of this session or thread that failed. On a Planned task, one stored as quiet keeps its snapshot but loses
-   * `syncedAt`: it may have been given work since, so Start planned waits (`liveAgentLinks`) until it is read again. A
-   * thread that is settled or archived stays done, and one at work holds the task as it is. Any other task's is left alone.
+   * A read of this session or thread that failed. On a Planned task, one that isn't known to be at work may have been
+   * given some since, so Start planned waits (`liveAgentLinks`) until it is read again. A session becomes unknown, which
+   * no thread speaks for: one with an old word would go by its thread's, though it may run in a terminal by now. A
+   * thread keeps its snapshot but loses `syncedAt`, unless it is settled or archived, which stays done. Any other
+   * task's is left alone.
    */
   readFailed(linkId: string, read: Required<SnapshotRead>): void;
   /**

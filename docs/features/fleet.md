@@ -1257,9 +1257,9 @@ While a machine holds a task, Cortex still has the task and does everything to i
   (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. Two harnesses' sessions with one id are asked
   about in separate requests, as an older runner answers with the id alone, and a thread's status goes only to a link that
   names the runner's T3 Code environment, where the runner says which it is. When the machine can't say, nothing is judged
-  that pass; when only its T3 Code can't, no task with a thread there is. A Planned task's quiet ones that a
-  connected machine couldn't say anything of are stored as heard from nobody (`links.readFailed`), so [Start
-  planned](sail.md#start-planned-tasks-which-agents-count) waits for the next read that can. Those of epics and of Planned
+  that pass; when only its T3 Code can't, no task with a thread there is. Of a Planned task's, a quiet thread that a
+  connected machine couldn't say anything of is stored as heard from nobody, and a session not known to be at work as
+  `unknown` (`links.readFailed`), so [Start planned](sail.md#start-planned-tasks-which-agents-count) waits for the next read that can. Those of epics and of Planned
   tasks are asked about too, by the machine their links name (`links.namingMachine`): no machine holds an epic, and a
   Planned task's agent may have planned it on another machine than it will run on, or before any has it. An archived
   epic's, and those of a task that left Planned, only until they read quiet. Once a machine is removed or replaced by a new install, nothing reads the old install's links again, so those of

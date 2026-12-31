@@ -113,8 +113,9 @@ export interface AgentHandoff {
  * launch reads a thread that hasn't started yet as idle. A session's idle also has to be read a while after it was
  * linked (`JUST_STARTED_MS`), as a terminal is linked as it opens, before its first turn. Without such a word the agent
  * is unknown, and counts, as an unreadable one does. So does one whose machine was asked about it and couldn't say, as
- * while T3 Code can't be asked: its quiet word is from before then, and loses its time (`links.readFailed`). A machine
- * that is away isn't asked, so what it said last stands however long ago it came. There is no window after which an unknown agent stops counting; settling, archiving
+ * while T3 Code can't be asked: its quiet word is from before then, so a thread's loses its time and a session becomes
+ * unknown, which no thread speaks for (`links.readFailed`). A machine that is away isn't asked, so what it said last
+ * stands however long ago it came. There is no window after which an unknown agent stops counting; settling, archiving
  * or unlinking it does.
  */
 export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: readonly AgentHandoff[]): BusyLink[] {

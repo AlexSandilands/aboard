@@ -381,6 +381,61 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
     expect(liveAgent(board.services, task.id)).toBeNull();
   });
 
+  describe.each(["idle", "running", "not_running"] as const)("whose session in T3 Code last read %s", (status) => {
+    const wentOn = async (over: Partial<T3ThreadSnapshot>) => {
+      const { board, runner, planned, engine, linkSession, read } = await setup();
+      const task = planned();
+      board.services.links.add(
+        task.id,
+        { t3Thread: { environmentId: "env", threadId: "t", machine: engine } },
+        "claude",
+      );
+      const session = linkSession(task.id);
+      const says = vi.spyOn(runner.integrations, "linkStatus");
+      const threads = [
+        {
+          threadId: "t",
+          snapshot: { title: "Planning", status: "done" as const, harness: "claude-code" as const, ...over },
+        },
+      ];
+      const sessionIs = (now: "idle" | "running" | "not_running" | "busy", inApp = true) =>
+        says.mockResolvedValue({
+          sessions: [{ sessionId: SESSION, snapshot: { status: now, inApp } }],
+          threads,
+          environmentId: "env",
+        });
+      const readLater = async () => {
+        later();
+        await read();
+        return liveAgent(board.services, task.id);
+      };
+      sessionIs(status);
+      expect(await readLater()).toBeNull();
+      const linkNow = () => board.services.links.get(session.id);
+      return { says, threads, sessionIs, readLater, linkNow };
+    };
+
+    it("holds its task beside a settled thread while the whole answer fails", async () => {
+      const { says, sessionIs, readLater, linkNow } = await wentOn({ settled: true });
+      says.mockRejectedValue(new Error("boom"));
+      expect(await readLater()).toContain("Claude Code session on engine may still be at work");
+      expect(linkNow()).toMatchObject({ snapshot: { status: "unknown" } });
+      // The user had resumed it in a terminal.
+      sessionIs("busy", false);
+      expect(await readLater()).toContain("is still working");
+      sessionIs(status);
+      expect(await readLater()).toBeNull();
+    });
+
+    it("holds its task beside a done thread that is read while the session is left out", async () => {
+      const { says, threads, sessionIs, readLater } = await wentOn({});
+      says.mockResolvedValue({ sessions: [], threads, environmentId: "env" });
+      expect(await readLater()).toContain("Claude Code session on engine may still be at work");
+      sessionIs(status);
+      expect(await readLater()).toBeNull();
+    });
+  });
+
   it("is free of a thread that couldn't be read once it is unlinked", async () => {
     const chat = await chatOver(false);
     UNREAD[0]![1](chat);
