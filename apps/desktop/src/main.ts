@@ -167,7 +167,9 @@ import {
 } from "./shellPage.logic.ts";
 import { sameLanguages, spellCheckLanguages } from "./spellCheckLanguages.logic.ts";
 import { createThisComputer, type ThisComputerQuestion } from "./thisComputer.ts";
+import { createStartupWindow } from "./startupWindow.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
+import { reserveTitleBar } from "./titleBarStrip.ts";
 import { Updater } from "./updater.ts";
 import { createStartLog, parseStartTimes } from "./startLog.logic.ts";
 import { appendLogLine, writeWindowLog } from "./windowLog.ts";
@@ -246,8 +248,6 @@ const toasts = new Set<Notification>();
 /** The shown notifications that came from the board on screen, not the shell's own (an update). */
 const boardToasts = new WeakSet<Notification>();
 const MAX_SHOWN = 50;
-/** Tray clicks and second launches before the server is ready; the window opens once it is. */
-let showRequested = false;
 /** The board's theme background, reported by the page; null until it does (the default theme's is used). */
 let pageBackground: string | null = null;
 
@@ -675,7 +675,11 @@ function createWindow(show: boolean): BrowserWindow {
   win.webContents.on("did-finish-load", () => (pageLoaded = true));
   win.webContents.on("did-stop-loading", () => (pageLoaded = true));
   // The preload is there by now, so an ask that went to the page before this one isn't lost.
-  win.webContents.on("dom-ready", () => pageAsk.loaded());
+  win.webContents.on("dom-ready", () => {
+    pageAsk.loaded();
+    // The app's own pages keep clear of the controls themselves.
+    if (shellPage === null) void reserveTitleBar(win.webContents);
+  });
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
     if (!isMainFrame) return;
     // Still the same page, so the same board: a rename changes the name in its address in place.
@@ -1501,10 +1505,7 @@ function installUpdate(): void {
 
 function showWindow(): void {
   // Before the first start there is nothing to show yet; during a restart the window exists and shows the board.
-  if (!window && !windowMayOpen) {
-    showRequested = true;
-    return;
-  }
+  if (!window && !startupWindow.ask()) return;
   window ??= createWindow(false);
   keepWindow(window);
   if (window.isMinimized()) window.restore();
@@ -1515,9 +1516,10 @@ function showWindow(): void {
 /** Starts hidden, so a start at login stays in the tray. */
 const startAtLogin = loginItem([HIDDEN_ARG]);
 
-/** Whether the login item started this. A Mac's passes no arguments, but macOS says so itself. */
-const startedHidden = () =>
-  process.argv.includes(HIDDEN_ARG) || (process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin);
+const startupWindow = createStartupWindow({
+  hiddenArg: process.argv.includes(HIDDEN_ARG),
+  openedAtLogin: () => process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin,
+});
 
 const TRAY_ICONS = trayIconStyles(process.platform);
 const TRAY_ICON_LABELS: Record<TrayIconStyle, string> = { colour: "Colour", white: "White", black: "Black" };
@@ -1958,12 +1960,8 @@ function startLocalAgain(): Promise<void> {
   return restart;
 }
 
-/** Whether a tray click or a second launch may open the window: once the board to show is known to be showable. */
-let windowMayOpen = false;
-
 function openWindow(): void {
-  windowMayOpen = true;
-  window = createWindow(showRequested || !startedHidden());
+  window = createWindow(startupWindow.open());
   void loadShown();
 }
 

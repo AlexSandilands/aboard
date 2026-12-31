@@ -365,3 +365,17 @@ export function createLoginPath(options: LoginPathOptions = {}): () => Promise<s
     return cached.value;
   };
 }
+
+/**
+ * Gives a server the desktop app started on a Mac the PATH a terminal of the user's has, before it looks for anything on
+ * it. An app opened from Finder or at login has only macOS's own folders there, without the user's agent CLIs and gh; the
+ * background service has the login PATH written into it when it is installed. What the app had itself comes last.
+ */
+export async function takeLoginPath(
+  env: NodeJS.ProcessEnv,
+  options: Pick<LoginPathOptions, "run" | "platform"> = {},
+): Promise<void> {
+  if ((options.platform ?? process.platform) !== "darwin") return;
+  const login = await createLoginPath({ ...options, env })();
+  env.PATH = [...new Set([...login.split(":"), ...(env.PATH ?? "").split(":")])].filter(Boolean).join(":");
+}

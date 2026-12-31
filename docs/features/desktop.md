@@ -226,7 +226,7 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
 - **On a Mac** the icon is a template image (`trayTemplate*.png`, and `trayUnreadTemplate*.png` with a dot cut free of the
   glyph): macOS colours it for its menu bar, and the menu's icons too, so there is no **Tray icon** submenu and
   `app tray` refuses. A click only opens the menu, and the Dock icon opens the window. Electron passes no arguments to a
-  Mac's login item, so the app stays hidden when macOS says the item opened it (`wasOpenedAtLogin`). The tick of Start at login is read back
+  Mac's login item, so the app stays hidden when macOS says the item opened it (`wasOpenedAtLogin`, `startupWindow.ts`). The tick of Start at login is read back
   after a click, as macOS may refuse it. Texts of the app and the page that name the tray say "menu bar" there.
 - **Tray icon** is a radio submenu: Colour (the default, the app icon), White and Black (the "A" and card bar
   as one solid glyph, `apps/desktop/assets/a-card-mono.svg`, recoloured at build time), so the icon can match
@@ -333,6 +333,9 @@ The window is frameless with the native controls painted over the page (`titleBa
 - The web app detects it with `navigator.windowControlsOverlay` and sets a `.wco` class on `<html>`
   (`apps/web/src/lib/windowControlsOverlay.ts`). CSS uses it to size the top bars and keep content clear of
   the controls (`--workspace-native-controls-inset`).
+- The app may be newer than the Cortex it shows, whose page then knows nothing of controls at the start. The web app's HTML says
+  that it does (`WINDOW_CONTROLS_META`); on a Mac, over a page without it the shell reserves a strip above the web app itself, with
+  a style of its own (`titleBarStrip.ts`).
 - With the controls at the window's start, as on a Mac, `<html>` also gets `.wco-start`, and the inset is for what stands
   at the start: the sidebar's name and button, or the top bar when the sidebar is hidden or a sheet. The sidebar shrunk to
   icons is as wide as the lights there, with its button below them. A Mac's full screen has no lights, so neither class is set.
@@ -458,6 +461,9 @@ one of the machine's settings, which are the board's: the app answers it, also w
 
 - **The same machine.** The app and the service run on the same folders, ports and settings, and the machine's id, credential,
   folders and tasks are in there. Nothing joins or is copied, and the machine is listed once.
+- **The same programs.** An app opened from Finder or at login has only macOS's own folders on its PATH. A server it starts on a Mac
+  therefore takes the login shell's first (`takeLoginPath`), as the service does when it is installed, so it finds the same
+  agent CLIs and `gh`.
 - **Where it is offered** (`keepConnectedDeps.offered` in `main.ts`): Linux with systemd and a Mac, in a packaged release for a
   processor that has a server release. Anywhere else the page has no section.
 - **On is what the service does.** There is no setting: it is on when the installed service runs the part the app would
