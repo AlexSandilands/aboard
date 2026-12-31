@@ -53,6 +53,7 @@ import type { RunToolsContext } from "../mcp/runTools.ts";
 import type { PrAgentHints } from "./git/gitHost.ts";
 import type { FleetIntegration } from "../fleet/cortex/index.ts";
 import type { BridgeChannel } from "../fleet/runner/bridgeChannel.ts";
+import type { FolderLooks } from "../fleet/runner/folderLooks.ts";
 import type { FolderRules } from "../fleet/runner/projectFolders.ts";
 import type { Checkouts } from "../fleet/runner/checkouts.ts";
 import type { MachineJobs } from "../fleet/runner/jobs.ts";
@@ -105,6 +106,8 @@ export interface RunnerHost {
   checkouts: Checkouts;
   /** How a folder the user names here is checked before it becomes a project's checkout (ADR 0019). */
   folders: FolderRules;
+  /** Looks the configured folders up without holding the runner on one that doesn't answer. */
+  folderLooks: FolderLooks;
   /** The work this runner is doing for its board on tasks it holds. */
   jobs: MachineJobs;
   work: RunnerWork;

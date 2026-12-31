@@ -54,7 +54,7 @@ async function cortexTask() {
   const { board, runner, machine } = pair;
   const remote = "github.com/acme/app";
   const project = board.services.projects.create({ title: "App", repository: remote });
-  runner.services.workingCopies.setCheckout(
+  await runner.services.workingCopies.setCheckout(
     { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` },
     repo.repo,
   );

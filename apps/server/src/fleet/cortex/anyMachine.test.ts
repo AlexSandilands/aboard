@@ -102,7 +102,7 @@ async function setup() {
     const root = mkdtempSync(join(tmpdir(), "any-machine-"));
     stops.push(() => rmSync(root, { recursive: true, force: true }));
     spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
-    spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
+    await spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
     await board.integrations.fleet.check(spare.machine.id);
     return spare;
   };

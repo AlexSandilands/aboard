@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { LEGACY_SAIL_BRANCH_PREFIX, normalizeWorkspaceKey, type TaskLink } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup/backup.ts";
@@ -89,10 +89,10 @@ export function canonicalPath(path: string): string {
  * folders to one and one to another. Elsewhere the real path is used as it is: a backslash or a space is part of a name
  * there, so `a\b` is another folder than `a/b`.
  */
-export const folderKey = (path: string): string => {
-  const real = canonicalPath(path);
-  return process.platform === "win32" ? normalizeWorkspaceKey(real) : real;
-};
+export const folderKey = (path: string): string => keyOfReal(canonicalPath(path));
+
+/** `folderKey` of a path already resolved to where it really is. */
+export const keyOfReal = (real: string): string => (process.platform === "win32" ? normalizeWorkspaceKey(real) : real);
 
 const safeName = (name: string) => name.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "repo";
 
@@ -302,6 +302,24 @@ export async function uncommittedWork(runGit: RunGit, worktrees: readonly string
     if (!status || status.code !== 0 || status.stdout.trim()) found.push(path);
   }
   return found;
+}
+
+/**
+ * The git folder of the checkout a worktree belongs to, by the link git keeps in the worktree's `.git`; null when it can't
+ * be told. Removing a worktree starts git in that checkout, which may be on a drive that doesn't answer while the worktree
+ * is on the runner's own disk: so it is looked up or opened first, and this asks only the worktree's disk.
+ */
+export function repositoryOfWorktree(path: string): string | null {
+  for (let dir = resolve(path); ; dir = dirname(dir)) {
+    try {
+      const link = /^gitdir: (.+)$/m.exec(readFileSync(join(dir, ".git"), "utf8"))?.[1]?.trim();
+      // `<git folder>/worktrees/<name>`
+      return link ? dirname(dirname(resolve(dir, link))) : null;
+    } catch {
+      // Not the worktree's top, or a folder of its own.
+    }
+    if (dirname(dir) === dir) return null;
+  }
 }
 
 export type RemoveOutcome = "removed" | "dirty" | "missing" | "has commits";

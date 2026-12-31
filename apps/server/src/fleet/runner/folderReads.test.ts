@@ -12,13 +12,15 @@ afterAll(() => rmSync(home, { recursive: true, force: true }));
 
 describe("opening a folder the user chose", () => {
   /** A gate whose `stuck` folders, and all in them, never open until they are released. */
-  const gate = (platform: NodeJS.Platform, ...stuck: string[]) => {
+  const gate = (platform: NodeJS.Platform, ...stuck: string[]) => gateOn((folder) => folder, platform, ...stuck);
+  const gateOn = (drive: (folder: string) => string, platform: NodeJS.Platform, ...stuck: string[]) => {
     const opened: string[] = [];
     const releases: Array<() => void> = [];
     const opens = createFolderGate({
       ms: 50,
       home: "/Users/me",
       platform,
+      drive: (folder) => Promise.resolve(drive(folder)),
       open: (folder) => {
         opened.push(folder);
         return stuck.some((s) => folder === s || folder.startsWith(`${s}/`))
@@ -26,7 +28,11 @@ describe("opening a folder the user chose", () => {
           : Promise.resolve();
       },
     });
-    return { opens, opened, release: () => releases.splice(0).forEach((done) => done()) };
+    return {
+      opens: (folder: string) => opens(folder),
+      opened,
+      release: () => releases.splice(0).forEach((done) => done()),
+    };
   };
 
   it("gives up in time, and opens a folder once however often it is asked for", async () => {
@@ -51,6 +57,55 @@ describe("opening a folder the user chose", () => {
     expect(opened).toEqual(["/stuck/a", "/stuck/b"]);
     release();
     expect(await opens("/fine")).toBeNull();
+  });
+
+  it("gives the folders of one dead drive one place, so those of others still open", async () => {
+    const { opens, opened, release } = gateOn(
+      (folder) => (folder.startsWith("/nas/") ? "nas" : folder),
+      "linux",
+      "/nas",
+    );
+    expect(await Promise.all(["/nas/a", "/nas/b", "/nas/c"].map(opens))).toEqual(["/nas/a", "/nas/b", "/nas/c"]);
+    expect(opened).toEqual(["/nas/a"]);
+    expect(await opens("/fine")).toBeNull();
+    release();
+    // Once it answers, each is opened itself.
+    expect(await opens("/nas/b").then(() => opened)).toContain("/nas/b");
+  });
+
+  it("counts the search for a folder's drive as opening it, as that may never answer either", async () => {
+    const searched: string[] = [];
+    const opened: string[] = [];
+    const releases: Array<() => void> = [];
+    const opens = createFolderGate({
+      ms: 50,
+      home: "/Users/me",
+      platform: "linux",
+      drive: (folder) => {
+        searched.push(folder);
+        return folder.startsWith("/stuck/")
+          ? new Promise((done) => releases.push(() => done(folder)))
+          : Promise.resolve(folder);
+      },
+      open: (folder) => (opened.push(folder), Promise.resolve()),
+    });
+    const ask = () => Promise.all(["/stuck/a", "/stuck/a", "/stuck/b", "/stuck/c"].map((folder) => opens(folder)));
+    expect(await ask()).toEqual(["/stuck/a", "/stuck/a", "/stuck/b", "/stuck/a"]);
+    expect(await ask()).toEqual(["/stuck/a", "/stuck/a", "/stuck/b", "/stuck/a"]);
+    // Two are out, however often they are asked for, so two of Node's four file threads are left.
+    expect(searched).toEqual(["/stuck/a", "/stuck/b"]);
+    expect(opened).toEqual([]);
+    for (const release of releases.splice(0)) release();
+    expect(await opens("/fine")).toBeNull();
+    expect(opened).toContain("/stuck/a");
+  });
+
+  it("doesn't take a folder for open that found another opening on its drive", async () => {
+    const { opens, opened } = gateOn(() => "nas", "linux", "/nas/a");
+    const first = opens("/nas/a");
+    expect(await Promise.all([opens("/nas/b"), opens("/nas/b")])).toEqual(["/nas/b", "/nas/b"]);
+    expect(await first).toBe("/nas/a");
+    expect(opened).toEqual(["/nas/a"]);
   });
 
   // Paths as a Mac has them, which Windows' own `resolve` would put on a drive.
@@ -92,6 +147,10 @@ describe("opening a folder the user chose", () => {
   it("leaves a folder that isn't there to the check that says so", async () => {
     expect(await createFolderGate()(join(home, "nowhere"))).toBeNull();
     expect(await createFolderGate()(home)).toBeNull();
+    // What else is asked of it is asked all the same.
+    let asked = 0;
+    expect(await createFolderGate()(join(home, "nowhere"), () => Promise.resolve(asked++))).toBeNull();
+    expect(asked).toBe(1);
   });
 });
 

@@ -6,7 +6,8 @@ import { track } from "../integrations/loopMonitor.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { SailRun } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
-import { SAIL_BRANCH_PREFIXES, deleteRunBranch, removeWorktree } from "./worktrees.ts";
+import { folderLooks, type FolderLooks } from "../fleet/runner/folderLooks.ts";
+import { SAIL_BRANCH_PREFIXES, deleteRunBranch, removeWorktree, repositoryOfWorktree } from "./worktrees.ts";
 
 export const WORKTREE_CLEANUP_INTERVAL_MS = 60 * 60_000;
 /** How long a finished headless run's worktree is kept while its PR hasn't merged. */
@@ -33,10 +34,13 @@ export interface WorktreeCleanup {
 export function createWorktreeCleanup(deps: {
   services: () => Services;
   runGit?: RunGit;
+  /** How a project's checkout is looked up, as this runs by itself; the runner's own way unless a test sets it. */
+  looks?: FolderLooks;
   now?: () => number;
   log?: Logger;
 }): WorktreeCleanup {
   const runGit = deps.runGit ?? defaultRunGit;
+  const looks = deps.looks ?? folderLooks;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? console;
   /** Dirty worktrees already logged, so each is reported once per server run rather than every hour. */
@@ -83,6 +87,14 @@ export function createWorktreeCleanup(deps: {
 
   const pass = async () => {
     const s = deps.services();
+    /** Whether the checkout a worktree belongs to answers, once for each in a pass: removing one starts git there. */
+    const answered = new Map<string, boolean>();
+    const checkoutAnswers = async (worktree: string): Promise<boolean> => {
+      const repository = repositoryOfWorktree(worktree);
+      if (!repository) return true;
+      if (!answered.has(repository)) answered.set(repository, (await looks.look([repository])).has(repository));
+      return answered.get(repository)!;
+    };
     /** Runs whose worktree is gone, by checkout: a stale entry may be left, and the branch may still be there. */
     const leftovers = new Map<string, SailRun[]>();
     for (const run of s.sail.finishedWithWorktree()) {
@@ -96,6 +108,8 @@ export function createWorktreeCleanup(deps: {
       const due = isOld(run);
       if (!due && run.status !== "skipped" && !overlapped(s, run)) continue;
       try {
+        // Left for a later pass while its checkout is on a drive that doesn't answer.
+        if (!(await checkoutAnswers(path))) continue;
         const outcome = await removeWorktree(runGit, path, { onlyEmpty: !due });
         if (outcome === "dirty" && !reported.has(path)) {
           reported.add(path);
@@ -105,8 +119,10 @@ export function createWorktreeCleanup(deps: {
         log.warn(`[sail] couldn't remove the worktree ${path}: ${messageOf(error)}`);
       }
     }
+    // Only in a checkout that answers: starting git in one on a dead drive would hold the whole runner.
+    const seen = await looks.look(leftovers.keys());
     for (const [checkout, runs] of leftovers) {
-      if (!existsSync(checkout)) continue;
+      if (seen.get(checkout)?.state !== "folder") continue;
       try {
         // A worktree folder deleted by hand leaves its entry behind, and git won't delete a branch an entry has out.
         await runGit(["worktree", "prune"], checkout);

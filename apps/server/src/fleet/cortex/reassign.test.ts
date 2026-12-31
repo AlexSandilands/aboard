@@ -61,8 +61,8 @@ async function setup() {
   const remote = "github.com/acme/app";
   const project = board.services.projects.create({ title: "App", repository: remote });
   const copied = { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` };
-  engine.services.workingCopies.setCheckout(copied, engineRepo);
-  laptop.app.services.workingCopies.setCheckout(copied, laptopRepo);
+  await engine.services.workingCopies.setCheckout(copied, engineRepo);
+  await laptop.app.services.workingCopies.setCheckout(copied, laptopRepo);
   await board.integrations.fleet.check(machine.id);
   await board.integrations.fleet.check(laptop.machine.id);
 
@@ -304,7 +304,7 @@ describe("moving a Cortex task to another machine", () => {
       ["laptop", laptop.app],
     ] as const) {
       mkdirSync(join(folders, name));
-      app.services.workingCopies.setCheckout(copied, join(folders, name));
+      await app.services.workingCopies.setCheckout(copied, join(folders, name));
     }
     await board.integrations.fleet.check(machine.id);
     await board.integrations.fleet.check(laptop.machine.id);
@@ -408,7 +408,7 @@ describe("taking a Cortex task back from its machine", () => {
     const project = board.services.projects.create({ title: "App", repository: remote });
     const folder = mkdtempSync(join(tmpdir(), "cortex-take-back-"));
     stops.push(() => rmSync(folder, { recursive: true, force: true }));
-    runner.services.workingCopies.setCheckout(
+    await runner.services.workingCopies.setCheckout(
       { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` },
       folder,
     );

@@ -54,6 +54,8 @@ export class JobTimeoutError extends Error {
 export interface MachineJobs {
   /** Starts the job unless one with its id is known, and returns it as it stands. */
   start<R extends JobRequest>(request: R, handler: JobHandler<R>, options?: JobOptions): MachineJobState;
+  /** The job as it stands; null for one not in memory here. */
+  known(id: string): MachineJobState | null;
   /** Stops a cancellable job that is still running; it ends as `cancelled`. False for any other. */
   cancel(id: string): boolean;
   /** Stops the commands and scripts going for a task (its runs are the runner's to stop); returns their kinds. */
@@ -73,8 +75,6 @@ export interface MachineJobs {
    * loss or stop at `fence`, which that leaves alone.
    */
   sentSince(taskId: string, fence: number): string[];
-  /** Whether a job by this id is in memory here, going or finished. */
-  has(id: string): boolean;
   /**
    * Stops the operations still going and waits for what they started to end (CLOSE_GRACE_MS at most), as the runner
    * closes: nothing of theirs may hold a project's folder after it. A task's jobs are left to their own runs.
@@ -197,6 +197,11 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
       return stateOf(job, 0);
     },
 
+    known(id) {
+      const job = jobs.get(id);
+      return job ? stateOf(job, 0) : null;
+    },
+
     async read(id, after, wait) {
       const job = jobs.get(id);
       if (!job) return { id, state: "unknown", updates: [] };
@@ -250,8 +255,6 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
 
     sentSince: (taskId, fence) =>
       [...jobs.values()].filter((j) => j.taskId === taskId && j.fence !== null && j.fence >= fence).map((j) => j.id),
-
-    has: (id) => jobs.has(id),
 
     async close() {
       closed = true;

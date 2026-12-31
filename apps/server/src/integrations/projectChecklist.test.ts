@@ -97,7 +97,7 @@ async function setup(answer: unknown, opts: { runAgent?: RunAgent; provider?: "c
   const folder = checkout();
   const setUp = async (app: typeof runner, machineId: string, dir: string) => {
     app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, dir);
-    app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, dir);
+    await app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, dir);
     await board.integrations.fleet.check(machineId);
     board.integrations.projectChecks.checkoutSet(machineId, project.id);
   };

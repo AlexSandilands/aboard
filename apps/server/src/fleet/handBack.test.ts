@@ -402,7 +402,7 @@ describe("a finished Cortex task on a machine", { timeout: PROCESS_TEST_TIMEOUT 
     const { board, runner, machine } = pair;
     const remote = "github.com/acme/app";
     const project = board.services.projects.create({ title: "App", repository: remote });
-    runner.services.workingCopies.setCheckout(
+    await runner.services.workingCopies.setCheckout(
       { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` },
       repo.repo,
     );
@@ -453,7 +453,7 @@ describe("what a Cortex task's sessions on its machine are doing", { timeout: PR
     const { board, runner, machine } = pair;
     const remote = "github.com/acme/app";
     const project = board.services.projects.create({ title: "App", repository: remote });
-    runner.services.workingCopies.setCheckout(
+    await runner.services.workingCopies.setCheckout(
       { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` },
       repo.repo,
     );
@@ -598,7 +598,7 @@ describe("late replies while a task comes back", () => {
     const second = await addRunner("second");
     const dir = mkdtempSync(join(tmpdir(), "second-"));
     dirs.push(dir);
-    second.app.services.workingCopies.setCheckout(
+    await second.app.services.workingCopies.setCheckout(
       { id: project.id, title: "App", remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app" },
       dir,
     );

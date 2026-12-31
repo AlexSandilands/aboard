@@ -68,7 +68,8 @@ function machineWith(checkout: string, folderGate?: FolderGate) {
   s.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
   const project = s.projects.create({ title: "App", workspaceRoot: checkout });
   const host = app.integrations.runnerHost;
-  const start = async (title: string) => {
+  /** Sends a start, `times` over at once as when Cortex lost the answer to the first; the run's id. */
+  const send = async (title: string, { times = 1, id = crypto.randomUUID() } = {}) => {
     const task = s.tasks.create({
       projectId: project.id,
       title,
@@ -81,8 +82,8 @@ function machineWith(checkout: string, folderGate?: FolderGate) {
       candidate: { dedupeKey: title, summary: title, taskId: task.id, projectId: project.id },
       dryRun: true,
     })!;
-    const run = { ...recorded, id: crypto.randomUUID(), status: "running" as const, dryRun: false };
-    host.work.start({
+    const run = { ...recorded, id, status: "running" as const, dryRun: false };
+    const request = {
       id: run.id,
       kind: "project-run",
       taskId: task.id,
@@ -97,10 +98,15 @@ function machineWith(checkout: string, folderGate?: FolderGate) {
           workspace: { baseRef: EPIC_BRANCH, fromOrigin: true, prBase: EPIC_BRANCH },
         },
       },
-    });
+    };
+    await Promise.all(Array.from({ length: times }, () => host.work.start(request)));
+    return run.id;
+  };
+  const start = async (title: string, opts?: Parameters<typeof send>[1]) => {
+    const id = await send(title, opts);
     return vi.waitFor(
       async () => {
-        const read = await host.work.read(run.id, 0, 0);
+        const read = await host.work.read(id, 0, 0);
         expect(read.state).not.toBe("running");
         return read;
       },
@@ -178,12 +184,26 @@ describe("work in a project's folder that doesn't open", () => {
       asked.push(folder);
       return Promise.resolve(folder);
     });
-    const ended = await start("First");
-    expect(ended).toMatchObject({ state: "failed", error: { message: expect.stringContaining("didn't open") } });
-    // Refused before this machine records the run as one it took.
-    expect(app.services.sail.adopted(ended.id)).toBeNull();
+    const id = crypto.randomUUID();
+    await expect(start("First", { id })).rejects.toThrow("didn't open");
+    // Refused before this machine has a job for it, or records the run as one it took.
+    expect((await app.integrations.runnerHost.work.read(id, 0, 0)).state).toBe("unknown");
+    expect(app.services.sail.adopted(id)).toBeNull();
     await expect(session("Look at it")).rejects.toThrow("didn't open");
     expect(asked).toEqual([repo.checkout, repo.checkout]);
     expect([folders, fetches.most]).toEqual([[], 0]);
   });
+});
+
+describe("a start Cortex sends twice at once", () => {
+  it(
+    "runs one agent, though both are here before the project's folder was looked up",
+    async () => {
+      const repo = movedEpic();
+      const { start, folders } = machineWith(repo.checkout);
+      expect(await start("First", { times: 2 })).toMatchObject({ state: "done" });
+      expect(folders).toHaveLength(1);
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
 });

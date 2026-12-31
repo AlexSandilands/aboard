@@ -49,7 +49,7 @@ async function setup(options: { runner?: IntegrationOverrides; board?: Integrati
   // laptop has the project's folder too, so a reassign to it isn't refused for that.
   const folder = mkdtempSync(join(tmpdir(), "laptop-app-"));
   stops.push(() => rmSync(folder, { recursive: true, force: true }));
-  laptop.app.services.workingCopies.setCheckout(
+  await laptop.app.services.workingCopies.setCheckout(
     await board.integrations.remoteWork.carried(made.id, laptop.machine.id).then((c) => c.project),
     folder,
   );

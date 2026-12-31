@@ -195,7 +195,7 @@ export function createRunnerInteractive(deps: {
    * The task a request is for, as it came with it: this machine keeps no copy of the board's tasks (ADR 0042), so a
    * request without it is from a board too old to send it.
    */
-  const taskFor = (carried: CarriedTask | undefined): TaskSummary => {
+  const taskFor = async (carried: CarriedTask | undefined): Promise<TaskSummary> => {
     if (!carried) throw new AppError("CONFLICT", "The request came without its task; update the board");
     return deps.services().workingCopies.carried(carried);
   };
@@ -230,7 +230,7 @@ export function createRunnerInteractive(deps: {
    * The board's project here, by its id: its checkout, or for a folder project (no repository) the board sent, the
    * project at that folder, which a machine that has run none of its tasks yet makes now.
    */
-  const projectHere = (projectId: string, sent: CopiedProject | undefined): Project | null => {
+  const projectHere = async (projectId: string, sent: CopiedProject | undefined): Promise<Project | null> => {
     const s = deps.services();
     // Cortex's word on a folder project's folder comes first: the owner may have pointed it elsewhere since it was
     // mapped here, which folderProject follows (and judges), as a carried task's start does.
@@ -279,9 +279,18 @@ export function createRunnerInteractive(deps: {
     }
   };
 
+  /** The task's folder here, opened before git is started in it; null for a project with none. */
+  const openRoot = async (task: TaskSummary): Promise<string | null> => {
+    const root = deps.services().projects.get(task.projectId).workspaceRoot;
+    if (root) await openProjectFolder(root, { gate: deps.folderGate });
+    return root;
+  };
+
   /** Before a worktree is made from the task's target branch: it is there to start from (`readyTarget`). */
   const readyBase = async (task: TaskSummary, baseRef: string | null | undefined): Promise<void> => {
-    if (baseRef && baseRef.replace(/^origin\//, "") === taskTarget(task).branch) await deps.readyTarget?.(task, true);
+    if (!baseRef || baseRef.replace(/^origin\//, "") !== taskTarget(task).branch) return;
+    await openRoot(task);
+    await deps.readyTarget?.(task, true);
   };
 
   return {
@@ -291,7 +300,7 @@ export function createRunnerInteractive(deps: {
       if (request.op === "catalog") return deps.t3.modelCatalog();
       if (request.op === "projectOptions") {
         // A task the board hands over only once a session starts from these (ADR 0020): by its project here.
-        const project = projectHere(request.projectId, request.project);
+        const project = await projectHere(request.projectId, request.project);
         if (!project?.workspaceRoot) {
           throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
         }
@@ -300,7 +309,7 @@ export function createRunnerInteractive(deps: {
           ...(request.choice ? { choice: request.choice } : {}),
         });
       }
-      const task = taskFor(request.carried);
+      const task = await taskFor(request.carried);
       // A start Cortex sent with the task's count goes only under a start lease at it (ADR 0048): asked first, which
       // makes a move of the task wait for it, and again as T3 Code's launch or message goes.
       const lease = request.op === "options" ? null : leaseFor(task.id, request.fence);
@@ -319,7 +328,7 @@ export function createRunnerInteractive(deps: {
             const workspace = request.input.workspace;
             if (workspace.mode === "new_worktree") await readyBase(task, workspace.baseRef);
             if (workspace.mode === "new_worktree" && workspace.baseRef?.startsWith("origin/")) {
-              const root = deps.services().projects.get(task.projectId).workspaceRoot;
+              const root = await openRoot(task);
               if (root) await deps.runGit(["fetch", "--quiet", "origin"], root).catch(() => null);
             }
             // The thread goes back, and the board links it; and is linked from here too, in case that answer is lost.
@@ -378,7 +387,7 @@ export function createRunnerInteractive(deps: {
     },
     async session(raw) {
       const request = MachineSessionRequest.parse(raw);
-      const task = taskFor(request.carried);
+      const task = await taskFor(request.carried);
       // Under a start lease at the count Cortex sent it with (ADR 0048), asked again right before a CLI it starts.
       const lease = leaseFor(task.id, request.fence);
       return underLease(lease, async () => {
@@ -492,8 +501,9 @@ export function createRunnerInteractive(deps: {
       const request = MachineDetachedSessionRequest.parse(raw);
       const host = detachedHost();
       if (request.op === "options") {
-        const root = projectHere(request.projectId, request.project)?.workspaceRoot;
+        const root = (await projectHere(request.projectId, request.project))?.workspaceRoot;
         if (!root) throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
+        await openProjectFolder(root, { gate: deps.folderGate });
         const [found, { isRepo, branches, defaultBranch }] = await Promise.all([
           findCommands(host),
           readBranches(deps.runGit, root),
@@ -506,7 +516,7 @@ export function createRunnerInteractive(deps: {
           clis: cliStatuses(host, found),
         };
       }
-      const task = taskFor(request.carried);
+      const task = await taskFor(request.carried);
       const link = linkOf(request.linkId, request.carried);
       // Resuming an ended session is a start: under a start lease at the count Cortex sent it with (ADR 0048).
       const lease = leaseFor(task.id, request.fence);
@@ -528,6 +538,7 @@ export function createRunnerInteractive(deps: {
         if (isRunningSession(link.snapshot?.status)) {
           throw new AppError("CONFLICT", `The session is still running on ${deps.machine().name}, outside tmux`);
         }
+        await openProjectFolder(ref.cwd, { gate: deps.folderGate });
         if (!existsSync(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
         await lease?.check();
         await startDetached(host, {
