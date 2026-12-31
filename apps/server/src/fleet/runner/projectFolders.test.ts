@@ -344,6 +344,7 @@ describe("suggesting folders beside one that doesn't answer", () => {
     expect(waiting).toBe(1);
     // Once it answers, the next search reads on.
     release();
+    await new Promise((done) => setTimeout(done));
     const later = search(2_000);
     await expect.poll(() => waiting).toBe(2);
     release();

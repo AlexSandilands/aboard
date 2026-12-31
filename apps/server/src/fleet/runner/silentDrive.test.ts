@@ -20,6 +20,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import { silentFolders } from "../../test/silentFolders.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import { createFolderLooks, type FolderLooks } from "./folderLooks.ts";
+import type { ProcessAnswer } from "./detachedSessions.ts";
 import { createTurns } from "./folderReads.ts";
 import { defineOperation } from "./operations.ts";
 import { CONNECTION_PAIRING_ID } from "./outward.ts";
@@ -38,6 +39,13 @@ const WORK = defineMachineOperation({
   args: z.looseObject({}),
   timeoutMs: 30_000,
 });
+
+/** A machine with tmux and Claude Code, and no session running. */
+const tmux = (file: string, args: readonly string[]): Promise<ProcessAnswer> => {
+  if (file === "sh")
+    return Promise.resolve({ code: 0, stdout: "tmux\t/usr/bin/tmux\nclaude\t/usr/bin/claude", stderr: "" });
+  return Promise.resolve({ code: args[0] === "has-session" ? 1 : 0, stdout: "", stderr: "" });
+};
 
 /** A runner whose folders are in `home`, on a drive that goes silent folder by folder. */
 function machine() {
@@ -69,6 +77,7 @@ function machine() {
     role: "runner",
     integrations: {
       log: { warn() {}, info() {} },
+      detachedSessions: { platform: "linux", run: tmux },
       sailGit: (_args, cwd) => {
         gitIn.push(cwd);
         return Promise.resolve({ code: 0, stdout: "git@github.com:acme/app.git\n", stderr: "" });
@@ -111,6 +120,7 @@ function machine() {
     folder,
     home,
     gitIn,
+    asked: drive.asked,
     copies: app.services.workingCopies,
     host: app.integrations.runnerHost,
     ask,
@@ -171,6 +181,15 @@ describe("what Cortex asks a machine while a project's drive is silent", () => {
     expect(states(status.checkouts ?? [])).toEqual(expected);
     const { projects } = (await m.ask(FLEET_PROJECTS_PATH)) as MachineProjectsResponse;
     expect(states(projects)).toEqual(expected);
+    // Nor does the check of pushing from it go on saying it is being checked.
+    await vi.waitFor(
+      async () =>
+        expect((await m.status()).pushes?.find((one) => one.projectId === "nas")).toMatchObject({
+          state: "unknown",
+          detail: "Its folder didn't answer; check the drive it is on.",
+        }),
+      { timeout: 10_000 },
+    );
   });
 
   it("keeps a folder missing that was missing when it was last seen, and doesn't call one that never answered missing", async () => {
@@ -298,6 +317,77 @@ describe("a job whose project's folder is being looked up", () => {
     await m.answers();
     await m.host.work.start(job(notes));
     await vi.waitFor(() => expect(m.ran()).toBe(1));
+  });
+});
+
+describe("a session or thread started in a folder that doesn't open", () => {
+  /** A task of a project with a repository, whose folder went silent after it was set up. */
+  const silentTask = async () => {
+    const m = machine();
+    const nas = m.folder("nas");
+    const project = await m.copies.setCheckout(cloned("nas"), nas);
+    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
+    const session = m.app.services.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: randomUUID(),
+          cwd: nas,
+          machine: { id: m.app.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    const carried = { task: m.app.services.tasks.summary(task.id), project: cloned("nas") };
+    m.silence(nas);
+    m.gitIn.length = 0;
+    return { m, nas, task, session, carried };
+  };
+
+  it("is refused before a T3 thread's branch is fetched there", async () => {
+    const { m, task, carried } = await silentTask();
+    const start = (baseRef: string) =>
+      m.host.interactive.t3({
+        op: "start",
+        taskId: task.id,
+        actor: "user",
+        carried,
+        input: {
+          prompt: "Do the work",
+          modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
+          runtimeMode: "full-access",
+          workspace: { mode: "new_worktree", baseRef, startFromOrigin: true },
+        },
+      });
+    // From the task's target branch, which is readied first, and from any other.
+    await expect(start("origin/main")).rejects.toThrow("didn't open");
+    await expect(start("origin/feature")).rejects.toThrow("didn't open");
+    expect(m.gitIn).toEqual([]);
+  });
+
+  it("is refused before the dialog's branches are read there, and before an ended session is resumed there", async () => {
+    const { m, task, session, carried } = await silentTask();
+    await expect(m.host.interactive.detached({ op: "options", projectId: "nas" })).rejects.toThrow("didn't open");
+    await expect(
+      m.host.interactive.detached({ op: "open", taskId: task.id, linkId: session.id, carried }),
+    ).rejects.toThrow("didn't open");
+    expect(m.gitIn).toEqual([]);
+  });
+
+  it("is looked up without holding the runner when the task is stopped or cleaned up", async () => {
+    const { m, nas, task, carried } = await silentTask();
+    m.asked.length = 0;
+    await m.host.stopper.stop(task.id, "requested", carried.task.links);
+    expect(m.asked).toEqual([nas]);
+    await m.answers();
+    m.asked.length = 0;
+    // The project's own folder is nobody's worktree to remove.
+    expect(await m.host.release.clean({ carried, mergedHeads: [], worktrees: [nas], onlyMerged: false })).toEqual({
+      kept: [],
+    });
+    expect(m.asked).toContain(nas);
+    expect(m.gitIn).toEqual([]);
   });
 });
 

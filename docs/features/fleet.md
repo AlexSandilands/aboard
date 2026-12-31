@@ -1848,7 +1848,7 @@ as last seen:
   own for it, so an older Cortex reads the report as before.
 - The looks go one folder at a time, in turn with the searches below (`inTurn`), two seconds for a list, and folders that were
   silent last time go last. While a look that was given up on hasn't come back, nothing else is looked at: the others keep what was
-  last seen too. That is the price of holding one of Node's four file threads, not all.
+  last seen too, and are answered at once. That is the price of holding one of Node's four file threads, not all.
 - Another project's folder that doesn't answer is compared by where it was last seen, else by its path as written: whose folder
   one is (`folderProject`, `setCheckout`), which T3 Code project is the checkout's, and which board's store an agent's
   folder is of. No git is started in it.
@@ -1857,6 +1857,10 @@ as last seen:
   task's work here and fails, so Cortex asks again rather than taking the folder for empty.
 - Looking a folder up takes time, so what allows a job is checked again after it: a job Cortex sent twice starts once, a
   stop that came meanwhile ends it, and of two projects that ask for one folder at once the second is refused.
+
+The same goes for the runner's own hourly clean-up (`sail/cleanup.ts`), which starts no git in a checkout that doesn't answer,
+and for the folders of a task's sessions when it is stopped or its worktrees are removed (`ownFolder`): one in the project's own
+folder is looked up, and only one written as in the runner's worktrees folder is read as it is.
 
 The reads inside a run or an operation that has started are as they were: a drive that dies in the middle of one can still hold the runner.
 

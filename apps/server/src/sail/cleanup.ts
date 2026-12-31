@@ -6,6 +6,7 @@ import { track } from "../integrations/loopMonitor.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { SailRun } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
+import { folderLooks, type FolderLooks } from "../fleet/runner/folderLooks.ts";
 import { SAIL_BRANCH_PREFIXES, deleteRunBranch, removeWorktree } from "./worktrees.ts";
 
 export const WORKTREE_CLEANUP_INTERVAL_MS = 60 * 60_000;
@@ -33,10 +34,13 @@ export interface WorktreeCleanup {
 export function createWorktreeCleanup(deps: {
   services: () => Services;
   runGit?: RunGit;
+  /** How a project's checkout is looked up, as this runs by itself; the runner's own way unless a test sets it. */
+  looks?: FolderLooks;
   now?: () => number;
   log?: Logger;
 }): WorktreeCleanup {
   const runGit = deps.runGit ?? defaultRunGit;
+  const looks = deps.looks ?? folderLooks;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? console;
   /** Dirty worktrees already logged, so each is reported once per server run rather than every hour. */
@@ -105,8 +109,10 @@ export function createWorktreeCleanup(deps: {
         log.warn(`[sail] couldn't remove the worktree ${path}: ${messageOf(error)}`);
       }
     }
+    // Only in a checkout that answers: starting git in one on a dead drive would hold the whole runner.
+    const seen = await looks.look(leftovers.keys());
     for (const [checkout, runs] of leftovers) {
-      if (!existsSync(checkout)) continue;
+      if (seen.get(checkout)?.state !== "folder") continue;
       try {
         // A worktree folder deleted by hand leaves its entry behind, and git won't delete a branch an entry has out.
         await runGit(["worktree", "prune"], checkout);

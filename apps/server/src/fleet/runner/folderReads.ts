@@ -69,21 +69,29 @@ export const NO_ANSWER = Symbol("no answer");
 
 /**
  * Reads one at a time, each given up at its caller's deadline. A read that never returns keeps its place, as it keeps one
- * of Node's few file threads: those after it give up too, instead of taking the other threads.
+ * of Node's few file threads: those after it give up too, at once while one given up on is still out, instead of taking
+ * the other threads.
  */
 export function createTurns() {
   let reading: Promise<unknown> | null = null;
+  /** The one reading now was given up on: waiting for it again would only take time. */
+  let overdue = false;
   return async <T>(read: () => Promise<T>, deadline: number): Promise<T | typeof NO_ANSWER> => {
     for (;;) {
       // Looked at again after each wait: another caller may have taken the turn first.
       const before = reading;
       if (!before) break;
-      if (!(await settlesBy(before, deadline))) return NO_ANSWER;
+      if (overdue || !(await settlesBy(before, deadline))) return NO_ANSWER;
     }
     const own = read();
-    const free = () => void (reading = null);
-    reading = own.then(free, free);
-    return (await settlesBy(own, deadline)) ? own : NO_ANSWER;
+    const free = () => {
+      reading = null;
+      overdue = false;
+    };
+    const mine = (reading = own.then(free, free));
+    if (await settlesBy(own, deadline)) return own;
+    if (reading === mine) overdue = true;
+    return NO_ANSWER;
   };
 }
 

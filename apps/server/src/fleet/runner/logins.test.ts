@@ -256,10 +256,14 @@ describe("pushing from each project's checkout", () => {
     );
   });
 
-  it("says a folder didn't answer, never that it isn't set up, and starts no git in it", async () => {
+  it.each([
+    ["when the check looks first", false],
+    ["when a status looked at the folder first", true],
+  ])("says a folder didn't answer, never that it isn't set up, and starts no git in it, %s", async (_when, first) => {
     const dir = checkout();
     const drive = silentFolders(dir);
     const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+    if (first) await looks.look([dir], 20);
     const r = runner({ url: "https://github.com/acme/aboard.git", push: ok, dir, looks });
     r.detector.pushes();
     await vi.waitFor(

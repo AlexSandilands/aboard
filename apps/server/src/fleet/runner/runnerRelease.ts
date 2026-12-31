@@ -31,6 +31,7 @@ import type { ThreadLink } from "../../integrations/t3/t3.ts";
 import { taskBranches } from "../../integrations/git/taskBranches.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { FolderGate } from "./folderReads.ts";
+import { ownFolder, type FolderLooks } from "./folderLooks.ts";
 import type { MachineJobs } from "./jobs.ts";
 import { pushLeftovers } from "./leftovers.ts";
 import { FolderSilentError, openProjectFolder } from "./projectFolders.ts";
@@ -87,6 +88,8 @@ export function createRunnerRelease(deps: {
   threadWorktree: (link: ThreadLink) => Promise<string | null>;
   /** Opens a project's folder before any git in it; the runner's own unless a test sets it. */
   folderGate?: FolderGate;
+  /** Looks up a session's folder, which may be a project's; the runner's own way unless a test sets it. */
+  looks?: FolderLooks;
   log?: Logger;
 }): RunnerRelease {
   const log = deps.log ?? console;
@@ -99,14 +102,26 @@ export function createRunnerRelease(deps: {
   /** What a give-up stopped before the task's folder didn't open, by task: said by the one that gets through. */
   const unsaid = new Map<string, string[]>();
 
-  /** The worktrees this machine made for the task: its runs' and its sessions', under the worktrees folder only. */
+  /** Looks up the folders `worktreesOf` judges next, which are a project's for a session in its checkout. */
+  const lookUpWorktrees = (task: TaskSummary, more: readonly string[] = []): Promise<void> =>
+    ownFolder(deps.worktreesDir, deps.looks).look([
+      ...more,
+      ...task.links.flatMap((link) =>
+        link.kind === "agent_session" && link.ref.machine?.id === deps.instanceId ? [link.ref.cwd] : [],
+      ),
+    ]);
+
+  /**
+   * The worktrees this machine made for the task: its runs' and its sessions', under the worktrees folder only. After
+   * `lookUpWorktrees`, as nothing may be awaited where it is called.
+   */
   const worktreesOf = (
     s: Services,
     task: TaskSummary,
     includeRunning = false,
     more: readonly string[] = [],
   ): string[] => {
-    const root = canonicalPath(deps.worktreesDir);
+    const own = ownFolder(deps.worktreesDir, deps.looks);
     const paths = new Set<string>(more);
     // Its own runs, and those Cortex sent for it, which name the task only in their key (`adopt`).
     for (const run of [...s.sail.runsForTask(task.id, RUNS_LOOKED_AT), ...s.sail.adoptedForTask(task.id)]) {
@@ -126,8 +141,8 @@ export function createRunnerRelease(deps: {
     }
     // Never a project's own checkout, nor anything else the user keeps: only what this machine made for runs.
     return [...paths].filter((path) => {
-      const real = canonicalPath(path);
-      return real !== root && isInside(real, root);
+      const real = own.real(path);
+      return real !== own.root && isInside(real, own.root);
     });
   };
 
@@ -221,6 +236,7 @@ export function createRunnerRelease(deps: {
       );
     };
     const taken = (path: string) => newerNow().has(canonicalPath(path));
+    await lookUpWorktrees(task);
     // One snapshot, before git is asked anything: the worktrees to take and those that aren't the loss's. None is added
     // after an await, when a run sent since may have been kept in one.
     const newer = newerNow();
@@ -301,6 +317,7 @@ export function createRunnerRelease(deps: {
       const root = here ? s.projects.get(here.projectId).workspaceRoot : null;
       const task = here ?? request.carried.task;
       const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;
+      await lookUpWorktrees(task, request.worktrees);
       const worktrees = new Set(worktreesOf(s, task, true, request.worktrees));
       // A thread's worktree: Cortex's task names its threads, and this machine records no run for them.
       for (const link of task.links) {
@@ -326,6 +343,8 @@ export function createRunnerRelease(deps: {
       // a finished task on this machine for good.
       const { task } = carried;
       const machine = s.settings.get().machineName;
+      // Before what says it may be cleaned, which something started meanwhile would change.
+      await lookUpWorktrees(task, worktrees);
       if (deps.jobs.runningFor(task.id)) {
         throw new AppError("CONFLICT", `${machine} is still running a job for ${taskLabel(task)}`);
       }

@@ -1,6 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { keyOfReal } from "../../sail/worktrees.ts";
+import { canonicalPath, isInside, keyOfReal } from "../../sail/worktrees.ts";
 import { inTurn, NO_ANSWER, settlesBy, type InTurn } from "./folderReads.ts";
 
 // Where the configured folders of a machine are and whether they are there, looked up without holding the runner
@@ -29,7 +29,7 @@ export const LOOK_MS = 2_000;
 export interface FolderLooks {
   /**
    * The folders as they are now. One that didn't answer in time is left out, and so are those after it: they are looked
-   * at one at a time (`inTurn`). While one is still being waited for from an earlier look, nothing is looked at.
+   * at one at a time (`inTurn`). While a read given up on earlier is still out, nothing is looked at.
    */
   look(paths: Iterable<string>, ms?: number): Promise<ReadonlyMap<string, FolderSeen>>;
   /**
@@ -85,8 +85,6 @@ export function createFolderLooks({
 }: { files?: FolderFiles; turn?: InTurn } = {}): FolderLooks {
   const seen = new Map<string, FolderSeen>();
   const slow = new Set<string>();
-  /** A look given up on that hasn't come back: it has the turn, so another would only wait for nothing. */
-  let overdue = false;
 
   /** Stops between two calls once its time is over: a drive that fails each only after a minute would keep the turn. */
   const see = async (path: string, deadline: number): Promise<FolderSeen | typeof NO_ANSWER> => {
@@ -103,21 +101,14 @@ export function createFolderLooks({
   };
 
   const read: FolderLooks["read"] = async (path, work, deadline) => {
-    if (overdue || Date.now() > deadline) return NO_ANSWER;
+    if (Date.now() > deadline) return NO_ANSWER;
     let began = false;
-    let going = false;
-    const found = await turn(async () => {
-      began = going = true;
-      try {
-        return await work();
-      } finally {
-        going = false;
-        overdue = false;
-      }
+    const found = await turn(() => {
+      began = true;
+      return work();
     }, deadline);
     if (found !== NO_ANSWER) slow.delete(path);
     else if (began) slow.add(path);
-    if (going) overdue = true;
     return found;
   };
 
@@ -163,3 +154,22 @@ export function createFolderLooks({
 
 /** One for the whole runner, so what one part of it last saw of a folder is known to the others. */
 export const folderLooks = createFolderLooks();
+
+/**
+ * Tells what is in `dir`, one of the runner's own folders, from what is in a project's. A path written as in `dir` is on
+ * the runner's own disk and read as it is; any other may be on a drive that doesn't answer, so it goes by a look.
+ */
+export function ownFolder(dir: string, looks: FolderLooks = folderLooks) {
+  const root = canonicalPath(dir);
+  const written = (path: string) => isInside(path, dir) || isInside(path, root);
+  return {
+    root,
+    /** Looks up the paths that need it, before `real` is asked about them. */
+    look: async (paths: Iterable<string>): Promise<void> => {
+      const elsewhere = [...paths].filter((path) => !written(path));
+      if (elsewhere.length > 0) await looks.look(elsewhere);
+    },
+    /** Where the path really is, as `canonicalPath` says it; as last seen or as written for one that didn't answer. */
+    real: (path: string): string => (written(path) ? canonicalPath(path) : looks.place(path).real),
+  };
+}

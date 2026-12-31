@@ -108,6 +108,17 @@ describe("looking folders up", () => {
     expect(await looks.lookOpened(at("nas"), 20)).toBeNull();
   });
 
+  it("doesn't wait again and again for a read of somebody else's that has the turn", async () => {
+    const turn = createTurns();
+    expect(await turn(() => new Promise<never>(() => {}), Date.now() + 20)).toBe(NO_ANSWER);
+    const looks = createFolderLooks({ turn });
+    const asked = Date.now();
+    expect((await looks.look([at("app")])).size).toBe(0);
+    expect(Date.now() - asked).toBeLessThan(1_000);
+    // That folder was never tried, so nothing is said of it.
+    expect(looks.silent(at("app"))).toBe(false);
+  });
+
   it("gives other reads in a folder the same turn", async () => {
     const looks = createFolderLooks({ turn: createTurns() });
     expect(await looks.read(at("nas"), () => new Promise<never>(() => {}), Date.now() + 20)).toBe(NO_ANSWER);

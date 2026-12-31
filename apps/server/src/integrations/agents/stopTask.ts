@@ -3,11 +3,13 @@ import {
   isRunningSession,
   taskLabel,
   type AgentSessionRef,
+  type SessionLink,
   type StoppedWork,
   type T3ThreadRef,
   type TaskLink,
 } from "@repo/contracts";
-import { canonicalPath, isInside } from "../../sail/worktrees.ts";
+import { ownFolder, type FolderLooks } from "../../fleet/runner/folderLooks.ts";
+import { isInside } from "../../sail/worktrees.ts";
 import { RunAbandonedError, type Runner } from "../../sail/types.ts";
 import type { Services } from "../../services/types.ts";
 import type { AgentSessionsIntegration } from "./agentSessions.ts";
@@ -81,6 +83,8 @@ export function createTaskStopper(deps: {
   /** Where this computer makes worktrees for agents. A session anywhere else may be the user's own. */
   worktreesDir: string;
   settleMs?: number;
+  /** How a session's folder is looked up, which may be a project's; the runner's own way unless a test sets it. */
+  looks?: FolderLooks;
   log?: Logger;
 }): TaskStopper {
   const log = deps.log ?? console;
@@ -172,13 +176,17 @@ export function createTaskStopper(deps: {
   };
 
   const stopSessions = async (links: readonly TaskLink[], out: StoppedWork): Promise<void> => {
-    const root = canonicalPath(deps.worktreesDir);
-    for (const link of links) {
-      if (link.kind !== "agent_session") continue;
-      if (link.ref.machine && link.ref.machine.id !== deps.instanceId) continue;
+    const here = links.filter(
+      (link): link is SessionLink =>
+        link.kind === "agent_session" && (!link.ref.machine || link.ref.machine.id === deps.instanceId),
+    );
+    // One in the project's own checkout may be on a drive that doesn't answer: a stop doesn't wait for that.
+    const worktrees = ownFolder(deps.worktreesDir, deps.looks);
+    await worktrees.look(here.map((link) => link.ref.cwd));
+    for (const link of here) {
       const name = `the ${AGENT_HARNESSES[link.ref.harness].label} session in ${link.ref.cwd}`;
       try {
-        if (!isInside(canonicalPath(link.ref.cwd), root)) {
+        if (!isInside(worktrees.real(link.ref.cwd), worktrees.root)) {
           if (isRunningSession(link.snapshot?.status))
             out.left.push(`${name} (it isn't in a worktree made for the task)`);
           continue;

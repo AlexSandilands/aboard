@@ -402,7 +402,9 @@ export function createLoginDetector(
 
   /** What is said while the project's folder can't be looked in: as before, unless it is the folder that is silent. */
   const unanswered = (target: PushTarget, known: MachinePush | undefined): MachinePush => {
-    if (target.dir && looks.silent(dotGitOf(target.dir))) {
+    const { dir } = target;
+    // A status looks at the folder itself first, and nothing in it is tried while that look is still out.
+    if (dir && (looks.silent(dir) || looks.silent(dotGitOf(dir)))) {
       const detail = "Its folder didn't answer; check the drive it is on.";
       return { ...stillChecking(target), detail };
     }

@@ -2,6 +2,9 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
+import { createFolderLooks } from "../fleet/runner/folderLooks.ts";
+import { createTurns } from "../fleet/runner/folderReads.ts";
+import { silentFolders } from "../test/silentFolders.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
@@ -20,15 +23,22 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   }, PROCESS_TEST_TIMEOUT);
   afterEach(() => repo.cleanup());
 
-  async function setup() {
+  async function setup(looks = createFolderLooks({ turn: createTurns() })) {
     const h = createTestHarness({ role: "runner" });
     const s = h.services;
     const project = s.projects.create({ title: "App", workspaceRoot: repo.checkout });
     const warnings: string[] = [];
+    /** Every folder the clean-up started git in. */
+    const gitIn: string[] = [];
     let clock = Date.now();
     const cleanup = createWorktreeCleanup({
       services: () => s,
       now: () => clock,
+      looks,
+      runGit: (args, cwd, ...rest) => {
+        gitIn.push(cwd);
+        return defaultRunGit(args, cwd, ...rest);
+      },
       log: {
         warn: (m: string) => {
           warnings.push(m);
@@ -85,7 +95,7 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       if (!opts.running) s.sail.finish(run.id, opts.status ? { status: opts.status } : {});
       return { task, path: wt.path };
     };
-    return { s, project, cleanup, warnings, finishedRun, advance: (ms: number) => (clock += ms) };
+    return { s, project, cleanup, warnings, gitIn, finishedRun, advance: (ms: number) => (clock += ms) };
   }
 
   it("removes at once the empty worktree of a run that went alongside another on its task, or was skipped", async () => {
@@ -123,6 +133,24 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(existsSync(dirty.path)).toBe(true);
     // Logged once, not on every sweep.
     expect(warnings).toEqual([`[sail] kept the worktree ${dirty.path}: it has uncommitted changes`]);
+  });
+
+  it("starts no git in a checkout that doesn't answer, and cleans up there once it does", async () => {
+    const drive = silentFolders(repo.checkout);
+    const { cleanup, finishedRun, advance, gitIn } = await setup(
+      createFolderLooks({ files: drive.files, turn: createTurns() }),
+    );
+    const gone = await finishedRun("gone");
+    const branch = `sail/${basename(gone.path)}`;
+    const there = () => git(repo.checkout, "branch", "--list", branch).trim() !== "";
+    rmSync(gone.path, { recursive: true, force: true });
+    advance(8 * DAY);
+    await cleanup.sweep();
+    expect(gitIn).toEqual([]);
+    expect(there()).toBe(true);
+    await drive.release();
+    await cleanup.sweep();
+    expect(there()).toBe(false);
   });
 
   it("leaves worktrees it didn't make alone", async () => {

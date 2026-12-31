@@ -552,7 +552,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   /** Whether a thread is in this computer's own T3 Code. */
   const ownThread = (link: ThreadLink) => isOwnThread(link, deps.config.instanceId, ownT3.status().environmentId);
   const jobs = createMachineJobs();
+  const looks = overrides.runnerHost?.folderLooks ?? folderLooks;
   const stopper = createTaskStopper({
+    looks,
     services: deps.services,
     jobs,
     t3: ownT3,
@@ -678,6 +680,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const worktrees = createWorktreeCleanup({
+    looks,
     services: deps.services,
     ...(overrides.sailGit ? { runGit: overrides.sailGit } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -948,7 +951,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.sailGit ?? defaultRunGit,
     machineName: () => deps.services().settings.get().machineName,
   };
-  const looks = overrides.runnerHost?.folderLooks ?? folderLooks;
   const seenAgents = createSeenAgents();
   const runnerLogins = createLoginDetector(overrides.runnerHost?.logins, {
     machine: deps.runner?.machine?.logins,
@@ -994,6 +996,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),
   };
   const release = createRunnerRelease({
+    looks,
     services: deps.services,
     jobs,
     runGit: overrides.sailGit ?? defaultRunGit,
