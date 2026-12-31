@@ -412,6 +412,24 @@ describe("connecting GitHub from the terminal", { timeout: PROCESS_TEST_TIMEOUT 
     expect(replaced.result?.text).toContain("The old key isn't used any more");
   });
 
+  it("names a board it couldn't read, and doesn't count it", async () => {
+    const b = await backupServer();
+    const { host } = b.s;
+    b.github.createRepository(REPO);
+    const { id } = await b.s.add("Broken");
+    const { backup } = host.contexts().find((ctx) => ctx.server?.boardId === id)!.services;
+    vi.spyOn(backup, "dumpInPieces").mockImplementation(() => {
+      throw new Error("database disk image is malformed");
+    });
+    b.github.addKey(REPO, (await key(host, REPO)).data.publicKey);
+    const says = "Broken couldn't be read, so it isn't backed up: database disk image is malformed";
+    const done = await run(host, { command: "backup connect", args: { repository: REPO } });
+    expect(done.result).toMatchObject({ data: { boards: 1, unread: [{ name: "Broken", saved: false }], error: null } });
+    expect(done.result!.text).toContain(`Backed up 1 board to ${REPO}.`);
+    expect(done.result!.text).toContain(says);
+    expect((await run(host, { command: "backup run" })).result!.text).toBe(`Backed up 1 board to ${REPO}.\n${says}`);
+  });
+
   it("says that a repository is public, and holds the yes to what was said", async () => {
     const b = await backupServer();
     const { host } = b.s;

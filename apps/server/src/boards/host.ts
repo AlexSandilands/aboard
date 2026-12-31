@@ -1221,6 +1221,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     runGit: overrides?.runGit ?? defaultRunGit,
     ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
     ...(overrides?.bringCrash ? { crash: overrides.bringCrash } : {}),
+    ...(overrides?.freeSpace ? { freeSpace: overrides.freeSpace } : {}),
   });
   if (config.role === "cortex") {
     host.backup = createCortexBackup(host, {

@@ -445,7 +445,8 @@ where it is installed (`command -v aboard`). Run it in your shell:
   for a yes or still runs, 4 not signed in or Cortex can't be reached.
 - Some commands wait for the user's yes when an agent runs them, and a few whoever does. The command prints the request's id
   and waits a minute. Tell the user what you asked for and that it is at the top of **Needs attention** on the board, then
-  go on with `aboard requests wait <id>`. A no is their answer: don't ask again, and never look for a way round it.
+  go on with the `aboard requests wait <id>` line it printed. Copy that id whole: for a new key, a join line or an exported
+  file it is longer than the one in `aboard requests list`, and only the longer one gets you that. A no is their answer: don't ask again, and never look for a way round it.
 - Don't sign in for the user (`aboard login`) or use a key you find: through the runner on a machine you need neither.
 
 ### Changing settings

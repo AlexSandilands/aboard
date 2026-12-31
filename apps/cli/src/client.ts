@@ -2,8 +2,10 @@ import { basename } from "node:path";
 import {
   BoardUpload,
   BRAND,
+  claimOf,
   CLI_KEY_PATH,
   CommandReply,
+  COMMAND_CLAIM_HEADER,
   COMMAND_FILES_PATH,
   commandFilePartPath,
   commandFilePath,
@@ -72,7 +74,7 @@ export async function healthOf(cli: Cli, url: string, withinMs = HEALTH_WITHIN_M
 export interface Client {
   /** `always`: after Ctrl-C too, to take back what was asked. */
   run(input: RunCommandInput, options?: { always?: boolean }): Promise<CommandReply>;
-  /** How a run is doing, once that changed or `waitS` went by. */
+  /** How a run is doing, once that changed or `waitS` went by. Here and below, `id` may have its claim (`claimedRun`). */
   look(id: string, waitS?: number): Promise<CommandReply>;
   /** Starts sending a file ahead of the command that will name it. */
   startFile(input: StartBoardUpload): Promise<BoardUpload>;
@@ -86,7 +88,14 @@ export interface Client {
 export function createClient(cli: Cli, target: Pick<Target, "url" | "key" | "agent" | "via">): Client {
   const ask = async (
     path: string,
-    init: { method?: string; json?: unknown; bytes?: Uint8Array<ArrayBuffer>; always?: boolean; file?: boolean } = {},
+    init: {
+      method?: string;
+      json?: unknown;
+      bytes?: Uint8Array<ArrayBuffer>;
+      always?: boolean;
+      file?: boolean;
+      claim?: string | undefined;
+    } = {},
   ): Promise<Response> => {
     let res: Response;
     // A file takes as long as it takes, once it has begun.
@@ -102,6 +111,7 @@ export function createClient(cli: Cli, target: Pick<Target, "url" | "key" | "age
           ...(target.key ? { authorization: `Bearer ${target.key}` } : {}),
           ...(init.json === undefined ? {} : { "content-type": "application/json" }),
           ...(init.bytes ? { "content-type": "application/octet-stream" } : {}),
+          ...(init.claim ? { [COMMAND_CLAIM_HEADER]: init.claim } : {}),
         },
         ...(init.json === undefined ? {} : { body: JSON.stringify(init.json) }),
         ...(init.bytes ? { body: init.bytes } : {}),
@@ -150,23 +160,25 @@ export function createClient(cli: Cli, target: Pick<Target, "url" | "key" | "age
   return {
     run: async (input, { always = false } = {}) =>
       replied(await ask(COMMANDS_PATH, { method: "POST", json: { ...input, ...agent }, always })),
-    look: async (id, waitS = 0) => {
+    look: async (named, waitS = 0) => {
+      const { id, claim } = claimOf(named);
       const query = new URLSearchParams({ wait: String(Math.min(waitS, MAX_COMMAND_WAIT_S)) });
       if (target.agent) query.set("agent", target.agent);
-      return replied(await ask(`${commandRunPath(id)}?${query.toString()}`));
+      return replied(await ask(`${commandRunPath(id)}?${query.toString()}`, { claim }));
     },
     startFile: async (input) =>
       BoardUpload.parse(await (await ask(withAgent(COMMAND_FILES_PATH), { method: "POST", json: input })).json()),
     sendPart: async (id, index, bytes) => {
       await ask(withAgent(commandFilePartPath(id, index)), { method: "PUT", bytes });
     },
-    download: async (id) => {
-      const res = await ask(withAgent(commandFilePath(id)), { file: true });
-      const named = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "";
+    download: async (named) => {
+      const { id, claim } = claimOf(named);
+      const res = await ask(withAgent(commandFilePath(id)), { file: true, claim });
+      const called = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "";
       const bytes = Number(res.headers.get("content-length") ?? Number.NaN);
       return {
         // Its name is what somebody called it: only the last part, so it can't lead to another folder.
-        name: basename(named.replaceAll("\\", "/")) || "download",
+        name: basename(called.replaceAll("\\", "/")) || "download",
         bytes: Number.isFinite(bytes) ? bytes : null,
         body: res.body ?? new Blob([]).stream(),
       };

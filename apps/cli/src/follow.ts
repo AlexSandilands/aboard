@@ -1,5 +1,6 @@
 import {
   BRAND,
+  claimedRun,
   commandEnded,
   commandNamed,
   MAX_COMMAND_WAIT_S,
@@ -33,7 +34,13 @@ const TRIES = 40;
 const print = (cli: Cli, value: unknown): void => cli.out(JSON.stringify(value, null, 2));
 
 /** What the owner is asked, so that who runs it knows what they will read on the board. */
-function announce(cli: Cli, run: CommandRun, target: Pick<Target, "url" | "via">, saidYes = false): void {
+function announce(
+  cli: Cli,
+  run: CommandRun,
+  named: string,
+  target: Pick<Target, "url" | "via">,
+  saidYes = false,
+): void {
   const { question } = run;
   if (question) {
     cli.say(question.title);
@@ -53,13 +60,14 @@ function announce(cli: Cli, run: CommandRun, target: Pick<Target, "url" | "via">
         : "\nA yes that was passed on doesn't count here: that takes a change of settings, by an agent on a machine whose agents may pass on your yes.",
     );
   }
-  cli.say(`\nThis waits for a yes on the board${where}, in Needs attention. Request ${run.id}.`);
+  cli.say(`\nThis waits for a yes on the board${where}, in Needs attention. Request ${named}.`);
 }
 
-const notNow = (run: CommandRun): string =>
+/** `named`: the run by its id, with the claim that gets an agent what only it is given. */
+const notNow = (run: CommandRun, named: string): string =>
   run.state === "waiting"
-    ? `No answer yet. The request lasts an hour. Go on with: ${BRAND.id} requests wait ${run.id}`
-    : `Still running. Go on with: ${BRAND.id} requests wait ${run.id}`;
+    ? `No answer yet. The request lasts an hour. Go on with: ${BRAND.id} requests wait ${named}`
+    : `Still running. Go on with: ${BRAND.id} requests wait ${named}`;
 
 /** What it ended with, when that isn't a result. */
 const ENDED: Partial<Record<CommandRun["state"], (run: CommandRun) => string>> = {
@@ -78,13 +86,14 @@ async function conclude(
   cli: Cli,
   client: Client,
   { run, result: given }: CommandReply,
+  named: string,
   { json, keep, output }: Shown,
 ): Promise<ExitCode> {
   const failed = run && ENDED[run.state];
   if (failed) throw new CliError(failed(run), { code: run.state.toUpperCase() });
   let result = given && keep ? keep(given.data) : given;
   if (run && givesDownload(run.command)) {
-    const savedTo = await saveDownload(cli, client, run.id, output);
+    const savedTo = await saveDownload(cli, client, named, output);
     result = {
       data: { ...(given?.data as object | undefined), savedTo },
       text: `Saved ${savedTo}\n${given?.text ?? ""}`.trim(),
@@ -97,7 +106,8 @@ async function conclude(
 
 /**
  * Shows a reply, and follows one that hasn't ended: for as long as it takes when a person reads along, for a minute
- * otherwise, since an agent's shell ends what takes longer. Ctrl-C takes back a command that still waits.
+ * otherwise, since an agent's shell ends what takes longer. Ctrl-C takes back a command that still waits. `claim`: the one
+ * its request was named with, where the reply doesn't give one.
  */
 export async function follow(
   cli: Cli,
@@ -105,11 +115,12 @@ export async function follow(
   target: Pick<Target, "url" | "via">,
   first: CommandReply,
   shown: Shown,
+  claim = first.claim,
 ): Promise<ExitCode> {
   let reply = first;
-  if (!reply.run || commandEnded(reply.run.state)) return conclude(cli, client, reply, shown);
-  const { id } = reply.run;
-  if (reply.run.state === "waiting") announce(cli, reply.run, target, shown.saidYes);
+  const named = reply.run ? claimedRun(reply.run.id, claim) : "";
+  if (!reply.run || commandEnded(reply.run.state)) return conclude(cli, client, reply, named, shown);
+  if (reply.run.state === "waiting") announce(cli, reply.run, named, target, shown.saidYes);
   if (cli.tty && shown.wait) {
     cli.say(
       reply.run.state === "waiting"
@@ -122,30 +133,30 @@ export async function follow(
   while (reply.run && !commandEnded(reply.run.state)) {
     const left = until - Date.now();
     if (left <= 0) {
-      if (shown.json) print(cli, { request: reply.run });
-      cli.say(notNow(reply.run));
+      if (shown.json) print(cli, { request: { ...reply.run, id: named } });
+      cli.say(notNow(reply.run, named));
       return EXIT.waiting;
     }
     try {
-      reply = await client.look(id, Math.min(MAX_COMMAND_WAIT_S, Math.max(1, Math.ceil(left / 1000))));
+      reply = await client.look(named, Math.min(MAX_COMMAND_WAIT_S, Math.max(1, Math.ceil(left / 1000))));
       misses = 0;
     } catch (error) {
-      if (cli.interrupted.aborted) return stopped(cli, client, reply.run!);
+      if (cli.interrupted.aborted) return stopped(cli, client, reply.run!, named);
       if (!isAway(error)) throw error;
       if (++misses >= TRIES) {
-        cli.say(`Once Cortex answers again, go on with: ${BRAND.id} requests wait ${id}`);
+        cli.say(`Once Cortex answers again, go on with: ${BRAND.id} requests wait ${named}`);
         throw error;
       }
       await pause(cli.retryMs, cli.interrupted);
-      if (cli.interrupted.aborted) return stopped(cli, client, reply.run!);
+      if (cli.interrupted.aborted) return stopped(cli, client, reply.run!, named);
     }
   }
-  return conclude(cli, client, reply, shown);
+  return conclude(cli, client, reply, named, shown);
 }
 
-async function stopped(cli: Cli, client: Client, run: CommandRun): Promise<ExitCode> {
+async function stopped(cli: Cli, client: Client, run: CommandRun, named: string): Promise<ExitCode> {
   if (run.state !== "waiting") {
-    cli.say(notNow(run));
+    cli.say(notNow(run, named));
     return EXIT.interrupted;
   }
   try {

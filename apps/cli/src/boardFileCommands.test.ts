@@ -5,6 +5,7 @@ import {
   AGENT_HARNESSES,
   brandEnv,
   commandAnswerPath,
+  COMMAND_CLAIM_HEADER,
   COMMAND_FILES_PATH,
   MOVE_PART_BYTES,
 } from "@repo/contracts";
@@ -101,27 +102,76 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(uploads(other)).toEqual([]);
   });
 
+  it("leaves nothing under the file's name when it stops halfway, or its name is taken meanwhile", async () => {
+    const { s } = await cortexWithTask();
+    const t = terminal(s);
+    const real = t.cli.fetch;
+    /** The download, of which the first bytes come and then whatever `next` does. */
+    const cutOff = (next: () => void) => {
+      t.cli.fetch = async (input, init) => {
+        const res = await real(input, init);
+        if (!res.headers.has("content-disposition")) return res;
+        const whole = new Uint8Array(await res.arrayBuffer());
+        const { headers } = res;
+        const body = new ReadableStream<Uint8Array>({
+          start: (to) => to.enqueue(whole.slice(0, 10)),
+          pull(to) {
+            next();
+            to.enqueue(whole.slice(10));
+            to.close();
+          },
+        });
+        return new Response(body, { status: 200, headers });
+      };
+    };
+    const files = () => readdirSync(t.home).filter((name) => name.includes("it.boards"));
+    let during: string[] = [];
+    cutOff(() => {
+      during = files();
+      throw new Error("the line went dead");
+    });
+    const cut = await t.type("boards", "export", "--all", "-o", "it.boards");
+    expect([cut.exit, cut.said]).toEqual([1, expect.stringContaining("the line went dead")]);
+    // What a terminal that is killed here would leave: never what looks like a board file.
+    expect(during).toEqual([expect.stringMatching(/^\.it\.boards\..*\.part$/)]);
+    expect(files()).toEqual([]);
+
+    cutOff(() => writeFileSync(join(t.home, "it.boards"), "mine"));
+    const taken = await t.type("boards", "export", "--all", "-o", "it.boards");
+    expect([taken.exit, taken.said]).toEqual([1, expect.stringMatching(/there is a file of that name already/)]);
+    expect(files()).toEqual(["it.boards"]);
+    expect(readFileSync(join(t.home, "it.boards"), "utf8")).toBe("mine");
+  });
+
   it("has an agent's export wait, and gives the file to that agent alone", async () => {
     const { s } = await cortexWithTask();
     const t = terminal(s);
     t.cli.env[AGENT] = "11111111-1111-4111-8111-111111111111";
     const saving = t.type("boards", "export", "--all", "-o", "all.boards");
     const asked = await answer(s);
-    expect((await saving).exit).toBe(0);
+    const { exit, said } = await saving;
+    expect(exit).toBe(0);
     expect(existsSync(join(t.home, "all.boards"))).toBe(true);
+    const claim = new RegExp(`Request ${asked.id}\\.([\\w-]+)\\.`).exec(said)![1]!;
 
-    const get = async (cli: TestCli, query = "") =>
+    const handle = `${asked.id}.${claim}`;
+    const get = async (cli: TestCli, query = "", shows = claim) =>
       (
         await cli.cli.fetch(`${s.server.url}/api/commands/${asked.id}/file${query}`, {
-          headers: { authorization: `Bearer ${cli.cli.env[brandEnv("KEY")]}` },
+          headers: { authorization: `Bearer ${cli.cli.env[brandEnv("KEY")]}`, [COMMAND_CLAIM_HEADER]: shows },
         })
       ).status;
     expect(await get(t, "?agent=claude-code")).toBe(200);
+    // Another agent with this key, which has the id from the list.
+    expect(await get(t, "?agent=codex", "guessed")).toBe(404);
+    const other = await t.type("requests", "wait", asked.id, "-o", "other.boards");
+    expect(other).toMatchObject({ exit: 1, said: expect.stringContaining("the longer id that its command printed") });
+    expect(existsSync(join(t.home, "other.boards"))).toBe(false);
     // Another computer's agent, and the owner's own terminal, ran no such command.
     expect([await get(terminal(s), "?agent=claude-code"), await get(t)]).toEqual([404, 404]);
 
-    // Picked up later, by its id.
-    const later = await t.type("requests", "wait", asked.id, "-o", "later.boards");
+    // Picked up later, by the id it printed.
+    const later = await t.type("requests", "wait", handle, "-o", "later.boards");
     expect([later.exit, existsSync(join(t.home, "later.boards"))]).toEqual([0, true]);
   });
 
@@ -139,9 +189,11 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     const saving = t.type("boards", "export", "--all", "-o", "both.boards");
     const asked = await answer(s);
     expect(asked.question!.facts[0]!.value).toContain("Private");
-    expect((await saving).exit).toBe(0);
+    const { said } = await saving;
+    const handle = /Request (\S+)\.$/m.exec(said)![1]!;
+    expect(handle.startsWith(`${asked.id}.`)).toBe(true);
     await s.add("Secret");
-    const later = await t.type("requests", "wait", asked.id, "-o", "later.boards");
+    const later = await t.type("requests", "wait", handle, "-o", "later.boards");
     expect([later.exit, later.out]).toEqual([0, expect.not.stringContaining("Secret")]);
     const file = readFileSync(join(t.home, "later.boards"), "utf8");
     expect(file).toContain("Private");
@@ -212,8 +264,45 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect((await send(part, { method: "PUT", body: bytes })).status).toBe(200);
     expect((await importing(terminal(s))).status).toBe(404);
     expect((await importing()).status).toBe(200);
+    // Two requests never have one file: ending one would delete what the other's yes is for.
+    expect(await importing()).toMatchObject({
+      status: 409,
+      body: { error: { message: expect.stringContaining("another request's already") } },
+    });
+    expect(uploads(s)).toEqual([id]);
     expect((await send(part, { method: "PUT", body: Buffer.alloc(bytes.length) })).status).toBe(409);
     // An agent needs no yes to send one, so it can't fill the disk.
     expect([(await start()).status, (await start()).status, (await start()).status]).toEqual([201, 201, 409]);
+    await answer(s);
+    await vi.waitFor(async () => expect(await s.list()).toHaveLength(2));
+  });
+
+  it("keeps room for what the others are still sending, whoever they are", async () => {
+    let free = 1000;
+    const s = await boardsServer({ signIn: LOCAL_SIGN_IN }, { freeSpace: () => free });
+    const start = async (bytes: number) => {
+      const t = terminal(s);
+      const headers = { authorization: `Bearer ${t.cli.env[brandEnv("KEY")]}`, "content-type": "application/json" };
+      const body = JSON.stringify({ bytes, name: "big.boards" });
+      return (await t.cli.fetch(`${s.server.url}${COMMAND_FILES_PATH}`, { method: "POST", headers, body })).status;
+    };
+    // Each needs three times its size, and none of it is taken yet.
+    expect([await start(200), await start(200), await start(100)]).toEqual([201, 409, 201]);
+    free = 899;
+    expect(await start(2)).toBe(409);
+  });
+
+  it("imports nothing once the disk has filled up while it waited", async () => {
+    let free = Number.MAX_SAFE_INTEGER;
+    const s = await boardsServer({ signIn: LOCAL_SIGN_IN }, { freeSpace: () => free });
+    const t = terminal(s);
+    await t.type("boards", "export", "--all", "-o", "all.boards");
+    const adding = t.type("boards", "import", "all.boards");
+    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1));
+    free = 10;
+    await answer(s);
+    expect(await adding).toMatchObject({ exit: 1, said: expect.stringContaining("too little disk space") });
+    expect(uploads(s)).toEqual([]);
+    expect(await s.list()).toHaveLength(1);
   });
 });

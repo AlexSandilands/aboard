@@ -1,6 +1,7 @@
-import { createWriteStream, rmSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { createWriteStream, existsSync, linkSync, renameSync, rmSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileProblem, partRange, readBoardFileHeader, sizeLine, uploadParts } from "@repo/contracts";
@@ -74,16 +75,37 @@ export async function sendBoardFile(cli: Cli, client: Client, path: string): Pro
   }
 }
 
-/** Saves the file the run `id` gave, and says where. Never over one that is there, and never a part of it. */
+const isThere = (): Error => Object.assign(new Error("there is a file of that name already"), { code: "EEXIST" });
+
+/** Gives the whole file at `from` its own name, unless that is taken. */
+function publish(from: string, path: string): void {
+  try {
+    // A rename would take the place of one that came meanwhile. A link never does.
+    linkSync(from, path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+    // Some disks have no links, such as a memory stick's.
+    if (existsSync(path)) throw isThere();
+    renameSync(from, path);
+    return;
+  }
+  rmSync(from, { force: true });
+}
+
+/**
+ * Saves the file the run `id` gave, and says where. Never over one that is there, and never a part of it: it comes under
+ * another name beside it, which is what a terminal that is killed meanwhile leaves.
+ */
 export async function saveDownload(cli: Cli, client: Client, id: string, to: string | undefined): Promise<string> {
   const { name, bytes, body } = await client.download(id);
   let path = resolve(cli.cwd, to ?? name);
-  let began = false;
+  let partial: string | null = null;
   try {
     if (to !== undefined && statSync(path, { throwIfNoEntry: false })?.isDirectory()) path = join(path, name);
+    if (existsSync(path)) throw isThere();
+    partial = join(dirname(path), `.${basename(path).slice(0, 100)}.${randomUUID()}.part`);
     // Whoever reads it reads the whole board, so it is this user's alone.
-    const file = createWriteStream(path, { flags: "wx", mode: 0o600 });
-    file.once("open", () => (began = true));
+    const file = createWriteStream(partial, { flags: "wx", mode: 0o600 });
     let got = 0;
     const counted = new Transform({
       transform(chunk: Buffer, _encoding, done) {
@@ -93,9 +115,10 @@ export async function saveDownload(cli: Cli, client: Client, id: string, to: str
     });
     await pipeline(Readable.fromWeb(body), counted, file, { signal: cli.interrupted });
     if (bytes !== null && got !== bytes) throw new Error("the connection closed before all of it had come");
+    publish(partial, path);
     return path;
   } catch (error) {
-    if (began) rmSync(path, { force: true });
+    if (partial) rmSync(partial, { force: true });
     if (cli.interrupted.aborted) {
       throw new CliError("Stopped before the file was saved", { exit: EXIT.interrupted, code: "INTERRUPTED" });
     }

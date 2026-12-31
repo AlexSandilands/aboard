@@ -212,6 +212,7 @@ your computer that sets out to pass for you, but such a program still can't get 
 - The exit code is 0 when it worked, 1 when it failed or you said no, 2 for a mistake in the command, 3 when it still waits or
   runs, and 4 when you aren't signed in or the server can't be reached.
 - Without a terminal, a command that waits for a yes gives up waiting after a minute, with 3. `aboard requests wait <id>` goes
-  on.
+  on. Use the id that the command printed: for a new key or a saved board, an agent's is longer than the one in `aboard requests list`, and
+  only the longer one gets it.
 - `ABOARD_SERVER` and `ABOARD_KEY` name the server and a key for it, for a place where you can't sign in. Get the key from
   **Add…** in **Settings → Sign-in & devices**. It has an agent's rights. Treat it like a password.

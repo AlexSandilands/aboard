@@ -129,6 +129,9 @@ They call the services the pages call, so what those refuse is refused here in t
 be told.
 
 - **A list of who is signed in asks first when an agent wants it.** `devices list` and `passkeys list` change nothing, but say who can get in.
+  Until that yes an agent isn't told what is on them another way either: a refusal names nothing it didn't type (`secret` in `commands/named.ts`), and
+  the question of a command about one is for the owner alone (`asksPrivately`). The agent reads only that it waits. It does learn whether a
+  name it guessed is there, as a command for none is refused at once.
 - **`machines trust`, `replace` and `remove`** say in the question what the page says: how the machine's agents are trusted now, and what
   tasks the machine holds.
 - **`devices sign-out` and `keys revoke`** each end their own kind, and name the other when it is that one that is meant.
@@ -136,7 +139,7 @@ be told.
   `--address`. `keys create` gives the key all the same, and says that only Cortex's own computer reaches the address with it.
 - **`boards move`** takes a project whole, or tasks, by the rules of [the pages](project-moves.md). `boards move preview` is a command of its own,
   so that an agent can look without asking. A yes to moving tasks is for the project each was shown to go into, and one that would go elsewhere by
-  then fails.
+  then fails. The question names every task that goes, and all that changes for them: more than eight are a list below its facts.
 - **`backup key`, then `backup connect`** are the two steps of [connecting a repository](backup.md#connecting-a-repository): the key is made
   and added on GitHub, then checked, and only a key that works is asked about. The question says when a repository is public, or may be. For the
   repository that is connected, they replace its key.
@@ -157,11 +160,13 @@ A board file can be gigabytes, so it goes beside a command's JSON (`http/routes/
 | `GET /api/commands/:id/file` | The file a command gave |
 
 - **`boards import` sends the file first**, and the command names it by the id it got. The question is read from the file itself, which takes no more
-  parts from then on, so the yes is for exactly what was looked at. A no, a request that ends without a yes, or one refused before it could wait, deletes it.
+  parts from then on, so the yes is for exactly what was looked at. That is the file's header, so an import adds nothing when a board turns out to have another number of tasks or
+  projects, or Sail on where it said off. A file is one request's alone. A no, a request that ends without a yes, or one refused before it could wait, deletes it.
 - **Sending one does nothing by itself.** Only who sent a file can name it, and an agent with the owner's key is another than the owner. Three can be there at once for each, for two
-  hours, and one is refused when the disk has less than three times its size.
-- **`boards export` is an ordinary command** whose result says what is in the file. Whoever ran it fetches the file, once it is done and for an hour. It has the boards the
-  question named and no others: with `--all`, a yes is refused once the boards there are have changed. It is made as it is fetched, so it isn't on Cortex's disk meanwhile. It is saved where `--output` says, never over a file that is there. `requests wait <id> --output` fetches one whose terminal was closed.
+  hours. Each needs three times its size on the disk: for itself, for what is unpacked, and for the boards made of that. One is refused when that isn't left
+  beside what the others there still need, whoever sent them, and the import looks again before it unpacks.
+- **`boards export` is an ordinary command** whose result says what is in the file. Whoever ran it fetches the file, once it is done and for an hour, an agent [by its claim](#secrets-shown-once). It has the boards the
+  question named and no others: with `--all`, a yes is refused once the boards there are have changed. It is made as it is fetched, so it isn't on Cortex's disk meanwhile. It is saved where `--output` says, never over a file that is there. Until all of it has come it is beside that, as `.<name>.<random>.part`, so a terminal that is killed never leaves part of one under the name. `requests wait <id> --output` fetches one whose terminal was closed.
 - **Through a runner** the files go to Cortex over HTTP with the machine's credential, not over the machine's connection, whose frames are small. That credential opens these
   paths and no command: those still come over the connection, with the agent's name.
 
@@ -169,7 +174,14 @@ A board file can be gigabytes, so it goes beside a command's JSON (`http/routes/
 
 A key from `keys create`, the line from `machines add` and the address where a move of the server is allowed are given once. The action's `kept` gives the data without
 it, and that is what the record, the yes's result and any later look have. The whole of it is in Cortex's memory only, for ten minutes at most, and goes to the
-terminal that asked: the same credential, and an agent only when an agent asked. A restart of Cortex loses it, and the text then says to make another.
+terminal that asked: the same credential, and for an agent its claim too.
+
+**The claim.** Agents on a computer share its credential and can list each other's requests, so neither says which of them ran a command. For a command that gives a
+secret or a file, the answer to the agent that runs it has a random `claim`, that once, and Cortex keeps its SHA-256 (`claim_hash`). A look at the run, or a fetch of its
+file, shows it in the `COMMAND_CLAIM_HEADER` header, which a runner passes on. Without it a look gets what was kept, and the file is refused. The command line prints it as
+part of the id, `requests wait <id>.<claim>`, and as the `id` in `--json`. It stores it nowhere, as another agent could read that. No list, question or record has it.
+
+A restart of Cortex loses it, and the text then says to make another.
 A terminal that ended or stopped waiting before the yes doesn't use it up. An answer that was already on its way does, and through a runner so does one whose
 terminal has gone, as Cortex can't tell: end that key and make another.
 

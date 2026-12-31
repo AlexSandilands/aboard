@@ -135,6 +135,8 @@ export interface IntegrationOverrides {
   projectMoveSettleMs?: number;
   /** Tests: stops a bring of old boards after its `n`th board is listed, as if the server died there. */
   bringCrash?: (n: number) => void;
+  /** Tests: the bytes left on the disk that `folder` is on, for a board file that a terminal sends. */
+  freeSpace?: (folder: string) => number;
   /** The ssh the backup signs in to GitHub with: a command, as git runs it (read by the board host). */
   backupSsh?: string;
   openSocket?: OpenSocket;

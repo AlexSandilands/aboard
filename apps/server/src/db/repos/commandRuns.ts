@@ -14,6 +14,8 @@ export interface CommandRunRecord {
   by: CommandAsker;
   /** The credential it came with; null for a caller that needed none. */
   deviceId: string | null;
+  /** The SHA-256 of what the agent that ran it has to show for what only it is given. Null where nothing is. */
+  claimHash: string | null;
   requester: Requester;
   state: CommandRunState;
   question: CommandQuestion | null;
@@ -36,6 +38,7 @@ interface Row {
   by_agent: number;
   by_name: string;
   by_device: string | null;
+  claim_hash: string | null;
   requester_json: string;
   state: string;
   question_json: string | null;
@@ -58,6 +61,7 @@ const recordOf = (r: Row): CommandRunRecord => ({
   board: r.board_id === null ? null : { id: r.board_id, name: r.board_name ?? r.board_id },
   by: { agent: r.by_agent === 1, name: r.by_name },
   deviceId: r.by_device,
+  claimHash: r.claim_hash,
   requester: JSON.parse(r.requester_json) as Requester,
   state: r.state as CommandRunState,
   question: parsed(r.question_json) as CommandQuestion | null,
@@ -89,6 +93,7 @@ export function createCommandRunsRepo(sql: Sql) {
         by_agent: r.by.agent ? 1 : 0,
         by_name: r.by.name,
         by_device: r.deviceId,
+        claim_hash: r.claimHash,
         requester_json: JSON.stringify(r.requester),
         state: r.state,
         question_json: r.question ? JSON.stringify(r.question) : null,

@@ -1,4 +1,5 @@
 import {
+  COMMAND_CLAIM_HEADER,
   commandAnswerPath,
   commandRunPath,
   COMMANDS_PATH,
@@ -22,6 +23,8 @@ export interface Ran {
   text: string;
   data: unknown;
   run: CommandRun | null;
+  /** What only the agent that ran it was given, to get what only it may have. */
+  claim?: string | undefined;
 }
 
 type More = Omit<Partial<RunCommandInput>, "command" | "args">;
@@ -40,16 +43,17 @@ export interface CommandLine {
   machineId: string;
   /** Answers a command that waits, as the owner does on the board, and says how it ended. */
   answer: (asked: Ran, yes?: boolean) => Promise<Ran>;
-  /** How it stands for the owner's terminal, or for an agent with the same key. */
+  /** How it stands for the owner's terminal, or for an agent with the same key, which shows the claim of `asked`. */
   look: (asked: Ran, agent?: string) => Promise<Ran>;
 }
 
-const ranOf = ({ run, result }: CommandReply): Ran => ({
+const ranOf = ({ run, result, claim }: CommandReply): Ran => ({
   state: run?.state ?? "read",
   error: run?.error ?? null,
   text: result?.text ?? "",
   data: result?.data ?? null,
   run: run ?? null,
+  ...(claim ? { claim } : {}),
 });
 
 const refused = (error: string): Ran => ({ state: "error", error, text: "", data: null, run: null });
@@ -61,9 +65,13 @@ export async function commandLine(overrides: IntegrationOverrides = {}): Promise
   const key = services.devices.add({ kind: "cli", name: "laptop" });
   const machine = services.devices.add({ kind: "runner", name: "engine" });
 
-  const call = async (token: string, path: string, json?: RunCommandInput): Promise<Ran> => {
+  const call = async (token: string, path: string, json?: RunCommandInput, claim?: string): Promise<Ran> => {
     const res = await ownFetch(`${server.server.url}${path}`, {
-      headers: { authorization: `Bearer ${token}`, ...(json ? { "content-type": "application/json" } : {}) },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(json ? { "content-type": "application/json" } : {}),
+        ...(claim ? { [COMMAND_CLAIM_HEADER]: claim } : {}),
+      },
       ...(json ? { method: "POST", body: JSON.stringify(json) } : {}),
     });
     const body = (await res.json()) as CommandReply & { error?: { message: string } };
@@ -95,7 +103,13 @@ export async function commandLine(overrides: IntegrationOverrides = {}): Promise
       }
     },
     machineId: machine.device.id,
-    look: (asked, agent) => call(key.token, `${commandRunPath(asked.run!.id)}${agent ? `?agent=${agent}` : ""}`),
+    look: (asked, agent) =>
+      call(
+        key.token,
+        `${commandRunPath(asked.run!.id)}${agent ? `?agent=${agent}` : ""}`,
+        undefined,
+        agent && asked.claim,
+      ),
     answer: async (asked, yes = true) => {
       expect(asked).toMatchObject({ state: "waiting", error: null });
       const { id } = asked.run!;

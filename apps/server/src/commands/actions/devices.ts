@@ -31,8 +31,16 @@ const KINDS: Record<DeviceKind, string> = {
 const listOf = (on: CommandOn): ListedDevice[] =>
   listedDevices({ ...deviceListOf(on.ctx), devices: on.services.devices, machines: serverOf(on).boards.machines });
 
+// An agent reads these lists only after a yes, so until then nothing it is told says what is on them: no refusal
+// (`secret`, and what only the owner is refused with before the yes) and no question (`asksPrivately`).
+
 const deviceNamed = (on: CommandOn, named: string): ListedDevice =>
-  oneNamed(listOf(on), named, { what: "device or key", many: "devices", list: "devices list" });
+  oneNamed(listOf(on), named, {
+    what: "device or key",
+    many: "devices",
+    list: "devices list",
+    secret: on.caller.agent,
+  });
 
 /** While the server moves, its devices are the new host's to change (`ServerMoves.devicesRefusal`). */
 function refuseWhileMoving(on: CommandOn, change: DevicesChange = "other"): void {
@@ -45,7 +53,12 @@ function toEnd(on: CommandOn, named: string, kinds: readonly DeviceKind[], other
   refuseWhileMoving(on, "revoke");
   const device = deviceNamed(on, named);
   if (!kinds.includes(device.kind)) {
-    throw new AppError("VALIDATION", `${device.name} is ${aKind(device)}: \`${other}\` ends that`);
+    throw new AppError(
+      "VALIDATION",
+      on.caller.agent
+        ? `This command isn't for that one: \`${other}\` ends it`
+        : `${device.name} is ${aKind(device)}: \`${other}\` ends that`,
+    );
   }
   return device;
 }
@@ -85,7 +98,12 @@ function passkeysOf(on: CommandOn): Passkey[] {
 }
 
 const passkeyNamed = (on: CommandOn, named: string): Passkey =>
-  oneNamed(passkeysOf(on), named, { what: "passkey", many: "passkeys", list: "passkeys list" });
+  oneNamed(passkeysOf(on), named, {
+    what: "passkey",
+    many: "passkeys",
+    list: "passkeys list",
+    secret: on.caller.agent,
+  });
 
 const REMINDER = "This is a list of who can use Cortex, so an agent's asks first.";
 
@@ -107,6 +125,14 @@ const KEY_FOR: Record<AddDeviceInput["kind"], string> = {
   connector: "the assistant you talk to: it uses every board, and may pass on your yes to a task",
   runner: "a machine: it runs tasks, and opens nothing else",
 };
+
+/** Refuses what would change nothing, or can't be. An agent hears it only once the yes is given, as the command runs. */
+function refuseAllow(on: CommandOn, device: ListedDevice, off: boolean): void {
+  on.services.devices.checkCanManage(device.id, !off);
+  if (device.canManage === !off) {
+    throw new AppError("CONFLICT", `${device.name} ${off ? "can't" : "can"} manage Cortex already`);
+  }
+}
 
 export const deviceActions = [
   action("devices list", {
@@ -146,6 +172,7 @@ export const deviceActions = [
       if (device.name === name) throw new AppError("CONFLICT", `It is called ${name} already`);
       return { device: device.id, name };
     },
+    asksPrivately: true,
     ask: ({ device, name }, on) => {
       const was = deviceNamed(on, device);
       return {
@@ -170,12 +197,10 @@ export const deviceActions = [
     prepare: ({ device: named, off = false }, on) => {
       refuseWhileMoving(on);
       const device = deviceNamed(on, named);
-      on.services.devices.checkCanManage(device.id, !off);
-      if (device.canManage === !off) {
-        throw new AppError("CONFLICT", `${device.name} ${off ? "can't" : "can"} manage Cortex already`);
-      }
+      if (!on.caller.agent) refuseAllow(on, device, off);
       return { device: device.id, off };
     },
+    asksPrivately: true,
     ask: ({ device: id, off }, on) => {
       const device = deviceNamed(on, id);
       return {
@@ -189,7 +214,9 @@ export const deviceActions = [
     },
     run: ({ device, off }, on) => {
       refuseWhileMoving(on);
-      return on.services.devices.setCanManage(deviceNamed(on, device).id, !off);
+      const found = deviceNamed(on, device);
+      refuseAllow(on, found, off);
+      return on.services.devices.setCanManage(found.id, !off);
     },
     text: ({ name, canManage }) => `${name} ${canManage ? "can manage Cortex now" : "can't manage Cortex any more"}.`,
   }),
@@ -198,6 +225,7 @@ export const deviceActions = [
     prepare: ({ device }, on) => ({
       device: toEnd(on, device, ["browser", "connector", "cli"], "keys revoke").id,
     }),
+    asksPrivately: true,
     ask: ({ device: id }, on) => {
       const device = deviceNamed(on, id);
       const last = device.canManage && !on.services.devices.managed(id);
@@ -259,6 +287,7 @@ export const deviceActions = [
 
   action("keys revoke", {
     prepare: ({ key }, on) => ({ key: toEnd(on, key, ["client", "connector", "runner"], "devices sign-out").id }),
+    asksPrivately: true,
     ask: ({ key }, on) => {
       const device = deviceNamed(on, key);
       return {
@@ -292,6 +321,7 @@ export const deviceActions = [
       if (passkey.name === name) throw new AppError("CONFLICT", `It is called ${name} already`);
       return { passkey: passkey.id, name };
     },
+    asksPrivately: true,
     ask: ({ passkey, name }, on) => {
       const { name: was } = passkeyNamed(on, passkey);
       return {
@@ -313,10 +343,12 @@ export const deviceActions = [
     prepare: ({ passkey: named }, on) => {
       refuseWhileMoving(on, "revoke");
       const { id } = passkeyNamed(on, named);
-      const refused = on.services.passkeys.revokeRefusal();
+      // An agent hears that it is the last one only once the yes is given.
+      const refused = on.caller.agent ? null : on.services.passkeys.revokeRefusal();
       if (refused) throw new AppError("CONFLICT", refused);
       return { passkey: id };
     },
+    asksPrivately: true,
     ask: ({ passkey: id }, on) => {
       const passkey = passkeyNamed(on, id);
       return {

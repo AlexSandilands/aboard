@@ -2,7 +2,7 @@ import { z } from "zod";
 import { command } from "./define.ts";
 import { CommandRunState } from "./runs.ts";
 
-const requestId = z.string().trim().min(1).max(40).describe("The request's id, as `requests list` has it.");
+const requestId = z.string().trim().min(1).max(80).describe("The request's id, as `requests list` has it.");
 const profileName = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/, "Letters, digits, '.', '_' or '-', at most 40")
@@ -99,7 +99,9 @@ export const START_COMMANDS = [
     group: "start",
     summary: "Wait for the answer to a request, and show what came of it",
     input: {
-      id: requestId,
+      id: requestId.describe(
+        "The request's id, as the command printed it. An agent gets a new key, a code or a file only with that, and not with the short id `requests list` has.",
+      ),
       output: z.string().optional().describe("Where to save the file, for a command that gives one."),
     },
     positionals: ["id"],

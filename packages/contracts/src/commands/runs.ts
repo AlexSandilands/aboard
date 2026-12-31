@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BRAND } from "../brand.ts";
 import { CarriedFile } from "../carriedFile.ts";
 
 // How a command is sent to Cortex, what comes back, and what is kept of it (docs/features/cli.md, ADR 0061).
@@ -16,6 +17,21 @@ export const COMMAND_FILES_PATH = `${COMMANDS_PATH}/files`;
 /** `PUT`: one part of it, `MOVE_PART_BYTES` long but for the last. */
 export const commandFilePartPath = (id: string, index: number): string =>
   `${COMMAND_FILES_PATH}/${encodeURIComponent(id)}/parts/${index}`;
+
+/**
+ * What an agent's own run shows it by (`CommandReply.claim`), on a look at it or a fetch of its file. Agents on a computer
+ * share its credential, and can list each other's requests, so an id alone never gives a new key or an exported board.
+ */
+export const COMMAND_CLAIM_HEADER = `x-${BRAND.id}-claim`;
+const MAX_CLAIM = 60;
+export const CommandClaim = z.string().min(1).max(MAX_CLAIM);
+/** A run as whoever ran it goes on with it: `abcd2345.<claim>`, or its id alone where it has no claim. */
+export const claimedRun = (id: string, claim: string | undefined): string => (claim ? `${id}.${claim}` : id);
+/** The id and the claim in what `claimedRun` made, or in an id. */
+export function claimOf(named: string): { id: string; claim: string | undefined } {
+  const [id = "", ...rest] = named.trim().split(".");
+  return { id, claim: rest.join(".") || undefined };
+}
 
 /** `DELETE`: a computer's command line ends its own key. */
 export const CLI_KEY_PATH = "/api/cli-key";
@@ -123,6 +139,8 @@ export type CommandResult = z.infer<typeof CommandResult>;
 export const CommandReply = z.object({
   run: CommandRun.nullable(),
   result: CommandResult.nullable(),
+  /** Only on the answer to an agent that ran a command which gives a key, a code or a file: what gets it that later. */
+  claim: CommandClaim.optional(),
 });
 export type CommandReply = z.infer<typeof CommandReply>;
 
@@ -137,6 +155,7 @@ export const MachineCommandParams = RunCommandInput.extend({ agent: z.string().t
 export const FollowCommandParams = z.object({
   id: z.string().min(1).max(40),
   waitS: z.number().int().min(0).max(MAX_COMMAND_WAIT_S),
+  claim: CommandClaim.optional(),
 });
 export const MachineCommandReply = z.union([
   z.object({ reply: CommandReply }),

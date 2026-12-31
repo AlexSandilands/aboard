@@ -111,6 +111,21 @@ describe("moving single tasks to another board from a terminal", TIMEOUT, () => 
     expect(here.services.tasks.summary(task.id).title).toBe("Build it");
   });
 
+  it("lists every task that goes in the question, however many", async () => {
+    const { agent, here, there } = await boards();
+    const project = here.services.projects.create({ title: "App" });
+    there.services.projects.create({ title: "Mine" });
+    const all = Array.from({ length: 60 }, (_, i) =>
+      here.services.tasks.create({ projectId: project.id, title: `Task ${i}` }),
+    );
+    const args = { tasks: all.map((t) => String(t.number)), to: "Personal", into: "Mine" };
+    const { question } = (await agent("boards move", args)).run!;
+    expect(question!.facts.find((f) => f.label === "Tasks")!.value).toMatch(/ and 52 more$/);
+    const list = question!.texts!.find((t) => t.label === "Tasks")!;
+    expect(list.before).toBeNull();
+    expect(list.after.split("\n")).toEqual(all.map((t) => `#${t.number} ${t.title}`));
+  });
+
   it("refuses a move that doesn't say what goes, or where", async () => {
     const { own, here, server } = await boards();
     seed(here);

@@ -58,6 +58,44 @@ describe("devices", () => {
     expect(cutOff.mock.calls).toEqual([[phone.id], [machineId]]);
   });
 
+  it("tells an agent nothing of what is on the list before a yes, in a refusal or in the question", async () => {
+    const { own, agent, onMachine, answer, services } = await commandLine();
+    const app = services.devices.add({ kind: "connector", name: "Assistant" }).device;
+    const twins = [1, 2].map(() => services.devices.add({ kind: "browser", name: "Twin" }).device);
+    const known = [app.id, ...twins.map((d) => d.id), "Assistant", "Twin", "assistant", "browser", "never", "ago"];
+    for (const run of [agent, onMachine]) {
+      const refusals = [
+        await run("devices sign-out", { device: "nobody" }),
+        await run("devices sign-out", { device: "twin" }),
+        await run("keys revoke", { key: "nobody" }),
+        await run("devices sign-out", { device: "engine" }),
+      ].map(({ error }) => error);
+      expect(refusals).toEqual([
+        expect.stringMatching(/^There is no device or key nobody\. `devices list` shows them, after a yes/),
+        expect.stringMatching(/^More than one of the devices is called twin\. Pass the id/),
+        expect.stringMatching(/^There is no device or key nobody/),
+        "This command isn't for that one: `keys revoke` ends it",
+      ]);
+      const asked = await run("devices rename", { device: "ASSISTANT", name: "mine" });
+      expect(asked.run).toMatchObject({
+        state: "waiting",
+        question: { title: "A yes to `devices rename`", facts: [] },
+      });
+      // That it can manage Cortex already, or never could, is on the list too.
+      const allowed = await run("devices allow", { device: app.id });
+      expect(allowed.state).toBe("waiting");
+      const read = [refusals, asked, allowed, await run("requests list"), await run("history", { id: asked.run!.id })];
+      const said = JSON.stringify(read).replaceAll(app.id, "").replaceAll("ASSISTANT", "");
+      for (const word of known.filter((w) => w !== app.id)) expect([word, said.includes(word)]).toEqual([word, false]);
+      // The owner reads all of it.
+      const [there] = ((await own("requests list")).data as { requests: Array<{ question: unknown }> }).requests;
+      expect(JSON.stringify(there!.question)).toContain("Assistant → mine");
+      expect((await answer(allowed)).error).toContain("Only a browser");
+      await answer(asked, false);
+    }
+    expect((await own("devices sign-out", { device: "nobody" })).error).toContain("Assistant");
+  });
+
   it("changes nothing while the server moves", async () => {
     const { own, server } = await commandLine();
     vi.spyOn(server.host.serverMoves!, "devicesRefusal").mockReturnValue("The server is moving to there");
@@ -153,7 +191,14 @@ describe("keys create", () => {
     const asked = await agent("keys create", { name: "codex" });
     const seen = await answer(asked);
     expect(seen.text).toContain("make another");
+    // Another agent with the same key finds the request in the list, and gets no more than what was kept.
+    const others = { ...asked, claim: undefined };
+    for (const other of [others, { ...asked, claim: "guessed" }]) {
+      expect((await look(other, "codex")).data).toMatchObject({ name: "codex", key: null });
+    }
+    expect(JSON.stringify(await agent("history", { id: asked.run!.id }))).not.toContain(asked.claim);
     expect((await look(asked, "claude-code")).data).toMatchObject({ key: expect.stringContaining(".") });
+    expect((await look(asked, "claude-code")).data).toMatchObject({ key: null });
   });
 });
 
@@ -179,6 +224,10 @@ describe("passkeys", () => {
     const revoke = vi.spyOn(services.passkeys, "revoke").mockReturnValue();
     expect((await own("passkeys list")).text).toContain("YubiKey");
     expect((await agent("passkeys list")).state).toBe("waiting");
+    expect((await agent("passkeys remove", { passkey: "none" })).error).not.toMatch(/YubiKey|Phone/);
+    const removal = await agent("passkeys remove", { passkey: "p1" });
+    expect(removal.state).toBe("waiting");
+    expect(JSON.stringify(removal)).not.toMatch(/YubiKey|never|ago/);
     expect((await own("passkeys rename", { passkey: "yubikey", name: "Key" })).state).toBe("done");
     expect(rename).toHaveBeenCalledWith("p1", "Key");
     expect((await own("passkeys remove", { passkey: "Phone" })).error).toBe("This is the last passkey");

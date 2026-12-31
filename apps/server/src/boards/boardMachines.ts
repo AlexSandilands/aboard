@@ -235,16 +235,17 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     const { services } = anyBoard(deviceId).ctx;
     const machine = services.fleet.byInstance(instanceId);
     if (!machine) throw new Error("This server doesn't have that machine any more");
-    const callerNamed = (agent: string): CommandCaller => ({
+    const callerNamed = (agent: string, claim?: string): CommandCaller => ({
       agent: true,
       name: `${agent} on ${machine.name}`.slice(0, 64),
       requester: services.machineTrust.requester(machine),
       deviceId,
+      claim,
     });
     try {
       if (method === "followCommand") {
-        const { id, waitS } = FollowCommandParams.parse(params);
-        return { reply: await deps.commands().look(id, callerNamed("agent"), waitS * 1000) };
+        const { id, waitS, claim } = FollowCommandParams.parse(params);
+        return { reply: await deps.commands().look(id, callerNamed("agent", claim), waitS * 1000) };
       }
       const { agent, ...input } = MachineCommandParams.parse(params);
       return { reply: await deps.commands().run(input, callerNamed(agent)) };

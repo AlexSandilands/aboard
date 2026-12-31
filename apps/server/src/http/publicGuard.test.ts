@@ -2,6 +2,8 @@ import {
   INSTALL_FILES,
   ACTOR_HEADER,
   APP_SIGN_IN_PATH,
+  COMMAND_FILES_PATH,
+  COMMANDS_PATH,
   DEVICES_PATH,
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
@@ -826,6 +828,21 @@ describe("a Cortex with local sign-in", () => {
     expect((await ask(FLEET_JOIN_PATH, { method: "POST", headers: { origin: "http://127.0.0.1:4317" } })).status).toBe(
       403,
     );
+    // The files of the commands its agents run come the same way. Nobody else's do.
+    const file = `${COMMANDS_PATH}/abcd2345/file`;
+    const other = h.services.devices.add({ kind: "client", name: "laptop" }).token;
+    const withKey = (token: string) => ({ ...proxied, authorization: `Bearer ${token}` });
+    expect((await ask(file, { headers: withKey(runner) })).status).toBe(404);
+    const started = await ask(
+      COMMAND_FILES_PATH,
+      { method: "POST", headers: { ...withKey(runner), "content-type": "application/json" } },
+      JSON.stringify({ bytes: 2, name: "x.boards" }),
+    );
+    expect(started.status).not.toBe(403);
+    for (const headers of [proxied, withKey(other), withKey("wrong"), { ...withKey(runner), origin: page.origin }]) {
+      expect((await ask(file, { headers })).status).toBe(403);
+    }
+    expect((await ask(COMMANDS_PATH, { method: "POST", headers: withKey(runner) })).status).toBe(403);
     // The board itself stays this computer's alone.
     for (const path of ["/api/board", "/mcp", SESSION_PATH, JOIN_CODES_PATH]) {
       expect([path, (await ask(path, { headers: proxied })).status]).toEqual([path, 403]);

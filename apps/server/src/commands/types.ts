@@ -15,6 +15,8 @@ export interface CommandCaller {
   requester: Requester;
   /** The credential it came with; null for a caller that needed none (`local` sign-in). */
   deviceId: string | null;
+  /** What an agent shows to be the one that ran a command, for what only it is given (`COMMAND_CLAIM_HEADER`). */
+  claim?: string | undefined;
 }
 
 export interface CommandFile {
@@ -51,6 +53,11 @@ export interface CommandAction<N extends CommandName, D, S extends object = Comm
   isOn?(args: CommandArgs<N>, services: Services): boolean;
   /** What the owner is asked. Every command that can wait for a yes has one. */
   ask?(args: S, on: CommandOn): CommandQuestion | Promise<CommandQuestion>;
+  /**
+   * Its question says what an agent may not list without a yes itself, such as when a device was used: the owner reads it on
+   * the board, and an agent is told only that it waits.
+   */
+  asksPrivately?: true;
   run(args: S, on: CommandOn): D | Promise<D>;
   /**
    * What it did in the end, where that can be other than what was asked: the record and the owner's notice say this in

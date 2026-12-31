@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import {
   ACTIVE_COMMAND_LIMITS,
   BRAND,
+  claimOf,
   COMMAND_ASK_MS,
   commandEnded,
   commandNamed,
@@ -27,6 +28,7 @@ import { AppError, notFound } from "../errors.ts";
 import { messageOf, type Logger } from "../integrations/util.ts";
 import { chooseBoard, findBoard, NAMELESS_TOOLS } from "../mcp/boardRouting.ts";
 import type { PassedOnCall } from "../mcp/shared.ts";
+import { sha256 } from "../services/access/credentials.ts";
 import { asRequester } from "../services/requester.ts";
 import type { Services } from "../services/types.ts";
 import { actionOf } from "./actions/index.ts";
@@ -116,7 +118,22 @@ function cut(value: unknown): unknown {
 const cutArgs = (args: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(args).map(([name, value]) => [name, cut(value)]));
 
-const shown = (r: CommandRunRecord): CommandRun => ({
+/** What an agent reads of a question about what its own command may not list without a yes. */
+const privately = ({ always, yes }: CommandQuestion, command: string): CommandQuestion => ({
+  title: `A yes to \`${command}\``,
+  body: "What it is about is for the owner to read on the board.",
+  facts: [],
+  ...(always ? { always } : {}),
+  yes,
+});
+
+/** The question as `reader` may read it: none is the owner, at the board. */
+const questionFor = ({ question, command }: CommandRunRecord, reader?: CommandCaller): CommandQuestion | null =>
+  question && reader?.agent && actionOf(command as CommandName)?.asksPrivately
+    ? privately(question, command)
+    : question;
+
+const shown = (r: CommandRunRecord, reader?: CommandCaller): CommandRun => ({
   id: r.id,
   command: r.command,
   args: r.args,
@@ -124,7 +141,7 @@ const shown = (r: CommandRunRecord): CommandRun => ({
   by: r.by,
   state: r.state,
   // Its texts can be long: they are for whoever is to answer, and for `history <id>`.
-  question: r.state === "waiting" || !r.question ? r.question : { ...r.question, texts: undefined },
+  question: withoutTexts(questionFor(r, reader), r.state !== "waiting"),
   createdAt: r.createdAt,
   expiresAt: r.expiresAt,
   answeredAt: r.answeredAt,
@@ -132,6 +149,9 @@ const shown = (r: CommandRunRecord): CommandRun => ({
   endedAt: r.endedAt,
   error: r.error,
 });
+
+const withoutTexts = (question: CommandQuestion | null, without: boolean): CommandQuestion | null =>
+  question && without ? { ...question, texts: undefined } : question;
 
 /** What went wrong, as the record keeps it and a terminal shows it. */
 const failureOf = (error: unknown): string =>
@@ -161,6 +181,8 @@ export const needsYes = (right: CommandRight, caller: Pick<CommandCaller, "agent
 const seesOnly = (caller: CommandCaller): { deviceId: string | null } | undefined =>
   caller.agent ? { deviceId: caller.deviceId } : undefined;
 
+const newClaim = (): string => randomBytes(16).toString("base64url");
+
 const maySee = (record: CommandRunRecord, caller: CommandCaller): boolean => {
   const only = seesOnly(caller);
   return !only || (record.by.agent && record.deviceId === only.deviceId);
@@ -184,7 +206,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
 
   const recordOf = (id: string): CommandRunRecord => {
     expire();
-    const record = runs.get(id.trim().toLowerCase());
+    const record = runs.get(claimOf(id).id.toLowerCase());
     if (!record) throw notFound("Request", id);
     return record;
   };
@@ -406,8 +428,11 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     }
   };
 
+  /** Agents on a computer share its credential, so an agent that ran something that gives a secret also shows its claim. */
   const askedBy = (record: CommandRunRecord, caller: CommandCaller): boolean =>
-    caller.agent === record.by.agent && caller.deviceId === record.deviceId;
+    caller.agent === record.by.agent &&
+    caller.deviceId === record.deviceId &&
+    (!caller.agent || (caller.claim !== undefined && sha256(caller.claim) === record.claimHash));
 
   /** What only whoever asked is given, and that once: another terminal, or the same one later, gets what was kept. */
   const takeOnce = (record: CommandRunRecord, caller: CommandCaller): CommandResult | null => {
@@ -418,7 +443,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
   };
 
   const replyOf = (record: CommandRunRecord, caller: CommandCaller, gone?: AbortSignal): CommandReply => ({
-    run: shown(record),
+    run: shown(record, caller),
     result: (gone?.aborted ? null : takeOnce(record, caller)) ?? long.get(record.id) ?? record.result,
   });
 
@@ -522,6 +547,12 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     }
     const question = asked && right === "alwaysAsks" ? { ...asked, always: true } : asked;
     const createdAt = now();
+    const claim = caller.agent && (action.kept || action.file) ? newClaim() : undefined;
+    const asker = { ...caller, claim };
+    const answered = (current: CommandRunRecord): CommandReply => ({
+      ...replyOf(current, asker),
+      ...(claim ? { claim } : {}),
+    });
     const record: CommandRunRecord = {
       id: newId(),
       command: command.name,
@@ -530,6 +561,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       board: command.board === "none" ? null : { id: board.id, name: board.name },
       by: { agent: caller.agent, name: caller.name },
       deviceId: caller.deviceId,
+      claimHash: claim ? sha256(claim) : null,
       requester: caller.requester,
       state: waits ? "waiting" : "running",
       question,
@@ -545,11 +577,11 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     if (waits) {
       expire();
       changed(record.id, true);
-      return replyOf(record, caller);
+      return answered(record);
     }
     void execute({ ...record, passedOn }, args, on, caller.requester);
     const answerWithin = input.wait === false ? Math.min(NOT_WAITING_MS, answerWithinMs) : answerWithinMs;
-    return replyOf(await settled(record.id, "running", answerWithin), caller);
+    return answered(await settled(record.id, "running", answerWithin));
   };
 
   return {
@@ -572,7 +604,13 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     async file(id, caller) {
       const record = recordOf(id);
       const action = actionOf(record.command as CommandName);
-      if (!action.file || !askedBy(record, caller)) throw notFound("File of request", id);
+      if (!action.file || !maySee(record, caller)) throw notFound("File of request", record.id);
+      if (!askedBy(record, caller)) {
+        throw new AppError(
+          "NOT_FOUND",
+          `Only ${record.by.name}, who ran this, can fetch its file${caller.agent ? ", with the longer id that its command printed" : ""}`,
+        );
+      }
       if (record.state !== "done") {
         throw new AppError("CONFLICT", "This request has no file: it isn't done");
       }
@@ -582,7 +620,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       const [board] = boards.readable();
       if (!board) throw new AppError("CONFLICT", "No board here can be opened");
       const given = long.get(record.id) ?? record.result;
-      if (!given) throw notFound("File of request", id);
+      if (!given) throw notFound("File of request", record.id);
       return asRequester(caller.requester, async () => action.file!(given.data, onFor(board, caller, [])));
     },
 
@@ -623,7 +661,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       if (!maySee(record, caller)) throw notFound("Request", id);
       if (record.state !== "waiting") throw new AppError("CONFLICT", "This request doesn't wait for a yes any more");
       end(record, "cancelled");
-      return shown(runs.get(record.id)!);
+      return shown(runs.get(record.id)!, caller);
     },
 
     waiting(caller) {
@@ -631,18 +669,18 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       return runs
         .waiting()
         .filter((record) => !caller || maySee(record, caller))
-        .map(shown);
+        .map((record) => shown(record, caller));
     },
 
     history(filter, caller) {
       expire();
-      return runs.latest({ ...filter, only: seesOnly(caller) }).map(shown);
+      return runs.latest({ ...filter, only: seesOnly(caller) }).map((record) => shown(record, caller));
     },
 
     inFull(id, caller) {
       const record = recordOf(id);
       if (!maySee(record, caller)) throw notFound("Request", id);
-      return { ...shown(record), question: record.question };
+      return { ...shown(record), question: questionFor(record, caller) };
     },
 
     close() {

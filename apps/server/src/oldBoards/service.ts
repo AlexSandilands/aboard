@@ -243,6 +243,14 @@ export function leftByHand(brought: BroughtBoards, waiting: readonly WaitingFold
   });
 }
 
+/** What an upload takes beside itself as it is imported, in times its size: what is unpacked, and the boards made of that. */
+const MADE_OF_UPLOAD = 2;
+
+const freeSpaceAt = (folder: string): number => {
+  const { bavail, bsize } = statfsSync(folder);
+  return bavail * bsize;
+};
+
 export function createBoardBringing(
   host: BoardHost,
   deps: {
@@ -252,10 +260,12 @@ export function createBoardBringing(
     ownRunner: () => string | null;
     /** Tests: stops a bring from the old folder after its `n`th board is listed (`BringDeps.crash`). */
     crash?: (n: number) => void;
+    /** Tests: the bytes left on the disk that `folder` is on. */
+    freeSpace?: (folder: string) => number;
   },
 ): BoardBringing {
   const { store, config } = host;
-  const { log, now } = deps;
+  const { log, now, freeSpace = freeSpaceAt } = deps;
   let working: Promise<unknown> = Promise.resolve();
   /** One bring or import at a time: two at once would race for the same names and records. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -477,28 +487,33 @@ export function createBoardBringing(
     const missing = missingOf(dir, parts);
     if (missing.length > 0) throw new AppError("CONFLICT", `${missing.length} part(s) of the file haven't arrived`);
   };
+  const refuseNoRoom = (bytes: number): void => {
+    if (bytes > freeSpace(uploadsRoot)) {
+      throw new AppError("CONFLICT", "Cortex has too little disk space left for this file and the boards in it");
+    }
+  };
   /** Keeps what comes without a yes from filling the disk that the boards are on. */
   const refuseUpload = (bytes: number, by: string): void => {
     host.refuseWhileLeaving("Boards can't be brought in");
     mkdirSync(uploadsRoot, { recursive: true });
-    const theirs = readdirSync(uploadsRoot).filter((id) => {
+    const here = readdirSync(uploadsRoot).flatMap((id) => {
       try {
-        return metaOf(id).meta.by === by;
+        const { dir, meta } = metaOf(id);
+        const missing = Math.min(missingOf(dir, meta.parts).length * MOVE_PART_BYTES, meta.bytes);
+        // What has come is taken from the free space already. What is made of it isn't.
+        return [{ by: meta.by, needs: missing + meta.bytes * MADE_OF_UPLOAD }];
       } catch {
-        return false;
+        return [];
       }
     });
-    if (theirs.length >= COMMAND_UPLOADS) {
+    if (here.filter((upload) => upload.by === by).length >= COMMAND_UPLOADS) {
       throw new AppError(
         "CONFLICT",
         "Too many files that were sent wait to be imported already. Have those answered on the board, or try again in two hours",
       );
     }
-    const { bavail, bsize } = statfsSync(uploadsRoot);
-    // The file, what is unpacked from it, and the boards made of that.
-    if (bytes * 3 > bavail * bsize) {
-      throw new AppError("CONFLICT", "Cortex has too little disk space left for this file and the boards in it");
-    }
+    // Whoever sent the others: they are all for the one disk, and may be sent and answered at once.
+    refuseNoRoom(here.reduce((sum, { needs }) => sum + needs, bytes * (1 + MADE_OF_UPLOAD)));
   };
   const readImported = () => Imported.safeParse(store.settings.get(IMPORTED_KEY) ?? {}).data ?? {};
   const refuseImported = (fileId: string): void => {
@@ -834,7 +849,16 @@ export function createBoardBringing(
       const { dir, meta } = metaOf(id, by);
       host.refuseWhileLeaving("Boards can't be brought in");
       refuseMissing(dir, meta.parts);
-      writeFileSync(join(dir, "sealed"), "");
+      try {
+        writeFileSync(join(dir, "sealed"), "", { flag: "wx" });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        // The one that has it deletes it when it ends, so it is never another's too.
+        throw new AppError(
+          "CONFLICT",
+          "This file is another request's already, which `requests list` shows. Send it again to import it once more",
+        );
+      }
       try {
         const header = await readBoardFileHeader(join(dir, "file"));
         refuseImported(header.id);
@@ -875,6 +899,8 @@ export function createBoardBringing(
         refuseMissing(dir, meta.parts);
         if (statSync(join(dir, "file")).size !== meta.bytes) throw new AppError("VALIDATION", "The upload is damaged");
         try {
+          // Again, as the disk may have filled up while this waited for its yes.
+          if (meta.by !== null) refuseNoRoom(meta.bytes * MADE_OF_UPLOAD);
           const read = await readBoardFile(join(dir, "file"), join(dir, "read"));
           refuseImported(read.header.id);
           const at = now().toISOString();

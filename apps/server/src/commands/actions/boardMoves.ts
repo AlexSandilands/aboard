@@ -31,7 +31,7 @@ import { serverOf } from "./server.ts";
 // Moving a project or tasks to another board from a terminal (docs/features/project-moves.md). What stands in the way is
 // the move's own to say (projectMoves/index.ts): asked before the yes, and again as it runs.
 
-/** More of what a note is about than this is counted: the preview has all of it. */
+/** More than this is counted in a fact of the question, and listed in full below it: the yes is for all of it. */
 const SHOWN = 8;
 
 type MoveArgs = CommandArgs<"boards move">;
@@ -171,6 +171,11 @@ export const boardMoveActions = [
       return plan;
     },
     ask: (plan) => {
+      const notes = notesOf(plan);
+      const long = [
+        ...(plan.kind === "tasks" ? [{ label: "Tasks", all: plan.preview.tasks }] : []),
+        ...notes.map(({ title, rows }) => ({ label: title, all: rows.map(rowLine) })),
+      ].filter(({ all }) => all.length > SHOWN);
       const what =
         plan.kind === "project"
           ? `the project “${plan.preview.project.title}”`
@@ -191,11 +196,14 @@ export const boardMoveActions = [
             ? [{ label: "Tasks", value: some(plan.preview.tasks) }]
             : []),
           ...wayLines(plan).map((value) => ({ label: "Project there", value })),
-          ...notesOf(plan).map(({ title, rows }) => ({
+          ...notes.map(({ title, rows }) => ({
             label: "Changes",
             value: rows.length > 0 ? `${title} ${some(rows.map(rowLine))}` : title,
           })),
         ],
+        ...(long.length > 0
+          ? { texts: long.map(({ label, all }) => ({ label, before: null, after: all.join("\n") })) }
+          : {}),
         yes: plan.kind === "project" ? "Move project" : plan.preview.tasks.length === 1 ? "Move task" : "Move tasks",
       };
     },

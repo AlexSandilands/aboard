@@ -1,6 +1,7 @@
 import {
   type ApiErrorCode,
   CLI_KEY_PATH,
+  COMMAND_CLAIM_HEADER,
   COMMAND_FILES_PATH,
   COMMANDS_PATH,
   commandFilePartPath,
@@ -60,6 +61,7 @@ function callerOf(c: Context, agent: string | undefined): CommandCaller | null {
     name: (agent !== undefined ? `${agent} on ${where}` : local ? "This computer" : device.name).slice(0, 64),
     requester: requesterOf(device),
     deviceId: local ? null : device.id,
+    claim: c.req.header(COMMAND_CLAIM_HEADER),
   };
 }
 
@@ -262,13 +264,17 @@ export function registerRunnerCommandRoutes(app: Hono, ctx: AppContext): void {
   );
   app.get(
     `${COMMANDS_PATH}/:id/file`,
-    handle((c) => passFile(c, commandFilePath(idParam(c)), {})),
+    handle((c) => {
+      const claim = c.req.header(COMMAND_CLAIM_HEADER);
+      return passFile(c, commandFilePath(idParam(c)), claim ? { headers: { [COMMAND_CLAIM_HEADER]: claim } } : {});
+    }),
   );
   app.get(
     `${COMMANDS_PATH}/:id`,
     handle((c) => {
       const { wait = 0 } = parseQuery(c, LookQuery);
-      return passOn(c, "followCommand", FollowCommandParams.parse({ id: idParam(c), waitS: wait }));
+      const claim = c.req.header(COMMAND_CLAIM_HEADER) || undefined;
+      return passOn(c, "followCommand", FollowCommandParams.parse({ id: idParam(c), waitS: wait, claim }));
     }),
   );
 }

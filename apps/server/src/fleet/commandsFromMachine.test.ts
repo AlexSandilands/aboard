@@ -1,4 +1,5 @@
 import {
+  COMMAND_CLAIM_HEADER,
   COMMAND_FILES_PATH,
   commandAnswerPath,
   commandFilePartPath,
@@ -130,9 +131,15 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     };
 
     const exported = await run("boards export", { all: true });
-    expect((await ownFetch(`${runner.url}${commandFilePath(exported.run!.id)}`)).status).toBe(409);
+    const get = (claim?: string) =>
+      ownFetch(`${runner.url}${commandFilePath(exported.run!.id)}`, {
+        headers: claim ? { [COMMAND_CLAIM_HEADER]: claim } : {},
+      });
+    expect((await get(exported.claim)).status).toBe(409);
     await agreed(exported);
-    const file = await ownFetch(`${runner.url}${commandFilePath(exported.run!.id)}`);
+    // Another agent here has the same credential, and may know the request's id.
+    expect([(await get()).status, (await get("guessed")).status]).toEqual([404, 404]);
+    const file = await get(exported.claim);
     const bytes = Buffer.from(await file.arrayBuffer());
     expect([file.status, bytes.length]).toEqual([200, Number(file.headers.get("content-length"))]);
     expect(file.headers.get("content-disposition")).toMatch(/\.boards"$/);
@@ -143,6 +150,13 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     const added = await agreed(await run("boards import", { file: sent.id }));
     expect(added).toMatchObject({ run: { state: "done" }, result: { text: expect.stringMatching(/^Added 1 board/) } });
     expect(cortex.boards!.list()).toHaveLength(2);
+
+    const made = await run("keys create", { name: "codex" });
+    expect((await agreed(made)).result?.data).toMatchObject({ key: null });
+    const mine = await ownFetch(`${runner.url}${commandRunPath(made.run!.id)}`, {
+      headers: { [COMMAND_CLAIM_HEADER]: made.claim! },
+    });
+    expect(await mine.json()).toMatchObject({ result: { data: { key: expect.stringContaining(".") } } });
 
     // The credential opens the files, and no command: those come over the connection, with the agent's name.
     const { token } = createConnectionFile((runner.ctx.config as Config).homeDir).read()!;

@@ -116,6 +116,14 @@ function comingText(on: CommandOn, count: number, replaceStarter: boolean): stri
 
 const label = (number: BackupTaskNumber): string => `#${number}`;
 
+/** The boards the last backup saved: not those it couldn't read, of which only some were ever saved. */
+const savedBoards = ({ boards, unread }: Backups): number => boards - unread.filter((b) => b.saved).length;
+
+const unreadLines = (unread: Backups["unread"]): string[] =>
+  unread.map(
+    (b) => `${b.name} couldn't be read, so ${b.saved ? "its last backup stays" : "it isn't backed up"}: ${b.error}`,
+  );
+
 function statusText({ repository, bucket, status, unread, boards, waiting }: Backups): string {
   if (!repository && !bucket) {
     return "Nothing is backed up. `backup key <repository>` starts connecting a GitHub repository.";
@@ -141,7 +149,7 @@ function statusText({ repository, bucket, status, unread, boards, waiting }: Bac
         bucket && (bucket.images.error ?? `${bucket.images.copied} copied, ${bucket.images.waiting} waiting`),
       ],
     ]),
-    ...unread.map((b) => `${b.name} couldn't be read, so its last backup stays: ${b.error}`),
+    ...unreadLines(unread),
   );
 }
 
@@ -217,8 +225,8 @@ export const backupActions = [
     },
     text: (view) =>
       lines(
-        `Backed up ${plural(view.boards - view.unread.length, "board")} to ${view.repository?.name ?? "GitHub"}.`,
-        ...view.unread.map((b) => `${b.name} couldn't be read, so its last backup stays: ${b.error}`),
+        `Backed up ${plural(savedBoards(view), "board")} to ${view.repository?.name ?? "GitHub"}.`,
+        ...unreadLines(view.unread),
       ),
   }),
 
@@ -499,16 +507,18 @@ export const backupActions = [
       return {
         repository,
         replacedKey: before === repository,
-        boards: view.boards - view.unread.length,
+        boards: savedBoards(view),
+        unread: view.unread,
         error: view.status.lastError && backupFailure(view.status.lastError),
         notHere: found.map(({ folder, name }) => ({ folder, name })),
       };
     },
-    text: ({ repository, replacedKey, boards, error, notHere }) =>
+    text: ({ repository, replacedKey, boards, unread, error, notHere }) =>
       lines(
         error
           ? `Connected to ${repository}, but the first backup didn't work. ${error} It is tried again every hour, and by \`backup run\`.`
           : `Backed up ${plural(boards, "board")} to ${repository}. That goes on every hour.`,
+        ...(error ? [] : unreadLines(unread)),
         replacedKey && "The old key isn't used any more: delete it on GitHub.",
         notHere.length > 0 &&
           `It has ${plural(notHere.length, "board")} that ${notHere.length === 1 ? "isn't" : "aren't"} on Cortex: ${named(notHere.map((b) => b.folder))}. \`backup bring-back\` adds them.`,

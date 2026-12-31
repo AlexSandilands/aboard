@@ -79,6 +79,15 @@ export interface FileMeta {
   now: Date;
 }
 
+/** What the header says of a board's dump, for whoever decides whether to import it before the dump is read. */
+const insideOf = (dump: BoardDump): Required<Pick<BoardFileBoard, "counts" | "sail">> => ({
+  counts: {
+    tasks: dump.tasks.filter((b) => b.task.deleted_at == null).length,
+    projects: dump.projects.length,
+  },
+  sail: sailOnInDump(dump),
+});
+
 /** The longest list the header keeps of machines, worktrees or a board's held tasks. */
 const LIST_MAX = 1000;
 const HELD_LINE_MAX = 500;
@@ -149,13 +158,7 @@ function prepared(
     writeFileSync(path, bytes, { mode: 0o600 });
     dumps.push({ path, bytes: bytes.length, sha256: sha256(bytes) });
     images.push(content.images);
-    inside.push({
-      counts: {
-        tasks: content.dump.tasks.filter((b) => b.task.deleted_at == null).length,
-        projects: content.dump.projects.length,
-      },
-      sail: sailOnInDump(content.dump),
-    });
+    inside.push(insideOf(content.dump));
   }
   const header: BoardFileHeader = {
     format: BOARD_FILE_FORMAT,
@@ -352,7 +355,7 @@ export async function readBoardFileHeader(path: string): Promise<BoardFileHeader
 /**
  * Reads the board file at `path` into `intoDir`: its header, checked, then every piece in order, each checked against
  * its length and hash. Refuses a file that isn't one, that a newer version wrote, that is too big, cut short or longer
- * than its pieces.
+ * than its pieces, or whose boards aren't what its header says of them.
  */
 export async function readBoardFile(
   path: string,
@@ -396,6 +399,14 @@ export async function readBoardFile(
       const extras = MigrationExtras.safeParse((value as { migration?: unknown } | null)?.migration ?? null);
       if (!extras.success) throw damaged(`the board ${entry.name} carries no history beside it`);
       const dump = parseDump(value);
+      // A yes to the import was given to what the header says. Older files say nothing of these.
+      const { counts, sail } = insideOf(dump);
+      if (
+        (entry.counts && (entry.counts.tasks !== counts.tasks || entry.counts.projects !== counts.projects)) ||
+        (entry.sail !== undefined && entry.sail !== sail)
+      ) {
+        throw damaged(`the board ${entry.name} isn't what its header says it is`);
+      }
       const imagesDir = join(intoDir, String(index), "images");
       const seen = new Set<string>();
       for (const image of entry.images) {
