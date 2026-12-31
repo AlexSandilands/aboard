@@ -46,10 +46,9 @@ async function setup() {
       processProbe: {
         isAlive: () => true,
         startTimes: () => Promise.resolve(null),
-        lockHolders: () => null,
-        descendsFrom: () => false,
-        startedAt: () => null,
-        cwd: () => null,
+        lockHolders: async () => null,
+        about: async () => new Map(),
+        cwd: async () => null,
         end: () => {},
       },
     },

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSessionRef, AgentSessionSnapshot, SailRun, TaskLink } from "@repo/contracts";
@@ -12,6 +13,7 @@ import {
   parseProcLocks,
   scanClaudeSessions,
   startedAtOf,
+  systemProcessProbe,
   SESSION_INTERVAL_MS,
   SESSION_POLL_TIMEOUT_MS,
   sessionKey,
@@ -51,30 +53,30 @@ function tempHome() {
   const antigravityDir = join(root, ".gemini", "antigravity-cli");
   mkdirSync(join(antigravityDir, "presence"), { recursive: true });
   mkdirSync(join(antigravityDir, "conversations"), { recursive: true });
-  /** agy's presence lock and conversation for `id`; the inode of the lock, for a probe to hold. */
-  const antigravityConversation = (id: string): number => {
+  /** agy's presence lock and conversation for `id`; the lock's path, for a probe to hold. */
+  const antigravityConversation = (id: string): string => {
     writeFileSync(join(antigravityDir, "conversations", `${id}.db`), "");
     const lock = join(antigravityDir, "presence", `${id}.lock`);
     writeFileSync(lock, "");
-    return statSync(lock).ino;
+    return lock;
   };
   const antigravityAppDir = join(root, ".gemini", "antigravity");
   mkdirSync(join(antigravityAppDir, "presence"), { recursive: true });
   mkdirSync(join(antigravityAppDir, "conversations"), { recursive: true });
-  /** A conversation the Antigravity desktop app keeps, with its presence file; the inode of that file. */
-  const antigravityAppConversation = (id: string): number => {
+  /** A conversation the Antigravity desktop app keeps, with its presence file; that file's path. */
+  const antigravityAppConversation = (id: string): string => {
     writeFileSync(join(antigravityAppDir, "conversations", `${id}.db`), "");
     const lock = join(antigravityAppDir, "presence", `${id}.lock`);
     writeFileSync(lock, "");
-    return statSync(lock).ino;
+    return lock;
   };
   const codexHome = join(root, ".codex");
   mkdirSync(join(codexHome, "thread-writer-locks"), { recursive: true });
-  /** Codex's writer lock file for thread `id`; its inode, for a probe to hold. */
-  const codexThreadLock = (id: string): number => {
+  /** Codex's writer lock file for thread `id`; its path, for a probe to hold. */
+  const codexThreadLock = (id: string): string => {
     const lock = join(codexHome, "thread-writer-locks", `${id}.lock`);
     writeFileSync(lock, "");
-    return statSync(lock).ino;
+    return lock;
   };
   /** The session log of Codex thread `id`, with these lines. */
   const codexLog = (id: string, lines: string[]) => {
@@ -99,13 +101,13 @@ const turnEvent = (type: string, turnId: string) =>
   JSON.stringify({ timestamp: "2026-03-04T10:00:00.000Z", type: "event_msg", payload: { type, turn_id: turnId } });
 
 /**
- * Pids in `alive` are running; `starts` gives their start times (absent: unknown to the probe); `locked` the inodes of
- * the files locks are held on, by pid 1000 (null: the probe can't tell). No process descends from another.
+ * Pids in `alive` are running; `starts` gives their start times (absent: unknown to the probe); `locked` the files
+ * locks are held on, by pid 1000 (null: the probe can't tell). No process descends from another.
  */
 function fakeProbe(
   alive: number[],
   starts: Record<number, string> | null = null,
-  locked: readonly number[] | null = null,
+  locked: readonly string[] | null = null,
 ) {
   const calls: number[][] = [];
   const probe: ProcessProbe = {
@@ -114,18 +116,17 @@ function fakeProbe(
       calls.push([...pids]);
       return Promise.resolve(starts ? new Map(Object.entries(starts).map(([k, v]) => [Number(k), v])) : null);
     },
-    lockHolders: () => heldBy(locked),
-    descendsFrom: () => false,
-    startedAt: () => null,
-    cwd: () => null,
+    lockHolders: async () => heldBy(locked),
+    about: async () => new Map(),
+    cwd: async () => null,
     end: () => {},
   };
   return { probe, calls };
 }
 
-/** Locks on these inodes, each held by pid 1000; null as it comes. */
-const heldBy = (inodes: readonly number[] | null, pid = 1000): LockHolders | null =>
-  inodes ? new Map(inodes.map((inode) => [inode, [pid]])) : null;
+/** Locks on these files, each held by pid 1000; null as it comes. */
+const heldBy = (files: readonly string[] | null, pid = 1000): LockHolders | null =>
+  files ? new Map(files.map((file) => [file, [pid]])) : null;
 
 const claude = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "claude-code", sessionId, cwd });
 const copilot = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "copilot-cli", sessionId, cwd });
@@ -313,9 +314,9 @@ describe("Copilot CLI session status", () => {
 describe("Antigravity session status", () => {
   it("is running while a lock is held on its presence file, which agy leaves behind when it exits", async () => {
     const home = tempHome();
-    const inode = home.antigravityConversation(A);
+    const lock = home.antigravityConversation(A);
     home.antigravityConversation(B);
-    const running = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [inode]).probe });
+    const running = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [lock]).probe });
     const out = await running.read([antigravity(A), antigravity(B)]);
     expect(out.get(sessionKey(antigravity(A)))).toEqual({ status: "running", inApp: false });
     expect(out.get(sessionKey(antigravity(B)))?.status).toBe("not_running");
@@ -325,12 +326,12 @@ describe("Antigravity session status", () => {
 
   it("says what an open conversation is doing from agy's files, and reads them only while the lock is held", async () => {
     const home = tempHome();
-    const inode = home.antigravityConversation(A);
+    const lock = home.antigravityConversation(A);
     home.antigravityConversation(B);
     const asked: string[] = [];
     const reader = createSessionStatusReader({
       dirs: home.dirs,
-      probe: fakeProbe([], null, [inode]).probe,
+      probe: fakeProbe([], null, [lock]).probe,
       readAntigravity: (_dir, id) => {
         asked.push(id);
         return { status: "input", lastActivityAt: "2026-12-01T09:00:00.000Z" };
@@ -346,7 +347,7 @@ describe("Antigravity session status", () => {
     expect(asked).toEqual([A]);
     const unreadable = createSessionStatusReader({
       dirs: home.dirs,
-      probe: fakeProbe([], null, [inode]).probe,
+      probe: fakeProbe([], null, [lock]).probe,
       readAntigravity: () => null,
     });
     expect((await unreadable.read([antigravity(A)])).get(sessionKey(antigravity(A)))?.status).toBe("running");
@@ -354,21 +355,21 @@ describe("Antigravity session status", () => {
 
   it("is unknown where locks can't be read, or agy keeps nothing where the board looks", async () => {
     const home = tempHome();
-    const inode = home.antigravityConversation(A);
+    home.antigravityConversation(A);
     const blind = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, null).probe });
     expect((await blind.read([antigravity(A)])).get(sessionKey(antigravity(A)))?.status).toBe("unknown");
     rmSync(join(home.dirs.antigravityDir, "presence"), { recursive: true });
-    const elsewhere = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [inode]).probe });
+    const elsewhere = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, []).probe });
     expect((await elsewhere.read([antigravity(A)])).get(sessionKey(antigravity(A)))?.status).toBe("unknown");
   });
 
   it("is unknown for a conversation the Antigravity app keeps, even with agy's presence folder there", async () => {
     const home = tempHome();
-    const appInode = home.antigravityAppConversation(A);
-    const cliInode = home.antigravityConversation(B);
+    const appLock = home.antigravityAppConversation(A);
+    const cliLock = home.antigravityConversation(B);
     const reader = createSessionStatusReader({
       dirs: home.dirs,
-      probe: fakeProbe([], null, [appInode, cliInode]).probe,
+      probe: fakeProbe([], null, [appLock, cliLock]).probe,
     });
     const out = await reader.read([antigravity(A), antigravity(B)]);
     expect(out.get(sessionKey(antigravity(A)))).toEqual({ status: "unknown", inApp: false });
@@ -382,14 +383,18 @@ describe("Antigravity session status", () => {
 
   it("reads the held locks once a poll, and not at all with no Antigravity session", async () => {
     const home = tempHome();
-    const lockHolders = vi.fn<(command: string) => LockHolders | null>(() => new Map());
+    const lockHolders = vi.fn<ProcessProbe["lockHolders"]>(async () => new Map());
     const probe = { ...fakeProbe([]).probe, lockHolders };
     const reader = createSessionStatusReader({ dirs: home.dirs, probe });
     await reader.read([copilot(A)]);
     expect(lockHolders).not.toHaveBeenCalled();
     await reader.read([antigravity(A), antigravity(B)]);
     expect(lockHolders).toHaveBeenCalledTimes(1);
-    expect(lockHolders).toHaveBeenCalledWith("agy");
+    const file = (id: string) => ({
+      path: join(home.dirs.antigravityDir, "presence", `${id}.lock`),
+      command: "agy",
+    });
+    expect(lockHolders).toHaveBeenCalledWith([file(A), file(B)]);
   });
 
   it("reads the locks processes hold from /proc/locks, not those they wait for", () => {
@@ -480,12 +485,21 @@ describe("a Claude Code session that two processes have", () => {
 describe("Codex session status", () => {
   it("only says it is open when its last turn began before the process that has it now", async () => {
     const home = tempHome();
-    const inode = home.codexThreadLock(A);
+    const lock = home.codexThreadLock(A);
     home.codexLog(A, [turnEvent("task_started", "1")]);
     const statusFrom = async (startedAt: string | null) => {
       const probe = {
-        ...fakeProbe([], null, [inode]).probe,
-        startedAt: () => (startedAt ? Date.parse(startedAt) : null),
+        ...fakeProbe([], null, [lock]).probe,
+        about: async (pids: readonly number[]) =>
+          new Map(
+            pids.map((pid) => [
+              pid,
+              {
+                underT3: false,
+                startedAt: startedAt ? Date.parse(startedAt) : null,
+              },
+            ]),
+          ),
       };
       const out = await createSessionStatusReader({ dirs: home.dirs, probe }).read([codex(A)]);
       return out.get(sessionKey(codex(A)))?.status;
@@ -497,9 +511,9 @@ describe("Codex session status", () => {
 
   it("is running while a codex process holds its thread's writer lock", async () => {
     const home = tempHome();
-    const inode = home.codexThreadLock(A);
+    const lock = home.codexThreadLock(A);
     home.codexThreadLock(B);
-    const reader = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [inode]).probe });
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [lock]).probe });
     const out = await reader.read([codex(A), codex(B)]);
     expect(out.get(sessionKey(codex(A)))).toEqual({ status: "running", inApp: false });
     // The file without the lock: what `codex exec` and the app-server leave when they let the thread go.
@@ -510,30 +524,46 @@ describe("Codex session status", () => {
 
   it("is unknown where locks can't be read, or Codex keeps no writer locks where the board looks", async () => {
     const home = tempHome();
-    const inode = home.codexThreadLock(A);
+    home.codexThreadLock(A);
     const blind = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, null).probe });
     expect((await blind.read([codex(A)])).get(sessionKey(codex(A)))?.status).toBe("unknown");
     rmSync(join(home.dirs.codexHome, "thread-writer-locks"), { recursive: true });
-    const elsewhere = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [inode]).probe });
+    const elsewhere = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, []).probe });
     expect((await elsewhere.read([codex(A)])).get(sessionKey(codex(A)))?.status).toBe("unknown");
   });
 
-  it("reads codex's locks once a poll, apart from agy's", async () => {
+  it("reads codex's locks and agy's together, once a poll", async () => {
     const home = tempHome();
-    const codexInode = home.codexThreadLock(A);
-    const agyInode = home.antigravityConversation(B);
-    home.codexThreadLock(B);
-    home.antigravityConversation(A);
-    const held: Record<string, number[]> = { codex: [codexInode], agy: [agyInode] };
-    const lockHolders = vi.fn<(command: string) => LockHolders | null>((command) => heldBy(held[command] ?? []));
+    const held = [home.codexThreadLock(A), home.antigravityConversation(B)];
+    const free = [home.codexThreadLock(B), home.antigravityConversation(A)];
+    const lockHolders = vi.fn<ProcessProbe["lockHolders"]>(async () => heldBy(held));
     const reader = createSessionStatusReader({ dirs: home.dirs, probe: { ...fakeProbe([]).probe, lockHolders } });
     const out = await reader.read([codex(A), codex(B), antigravity(A), antigravity(B)]);
-    expect(lockHolders.mock.calls.map(([command]) => command).sort()).toEqual(["agy", "codex"]);
+    expect(lockHolders).toHaveBeenCalledTimes(1);
+    const asked = lockHolders.mock.calls[0]![0];
+    expect(asked.map(({ path }) => path).sort()).toEqual([...held, ...free].sort());
+    for (const { path, command } of asked) expect(command).toBe(path.includes("presence") ? "agy" : "codex");
     expect(out.get(sessionKey(codex(A)))?.status).toBe("running");
     expect(out.get(sessionKey(codex(B)))?.status).toBe("not_running");
-    // agy's lock on a file is not codex's, and the other way round.
     expect(out.get(sessionKey(antigravity(A)))?.status).toBe("not_running");
     expect(out.get(sessionKey(antigravity(B)))?.status).toBe("running");
+  });
+
+  it("is unknown, never not running, when the locks or the process behind one couldn't be read", async () => {
+    const home = tempHome();
+    const lock = home.codexThreadLock(A);
+    home.antigravityConversation(B);
+    const failing = async () => {
+      throw new Error("lsof took longer than 5s");
+    };
+    const statuses = async (own: Partial<ProcessProbe>) => {
+      const probe = { ...fakeProbe([], null, [lock]).probe, ...own };
+      const reader = createSessionStatusReader({ dirs: home.dirs, probe });
+      return [...(await reader.read([codex(A), antigravity(B)])).values()].map((s) => s.status);
+    };
+    expect(await statuses({ lockHolders: failing })).toEqual(["unknown", "unknown"]);
+    // Codex is open, but whether in T3 Code can't be said.
+    expect(await statuses({ about: failing })).toEqual(["unknown", "not_running"]);
   });
 
   it("is running inside T3 Code when the lock's holder runs under T3 Code", async () => {
@@ -541,18 +571,19 @@ describe("Codex session status", () => {
     const inT3 = home.codexThreadLock(A);
     const inTerminal = home.codexThreadLock(B);
     // T3 Code's own `codex app-server` (pid 2000) holds A; a terminal's codex (pid 1000) holds B.
-    const lockHolders = () =>
+    const lockHolders = async () =>
       new Map([
         [inT3, [2000]],
         [inTerminal, [1000]],
       ]);
-    const descendsFrom = vi.fn<(pid: number, command: string) => boolean>(
-      (pid, command) => pid === 2000 && command === "t3code",
+    const about = vi.fn<ProcessProbe["about"]>(
+      async (pids) => new Map(pids.map((pid) => [pid, { underT3: pid === 2000, startedAt: null }])),
     );
-    const probe = { ...fakeProbe([]).probe, lockHolders, descendsFrom };
+    const probe = { ...fakeProbe([]).probe, lockHolders, about };
     const out = await createSessionStatusReader({ dirs: home.dirs, probe }).read([codex(A), codex(B)]);
     expect(out.get(sessionKey(codex(A)))).toEqual({ status: "running", inApp: true });
     expect(out.get(sessionKey(codex(B)))).toEqual({ status: "running", inApp: false });
+    expect(about).toHaveBeenCalledTimes(1);
   });
 
   it("says whether a held thread is in a turn, from the end of its log", async () => {
@@ -561,7 +592,7 @@ describe("Codex session status", () => {
     home.codexLog(A, [turnEvent("task_started", "1"), turnEvent("task_complete", "1"), turnEvent("task_started", "2")]);
     home.codexLog(B, [turnEvent("task_started", "1"), turnEvent("task_complete", "1")]);
     // Each in a process of its own, so none of them can be another's subagent.
-    const lockHolders = () => new Map(held.map((inode, i) => [inode, [1000 + i]]));
+    const lockHolders = async () => new Map(held.map((file, i) => [file, [1000 + i]]));
     const reader = createSessionStatusReader({ dirs: home.dirs, probe: { ...fakeProbe([]).probe, lockHolders } });
     const out = await reader.read([codex(A), codex(B), codex(C)]);
     expect(out.get(sessionKey(codex(A)))).toEqual({ status: "busy", inApp: false });
@@ -608,6 +639,29 @@ describe("Codex session status", () => {
   });
 });
 
+describe.runIf(process.platform === "linux")("the real Linux probe", () => {
+  it("finds the process that locks a file, its folder and its start, and nobody once it let go", async () => {
+    const home = tempHome();
+    const [held, free] = [home.codexThreadLock(A), home.codexThreadLock(B)];
+    // `--no-fork` makes flock the program it runs, lock and all, and a holder counts by its name.
+    const child = spawn("/usr/bin/flock", ["--no-fork", held, "sleep", "30"], { cwd: home.root, stdio: "ignore" });
+    const files = [held, free].map((path) => ({ path, command: "sleep" }));
+    try {
+      await vi.waitFor(async () =>
+        expect(await systemProcessProbe.lockHolders(files)).toEqual(new Map([[held, [child.pid]]])),
+      );
+      expect(await systemProcessProbe.lockHolders([{ path: held, command: "codex" }])).toEqual(new Map());
+      expect(await systemProcessProbe.cwd(child.pid!)).toBe(home.root);
+      const about = (await systemProcessProbe.about([child.pid!])).get(child.pid!);
+      expect(about?.underT3).toBe(false);
+      expect(Math.abs(about!.startedAt! - Date.now())).toBeLessThan(60_000);
+    } finally {
+      child.kill("SIGKILL");
+    }
+    await vi.waitFor(async () => expect(await systemProcessProbe.lockHolders(files)).toEqual(new Map()));
+  });
+});
+
 // ── Through the app ──────────────────────────────────────────────────────
 
 const WT_SETTINGS = JSON.stringify({
@@ -618,8 +672,8 @@ const WT_SETTINGS = JSON.stringify({
 function appWith(opts: { alive?: number[]; host?: Partial<TerminalHost>; spawnError?: Error } = {}) {
   const home = tempHome();
   const spawned: LaunchSpec[] = [];
-  /** The inodes of the files a lock is held on: Antigravity's running sessions. */
-  const locked: number[] = [];
+  /** The files a lock is held on: Antigravity's running sessions. */
+  const locked: string[] = [];
   const host: TerminalHost = {
     platform: "win32",
     env: { LOCALAPPDATA: "C:\\Local" },
@@ -631,7 +685,7 @@ function appWith(opts: { alive?: number[]; host?: Partial<TerminalHost>; spawnEr
   const ctx = createTestHarness({
     role: "runner",
     integrations: {
-      processProbe: { ...fakeProbe(opts.alive ?? []).probe, lockHolders: () => heldBy(locked) },
+      processProbe: { ...fakeProbe(opts.alive ?? []).probe, lockHolders: async () => heldBy(locked) },
       terminalHost: () => host,
       spawnTerminal: (spec) => {
         spawned.push(spec);
@@ -768,13 +822,13 @@ describe("resuming a session", () => {
 
   it("resumes an Antigravity conversation with --conversation, and refuses a running one", async () => {
     const app = appWith();
-    const inode = app.home.antigravityConversation(A);
+    const lock = app.home.antigravityConversation(A);
     const l = app.link(antigravity(A, app.home.root));
     expect((await app.post(l.id, {})).status).toBe(200);
     expect(app.spawned[0]!.args.at(-1)).toBe(`agy --conversation ${A}\\; exec bash`);
     expect((await app.post(l.id, { mode: "fork" })).status).toBe(400);
 
-    app.locked.push(inode);
+    app.locked.push(lock);
     const res = await app.post(l.id, {});
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ error: { details: { status: "running", inApp: false } } });
@@ -1030,10 +1084,14 @@ describe("the background poll", () => {
 
     it("ends a Codex process only when it runs in the session's folder", async () => {
       const home = tempHome();
-      const ino = home.codexThreadLock(C);
+      const lock = home.codexThreadLock(C);
       const folder = join(home.root, "wt");
       mkdirSync(folder);
-      const at = (cwd: string | null) => probeOf([1000], { lockHolders: () => heldBy([ino]), cwd: () => cwd });
+      const at = (cwd: string | null) =>
+        probeOf([1000], {
+          lockHolders: async () => heldBy([lock]),
+          cwd: async () => cwd,
+        });
       // An app server that has the thread open runs elsewhere, and where nothing says it stays.
       for (const cwd of [home.root, null]) {
         const { probe, ended } = at(cwd);
@@ -1045,6 +1103,23 @@ describe("the background poll", () => {
       const { integration, add } = pollWith(home, { probe });
       expect(await endOf(integration, add(codex(C, folder)))).toBe("stopped");
       expect(ended).toEqual([[1000, false]]);
+    });
+
+    it("never calls a session not running, or ends it, when who has it open couldn't be read", async () => {
+      const home = tempHome();
+      const lock = home.codexThreadLock(C);
+      const failing = async () => {
+        throw new Error("lsof took longer than 5s");
+      };
+      for (const own of [{ lockHolders: failing }, { lockHolders: async () => heldBy([lock]), about: failing }]) {
+        const { probe, ended } = probeOf([1000], {
+          cwd: async () => home.root,
+          ...own,
+        });
+        const { integration, add } = pollWith(home, { probe });
+        await expect(endOf(integration, add(codex(C, home.root)))).rejects.toThrow("lsof took longer");
+        expect(ended).toEqual([]);
+      }
     });
 
     it("kills one that won't end when asked", async () => {
@@ -1133,10 +1208,9 @@ describe("the background poll", () => {
       const probe: ProcessProbe = {
         isAlive: () => true,
         startTimes: () => (hang ? new Promise(() => {}) : Promise.resolve(new Map([[100, "111"]]))),
-        lockHolders: () => null,
-        descendsFrom: () => false,
-        startedAt: () => null,
-        cwd: () => null,
+        lockHolders: async () => null,
+        about: async () => new Map(),
+        cwd: async () => null,
         end: () => {},
       };
       const { integration, add, stored, warnings } = pollWith(home, { probe });
@@ -1234,8 +1308,8 @@ describe("the background poll", () => {
     // between running and idle all through a turn (idle while a shell command runs), so only the run can say it works.
     it("is working all through an Antigravity run without reading agy's lock or files", async () => {
       const home = tempHome();
-      const inode = home.antigravityConversation(A);
-      const lockHolders = vi.fn<(command: string) => LockHolders | null>(() => heldBy([inode]));
+      const lock = home.antigravityConversation(A);
+      const lockHolders = vi.fn<ProcessProbe["lockHolders"]>(async () => heldBy([lock]));
       const { integration, add, stored, runs } = pollWith(home, { probe: { ...fakeProbe([]).probe, lockHolders } });
       const link = add(antigravity(A));
       for (const status of ["queued", "running"] as const) {
@@ -1264,8 +1338,8 @@ describe("the background poll", () => {
     it("shows an ended Antigravity run's conversation as running again once agy holds its lock", async () => {
       const home = tempHome();
       // `agy --conversation <id>` in a terminal holds the presence lock, as no ACP run does.
-      const inode = home.antigravityConversation(A);
-      const { integration, add, stored, runs } = pollWith(home, { probe: fakeProbe([], null, [inode]).probe });
+      const lock = home.antigravityConversation(A);
+      const { integration, add, stored, runs } = pollWith(home, { probe: fakeProbe([], null, [lock]).probe });
       const link = add(antigravity(A));
       runs.set(A, run("succeeded", "2026-10-17T10:05:00.000Z"));
       await integration.pollLive();

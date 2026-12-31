@@ -1,7 +1,7 @@
 import type { UsageService } from "../../services/usage.ts";
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   AGENT_HARNESSES,
   AgentSessionRef,
@@ -28,6 +28,7 @@ import { AppError } from "../../errors.ts";
 import type { SailService } from "../../services/sail.ts";
 import type { LinksService, SettingsService } from "../../services/types.ts";
 import { readAntigravityState } from "./antigravityState.ts";
+import { createMacProbe, createToolRunner } from "./macProcesses.ts";
 import { createCodexTurnReader } from "./codexState.ts";
 import { createTitleReader, tidy } from "./claudeSessionTitle.ts";
 import { canonicalPath, isInside } from "../../sail/worktrees.ts";
@@ -101,23 +102,34 @@ export interface ProcessProbe {
    */
   startTimes(pids: readonly number[]): Promise<Map<number, string> | null>;
   /**
-   * The inodes of the files a process whose name starts with `command` holds a lock on now, each with the pids that
-   * hold it. Null where the board can't tell (only Linux's /proc/locks is read), so a session known only by a lock it
-   * holds reads as unknown there.
+   * Which of these files a process holds a lock on now, each with the pids that hold it. Null where the board can't
+   * tell (Windows), so a session known only by a lock it holds reads as unknown there. Rejects when it couldn't be read
+   * this time, which says nothing about whether one is held.
    */
-  lockHolders(command: string): LockHolders | null;
-  /** Whether a process whose name starts with `command` is this pid's parent, or its parent's, and so on. */
-  descendsFrom(pid: number, command: string): boolean;
-  /** When the process started; null where the board can't tell (only Linux's /proc is read). */
-  startedAt(pid: number): number | null;
-  /** The folder the process runs in; null where the board can't tell (only Linux's /proc is read). */
-  cwd(pid: number): string | null;
+  lockHolders(files: readonly LockFile[]): Promise<LockHolders | null>;
+  /** What the board has to know of each process. Rejects when it couldn't be read this time. */
+  about(pids: readonly number[]): Promise<ReadonlyMap<number, ProcessAbout>>;
+  /** The folder the process runs in; null where the board can't tell (Windows). */
+  cwd(pid: number): Promise<string | null>;
   /** Ends the process and what it started: asked first, or by force. */
   end(pid: number, force: boolean): void;
 }
 
-/** Locked inodes, each with the pids that hold a lock on it. */
-export type LockHolders = ReadonlyMap<number, readonly number[]>;
+/** A lock file, and what the name of the process that locks it starts with on Linux. */
+export interface LockFile {
+  path: string;
+  command: string;
+}
+
+/** Locked files by the path they were asked for, each with the pids that hold a lock on it. */
+export type LockHolders = ReadonlyMap<string, readonly number[]>;
+
+export interface ProcessAbout {
+  /** Whether T3 Code is this process's parent, or its parent's, and so on. False where the board can't tell (Windows). */
+  underT3: boolean;
+  /** When it started; null where the board can't tell (Windows), or it is gone. */
+  startedAt: number | null;
+}
 
 /** The name T3 Code's processes go by on Linux (`/proc/<pid>/comm` of its desktop app and its server). */
 const T3_PROCESS = "t3code";
@@ -298,26 +310,44 @@ export function createSessionStatusReader(deps: {
     return pids.some((pid) => deps.probe.isAlive(pid)) ? { status: "running", inApp: false } : SNAPSHOT_NOT_RUNNING;
   };
 
+  const presenceDir = join(deps.dirs.antigravityDir, "presence");
+  const writerLocksDir = join(deps.dirs.codexHome, "thread-writer-locks");
+  const lockFileOf = (ref: AgentSessionRef): LockFile =>
+    ref.harness === "codex"
+      ? {
+          path: join(writerLocksDir, `${ref.sessionId}.lock`),
+          command: AGENT_HARNESSES.codex.cli,
+        }
+      : {
+          path: join(presenceDir, `${ref.sessionId}.lock`),
+          command: AGENT_HARNESSES.antigravity.cli,
+        };
+
   /**
-   * A session known by a lock file its process holds while it has the session open. Matched by inode, and not device:
-   * /proc/locks names the filesystem's device, which on btrfs isn't the one stat gives. No file means the harness
-   * hasn't the session open here, unless the harness isn't where we look at all (no folder).
+   * Every thread's writer lock: a process that has a linked one may have others open too (`openBeside`). Codex's own
+   * `.coordination.lock` beside them (codex-cli 0.180.0) is no thread's.
    */
-  const heldLock = (
-    dir: string,
-    file: string,
-    locked: LockHolders | null,
-    heldInApp: (pids: readonly number[]) => boolean = () => false,
-  ): AgentSessionSnapshot => {
-    if (!locked) return SNAPSHOT_UNKNOWN;
-    let inode: number;
+  const writerLocks = (): LockFile[] => {
     try {
-      inode = statSync(join(dir, file)).ino;
+      return readdirSync(writerLocksDir)
+        .filter((name) => /^[0-9a-f-]{36}\.lock$/i.test(name))
+        .map((name) => ({
+          path: join(writerLocksDir, name),
+          command: AGENT_HARNESSES.codex.cli,
+        }));
     } catch {
-      return isDirectory(dir) ? SNAPSHOT_NOT_RUNNING : SNAPSHOT_UNKNOWN;
+      return [];
     }
-    const holders = locked.get(inode);
-    return holders ? { status: "running", inApp: heldInApp(holders) } : SNAPSHOT_NOT_RUNNING;
+  };
+
+  /**
+   * A session known by a lock file its process holds while it has the session open. No lock means the harness hasn't
+   * the session open here, unless the harness isn't where we look at all (no folder).
+   */
+  const heldLock = (dir: string, ref: AgentSessionRef, locked: LockHolders | null): AgentSessionSnapshot => {
+    if (!locked) return SNAPSHOT_UNKNOWN;
+    if (locked.has(lockFileOf(ref).path)) return { status: "running", inApp: false };
+    return isDirectory(dir) ? SNAPSHOT_NOT_RUNNING : SNAPSHOT_UNKNOWN;
   };
 
   /**
@@ -329,7 +359,7 @@ export function createSessionStatusReader(deps: {
   const antigravity = (ref: AgentSessionRef, locked: LockHolders | null): AgentSessionSnapshot => {
     // The desktop app holds no lock on an open, idle conversation (2.36.0), so its presence files can't say it runs.
     if (antigravityConversationOwner(deps.dirs, ref.sessionId) === "app") return SNAPSHOT_UNKNOWN;
-    const held = heldLock(join(deps.dirs.antigravityDir, "presence"), `${ref.sessionId}.lock`, locked);
+    const held = heldLock(presenceDir, ref, locked);
     if (held.status !== "running") return held;
     const state = (deps.readAntigravity ?? readAntigravityState)(deps.dirs.antigravityDir, ref.sessionId);
     return state ? { ...held, ...state } : held;
@@ -347,21 +377,27 @@ export function createSessionStatusReader(deps: {
    * leaves it at running, and so does another thread of the same process that isn't known to be idle: a Codex agent's
    * subagents are threads of its process, which may go on after its own turn.
    */
-  const codex = async (ref: AgentSessionRef, locked: LockHolders | null): Promise<AgentSessionSnapshot> => {
-    const dir = join(deps.dirs.codexHome, "thread-writer-locks");
-    let holders: readonly number[] = [];
-    const held = heldLock(dir, `${ref.sessionId}.lock`, locked, (pids) => {
-      holders = pids;
-      return pids.some((pid) => deps.probe.descendsFrom(pid, T3_PROCESS));
-    });
-    if (held.status !== "running") return held;
-    const starts = holders.map((pid) => deps.probe.startedAt(pid));
+  const codex = async (
+    ref: AgentSessionRef,
+    locked: LockHolders | null,
+    about: ReadonlyMap<number, ProcessAbout> | null,
+  ): Promise<AgentSessionSnapshot> => {
+    const open = heldLock(writerLocksDir, ref, locked);
+    if (open.status !== "running") return open;
+    // Whether it is open in T3 Code decides what the card offers, so it isn't guessed.
+    if (!about) return SNAPSHOT_UNKNOWN;
+    const holders = locked!.get(lockFileOf(ref).path)!;
+    const held = {
+      ...open,
+      inApp: holders.some((pid) => about.get(pid)?.underT3),
+    };
+    const starts = holders.map((pid) => about.get(pid)?.startedAt ?? null);
     // A turn from before every process that has it now was cut off with the one it ran in.
     const openedAt = starts.length && !starts.includes(null) ? Math.min(...(starts as number[])) : null;
     const turn = await codexTurns.read(ref.sessionId, openedAt);
     if (turn === null) return held;
     if (turn === "idle") {
-      for (const other of openBeside(dir, ref.sessionId.toLowerCase(), locked!)) {
+      for (const other of openBeside(ref, locked!)) {
         if ((await codexTurns.read(other)) !== "idle") return held;
       }
     }
@@ -369,28 +405,14 @@ export function createSessionStatusReader(deps: {
   };
 
   /** The other Codex threads that a process holding this one's lock has open. */
-  const openBeside = (dir: string, threadId: string, locked: LockHolders): string[] => {
-    const inodes = new Map<string, number>();
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith(".lock")) continue;
-      try {
-        inodes.set(name.slice(0, -".lock".length).toLowerCase(), statSync(join(dir, name)).ino);
-      } catch {
-        // Let go since it was listed.
-      }
-    }
-    const pids = new Set(locked.get(inodes.get(threadId)!));
-    return [...inodes].flatMap(([id, inode]) =>
-      id !== threadId && locked.get(inode)?.some((pid) => pids.has(pid)) ? [id] : [],
+  const openBeside = (ref: AgentSessionRef, locked: LockHolders): string[] => {
+    const own = lockFileOf(ref).path;
+    const pids = new Set(locked.get(own));
+    return [...locked].flatMap(([path, holders]) =>
+      path !== own && dirname(path) === writerLocksDir && holders.some((pid) => pids.has(pid))
+        ? [basename(path, ".lock").toLowerCase()]
+        : [],
     );
-  };
-
-  const lockPids = (dir: string, file: string, command: string): number[] => {
-    try {
-      return [...(deps.probe.lockHolders(command)?.get(statSync(join(dir, file)).ino) ?? [])];
-    } catch {
-      return [];
-    }
   };
 
   return {
@@ -407,25 +429,19 @@ export function createSessionStatusReader(deps: {
       const held =
         ref.harness === "copilot-cli"
           ? copilotPids(ref.sessionId).filter((pid) => deps.probe.isAlive(pid))
-          : ref.harness === "codex"
-            ? lockPids(
-                join(deps.dirs.codexHome, "thread-writer-locks"),
-                `${ref.sessionId}.lock`,
-                AGENT_HARNESSES.codex.cli,
-              )
-            : lockPids(
-                join(deps.dirs.antigravityDir, "presence"),
-                `${ref.sessionId}.lock`,
-                AGENT_HARNESSES.antigravity.cli,
-              );
+          : [...((await deps.probe.lockHolders([lockFileOf(ref)]))?.get(lockFileOf(ref).path) ?? [])];
+      if (held.length === 0) return { pids: [], inApp: false };
       // A Codex process may be an app's server, which has other sessions open too: only one that runs in the session's
       // own folder is the session's.
-      const own = held.filter((pid) => {
-        if (deps.probe.descendsFrom(pid, T3_PROCESS)) return false;
-        const cwd = deps.probe.cwd(pid);
-        if (cwd === null) return ref.harness === "copilot-cli";
-        return isInside(canonicalPath(cwd), canonicalPath(ref.cwd));
-      });
+      const about = await deps.probe.about(held);
+      const own: number[] = [];
+      for (const pid of held) {
+        if (about.get(pid)?.underT3) continue;
+        const cwd = await deps.probe.cwd(pid);
+        const isOwn =
+          cwd === null ? ref.harness === "copilot-cli" : isInside(canonicalPath(cwd), canonicalPath(ref.cwd));
+        if (isOwn) own.push(pid);
+      }
       return { pids: own, inApp: own.length < held.length };
     },
     async read(refs) {
@@ -434,9 +450,17 @@ export function createSessionStatusReader(deps: {
         refs.filter((r) => r.harness === "claude-code"),
         out,
       );
-      // Read once per poll for each CLI, and only when there is a session of its to look for.
-      let agyLocked: LockHolders | null | undefined;
-      let codexLocked: LockHolders | null | undefined;
+      // Read once per poll, and only when there is a session known by its lock to look for.
+      const agyRefs = refs.filter((r) => r.harness === "antigravity");
+      const codexRefs = refs.filter((r) => r.harness === "codex");
+      let locked: LockHolders | null = null;
+      let about: ReadonlyMap<number, ProcessAbout> | null = null;
+      if (agyRefs.length || codexRefs.length) {
+        const files = [...agyRefs.map(lockFileOf), ...(codexRefs.length ? writerLocks() : [])];
+        locked = await deps.probe.lockHolders(files).catch(() => null);
+        const holders = new Set(codexRefs.flatMap((ref) => locked?.get(lockFileOf(ref).path) ?? []));
+        if (holders.size) about = await deps.probe.about([...holders]).catch(() => null);
+      }
       for (const ref of refs) {
         switch (ref.harness) {
           case "claude-code":
@@ -445,14 +469,10 @@ export function createSessionStatusReader(deps: {
             out.set(sessionKey(ref), copilot(ref));
             break;
           case "antigravity":
-            // agy holds its lock itself (a FLOCK under its own pid, agy 1.5.19).
-            if (agyLocked === undefined) agyLocked = deps.probe.lockHolders(AGENT_HARNESSES.antigravity.cli);
-            out.set(sessionKey(ref), antigravity(ref, agyLocked));
+            out.set(sessionKey(ref), antigravity(ref, locked));
             break;
           case "codex":
-            // Every holder seen, the ChatGPT app's bundled Codex included, is named `codex` (codex-cli 0.172.0).
-            if (codexLocked === undefined) codexLocked = deps.probe.lockHolders(AGENT_HARNESSES.codex.cli);
-            out.set(sessionKey(ref), await codex(ref, codexLocked));
+            out.set(sessionKey(ref), await codex(ref, locked, about));
             break;
           default:
             assertNever(ref.harness, "harness");
@@ -550,7 +570,7 @@ export function parseProcLocks(text: string): { pid: number; inode: number }[] {
 
 /**
  * The inodes locked by a process whose name starts with `command`, with the pids that hold each. A lock is matched to
- * a file by its inode alone (see `heldLock` in the session reader), so the holder's name keeps another program's lock
+ * a file by its inode alone (see `procLockHolders`), so the holder's name keeps another program's lock
  * on a same-numbered file elsewhere out.
  */
 export function lockHoldersOf(
@@ -602,7 +622,6 @@ export function startedAtOf(stat: string, system: string): number | null {
 }
 
 function procStartedAt(pid: number): number | null {
-  if (process.platform !== "linux") return null;
   try {
     return startedAtOf(readFileSync(`/proc/${pid}/stat`, "utf8"), readFileSync("/proc/stat", "utf8"));
   } catch {
@@ -611,7 +630,6 @@ function procStartedAt(pid: number): number | null {
 }
 
 function procDescendsFrom(pid: number, command: string): boolean {
-  if (process.platform !== "linux") return false;
   // A chain this long is a loop or a pid reused under us; real ones are a handful deep.
   for (let current = pid, depth = 0; current > 1 && depth < 64; depth++) {
     let parent: number | null;
@@ -627,30 +645,69 @@ function procDescendsFrom(pid: number, command: string): boolean {
   return false;
 }
 
-function procLockHolders(command: string): Map<number, number[]> | null {
-  if (process.platform !== "linux") return null;
-  let text: string;
+/**
+ * Matched by inode, and not device: /proc/locks names the filesystem's device, which on btrfs isn't the one stat gives.
+ * agy holds its lock itself (a FLOCK under its own pid, agy 1.5.19), and every holder of a Codex thread seen, the ChatGPT
+ * app's bundled Codex included, is named `codex` (codex-cli 0.172.0).
+ */
+function procLockHolders(files: readonly LockFile[]): LockHolders | null {
+  let locks: { pid: number; inode: number }[];
   try {
-    text = readFileSync("/proc/locks", "utf8");
+    locks = parseProcLocks(readFileSync("/proc/locks", "utf8"));
   } catch {
     return null;
   }
-  return lockHoldersOf(parseProcLocks(text), command, procName);
+  const byCommand = new Map<string, Map<number, number[]>>();
+  const holders = new Map<string, number[]>();
+  for (const { path, command } of files) {
+    let inodes = byCommand.get(command);
+    if (!inodes) byCommand.set(command, (inodes = lockHoldersOf(locks, command, procName)));
+    try {
+      const pids = inodes.get(statSync(path).ino);
+      if (pids) holders.set(path, pids);
+    } catch {
+      // Not there, or let go since it was listed.
+    }
+  }
+  return holders;
 }
 
-export const systemProcessProbe: ProcessProbe = {
-  isAlive: isPidAlive,
-  startTimes: (pids) => (process.platform === "win32" && pids.length ? windowsStartTimes(pids) : Promise.resolve(null)),
-  lockHolders: procLockHolders,
-  descendsFrom: procDescendsFrom,
-  startedAt: procStartedAt,
-  cwd: (pid) => {
+const linuxProbe: Pick<ProcessProbe, "lockHolders" | "about" | "cwd"> = {
+  lockHolders: async (files) => procLockHolders(files),
+  about: async (pids) =>
+    new Map(
+      pids.map((pid) => [
+        pid,
+        {
+          underT3: procDescendsFrom(pid, T3_PROCESS),
+          startedAt: procStartedAt(pid),
+        },
+      ]),
+    ),
+  cwd: async (pid) => {
     try {
       return readlinkSync(`/proc/${pid}/cwd`);
     } catch {
       return null;
     }
   },
+};
+
+/** Where nothing says who has a file open: Windows. */
+const blindProbe: typeof linuxProbe = {
+  lockHolders: async () => null,
+  about: async () => new Map(),
+  cwd: async () => null,
+};
+
+export const systemProcessProbe: ProcessProbe = {
+  isAlive: isPidAlive,
+  startTimes: (pids) => (process.platform === "win32" && pids.length ? windowsStartTimes(pids) : Promise.resolve(null)),
+  ...(process.platform === "linux"
+    ? linuxProbe
+    : process.platform === "darwin"
+      ? createMacProbe(createToolRunner())
+      : blindProbe),
   end: endProcess,
 };
 

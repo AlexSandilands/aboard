@@ -147,8 +147,8 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     forkArgs: null,
     forkIntoArgs: null,
     presetSessionId: false,
-    // From the thread's writer lock, which a Codex process holds while it has the thread open; on Linux only
-    // (agentSessions.ts).
+    // From the thread's writer lock, which a Codex process holds while it has the thread open; on Linux and
+    // macOS only (agentSessions.ts).
     readsStatus: true,
   },
   "copilot-cli": {
@@ -171,7 +171,7 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     forkArgs: null,
     forkIntoArgs: null,
     presetSessionId: false,
-    // From the conversation's presence lock, which agy holds while it runs; on Linux only (agentSessions.ts).
+    // From the conversation's presence lock, which agy holds while it runs; on Linux and macOS only (agentSessions.ts).
     readsStatus: true,
   },
 };
