@@ -236,7 +236,11 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
       else holds.forgetInstall(fleet.get(machine.id));
       // Shown as idle, as nothing reads it again, but the task waits: the thread was never told to stop.
       expect(links.get(works.id)).toMatchObject({ snapshot: { status: "idle" }, syncedAt: null });
-      expect(links.get(own.id)).toMatchObject({ snapshot: { status: says } });
+      // One that only said it was open would say so for good, and keep the server from moving.
+      expect(links.get(own.id)).toMatchObject({
+        snapshot: { status: "idle", inApp: true },
+        ...(says === "running" ? { syncedAt: null } : {}),
+      });
       expect(liveAgent(board.services, working.id)).toContain(
         how === "removed" ? "(unlink it if it is done)" : "settle, archive or unlink",
       );

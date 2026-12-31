@@ -277,8 +277,13 @@ export function createHoldsService(
         }
         const snapshot = JSON.parse(row.snapshot_json) as AgentSessionSnapshot;
         if (ref.machine?.id !== instanceId || !isRunningSession(snapshot.status)) continue;
-        // Of a planning chat that is over, by its own word or its thread's: unknown would hold the task again.
-        if (planned && (snapshot.status === "idle" || (snapshot.status === "running" && snapshot.inApp))) continue;
+        // Of a planning chat that may be over, where unknown would hold the task again: one at its prompt keeps its
+        // word, and one in an app goes on going by its thread (`liveAgentLinks`), as an idle nobody heard.
+        if (planned && snapshot.status === "idle") continue;
+        if (planned && snapshot.status === "running" && snapshot.inApp) {
+          repos.links.setSnapshot(row.id, JSON.stringify({ ...snapshot, status: "idle" }), null);
+          continue;
+        }
         const { lastActivityAt: _waitedSince, ...rest } = snapshot;
         repos.links.setSnapshot(row.id, JSON.stringify({ ...rest, status: "unknown" }), core.stamp());
         // Nor can Cortex tell it still waits: what it said of the wait is over (links.ts notifyOnChange).

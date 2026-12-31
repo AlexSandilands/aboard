@@ -1266,7 +1266,8 @@ While a machine holds a task, Cortex still has the task and does everything to i
   waiting for the thread until the machine, asked again as the task is Planned, says it is quiet. Its give-up report alone
   isn't enough: a thread that waits on its subagents isn't stopped, and the report doesn't say so. Nothing asks a machine
   that was removed or replaced, so there only unlinking the thread frees the task. What was quiet already keeps its last
-  word; on a task that isn't Planned, an open session becomes `unknown` whatever it said.
+  word. A session does so only on a Planned task, where one in an app that only said it is open becomes an `idle` heard
+  from nobody, and goes on going by its thread.
 - **Archiving, deleting and moving it** to another project happen at once, as for any task. An archived task is let
   go like a finished one ([below](#handing-a-finished-task-back)).
 

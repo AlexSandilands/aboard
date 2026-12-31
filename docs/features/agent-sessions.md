@@ -241,7 +241,8 @@ polling until the server restarted.
   board never reads it: the machine answers for it, as above. **Open on <machine>** opens it there, in tmux
   ([Started by a cloud board](#started-by-a-cloud-board)). Once the machine's hold on the task ends, nothing reports
   the session any more, so one that still said it runs becomes `unknown` (`forgetMachineSessions` in
-  `services/machines/holds.ts`); it would otherwise say Running for good.
+  `services/machines/holds.ts`); it would otherwise say Running for good. On a Planned task, whose planning chat may be
+  over, one at its prompt stays `idle`, and an app's that only said it is open becomes `idle` too, heard from nobody.
 - The task panel names the machine on the rows of a session or T3 thread that has one, in words on its small
   line ("on Engine"). A session row adds the folder it runs in; a T3 thread's link carries no folder, so its row
   names only the machine. A machine's thread offers only Open in T3 Code: the browser link is
