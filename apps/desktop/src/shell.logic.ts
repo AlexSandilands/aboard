@@ -182,7 +182,8 @@ export interface UpdateEnvironment {
 
 /**
  * How this install gets updates. Only the Windows installer and the AppImage replace themselves; a package manager's
- * files are never written over, so its installs are only told. Dev and sandbox shells and builds from source (whose
+ * files are never written over, so its installs are only told, as is a Mac: macOS lets an app replace itself only when
+ * it is signed with a developer's certificate. Dev and sandbox shells and builds from source (whose
  * version isn't a release's) never check.
  */
 export function updateMode(env: UpdateEnvironment): { mode: DesktopUpdateMode; reason: string | null } {
@@ -191,6 +192,7 @@ export function updateMode(env: UpdateEnvironment): { mode: DesktopUpdateMode; r
   if (!isReleaseVersion(env.version)) return { mode: "disabled", reason: "builds from source" };
   if (env.platform === "win32") return { mode: "self-update", reason: null };
   if (env.platform === "linux") return { mode: env.appImage ? "self-update" : "notice-only", reason: null };
+  if (env.platform === "darwin") return { mode: "notice-only", reason: null };
   return { mode: "disabled", reason: "this platform" };
 }
 
@@ -338,9 +340,16 @@ export function feedVersion(yaml: string): string | null {
   return match?.[1] ?? null;
 }
 
+/**
+ * The feed a notice-only install reads in a release: its own platform's, which a release has only once that platform's
+ * files are there.
+ */
+export const noticeFeedFile = (platform: NodeJS.Platform): string =>
+  platform === "darwin" ? "latest-mac.yml" : "latest-linux.yml";
+
 /** The feed a notice-only install reads: the latest release's, which GitHub redirects to. */
-export function latestFeedUrl(repo: GitHubRepository): string {
-  return `https://github.com/${repo.owner}/${repo.repo}/releases/latest/download/latest-linux.yml`;
+export function latestFeedUrl(repo: GitHubRepository, platform: NodeJS.Platform): string {
+  return `https://github.com/${repo.owner}/${repo.repo}/releases/latest/download/${noticeFeedFile(platform)}`;
 }
 
 /**
@@ -357,17 +366,17 @@ function appUpdateField(appUpdateYml: string, key: string): string | null {
 }
 
 /**
- * The Linux feed named by the app's `resources/app-update.yml`, the file electron-updater reads too, so both kinds of
+ * The feed named by the app's `resources/app-update.yml`, the file electron-updater reads too, so both kinds of
  * install follow the same source: a `github` provider's latest release, or a `generic` provider's folder (a test
  * build's local feed). Null when the file is missing or names neither, and the caller falls back to BRAND's repo.
  */
-export function noticeFeedUrl(appUpdateYml: string | null): string | null {
+export function noticeFeedUrl(appUpdateYml: string | null, platform: NodeJS.Platform): string | null {
   if (!appUpdateYml) return null;
   const repo = appUpdateRepo(appUpdateYml, null);
-  if (repo) return latestFeedUrl(repo);
+  if (repo) return latestFeedUrl(repo, platform);
   const url = appUpdateField(appUpdateYml, "url");
   if (appUpdateField(appUpdateYml, "provider") === "generic" && url && /^https?:\/\//.test(url)) {
-    return `${url.replace(/\/+$/, "")}/latest-linux.yml`;
+    return `${url.replace(/\/+$/, "")}/${noticeFeedFile(platform)}`;
   }
   return null;
 }

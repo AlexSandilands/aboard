@@ -108,7 +108,7 @@ export const APP_COMMANDS = [
       icon: z
         .enum(["colour", "white", "black"])
         .optional()
-        .describe("The icon. White and black are for a panel with icons of one colour."),
+        .describe("The icon. White and black are for a panel with icons of one colour. A Mac colours it by itself."),
     },
     positionals: ["icon"],
     changes: true,

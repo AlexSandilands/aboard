@@ -32,7 +32,8 @@ import {
 
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "calc(100vw - var(--spacing(3)))";
-const SIDEBAR_WIDTH_ICON = "3rem";
+/** As wide as a Mac's traffic lights, which are over it, so that its edge doesn't run through them. */
+const SIDEBAR_WIDTH_ICON = "max(3rem, var(--workspace-native-controls-start, 0px))";
 const SIDEBAR_RESIZE_DEFAULT_MIN_WIDTH = 208;
 
 type SidebarContextProps = {

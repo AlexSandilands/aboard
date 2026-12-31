@@ -25,6 +25,8 @@ import {
 import { boardUrl } from "~/lib/boardAddress";
 import { AlertCircleIcon, ArrowUpIcon } from "lucide-react";
 import { useMemo, useState } from "react";
+import { IS_MAC } from "~/components/layout/keyboard";
+import { formatShortcut } from "~/components/layout/keyboard.logic";
 import { copyPrompt } from "~/components/task/InlineInput";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
@@ -547,7 +549,7 @@ function Composer({
             <button
               type="submit"
               aria-label="Start thread"
-              title={blocker ?? "Start thread (Ctrl+Enter)"}
+              title={blocker ?? `Start thread (${formatShortcut("mod+enter", IS_MAC)})`}
               disabled={!!blocker || starter.isPending || !prompt.trim()}
               className={cn(
                 "flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",

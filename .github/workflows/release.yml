@@ -1,7 +1,7 @@
 name: Release
 
 # Publishing a release on GitHub starts this: give it a new semver tag (v1.4.2) and let GitHub
-# generate the notes. It builds the Windows installer, the Linux packages and the headless server's tarballs (for
+# generate the notes. It builds the Windows installer, the Linux packages, the Mac app and the headless server's tarballs (for
 # remote machines, docs/features/fleet.md), attaches them to the release, then
 # updates the pacman repo (the `pacman` release) and the AUR package. It also pushes the cloud server's image to GitHub
 # Container Registry. An Insiders pre-release (v1.5.0-rc.1, published
@@ -74,7 +74,15 @@ jobs:
             files: "*.AppImage *.deb *.rpm *.tar.gz"
             blockmaps: ""
             feed: latest-linux.yml
+          # Apple silicon. No blockmaps: a Mac install doesn't download updates itself.
+          - os: macos-latest
+            name: macos
+            files: "*-mac-arm64.dmg *-mac-arm64.zip"
+            blockmaps: ""
+            feed: latest-mac.yml
     runs-on: ${{ matrix.os }}
+    # Where the Mac's signing secrets would be (docs/features/releases.md#signing-the-mac-app); the others need none.
+    environment: ${{ matrix.name == 'macos' && 'release' || '' }}
     defaults:
       run:
         shell: bash
@@ -93,10 +101,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Stamp the version
         run: node scripts/release-version.ts "$TAG"
+      # Without these secrets the Mac app is signed ad hoc (apps/desktop/scripts/package.ts). Only for the Mac: on Windows
+      # electron-builder would sign the installer with the same variables.
       - run: pnpm desktop:package
+        env:
+          CSC_LINK: ${{ matrix.name == 'macos' && secrets.MAC_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.name == 'macos' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.name == 'macos' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.name == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.name == 'macos' && secrets.APPLE_TEAM_ID || '' }}
       - name: Attach to the release
         working-directory: apps/desktop/release
         run: |
+          # Not every macOS has sha256sum. Both write the same lines.
+          command -v sha256sum > /dev/null || sha256sum() { shasum -a 256 "$@"; }
           sha256sum ${{ matrix.files }} > SHA256SUMS-${{ matrix.name }}.txt
           cat SHA256SUMS-${{ matrix.name }}.txt
           gh release upload "$TAG" ${{ matrix.files }} ${{ matrix.blockmaps }} SHA256SUMS-${{ matrix.name }}.txt --clobber

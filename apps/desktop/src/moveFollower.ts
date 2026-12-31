@@ -57,7 +57,7 @@ export function createMoveFollower(deps: MoveFollowerDeps) {
     // Another server on every computer: this page's is on the computer the server runs on, which the app can't tell.
     if (isLoopbackAddress(to)) {
       return failed(
-        "That address works only on the computer the server runs on. There, choose Where the server runs… in the tray menu, then This computer.",
+        "That address works only on the computer the server runs on. There, choose Where the server runs… in the tray menu (the menu bar on a Mac), then This computer.",
       );
     }
     const own = deps.ownServerProblem(to);

@@ -12,12 +12,12 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const has = (shell: string) => {
+/** Where this computer has the shell, null when it hasn't: Homebrew's folder isn't on the PATH the script is given. */
+const pathOf = (shell: string): string | null => {
   try {
-    execFileSync("sh", ["-c", `command -v ${shell}`], { stdio: "ignore" });
-    return true;
+    return execFileSync("sh", ["-c", `command -v ${shell}`], { encoding: "utf8" }).trim();
   } catch {
-    return false;
+    return null;
   }
 };
 
@@ -79,16 +79,19 @@ describe.runIf(posix)("the check script on a machine", () => {
   });
 
   // Each login shell ssh may hand the command to, running `sh -lc` with it as the one argument.
-  it.each(["sh", "bash", "zsh", "fish"].filter(has))("reads the same through %s", (shell) => {
-    const dir = home();
-    const out = execFileSync(shell, ["-c", `sh -lc ${loginShellQuote(script)}`], {
-      encoding: "utf8",
-      env: { HOME: dir, PATH: "/usr/bin:/bin" },
-    });
-    expect(parseMachineCheck(out)).toMatchObject({
-      checked: true,
-      tmux: true,
-      clis: { "claude-code": true, codex: false },
-    });
-  });
+  it.each(["sh", "bash", "zsh", "fish"].filter((shell) => pathOf(shell) !== null))(
+    "reads the same through %s",
+    (shell) => {
+      const dir = home();
+      const out = execFileSync(pathOf(shell)!, ["-c", `sh -lc ${loginShellQuote(script)}`], {
+        encoding: "utf8",
+        env: { HOME: dir, PATH: "/usr/bin:/bin" },
+      });
+      expect(parseMachineCheck(out)).toMatchObject({
+        checked: true,
+        tmux: true,
+        clis: { "claude-code": true, codex: false },
+      });
+    },
+  );
 });

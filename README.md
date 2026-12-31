@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20browser-0078D4?style=flat-square" alt="Platform: Windows, Linux or browser" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20browser-0078D4?style=flat-square" alt="Platform: Windows, macOS, Linux or browser" />
   <img src="https://img.shields.io/badge/MCP-server-8B5CF6?style=flat-square" alt="MCP server" />
   <img src="https://img.shields.io/badge/node-24%2B-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node 24+" />
   <img src="https://img.shields.io/badge/electron-45-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 45" />
@@ -58,18 +58,30 @@ Everything runs on your machine: a local server, Cortex, and a SQLite file, with
 
 Download the desktop app from the [latest release](https://github.com/AlexSandilands/aboard/releases/latest):
 
-| System               | Get                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| Windows              | `Aboard-Setup-<version>.exe`. It installs for your user only, no admin rights needed |
-| Arch Linux           | One script adds the signed pacman repo and installs the app (below)                  |
-| Debian, Ubuntu, Mint | `aboard_<version>_amd64.deb`: `sudo apt install ./aboard_<version>_amd64.deb`        |
-| Fedora, openSUSE     | `aboard-<version>.x86_64.rpm`: `sudo dnf install ./aboard-<version>.x86_64.rpm`      |
-| Any other Linux      | `Aboard-<version>-x86_64.AppImage`: `chmod +x` it and run it                         |
+| System                 | Get                                                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Windows                | `Aboard-Setup-<version>.exe`. It installs for your user only, no admin rights needed                                       |
+| Mac with Apple silicon | `Aboard-<version>-mac-arm64.dmg`: open it and drag Aboard to Applications. macOS stops it the first time ([below](#macos)) |
+| Arch Linux             | One script adds the signed pacman repo and installs the app (below)                                                        |
+| Debian, Ubuntu, Mint   | `aboard_<version>_amd64.deb`: `sudo apt install ./aboard_<version>_amd64.deb`                                              |
+| Fedora, openSUSE       | `aboard-<version>.x86_64.rpm`: `sudo dnf install ./aboard-<version>.x86_64.rpm`                                            |
+| Any other Linux        | `Aboard-<version>-x86_64.AppImage`: `chmod +x` it and run it                                                               |
 
 The first time it opens, the app asks where the server runs: on **this computer** (the default, nothing to set up), in
 **the cloud**, or **somewhere else** you already run it. On a machine without a desktop, `aboard-server setup` asks the
 same at the terminal. A short guide then connects your agents, GitHub and your projects.
 [Installing and the first run](docs/guide/install.md).
+
+### macOS
+
+The app has no Apple developer certificate, so macOS doesn't open a copy downloaded with a browser until you allow it:
+
+1. Open Aboard. macOS says it was **not opened**, as Apple could not verify it. Click **Done**, not **Move to Trash**.
+2. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** beside Aboard. Confirm
+   with your password.
+
+You do this again for each new version you download. Macs with an Intel processor have no app: open the board
+of a server elsewhere in the browser there.
 
 ### Arch Linux
 
@@ -105,7 +117,7 @@ Then pick one:
 
 ```sh
 pnpm start              # in the browser: http://127.0.0.1:4319
-pnpm desktop:package    # the Windows app: apps/desktop/release/Aboard-Setup-<version>.exe
+pnpm desktop:package    # the app for the system you run it on, in apps/desktop/release/
 ```
 
 `pnpm start` runs Cortex on this computer, with this computer's runner inside it on port 4318. The desktop app keeps it

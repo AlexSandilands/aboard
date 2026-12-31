@@ -16,7 +16,7 @@ import {
 } from "@repo/contracts";
 import { isShown } from "./boards.logic.ts";
 import { refuse } from "./controlSocket.ts";
-import { TRAY_ICON_STYLES, type DesktopPrefs, type TrayIconStyle } from "./desktopPrefs.ts";
+import type { DesktopPrefs, TrayIconStyle } from "./desktopPrefs.ts";
 import type { PageLoad } from "./pageLoad.ts";
 import type { ShellPage } from "./shellPage.logic.ts";
 import type { ThisComputerQuestion } from "./thisComputer.ts";
@@ -38,6 +38,8 @@ export interface AppCommandsDeps {
   /** Loads the board's page at once, in place of what is on screen, and says how that went. What is there stays until it is. */
   openBoard: (choice: DesktopBoardChoice) => Promise<PageLoad>;
   setTrayIcon: (icon: TrayIconStyle) => void;
+  /** The icons to choose from; none where the system colours it, as on a Mac. */
+  trayIcons: readonly TrayIconStyle[];
   setShowReleaseNotes: (on: boolean) => void;
   setInsiders: (on: boolean) => void;
   setAutoCheckUpdates: (on: boolean) => void;
@@ -155,7 +157,7 @@ export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) 
       boards: list.boards.map(listed),
       notShown: notShown(),
       windowOpen: deps.windowOpen(),
-      trayIcon: prefs.trayIcon,
+      trayIcon: deps.trayIcons.length > 0 ? prefs.trayIcon : "follows macOS",
       releaseNotes: prefs.showReleaseNotes,
       update: deps.updates.state(),
     };
@@ -296,8 +298,11 @@ export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) 
       case "app look":
         return deps.askPage(request);
       case "app tray":
+        if (deps.trayIcons.length === 0) {
+          throw new Refused("NO_CHOICE", "macOS colours the menu bar icon itself, so there is none to choose.");
+        }
         if (request.args.icon) deps.setTrayIcon(request.args.icon);
-        return done<"app tray">({ icon: deps.prefs().trayIcon, icons: [...TRAY_ICON_STYLES] });
+        return done<"app tray">({ icon: deps.prefs().trayIcon, icons: [...deps.trayIcons] });
       case "app release-notes":
         if (request.args.show) deps.setShowReleaseNotes(request.args.show === "on");
         return done<"app release-notes">({ on: deps.prefs().showReleaseNotes });

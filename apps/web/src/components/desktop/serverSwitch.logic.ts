@@ -42,7 +42,7 @@ export function followAddress(
  */
 export const backHereHint = (moved: BoardMove | null, choice: DesktopServerChoice | null): string | null =>
   choice?.canFollow && moved?.state === "moved" && isLoopbackAddress(moved.to)
-    ? "To show it in this app there, choose Where the server runs… in the tray menu, then This computer."
+    ? "To show it in this app there, choose Where the server runs… in the tray menu (the menu bar on a Mac), then This computer."
     : null;
 
 function originOf(address: string | null | undefined): string | null {

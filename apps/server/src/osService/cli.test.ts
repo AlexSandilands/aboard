@@ -1,10 +1,10 @@
-import { BRAND, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
+import { BRAND, LAUNCHD_LABEL, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { runServiceCommand, runnerIsServices, type ServiceDeps } from "./cli.ts";
-import { LAUNCHD_LABEL, launchdPlist, serviceEnvironment, systemdUnit } from "./definitions.ts";
+import { launchdPlist, serviceEnvironment, systemdUnit } from "./definitions.ts";
 import { ofInstalledService, withServiceSettings } from "./installedService.ts";
 
 const LAUNCHER = `/opt/runner/current/bin/${BRAND.id}-server`;
@@ -292,6 +292,7 @@ describe("service install", () => {
       "launchctl print gui/501",
       `launchctl bootout gui/501/${LAUNCHD_LABEL}`,
       `launchctl print gui/501/${LAUNCHD_LABEL}`,
+      `launchctl enable gui/501/${LAUNCHD_LABEL}`,
       `launchctl bootstrap gui/501 ${path}`,
     ]);
   });

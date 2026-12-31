@@ -4,6 +4,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { SettingsRow, SettingsSection } from "~/components/settings/shell/settingsLayout";
+import { IS_MAC } from "~/components/layout/keyboard";
 import { useNow } from "~/hooks/useNow";
 import { useDialogs } from "~/state/ui";
 import { updateStatusView, type UpdateStatusView } from "./desktopUpdate.logic";
@@ -11,6 +12,8 @@ import { CortexRow } from "./DesktopCortexRow";
 import { useDesktopBoards, type DesktopBoardsControl } from "./useDesktopBoards";
 import { useDesktopUpdate, type DesktopUpdate } from "./useDesktopUpdate";
 import { useReleaseNotes, type ReleaseNotes } from "./useReleaseNotes";
+
+const SAME_SWITCH = `The ${IS_MAC ? "menu bar icon's" : "tray"} menu has the same switch.`;
 
 /** Settings → General → Desktop app: the app's version and its updates. Only in the desktop shell. */
 export function DesktopAppSection() {
@@ -127,8 +130,8 @@ function DesktopAppRows({
         title="Check for updates automatically"
         description={
           state.mode === "notice-only"
-            ? "Checks an hour apart for a new version. The tray menu has the same switch."
-            : "Checks an hour apart and downloads new versions in the background. Nothing installs until you restart. The tray menu has the same switch."
+            ? `Checks an hour apart for a new version. ${SAME_SWITCH}`
+            : `Checks an hour apart and downloads new versions in the background. Nothing installs until you restart. ${SAME_SWITCH}`
         }
         control={
           <Switch

@@ -229,7 +229,7 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
   const old = page.oldBoard !== null;
   return {
     title: "Where should the server run?",
-    text: "You can change it later from the tray.",
+    text: `You can change it later from the ${page.platform === "darwin" ? "menu bar" : "tray"}.`,
     detail: null,
     notice: page.refused ? `${page.refused} Nothing was changed.` : null,
     choices: [

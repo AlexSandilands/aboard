@@ -20,7 +20,7 @@ export function SocialFeedPage() {
   const threads = useMemo(() => socialThreads(feed.data?.posts ?? []), [feed.data]);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end) wco:pe-(--workspace-native-controls-inset)">
+      <header className="drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 ps-[max(var(--workspace-gutter-start),var(--workspace-native-controls-lead))] pe-(--workspace-gutter-end) wco:pe-(--workspace-native-controls-inset)">
         {isMobile || !open ? <SidebarSizeButton /> : null}
         <h1 className="truncate text-sm font-medium">Social network</h1>
       </header>

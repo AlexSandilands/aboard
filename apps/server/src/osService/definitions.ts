@@ -1,12 +1,15 @@
 // POSIX paths whatever the host: the service exists only on Linux and macOS, and tests build them anywhere.
 import { join } from "node:path/posix";
-import { BRAND, SYSTEMD_UNIT } from "@repo/contracts";
+import { BRAND, LAUNCHD_LABEL, SYSTEMD_UNIT } from "@repo/contracts";
 
 // The runner's background service: what gets written where, for each OS (docs/features/fleet.md#the-service).
 // Pure, so tests can check the files without installing anything.
 
-/** The launchd agent's label, which is also its plist's name. */
-export const LAUNCHD_LABEL = `${BRAND.id}.runner`;
+/**
+ * How long launchd lets the service close its servers before it kills it. Its own default can be 5 seconds, which a busy
+ * Cortex may not make; systemd's is 90. Shorter than what waits for the service to be gone (cli.ts, keepConnected.ts).
+ */
+const LAUNCHD_EXIT_SECONDS = 25;
 
 export interface ServiceSpec {
   /** The command the service runs, `--service` included. */
@@ -86,6 +89,8 @@ export function launchdPlist(spec: ServiceSpec, userHome: string): ServiceFile {
     "    <key>SuccessfulExit</key>",
     "    <false/>",
     "  </dict>",
+    "  <key>ExitTimeOut</key>",
+    `  <integer>${LAUNCHD_EXIT_SECONDS}</integer>`,
     "  <key>StandardOutPath</key>",
     `  <string>${xml(spec.logFile)}</string>`,
     "  <key>StandardErrorPath</key>",

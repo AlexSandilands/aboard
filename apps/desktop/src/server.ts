@@ -1,9 +1,9 @@
 import { createWriteStream } from "node:fs";
 import { join } from "node:path";
-import { BRAND, SERVER_LAUNCHER_NAME, SYSTEMD_UNIT, brandEnv } from "@repo/contracts";
+import { BRAND, SERVER_LAUNCHER_NAME, brandEnv } from "@repo/contracts";
 import { app, utilityProcess } from "electron";
 import { withEnv, type ManagedServer } from "./localServer.logic.ts";
-import { serviceHolds, serviceRuns, serviceStopped, startService } from "./service.ts";
+import { serviceHolds, serviceLog, serviceRuns, serviceStopped, startService } from "./service.ts";
 import { LogTail, isOwnHealth } from "./shell.logic.ts";
 
 export interface BoardServer {
@@ -106,7 +106,7 @@ async function waitForService(url: string, { role, servicePart, name }: ManagedS
     `This machine's background service runs the ${name}, which ${
       error === null ? `isn't answering on ${url}` : "couldn't be started"
     }. Look at its log, or switch it off there to let the app run its own: ${SERVER_LAUNCHER_NAME} service ${part} off`,
-    error ?? `journalctl --user -u ${SYSTEMD_UNIT}`,
+    error ?? serviceLog(),
   );
 }
 

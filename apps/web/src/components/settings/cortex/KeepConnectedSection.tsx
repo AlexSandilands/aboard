@@ -1,5 +1,6 @@
 // Keep this computer connected when the app is closed, in the desktop app (docs/features/desktop.md#when-the-app-is-closed).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { IS_MAC } from "~/components/layout/keyboard";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
@@ -29,7 +30,7 @@ export function KeepConnectedSection() {
     refetchInterval: ({ state }) => (state.data?.change ? CHANGING_MS : LOOK_MS),
   });
   if (!bridge || !data) return null;
-  const view = keepConnectedView(data);
+  const view = keepConnectedView(data, IS_MAC);
   const tell = (what: () => void) => {
     what();
     void queryClient.invalidateQueries({ queryKey: KEY });

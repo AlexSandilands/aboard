@@ -180,7 +180,7 @@ function Header({ at }: { at: GuidePlace }) {
           ? SETUP_ITEMS[at].name
           : `${SETUP_ITEMS[at].name} · ${steps.indexOf(at) + 1} of ${steps.length}`;
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 ps-5 pe-2 max-sm:wco:pe-(--workspace-native-controls-inset) sm:ps-8 sm:pe-3">
+    <header className="flex h-12 shrink-0 items-center gap-3 ps-5 pe-2 max-sm:wco:pe-(--workspace-native-controls-inset) max-sm:wco-start:ps-(--workspace-native-controls-lead) sm:ps-8 sm:pe-3">
       {at === "choose" || path === null || from.length > 0 ? null : (
         <span aria-hidden className="flex w-32 shrink-0 items-center gap-1 max-[22rem]:w-20">
           {steps.map((step) => (

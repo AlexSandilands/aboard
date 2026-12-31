@@ -1,6 +1,6 @@
 # Releases
 
-Publishing a release on GitHub builds the desktop app for Windows and Linux and the headless server for remote
+Publishing a release on GitHub builds the desktop app for Windows, macOS and Linux and the headless server for remote
 machines, attaches them to the release, pushes [the cloud server's image](#the-cloud-servers-image), and updates the
 board's own pacman repo for Arch Linux. Nothing is built or published from a developer's
 machine. A release can first go out as an **Insiders** pre-release (`v1.5.0-rc.1`), which only installs that opted in
@@ -37,6 +37,8 @@ Publishing starts `.github/workflows/release.yml`. When it finishes, the release
 | File                                             | For                                                 |
 | ------------------------------------------------ | --------------------------------------------------- |
 | `Aboard-Setup-<version>.exe`                     | Windows: per-user installer, no admin rights needed |
+| `Aboard-<version>-mac-arm64.dmg`                 | Macs with Apple silicon                             |
+| `Aboard-<version>-mac-arm64.zip`                 | The same app, zipped                                |
 | `Aboard-<version>-x86_64.AppImage`               | Any Linux distro: `chmod +x` and run                |
 | `aboard_<version>_amd64.deb`                     | Debian, Ubuntu, Mint                                |
 | `aboard-<version>.x86_64.rpm`                    | Fedora, openSUSE                                    |
@@ -46,9 +48,9 @@ Publishing starts `.github/workflows/release.yml`. When it finishes, the release
 | `aboard-cli-<version>-<platform>.tar.gz`         | [The command line](cli.md#getting-it) for a computer without a runner, with its own Node, for the same platforms |
 | `aboard-cli.mjs`                                 | The command line for an installed Node, as on Windows |
 | `install-cli.sh`                                 | Installs the command line of this version |
-| `SHA256SUMS-windows.txt`, `SHA256SUMS-linux.txt`, `SHA256SUMS-server.txt` | Checksums of the files above |
+| `SHA256SUMS-windows.txt`, `SHA256SUMS-macos.txt`, `SHA256SUMS-linux.txt`, `SHA256SUMS-server.txt` | Checksums of the files above |
 | `Aboard-Setup-<version>.exe.blockmap`            | Lets the Windows updater fetch only changed blocks  |
-| `latest.yml`, `latest-linux.yml`                 | The update feed the installed app reads             |
+| `latest.yml`, `latest-mac.yml`, `latest-linux.yml` | The update feed the installed app reads             |
 
 and the pacman repo serves the new version, so `pacman -Syu` picks it up.
 
@@ -96,7 +98,7 @@ ticked. It builds the same files as a normal release, but reaches only:
 | Install                              | Gets pre-releases when                                                                     |
 | ------------------------------------ | ------------------------------------------------------------------------------------------ |
 | Windows installer, AppImage          | **Get Insiders updates** is on in Settings → General → Desktop app ([desktop](desktop.md#insiders))  |
-| .deb, .rpm, tarball                  | The same switch: they are told of the rc, as of any release                                |
+| Mac app, .deb, .rpm, tarball         | The same switch: they are told of the rc, as of any release                                |
 | pacman                               | The `aboard-insiders` package is installed instead of `aboard` ([below](#the-pacman-repo)) |
 | The cloud server's image             | Its own version is asked for (`:1.5.0-rc.1`). `latest` stays where it is                   |
 | AUR, remote runners                  | Never by themselves: the AUR job skips pre-releases, and a runner follows its board        |
@@ -155,16 +157,17 @@ renamed afterwards; their files still carry the date version
 ([Insiders pre-releases](#insiders-pre-releases)). Everything else waits on it, so a mismatch builds nothing. It
 passes the version and the pre-release flag on to the later jobs.
 
-`package` runs on `windows-latest` and `ubuntu-latest` side by side. Each checks out the tag, stamps the
+`package` runs on `windows-latest`, `macos-latest` and `ubuntu-latest` side by side. Each checks out the tag, stamps the
 version, runs `pnpm desktop:package` (which builds the targets for the runner's OS, see
 `apps/desktop/scripts/package.ts`) and uploads the results with `gh release upload --clobber`. Ubuntu
-installs `rpm` first, for rpmbuild.
+installs `rpm` first, for rpmbuild. The Mac's job runs in the `release` environment, whose secrets
+[sign the app](#signing-the-mac-app).
 
 Each job uploads in two steps: the installers, the Windows blockmap and the checksums first, then the update
-feed (`latest.yml` on Windows, `latest-linux.yml` on Linux). An installed app that reads the feed mid-upload
+feed (`latest.yml` on Windows, `latest-mac.yml` on macOS, `latest-linux.yml` on Linux). An installed app that reads the feed mid-upload
 then finds every file it names already there; one that checks before the feed is up sees the previous version,
 or a 404 on the very first release, and tries again within the hour. The checksums cover the installers only.
-The AppImage carries its blockmap inside it, so Linux uploads none.
+The AppImage carries its blockmap inside it, so Linux uploads none, nor does the Mac, whose app only tells of a new version.
 
 electron-builder writes the feed because `package.ts` gives it a `github` publish config, with the owner and repo
 read from the root `package.json` `repository`; it also writes `resources/app-update.yml` into the app, which
@@ -176,6 +179,25 @@ the web app, bundles the server and builds one tarball per platform with a pinne
 ([Fleet](fleet.md#the-release)), and uploads them with `SHA256SUMS-server.txt`,
 `install-runner.sh` and [the command line's files](cli.md#getting-it), which the same command writes for that version. The bundle is plain JavaScript, so one Linux
 runner builds the macOS tarball too.
+
+#### Signing the Mac app
+
+There is no Apple developer account yet, so the Mac app is signed ad hoc and macOS has each user
+[allow it](../guide/install.md#on-a-mac). With an account (US$99 a year), add these secrets to the `release` environment, and the
+next release is signed and notarized. Nothing in the repo has to change:
+
+| Secret                        | What it is                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| `MAC_CERTIFICATE`             | The **Developer ID Application** certificate with its private key, a `.p12` file as base64        |
+| `MAC_CERTIFICATE_PASSWORD`    | The password the `.p12` was exported with                                                         |
+| `APPLE_ID`                    | The account's email address                                                                       |
+| `APPLE_APP_SPECIFIC_PASSWORD` | An app-specific password for it, made at account.apple.com                                        |
+| `APPLE_TEAM_ID`               | The account's team                                                                                |
+
+`package.ts` takes an empty one as not set. A build with a certificate also encrypts the app's cookies
+([desktop](desktop.md#building-and-packaging)). None of this has been tried with a real certificate. The app would still only tell of new versions: `updateMode` decides that.
+
+#### The other jobs
 
 Once `package` has finished, `pacman` and `aur` update the Arch packages from the release's Linux tarball, each
 skipping with a notice when its secret is missing. `aur` doesn't run for a pre-release. The release itself is unaffected either way. They download that
@@ -460,7 +482,7 @@ set `brandEnv("RELEASE_URL")` to the new one's `file:` address for the service. 
 
 | File                                 | What it does                                                                     |
 | ------------------------------------ | -------------------------------------------------------------------------------- |
-| `.github/workflows/release.yml`      | Packages on Windows and Linux, uploads to the release, updates pacman and the AUR |
+| `.github/workflows/release.yml`      | Packages on Windows, macOS and Linux, uploads to the release, updates pacman and the AUR |
 | `.github/release.yml`                | How GitHub groups the generated notes                                            |
 | `.claude/skills/release/SKILL.md`    | Drafts the next release, with its notes, for the user to publish                 |
 | `.github/scripts/pacman-repo.sh`     | Builds and signs the pacman repo's package and database                          |
