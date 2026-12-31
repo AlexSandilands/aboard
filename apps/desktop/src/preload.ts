@@ -1,13 +1,10 @@
 // Sandboxed preload: only `electron`'s renderer modules are available, and it must bundle to CommonJS.
 import type {
-  DesktopAppearanceAnswer,
-  DesktopAppearanceAsk,
   DesktopBoards,
   DesktopBridge,
   DesktopFollowResult,
   DesktopKeepConnected,
   DesktopNotification,
-  DesktopPageAnswer,
   DesktopPageAsk,
   DesktopReleaseList,
   DesktopServerChoice,
@@ -17,6 +14,7 @@ import type {
   DesktopWhatsNew,
 } from "@repo/contracts";
 import { contextBridge, ipcRenderer } from "electron";
+import { createAppearanceAsks } from "./appearanceAsks.logic.ts";
 import {
   APPEARANCE_ANSWER_CHANNEL,
   APPEARANCE_ASK_CHANNEL,
@@ -54,26 +52,8 @@ import {
   WHATS_NEW_CHANNEL,
 } from "./ipc.ts";
 
-/** Answers what the command line asks about the look. A page that is still loading gets the asks once it listens. */
-let answerAsk: ((ask: DesktopAppearanceAsk) => DesktopAppearanceAnswer) | null = null;
-let waitingAsks: DesktopPageAsk[] = [];
-
-function passOn({ id, ask, until }: DesktopPageAsk): void {
-  // The command line has given up by now, and says that nothing changed.
-  if (!answerAsk || Date.now() > until) return;
-  let answer: DesktopAppearanceAnswer;
-  try {
-    answer = answerAsk(ask);
-  } catch (error) {
-    answer = { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
-  ipcRenderer.send(APPEARANCE_ANSWER_CHANNEL, { id, answer } satisfies DesktopPageAnswer);
-}
-
-ipcRenderer.on(APPEARANCE_ASK_CHANNEL, (_event, asked: DesktopPageAsk) => {
-  if (answerAsk) passOn(asked);
-  else waitingAsks.push(asked);
-});
+const appearanceAsks = createAppearanceAsks((answer) => ipcRenderer.send(APPEARANCE_ANSWER_CHANNEL, answer));
+ipcRenderer.on(APPEARANCE_ASK_CHANNEL, (_event, asked: DesktopPageAsk) => appearanceAsks.asked(asked));
 
 const bridge: DesktopBridge = {
   setTheme: (theme) => ipcRenderer.send(SET_THEME_CHANNEL, theme),
@@ -105,15 +85,7 @@ const bridge: DesktopBridge = {
     ipcRenderer.on(WHATS_NEW_CHANNEL, handler);
     return () => void ipcRenderer.removeListener(WHATS_NEW_CHANNEL, handler);
   },
-  onAppearanceAsk(listener) {
-    answerAsk = listener;
-    const asks = waitingAsks;
-    waitingAsks = [];
-    for (const asked of asks) passOn(asked);
-    return () => {
-      if (answerAsk === listener) answerAsk = null;
-    };
-  },
+  onAppearanceAsk: (listener) => appearanceAsks.listen(listener),
   getBoards: () => ipcRenderer.invoke(GET_BOARDS_CHANNEL) as Promise<DesktopBoards>,
   onBoards(listener) {
     const handler = (_event: unknown, boards: DesktopBoards) => listener(boards);

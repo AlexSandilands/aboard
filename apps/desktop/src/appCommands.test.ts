@@ -1,4 +1,10 @@
-import { BRAND, type DesktopBoards, type DesktopListedBoard, type DesktopUpdateState } from "@repo/contracts";
+import {
+  APP_RESULTS,
+  BRAND,
+  type DesktopBoards,
+  type DesktopListedBoard,
+  type DesktopUpdateState,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createAppCommands, installQuestion, type AppCommandsDeps } from "./appCommands.ts";
 import { readPrefs, type DesktopPrefs } from "./desktopPrefs.ts";
@@ -85,6 +91,7 @@ function setup({ boards: over, page, update, finds, deps }: Setup = {}) {
       return new Promise((resolve) => (answerDialog = resolve));
     },
     askPage: async (ask) => ({ ok: true, data: ask }),
+    isDark: () => false,
     checkMs: 20,
     ...deps,
   });
@@ -123,9 +130,24 @@ describe("app status", () => {
     expect(await run({ command: "app status", args: {} })).toMatchObject({
       data: {
         boards: [{ shown: false }, { shown: false }],
-        notShown: `The server at ${URL} can't be reached: no route`,
+        notShown: `The server at ${URL} can't be reached: no route.`,
       },
     });
+  });
+});
+
+describe("why no board is on screen", () => {
+  it("is one short line the command line can read, without the server's log", async () => {
+    const log = Array.from({ length: 40 }, (_, i) => `    at step${i} (/opt/app/server.mjs:${i}:1)`).join("\n");
+    const page: ShellPage = {
+      kind: "cortex-stopped",
+      error: `The server stopped.\n\nError: boom\n${log}`,
+      canRestart: true,
+      canChoose: true,
+    };
+    const answer = await setup({ page }).run({ command: "app status", args: {} });
+    const data = APP_RESULTS["app status"].parse(answer.ok && answer.data);
+    expect(data.notShown).toBe("This computer's server isn't running: The server stopped. The app's window says more.");
   });
 });
 
@@ -212,6 +234,11 @@ describe("app update", () => {
     expect(did.at(-1)).toBe("install");
   });
 
+  it("says in its question what a pre-release costs", () => {
+    expect(installQuestion("1.1.0").detail).not.toContain("pre-release");
+    expect(installQuestion("1.1.0-rc.1").detail).toMatch(/pre-release.*can't be undone/s);
+  });
+
   it("installs nothing when they say no, or once another version took its place", async () => {
     const no = setup({ update: READY });
     await no.run(request);
@@ -254,7 +281,18 @@ describe("app update", () => {
   });
 });
 
-it("passes the look on to the page", async () => {
-  const ask = { command: "app theme", args: { dark: true } } as const;
-  expect(await setup().run(ask)).toEqual({ ok: true, data: ask });
+describe("the theme and the look", () => {
+  it("are the page's to answer", async () => {
+    const ask = { command: "app look", args: { contrast: 120 } } as const;
+    expect(await setup().run(ask)).toEqual({ ok: true, data: ask });
+  });
+
+  it("says which side is on screen itself, as the page still sees the forced one when it goes back to the system's", async () => {
+    const page = { mode: "system", shown: "dark" };
+    const { run } = setup({ deps: { askPage: async () => ({ ok: true, data: page }), isDark: () => false } });
+    expect(await run({ command: "app theme", args: { system: true } })).toMatchObject({ data: { shown: "light" } });
+    const refused = { ok: false as const, code: "REFUSED", error: "No." };
+    const other = setup({ deps: { askPage: async () => refused } });
+    expect(await other.run({ command: "app theme", args: {} })).toEqual(refused);
+  });
 });

@@ -53,6 +53,24 @@ describe("what the desktop app takes", () => {
     expect(others.filter(accepts)).toEqual([]);
   });
 
+  it("cuts what the app says to fit, and takes out what would move a terminal's cursor", () => {
+    const update = {
+      mode: "self-update",
+      disabledReason: null,
+      currentVersion: "1.0.0",
+      autoCheck: true,
+      status: "error",
+      version: null,
+      percent: null,
+      checkedAt: 1,
+      error: `\u001b[2J${"x".repeat(2000)}`,
+      noticeVia: null,
+    };
+    const { error } = APP_RESULTS["app update"].parse({ update, asks: false }).update;
+    expect(error).toMatch(/^ \[2Jx+$/);
+    expect(error).toHaveLength(1000);
+  });
+
   it("knows which mode of the theme was asked for", () => {
     expect(themeModesOf({ name: "Tide" })).toEqual([]);
     expect(themeModesOf({ dark: true, light: false })).toEqual(["dark"]);

@@ -658,6 +658,8 @@ function createWindow(show: boolean): BrowserWindow {
     boardOnPage = null;
     onNavigated(url);
   });
+  // The preload is there by now, so an ask that went to the page before this one isn't lost.
+  win.webContents.on("dom-ready", () => pageAsk.loaded());
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
     if (!isMainFrame) return;
     // Still the same page, so the same board: a rename changes the name in its address in place.
@@ -1666,6 +1668,7 @@ const answerCommand = createAppCommands({
   },
   askUser: askInDialog,
   askPage: pageAsk.ask,
+  isDark: () => nativeTheme.shouldUseDarkColors,
 });
 
 /** A development shell and a sandbox's have a folder of their own, so a command meant for the installed app misses them. */

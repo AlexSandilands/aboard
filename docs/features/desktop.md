@@ -514,9 +514,11 @@ what it may never take is in [ADR 0062](../decisions/0062-the-desktop-app-takes-
 - **`app update`** checks and waits up to 25 seconds for the answer. Once an update is ready it shows the window and asks in a native
   dialog, one at a time, and answers the command without waiting for it. Only a yes there installs, and only the version it named.
 - **The theme and the look** are in the page's `localStorage`, so the app asks its page over the bridge (`pageAsk.ts`, `onAppearanceAsk`), which
-  has 5 seconds. The preload keeps an ask for a page that is still loading, and drops it once that time is over, so nothing changes after the command
+  has 5 seconds. An ask for a page that is still loading
+  waits in the preload (`appearanceAsks.logic.ts`), one that went to the page before it is sent again, and either is dropped once that time is over, so nothing changes after the command
   said that nothing did. The page (`appearanceAsk.ts`) checks a change as Settings does, saves it with the same functions, and
-  answers how things are now. One part of a change that is refused leaves all of it undone.
+  answers how things are now. Which side is on screen is the app's to say (`nativeTheme`): the page still sees the side it had forced for a
+  moment after it goes back to the system's. One part of a change that is refused leaves all of it undone.
 - **With a page of the app's own on screen** (the first run, signing in, a server that can't be reached) there is no look to change, and the
   command says so.
 

@@ -5,7 +5,15 @@ import { DEFAULT_APPEARANCE_PREFS } from "~/theme/appearance.logic";
 import { TIDE_THEME } from "~/theme/aboardPalettes";
 import type { ThemeDefinition } from "~/theme/palettes";
 import type { ThemeSelection } from "~/theme/themeState.logic";
-import { changeLook, lookState, pickTheme, themeState, type Look } from "./appearanceAsk.logic";
+import {
+  answerAsk,
+  changeLook,
+  lookState,
+  pickTheme,
+  themeState,
+  type Look,
+  type PageLook,
+} from "./appearanceAsk.logic";
 
 const NOW: ThemeSelection = { mode: "dark", themeId: "bridge", halves: { light: "ocean" } };
 const { variants: _, ...oneSided } = TIDE_THEME;
@@ -124,5 +132,47 @@ describe("changing the look", () => {
     expect(state.settings.every((s) => s.value === s.standard)).toBe(true);
     expect(state.settings.find((s) => s.key === "font")).toMatchObject({ value: "default" });
     expect(state.card.find((p) => p.id === "number")).toMatchObject({ on: true, always: true });
+  });
+});
+
+describe("answering the command line", () => {
+  function setup() {
+    let selection = NOW;
+    let look: Look = { prefs: DEFAULT_APPEARANCE_PREFS, card: DEFAULT_CARD_LAYOUT };
+    let saves = 0;
+    const page: PageLook = {
+      theme: () => ({ selection, shown: "dark", custom: [] }),
+      saveTheme: (next) => void (saves++, (selection = next)),
+      look: () => look,
+      saveLook: (next) => void (saves++, (look = next)),
+      fonts: { available: () => false, monospace: () => false },
+    };
+    return { ask: (ask: unknown) => answerAsk(ask, page), saves: () => saves };
+  }
+
+  it("saves a change and answers with how things are then", () => {
+    const { ask, saves } = setup();
+    expect(ask({ command: "app theme", args: { name: "tide", light: true } })).toMatchObject({
+      ok: true,
+      data: { mode: "light", light: { id: "tide" } },
+    });
+    const look = ask({ command: "app look", args: { glass: 60 } });
+    expect(look.ok && look.data).toMatchObject({
+      settings: expect.arrayContaining([expect.objectContaining({ key: "glass", value: 60 })]),
+    });
+    expect(saves()).toBe(2);
+  });
+
+  it("saves nothing when only asked, when refused, or for what it doesn't know", () => {
+    const { ask, saves } = setup();
+    expect(ask({ command: "app theme", args: {} })).toMatchObject({ ok: true, data: { mode: "dark" } });
+    expect(ask({ command: "app look", args: {} })).toMatchObject({ ok: true });
+    // The font isn't there, so the contrast stays as it was too.
+    expect(ask({ command: "app look", args: { contrast: 120, font: "Inter" } })).toMatchObject({ ok: false });
+    expect(ask({ command: "app theme", args: { name: "sepia" } })).toMatchObject({ ok: false });
+    for (const other of [{ command: "app look", args: { shadows: 4 } }, { command: "app tray", args: {} }, null]) {
+      expect(ask(other)).toMatchObject({ ok: false, error: expect.stringContaining("Update the server") });
+    }
+    expect(saves()).toBe(0);
   });
 });

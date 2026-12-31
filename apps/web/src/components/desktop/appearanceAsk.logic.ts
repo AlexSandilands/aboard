@@ -1,4 +1,11 @@
-import { themeModesOf, type AppLook, type AppRequestArgs, type AppTheme } from "@repo/contracts";
+import {
+  AppRequest,
+  themeModesOf,
+  type AppLook,
+  type AppRequestArgs,
+  type AppTheme,
+  type DesktopAppearanceAnswer,
+} from "@repo/contracts";
 import {
   CARD_PARTS,
   isLocked,
@@ -215,4 +222,39 @@ export function changeLook(args: LookArgs, look: Look, fonts: FontChecks): Check
 function shortList(names: readonly string[], most = 20): string {
   const left = names.length - most;
   return left > 0 ? `${names.slice(0, most).join(", ")} and ${left} more` : names.join(", ");
+}
+
+/** The page's own look: what it is, and saving a change as Settings does. */
+export interface PageLook {
+  theme: () => { selection: ThemeSelection; shown: ThemeAppearance; custom: readonly ThemeDefinition[] };
+  saveTheme: (selection: ThemeSelection) => void;
+  look: () => Look;
+  saveLook: (look: Look) => void;
+  fonts: FontChecks;
+}
+
+/** Answers one ask of the command line's. A change that is refused saves nothing. */
+export function answerAsk(ask: unknown, page: PageLook): DesktopAppearanceAnswer {
+  // From an app that can be newer than this page.
+  const parsed = AppRequest.safeParse(ask);
+  if (!parsed.success || (parsed.data.command !== "app theme" && parsed.data.command !== "app look")) {
+    return no("The server is older than the app and doesn't know that yet. Update the server.");
+  }
+  const changes = Object.keys(parsed.data.args).length > 0;
+  if (parsed.data.command === "app theme") {
+    if (changes) {
+      const { selection, custom } = page.theme();
+      const picked = pickTheme(parsed.data.args, selection, custom);
+      if (!picked.ok) return picked;
+      page.saveTheme(picked.value);
+    }
+    const { selection, shown, custom } = page.theme();
+    return { ok: true, data: themeState(selection, shown, custom) };
+  }
+  if (changes) {
+    const changed = changeLook(parsed.data.args, page.look(), page.fonts);
+    if (!changed.ok) return changed;
+    page.saveLook(changed.value);
+  }
+  return { ok: true, data: lookState(page.look()) };
 }

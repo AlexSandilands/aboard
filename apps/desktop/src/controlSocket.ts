@@ -170,7 +170,13 @@ export function readRequest(line: string): { request: AppRequest } | { refused: 
   const [issue] = parsed.error.issues;
   return {
     refused: known
-      ? refuse("INVALID", `${BRAND.name} v${BRAND.version} doesn't take that: ${issue?.message ?? "unknown"}`)
-      : refuse("UNKNOWN", `${BRAND.name} v${BRAND.version} doesn't have that command`),
+      ? refuse(
+          "INVALID",
+          `${BRAND.name} v${BRAND.version} doesn't take that: ${issue?.message ?? "unknown"}. If the command line is newer, update the app`,
+        )
+      : refuse(
+          "UNKNOWN",
+          `${BRAND.name} v${BRAND.version} doesn't have that command. If the command line is newer, update the app`,
+        ),
   };
 }

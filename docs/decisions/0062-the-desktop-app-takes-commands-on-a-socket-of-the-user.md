@@ -20,7 +20,7 @@ web page or another user of the computer can use, and must not reach the session
 ### The way in
 
 - **On Linux and macOS a Unix socket**, `app.sock` in `~/.<id>-app`. The folder has mode 0700. The app checks at each start that
-  it is a real folder, the user's own and closed to others, and otherwise takes no commands. The mode of the folder is what
+  it is a real folder and the user's own, and otherwise takes no commands. One that is open to others is closed first. The mode of the folder is what
   keeps others out, since not every system checks that of a socket.
 - **On Windows a named pipe** with a random name, new at each start, written to `~/.<id>-app/pipe`. The system gives a pipe's
   full rights to who made it and to administrators only. Pipe names are shared by all users, so a fixed one could be
@@ -35,10 +35,11 @@ web page or another user of the computer can use, and must not reach the session
 - **Only the commands of the list**: `app status`, `show`, `theme`, `look`, `tray`, `release-notes`, `insiders` and `update`.
   A request is one line of JSON, `{ command, args }`, checked against the command's own entry (`AppRequest`). An unknown command
   or argument is refused, not ignored. The connection closes after one answer.
-- **They have the right `anyone`**, agents included. Each changes something the owner sees and can put back in a second.
+- **They have the right `anyone`**, agents included. Each changes something the owner can put back with one more command. Taking pre-releases is
+  among them: it only changes what is offered, and nothing is installed without the owner's yes below.
 - **An update is only asked for.** The app shows its own dialog, and restarts when the user says yes there. The command doesn't
-  wait for that answer, so it can't be used to answer it.
-- **It reads what the tray shows and no more**: the names of the boards, which is on screen, the server's address, the app's
+  wait for that answer, so it can't be used to answer it. For a pre-release the dialog says that its changes to the board's data can't be undone.
+- **It reads what the tray shows and no more**: the names of the boards, which is on screen or why none is, the server's address, the app's
   version and switches. No task, cookie, token or file, and nothing is passed on to Cortex.
 
 ### The page decides about its look

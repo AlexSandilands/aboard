@@ -19,10 +19,11 @@ export interface PageAskDeps {
 
 /** Asks the page on screen about the look, which only it knows (ADR 0062), and matches its answers to what was asked. */
 export function createPageAsk({ send, waitMs = PAGE_ANSWER_MS }: PageAskDeps) {
-  const waiting = new Map<string, (answer: DesktopPageAnswer["answer"]) => void>();
+  const waiting = new Map<string, { asked: DesktopPageAsk; answer: (answer: DesktopPageAnswer["answer"]) => void }>();
 
-  function ask(asked: DesktopAppearanceAsk): Promise<AppAnswer> {
+  function ask(request: DesktopAppearanceAsk): Promise<AppAnswer> {
     const id = randomUUID();
+    const asked: DesktopPageAsk = { id, ask: request, until: Date.now() + waitMs };
     return new Promise((resolve) => {
       const done = (answer: AppAnswer) => {
         clearTimeout(timer);
@@ -39,16 +40,17 @@ export function createPageAsk({ send, waitMs = PAGE_ANSWER_MS }: PageAskDeps) {
           ),
         waitMs,
       );
-      waiting.set(id, (answer) => {
+      const hear = (answer: DesktopPageAnswer["answer"]) => {
         if (!answer.ok) return done(refuse("REFUSED", answer.error));
-        const data = APP_RESULTS[asked.command].safeParse(answer.data);
+        const data = APP_RESULTS[request.command].safeParse(answer.data);
         done(
           data.success
             ? { ok: true, data: data.data }
             : refuse("NOT_UNDERSTOOD", "The app didn't understand its page's answer. Update the app and the server."),
         );
-      });
-      if (!send({ id, ask: asked, until: Date.now() + waitMs })) {
+      };
+      waiting.set(id, { asked, answer: hear });
+      if (!send(asked)) {
         done(
           refuse(
             "NO_PAGE",
@@ -62,8 +64,13 @@ export function createPageAsk({ send, waitMs = PAGE_ANSWER_MS }: PageAskDeps) {
   /** An answer over the bridge. One nobody waits for any more is dropped. */
   function answered(value: unknown): void {
     const parsed = DesktopPageAnswer.safeParse(value);
-    if (parsed.success) waiting.get(parsed.data.id)?.(parsed.data.answer);
+    if (parsed.success) waiting.get(parsed.data.id)?.answer(parsed.data.answer);
   }
 
-  return { ask, answered };
+  /** Another page has loaded: what the one before it took with it is asked again. */
+  function loaded(): void {
+    for (const { asked } of waiting.values()) send(asked);
+  }
+
+  return { ask, answered, loaded };
 }

@@ -27,6 +27,20 @@ describe("asking the page about the look", () => {
     expect(await second).toEqual({ ok: false, code: "REFUSED", error: "Contrast goes from 50 to 200." });
   });
 
+  it("asks a page that loads meanwhile again, and nothing that was answered", async () => {
+    const { page, sent } = setup();
+    const first = page.ask({ command: "app look", args: {} });
+    page.answered({ id: sent[0]!.id, answer: { ok: true, data: LOOK } });
+    await first;
+    const second = page.ask({ command: "app look", args: {} });
+    // The page it went to is gone, with the ask.
+    page.loaded();
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toEqual(sent[1]);
+    page.answered({ id: sent[2]!.id, answer: { ok: true, data: LOOK } });
+    expect(await second).toMatchObject({ ok: true });
+  });
+
   it("says so at once when no board is on screen", async () => {
     expect(await setup(false).page.ask({ command: "app theme", args: {} })).toMatchObject({ code: "NO_PAGE" });
   });

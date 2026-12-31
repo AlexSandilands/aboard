@@ -1,10 +1,12 @@
 import {
   BRAND,
+  isPrereleaseVersion,
   type AppAnswer,
   type AppRequest,
   type AppRequestArgs,
   type AppRequestName,
   type AppResult,
+  type AppTheme,
   type DesktopAppearanceAsk,
   type DesktopBoardChoice,
   type DesktopBoards,
@@ -38,6 +40,8 @@ export interface AppCommandsDeps {
   askUser: (question: ThisComputerQuestion) => Promise<boolean>;
   /** Asks the page on screen about the look (pageAsk.ts). */
   askPage: (ask: DesktopAppearanceAsk) => Promise<AppAnswer>;
+  /** Which side the window is on, once the page's last word on it is applied. */
+  isDark: () => boolean;
   /** How long `app update` waits for a check. */
   checkMs?: number;
 }
@@ -53,13 +57,19 @@ class Refused extends Error {
   }
 }
 
+/** An error for a sentence. A server that stopped says it with the end of its log, which isn't for a terminal. */
+const because = (error: string | null): string => {
+  const first = error?.split("\n")[0]?.trim();
+  return first ? `: ${first.replace(/\.$/, "")}.` : ".";
+};
+
 /** Why the window shows a page of the app's own and no board, in a sentence. */
 export function notShownText(page: ShellPage | null): string | null {
   switch (page?.kind) {
     case undefined:
       return null;
     case "unreachable":
-      return `The server at ${page.cortexUrl} can't be reached${page.error ? `: ${page.error}` : "."}`;
+      return `The server at ${page.cortexUrl} can't be reached${because(page.error)}`;
     case "sign-in":
       return `The app isn't signed in to ${page.cortexUrl}. Sign in from its window.`;
     case "first-run":
@@ -69,7 +79,7 @@ export function notShownText(page: ShellPage | null): string | null {
     case "cortex-starting":
       return "This computer's server is starting.";
     case "cortex-stopped":
-      return `This computer's server isn't running${page.error ? `: ${page.error}` : "."}`;
+      return `This computer's server isn't running${because(page.error)} The app's window says more.`;
   }
 }
 
@@ -91,7 +101,11 @@ export function boardNamed(boards: readonly DesktopListedBoard[], named: string)
 
 export const installQuestion = (version: string): ThisComputerQuestion => ({
   message: `Update ${BRAND.name} to v${version}?`,
-  detail: "It was asked for from the command line. The app closes, installs the update and opens again.",
+  detail:
+    "It was asked for from the command line. The app closes, installs the update and opens again." +
+    (isPrereleaseVersion(version)
+      ? "\n\nThis is a pre-release. It runs on your real board, and what it changes in the board's data can't be undone."
+      : ""),
   confirm: "Restart to update",
 });
 
@@ -193,7 +207,12 @@ export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) 
         return done<"app status">(status());
       case "app show":
         return done<"app show">(await show(request.args));
-      case "app theme":
+      case "app theme": {
+        const answer = await deps.askPage(request);
+        if (!answer.ok) return answer;
+        // The page learns only after its answer that it follows the system again. The app has applied it by now.
+        return done<"app theme">({ ...(answer.data as AppTheme), shown: deps.isDark() ? "dark" : "light" });
+      }
       case "app look":
         return deps.askPage(request);
       case "app tray":

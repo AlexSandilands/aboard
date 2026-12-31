@@ -56,12 +56,8 @@ export function themeModesOf(args: AppRequestArgs<"app theme">): Array<"light" |
   return (["light", "dark", "system"] as const).filter((mode) => args[mode]);
 }
 
-/** A text from the app or its page, which goes to a terminal: nothing in it may move the cursor. */
-const line = (max: number) =>
-  z
-    .string()
-    .max(max)
-    .transform((text) => text.replaceAll(/\p{Cc}/gu, " "));
+/** A text from the app or its page, which goes to a terminal: cut to fit, and nothing in it may move the cursor. */
+const line = (max: number) => z.string().transform((text) => text.slice(0, max).replaceAll(/\p{Cc}/gu, " "));
 
 const ThemeSide = z.enum(["light", "dark"]);
 const NamedTheme = z.object({ id: line(200), name: line(200) });
@@ -100,6 +96,13 @@ export type AppLook = z.infer<typeof AppLook>;
 
 const ListedBoard = z.object({ id: line(100), name: line(200), shown: z.boolean() });
 
+const Update = DesktopUpdateState.extend({
+  currentVersion: line(50),
+  version: line(50).nullable(),
+  disabledReason: line(200).nullable(),
+  error: line(1000).nullable(),
+});
+
 /** What each command answers with. */
 export const APP_RESULTS = {
   "app status": z.object({
@@ -112,7 +115,7 @@ export const APP_RESULTS = {
     windowOpen: z.boolean(),
     trayIcon: line(20),
     releaseNotes: z.boolean(),
-    update: DesktopUpdateState,
+    update: Update,
   }),
   "app show": z.object({ board: ListedBoard }),
   "app theme": AppTheme,
@@ -121,7 +124,7 @@ export const APP_RESULTS = {
   "app release-notes": z.object({ on: z.boolean() }),
   "app insiders": z.object({ on: z.boolean() }),
   "app update": z.object({
-    update: DesktopUpdateState,
+    update: Update,
     /** The app's window asks whether to install it now. */
     asks: z.boolean(),
   }),

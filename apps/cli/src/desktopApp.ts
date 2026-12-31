@@ -137,7 +137,7 @@ export async function appStatus(cli: Cli): Promise<{ data: unknown; text: string
     status = await askApp(cli, "app status", {});
   } catch (error) {
     if (!(error instanceof CliError) || error.code !== "NOT_RUNNING") throw error;
-    return { data: { running: false }, text: error.message };
+    return { data: { running: false }, text: `${error.message}.` };
   }
   const { boards, notShown, update } = status;
   const text = [
