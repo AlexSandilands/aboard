@@ -1,4 +1,4 @@
-import type { Machine, MachineProjectT3 } from "@repo/contracts";
+import { type Machine, type MachineProjectT3, T3_NOT_ANSWERING } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { askMachineT3, heldT3Entry, t3InMenus } from "./machineT3.logic";
 
@@ -39,6 +39,8 @@ describe("heldT3Entry", () => {
     expect(heldT3Entry(hold, machine({ t3: { state: "not-running", detail: null } }), undefined, "App").reason).toBe(
       "T3 Code isn't running on engine",
     );
+    const silent = machine({ t3: { state: "not-running", detail: T3_NOT_ANSWERING } });
+    expect(heldT3Entry(hold, silent, undefined, "App").reason).toBe("T3 Code on engine is running but isn't answering");
     expect(heldT3Entry(hold, machine({ t3: { state: "read-only", detail: null } }), undefined, "App").reason).toMatch(
       /read-only/,
     );

@@ -111,7 +111,7 @@ export function cloneProjectOperation(folders: FolderRules): MachineOperation<ty
   return defineOperation({
     spec: CLONE_PROJECT_OPERATION,
     async run({ args, exec, update, signal }) {
-      const target = checkCloneTarget(args.path, folders);
+      const target = await checkCloneTarget(args.path, folders);
       if (target.error) throw new AppError("VALIDATION", target.error);
       // Only what names this repository on a host: nothing git would read as an option, a path here or a command.
       if (remoteIdentity(args.url) !== args.remote || /^[-\s]|::/.test(args.url)) {

@@ -31,6 +31,8 @@ import {
 import { createWorktree, removeWorktree } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import { RunAbandonedError } from "../../sail/types.ts";
+import type { FolderGate } from "./folderReads.ts";
+import { openProjectFolder } from "./projectFolders.ts";
 import { isPlainFolder } from "../../services/projects.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
@@ -118,7 +120,7 @@ export const SESSION_BRANCH_PREFIX = `${BRAND.id}/`;
 
 /** What `/fleet/status` says of a T3 Code, from its integration's status and what the stored token allows. */
 export function machineT3Status(status: T3IntegrationStatus, tokenSet: boolean, access: T3Access): MachineT3Status {
-  if (!status.detected) return { state: "not-running", detail: null };
+  if (!status.detected) return { state: "not-running", detail: status.error };
   if (!tokenSet) return { state: "not-connected", detail: null };
   if (status.liveStatus === "error") {
     // Only a refused token needs a new pairing link; T3 Code not answering (restarting, say) is said as it is.
@@ -168,6 +170,8 @@ export function createRunnerInteractive(deps: {
   mcpUrl?: () => string;
   /** The token that endpoint asks for, when the runner's server has one. */
   mcpToken?: () => string | null;
+  /** Opens a project's folder before a session starts in it; the runner's own unless a test sets it. */
+  folderGate?: FolderGate;
   now?: () => number;
 }): RunnerInteractive {
   const now = deps.now ?? Date.now;
@@ -387,6 +391,7 @@ export function createRunnerInteractive(deps: {
         const project = s.projects.get(task.projectId);
         const root = project.workspaceRoot;
         if (!root) throw new AppError("VALIDATION", `${project.title} has no repository on this machine`);
+        await openProjectFolder(root, { gate: deps.folderGate });
         let cwd = root;
         let branch: string | null = null;
         // A folder in no git repository (a project keyed by its folder here) has no worktrees: the session works in

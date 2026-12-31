@@ -1841,7 +1841,18 @@ is in no backup, as the machines say it again ([Backup](backup.md)).
 - `GET /fleet/projects?remote=host/owner/repo` answers the runner's checkouts and, with `remote`, the clones of
   it under the home folder of the user it runs as: a breadth-first walk at most four folders deep, 4,000 folders and
   two seconds, eight answers, that skips hidden folders, symlinks and `node_modules`-like ones, reads `origin` from
-  `.git/config` without running git, and doesn't descend into a repository.
+  `.git/config` without running git, and doesn't descend into a repository. On macOS it leaves out the home folder's own
+  Desktop, Documents, Downloads, Movies, Music, Pictures and Public (`macAsksAbout` in `folderReads.ts`): reading one makes macOS
+  show a pop-up, and the read waits until somebody answers it. The answer comes at two seconds even when a folder never
+  answers, with what was found, and all searches on the runner read one folder at a time (`inTurn`), so a stuck one holds one
+  of Node's four file threads, not all.
+- A folder the user chose (the check below, a clone's destination, the folder picker) may be one macOS asks about: the pop-up is
+  right then. It is first opened without holding the runner (`createFolderGate`, five seconds, at most two at once), and only
+  then read. One that doesn't open is refused with "~/Desktop didn't open. macOS may be asking for permission on that Mac's
+  screen: answer it there, then try again". Of the two, only one may wait for a pop-up (all folders under one pop-up count as
+  one), so the folders macOS doesn't ask about still open; a folder refused because another is in the way names that one.
+- Work in a project's folder (an operation such as its checks or icons, a Sail run, a command or script, a CLI session) opens it
+  through the same gate first (`openProjectFolder`), as macOS may ask again about one set up before the runner updated.
 - `PUT /fleet/projects/:id {project, path, dryRun}` checks the folder and, unless `dryRun`, records it. The folder
   must be absolute once `~` is expanded, is resolved through symlinks, may not be inside the runner's data dir or
   worktrees nor hold them, and must be the top of a main checkout (not bare, not a linked worktree, not a folder
@@ -1866,7 +1877,9 @@ a browser), which is the task-less operation `fs.browse` (scope `machine`, capab
 folders only, no files, of `path` (from the home folder when relative or absent, `~` expanded), hidden ones left out, in name order,
 with the `repository` that `path` itself is the top of a main checkout of (`checkoutRepository`, read with git's own
 config reader, as the check of a checkout does; null for any other folder, absent from an older runner). Each folder listed says whether it is in a git repository (`git`)
-and, at the top of a checkout, its `repository`, read from its files without starting git; an older runner leaves both out. The
+and, at the top of a checkout, its `repository`, read from its files without starting git; an older runner leaves both out. Those
+are read one at a time, sharing the search's turn (`inTurn`), for three seconds at most and links last, so a folder that never
+answers costs the rest only their marks. A folder macOS would ask about, also behind a link, isn't looked in (`asksBeyond`). The
 Set up dialog, a project's Folder row (machine and folder for a project keyed by one) and the palette's "add a folder
 as a project" (Add project's **Local folder**, only on the board's own computer: [Cortex](cortex.md#in-the-web-app)) and the [setup guide](setup-guide.md#the-steps) all use it; what is chosen goes to the map as above.
 
@@ -2641,7 +2654,8 @@ Otherwise the run goes headless and its detail's first line says why, above what
 | Detail                                                                                                                                                     | When                                                      |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | Ran headless on engine: its T3 Code isn't connected.                                                                                                       | No token                                                  |
-| Ran headless on engine: T3 Code isn't running there.                                                                                                       | Not found, or not answering                               |
+| Ran headless on engine: T3 Code isn't running there.                                                                                                       | Not found                                                 |
+| Ran headless on engine: T3 Code is running there but isn't answering.                                                                                      | It didn't answer in time                                  |
 | Ran headless on engine: its T3 Code connection can only read, so it can't start threads.                                                                   | A read-only pairing                                       |
 | Ran headless on engine: its T3 Code refused the connection (…).                                                                                            | A token T3 refuses                                        |
 | Ran headless on engine: its T3 Code has no project for App; add it under Settings › Cortex, in its Projects.                                                | The project isn't in T3 Code there                        |
@@ -2707,6 +2721,11 @@ keep a server running once the app that started it over SSH disconnects.
 | `not-running`   | T3 Code isn't found on the machine, or doesn't answer (its sentence is in `detail`)            |
 | `error`         | T3 Code refuses the token (expired or revoked, or too few scopes); its sentence is in `detail` |
 
+A T3 Code that runs but doesn't answer in time is `not-running` with `T3_NOT_ANSWERING` as its `detail`, not a state of its own,
+so a Cortex from before it still reads the status (`t3Trouble`). The board then says **Not answering** instead of
+**Not running**. One that answers the board's request with an error or something unknown has `t3OddAnswer` there, and reads
+**Unexpected answer**. A refused connection is not running: a T3 Code that quit leaves its runtime file behind.
+
 **Connect** posts to `POST /api/fleet/:id/t3/connect`, which `fleet.connectT3` sends straight to the machine
 (`POST /fleet/t3/connect`), then reads the machine's status again at once, so the badge doesn't wait for the
 half-minute check. The machine runs its own `t3.connect`, which exchanges a pairing link with its T3 Code, and answers
@@ -2737,7 +2756,9 @@ one only when the user asks (`fleet/runner/t3Projects.ts`):
 3. **By repository**: a T3 project whose folder's `origin` (as configured, as the checkout was checked) names the same
    `host/owner/repo`, another clone of it there. The thread then works in that clone.
 
-Nothing else matches, so a project is never made twice. Choosing another folder for the checkout forgets the stored
+Nothing else matches, so a project is never made twice. The folders get two seconds to be looked up: when one didn't
+answer in time and nothing matched, the state is `unavailable`, with no Add, and a launch fails with the same sentence,
+as the folder may be the one. Choosing another folder for the checkout forgets the stored
 match.
 
 | State           | Means                                                                                       |
@@ -2746,7 +2767,7 @@ match.
 | `not-in-t3`     | None; `canAdd` unless the connection is read-only (its `detail` says so)                    |
 | `gone`          | The stored one isn't in T3 Code any more (removed there); Add again                         |
 | `not-connected` | The machine's T3 Code isn't running, connected or accepting the token: nothing can be told  |
-| `unavailable`   | Cortex can't know: a runner without `t3Projects`, the checkout not set up, the machine away |
+| `unavailable`   | Cortex can't know: a runner without `t3Projects`, the checkout not set up, the machine away, a T3 project's folder not answering |
 
 `GET /fleet/projects/:id/t3?remote=…` answers the state and stores a match; `POST` with the board's project adds
 the checkout under the board's title with T3's `projects.mutate` (`project.create`, `T3Integration.createProject`),
@@ -3169,6 +3190,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/folderProjects.ts`                                      | On Cortex: a folder added as a project, and keying folder projects by their repository                                                             |
 | `apps/server/src/services/machines/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
 | `apps/server/src/fleet/runner/folderOperations.ts`                                    | On a runner: `fs.browse` and `project.icons`                                                                                                       |
+| `apps/server/src/fleet/runner/folderReads.ts` | On a runner: reading folders that may never answer, one at a time and with a time limit; the ones macOS asks about |
 | `packages/contracts/src/fleet/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |
 | `packages/contracts/src/projectChecks.ts`                                                   | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the view                                                     |
 | `apps/server/src/integrations/projectChecklist.ts`                                          | Cortex's side of a checklist proposal: the machine, the prompt, reading the rows                                                                   |

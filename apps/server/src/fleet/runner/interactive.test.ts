@@ -1,4 +1,4 @@
-import type { StartT3ThreadInput, T3IntegrationStatus } from "@repo/contracts";
+import { type StartT3ThreadInput, T3_NOT_ANSWERING, type T3IntegrationStatus } from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -346,6 +346,9 @@ describe("a machine's T3 Code as its status reports it", () => {
 
   it("says what is missing before what the token allows", () => {
     expect(machineT3Status(live({ detected: false }), true, "operate").state).toBe("not-running");
+    // One that runs but doesn't answer is told apart by its detail, which an older Cortex reads as well.
+    const silent = live({ detected: false, liveStatus: "off", error: T3_NOT_ANSWERING });
+    expect(machineT3Status(silent, true, "operate")).toEqual({ state: "not-running", detail: T3_NOT_ANSWERING });
     expect(machineT3Status(live(), false, null).state).toBe("not-connected");
     const revoked = "Token expired or revoked. Paste a new pairing link";
     expect(machineT3Status(live({ liveStatus: "error", error: revoked }), true, "operate")).toEqual({
