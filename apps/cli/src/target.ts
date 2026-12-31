@@ -32,6 +32,10 @@ export function agentIn(env: NodeJS.ProcessEnv): string | null {
   return env[T3_THREAD_ENV_VAR] ? "t3-code" : null;
 }
 
+/** Who asks: the agent `--agent` names, or the one it runs under, which no value of that flag can hide. */
+export const askerOf = (cli: Pick<Cli, "env">, asked: Pick<Asked, "agent">): string | null =>
+  asked.agent?.trim() || agentIn(cli.env);
+
 const notSignedIn = (message: string): CliError =>
   new CliError(message, { exit: EXIT.unreachable, code: "NOT_SIGNED_IN" });
 
@@ -80,7 +84,7 @@ async function named(cli: Cli, asked: Asked, agent: string | null): Promise<Targ
  * whose word on its rights is Cortex's to check. The user's goes where they signed in, else to this computer's Cortex.
  */
 export async function findTarget(cli: Cli, asked: Asked = {}): Promise<Target> {
-  const agent = asked.agent ?? agentIn(cli.env);
+  const agent = askerOf(cli, asked);
   const chosen = await named(cli, asked, agent);
   if (chosen) return chosen;
   const throughRunner = async (as: string): Promise<Target | null> =>

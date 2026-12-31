@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AGENT_HARNESSES,
+  BRAND,
   brandEnv,
   CLI_SIGN_IN_CODE_PATH,
   commandAnswerPath,
@@ -135,6 +136,22 @@ describe("a command", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(s.host.commands.waiting()).toEqual([]);
   });
 
+  it("isn't waited for with --no-wait, though it runs on", async () => {
+    const s = await start();
+    const { type } = withKey(s);
+    const create = s.host.create.bind(s.host);
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+    vi.spyOn(s.host, "create").mockImplementation(async (input) => (await held, create(input)));
+    const started = Date.now();
+    const slow = await type("boards", "create", "Slow", "--no-wait");
+    expect(slow).toMatchObject({ exit: 3, out: "" });
+    expect(Date.now() - started).toBeLessThan(10_000);
+    go();
+    const id = /requests wait (\w+)/.exec(slow.said)![1]!;
+    expect((await type("requests", "wait", id)).out).toContain("Made the board Slow");
+  });
+
   it("takes a text from the standard input, and a picture from this computer", async () => {
     const s = await start();
     const { services } = s.host.contexts()[0]!;
@@ -168,6 +185,21 @@ describe("who asks", { timeout: DISK_TEST_TIMEOUT }, () => {
     await t.type("boards", "create", "Side");
     expect(await t.type("boards", "archive", "side")).toMatchObject({ exit: 3 });
     expect(await waiting(s)).toMatchObject({ by: { agent: true, name: "claude-code on laptop" } });
+  });
+
+  it("is the agent under any value of --agent, and an empty one is refused", async () => {
+    const s = await start();
+    const t = withKey(s);
+    t.cli.env[AGENT_HARNESSES["claude-code"].idEnvVar] = randomUUID();
+    for (const flag of [["--agent="], ["--agent", ""], ["--agent", "  "], ["--agent", "x".repeat(61)]]) {
+      expect(await t.type("whoami", ...flag)).toMatchObject({ exit: 2, out: "" });
+    }
+    expect(JSON.parse((await t.type("whoami", "--agent", "reviewer", "--json")).out)).toMatchObject({
+      agent: true,
+      name: "reviewer on laptop",
+    });
+    expect(await t.type("whoami", "--server=")).toMatchObject({ exit: 2 });
+    expect((await t.type("doctor")).out).toContain("an agent (claude-code)");
   });
 
   it("is this computer's Cortex without signing in, and nobody without one", async () => {
@@ -288,6 +320,55 @@ describe("login", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect((await t.type("status")).exit).toBe(0);
     expect((await t.type("profile", "list")).out).toContain("* local");
     expect(await t.type("login", "http://127.0.0.1:9")).toMatchObject({ exit: 4 });
+  });
+});
+
+describe("several servers", { timeout: DISK_TEST_TIMEOUT }, () => {
+  const kept = (home: string) =>
+    JSON.parse(readFileSync(join(home, "profiles.json"), "utf8")) as { current: string; profiles: { name: string }[] };
+
+  it("are switched between by name, in any case, and none takes another's place", async () => {
+    const [one, two] = [await start(), await start()];
+    const t = testCli();
+    await t.type("login", one.server.url, "--name", "Home");
+    await t.type("login", two.server.url, "--name", "work");
+    await one.add("One");
+    await two.add("Two");
+    expect((await t.type("boards", "list")).out).toContain("Two");
+    expect(await t.type("profile", "use", "HOME")).toMatchObject({
+      exit: 0,
+      out: `Commands go to ${one.server.url} now.`,
+    });
+    expect((await t.type("boards", "list")).out).toContain("One");
+    expect((await t.type("profile", "list")).out).toMatch(/^\* Home .*\n {2}work /);
+
+    // Each of these would have left a profile with another's address, or two that are one to whoever types them.
+    for (const words of [
+      [two.server.url, "--name", "home"],
+      [two.server.url, "--profile", "home"],
+      ["--profile", "home", "--name", "work"],
+    ]) {
+      expect(await t.type("login", ...words)).toMatchObject({ exit: 2 });
+    }
+    expect(await t.type("login", "--profile", "home", "--name", "HOME")).toMatchObject({ exit: 0 });
+    expect(kept(t.home)).toMatchObject({ current: "HOME", profiles: [{ name: "HOME" }, { name: "work" }] });
+    expect((await t.type("profile", "remove", "Work")).exit).toBe(0);
+    expect(kept(t.home).profiles.map((p) => p.name)).toEqual(["HOME"]);
+  });
+});
+
+describe("app open", () => {
+  it("starts the desktop app where it is, and says when it isn't there", async () => {
+    const launched: string[] = [];
+    const t = testCli({ platform: "win32", launch: async (command) => Boolean(launched.push(command)) });
+    t.cli.env.LOCALAPPDATA = t.home;
+    expect(await t.type("app", "open")).toMatchObject({ exit: 1, said: expect.stringContaining("wasn't found") });
+    const folder = join(t.home, "Programs", BRAND.id);
+    mkdirSync(folder, { recursive: true });
+    const app = join(folder, `${BRAND.name}.exe`);
+    writeFileSync(app, "");
+    expect(await t.type("app", "open")).toMatchObject({ exit: 0, out: `Opened ${BRAND.name}.` });
+    expect(launched).toEqual([app]);
   });
 });
 

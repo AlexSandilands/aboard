@@ -4,6 +4,7 @@ import {
   COMMAND_GROUPS,
   commandNamed,
   flagOf,
+  MAX_AGENT_NAME,
   type Command,
   type CommandGroup,
 } from "@repo/contracts";
@@ -116,6 +117,7 @@ export const GLOBAL_FLAGS = [
   { flag: "version", short: "v", value: null, about: "Print this command line's version." },
 ] as const;
 type GlobalFlag = (typeof GLOBAL_FLAGS)[number]["flag"];
+type ValuedFlag = "server" | "profile" | "board" | "agent";
 
 export type Parsed =
   | { kind: "command"; command: Command; args: Record<string, unknown>; globals: Globals }
@@ -270,7 +272,7 @@ export function parse(argv: readonly string[]): Parsed {
       i += 1;
     }
     if (own) values.set(own.key, [...(values.get(own.key) ?? []), value]);
-    else globals[shared!.flag as "server" | "profile" | "board" | "agent"] = value;
+    else setGlobal(globals, shared!.flag as ValuedFlag, value);
   }
 
   if (!found) {
@@ -288,6 +290,16 @@ export function parse(argv: readonly string[]): Parsed {
 function setSwitch(globals: Globals, flag: GlobalFlag, on: boolean): void {
   if (flag === "no-wait") globals.wait = !on;
   else globals[flag as "json" | "help" | "version"] = on;
+}
+
+/** An empty one, as an unset variable leaves it, would otherwise pass for one that wasn't given: another server, other rights. */
+function setGlobal(globals: Globals, flag: ValuedFlag, given: string): void {
+  const value = given.trim();
+  if (value === "") throw usageError(`--${flag} needs a value, and got an empty one`);
+  if (flag === "agent" && value.length > MAX_AGENT_NAME) {
+    throw usageError(`--agent takes a name of up to ${MAX_AGENT_NAME} characters`);
+  }
+  globals[flag] = value;
 }
 
 /** Gives the words after the command's name to the arguments that go by their place. */

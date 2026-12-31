@@ -55,11 +55,14 @@ export function readProfiles(cli: Pick<Cli, "env" | "home">): ProfilesFile {
 
 const write = (cli: Cli, file: ProfilesFile): void => writePrivateJson(pathOf(cli), file);
 
+/** One name whatever its case, wherever names are compared: two that differ only so would be one to whoever types them. */
+export const sameName = (a: string, b: string | null): boolean => a.toLowerCase() === b?.toLowerCase();
+
 export const currentProfile = (file: ProfilesFile): Profile | null =>
-  file.profiles.find((p) => p.name === file.current) ?? null;
+  file.profiles.find((p) => sameName(p.name, file.current)) ?? null;
 
 export function profileNamed(file: ProfilesFile, name: string): Profile {
-  const found = file.profiles.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  const found = file.profiles.find((p) => sameName(p.name, name));
   if (found) return found;
   const names = file.profiles.map((p) => p.name).join(", ");
   throw usageError(
@@ -92,7 +95,7 @@ export async function saveProfile(
   };
   // Read again: a window of the keychain may have been open for a while.
   const { profiles } = readProfiles(cli);
-  const at = profiles.findIndex((p) => p.name === name);
+  const at = profiles.findIndex((p) => sameName(p.name, name));
   write(cli, { current: name, profiles: at < 0 ? [...profiles, profile] : profiles.with(at, profile) });
   return profile;
 }
@@ -108,8 +111,12 @@ export function switchProfile(cli: Cli, name: string): Profile {
 export async function removeProfile(cli: Cli, profile: Profile): Promise<void> {
   await forgetKey(cli, profile);
   const file = readProfiles(cli);
-  const profiles = file.profiles.filter((p) => p.name !== profile.name);
-  const current = file.current === profile.name ? (profiles.length === 1 ? profiles[0]!.name : null) : file.current;
+  const profiles = file.profiles.filter((p) => !sameName(p.name, profile.name));
+  const current = sameName(profile.name, file.current)
+    ? profiles.length === 1
+      ? profiles[0]!.name
+      : null
+    : file.current;
   write(cli, { current, profiles });
 }
 
@@ -125,9 +132,9 @@ export function newProfileName(file: ProfilesFile, url: string): string {
     ? "local"
     : (hostname.replace(/^\[|\]$/g, "").split(".")[0] ?? "").replaceAll(/[^A-Za-z0-9_-]/g, "-");
   const plain = !local && /^\d/.test(hostname) ? hostname : base || "cortex";
-  const taken = new Set(file.profiles.map((p) => p.name));
-  if (!taken.has(plain)) return plain;
-  for (let n = port ? Number(port) : 2; ; n += 1) if (!taken.has(`${plain}-${n}`)) return `${plain}-${n}`;
+  const taken = (name: string) => file.profiles.some((p) => sameName(p.name, name));
+  if (!taken(plain)) return plain;
+  for (let n = port ? Number(port) : 2; ; n += 1) if (!taken(`${plain}-${n}`)) return `${plain}-${n}`;
 }
 
 export const isLoopback = (url: string): boolean =>

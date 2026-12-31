@@ -16,13 +16,14 @@ import {
   profileNamed,
   readProfiles,
   removeProfile,
+  sameName,
   saveProfile,
   serverUrl,
   switchProfile,
   type Profile,
 } from "./profiles.ts";
 import { signIn } from "./signIn.ts";
-import { agentIn, findTarget, type Asked } from "./target.ts";
+import { askerOf, findTarget, type Asked } from "./target.ts";
 
 // The commands the command line runs itself: about this computer, its profiles, or finding the way (`runs: "cli"`).
 
@@ -41,10 +42,10 @@ interface On {
 }
 type Own = { [N in OwnName]: (args: CommandArgs<N>, on: On) => ExitCode | Promise<ExitCode> };
 
-const shownProfile = (profile: Profile, current: string | null) => ({
+const shownProfile = (profile: Profile, current: Profile | null) => ({
   name: profile.name,
   url: profile.url,
-  current: profile.name === current,
+  current: profile === current,
   /** What the key is called on the board, under Sign-in & devices. */
   device: profile.device?.name ?? null,
   key: profile.key?.in ?? null,
@@ -110,6 +111,11 @@ export const OWN: Own = {
   async login({ server, code = false, name }, { cli, asked, show }) {
     const file = readProfiles(cli);
     const known = asked.profile === undefined ? null : profileNamed(file, asked.profile);
+    if (known && name && !sameName(known.name, name)) {
+      throw usageError(
+        `--profile signs in to ${known.name} again, and --name is for a new profile or another one. Give one of them`,
+      );
+    }
     const typed = server ?? asked.server;
     const url = typed ? serverUrl(typed) : (known ?? currentProfile(file))?.url;
     if (!url) throw usageError(`Which Cortex? Give its address: ${BRAND.id} login https://cortex.example.com`);
@@ -126,8 +132,10 @@ export const OWN: Own = {
       );
     }
     const old =
-      (known?.url === url ? known : null) ??
-      (name ? file.profiles.find((p) => p.name === name) : file.profiles.find((p) => p.url === url)) ??
+      known ??
+      (name === undefined
+        ? [currentProfile(file), ...file.profiles].find((p) => p?.url === url)
+        : file.profiles.find((p) => sameName(p.name, name))) ??
       null;
     if (old && old.url !== url) {
       throw usageError(
@@ -177,7 +185,9 @@ export const OWN: Own = {
   },
 
   "profile list"(_args, { cli, show }) {
-    const { current, profiles } = readProfiles(cli);
+    const file = readProfiles(cli);
+    const { profiles } = file;
+    const current = currentProfile(file);
     const width = Math.max(0, ...profiles.map((p) => p.name.length));
     return show(
       { profiles: profiles.map((p) => shownProfile(p, current)) },
@@ -186,7 +196,7 @@ export const OWN: Own = {
         : profiles
             .map(
               (p) =>
-                `${p.name === current ? "*" : " "} ${p.name.padEnd(width)}  ${p.url}${p.device ? `  as "${p.device.name}"` : ""}`,
+                `${p === current ? "*" : " "} ${p.name.padEnd(width)}  ${p.url}${p.device ? `  as "${p.device.name}"` : ""}`,
             )
             .join("\n"),
     );
@@ -194,14 +204,14 @@ export const OWN: Own = {
 
   "profile use"({ name }, { cli, show }) {
     const profile = switchProfile(cli, name);
-    return show(shownProfile(profile, profile.name), `Commands go to ${profile.url} now.`);
+    return show(shownProfile(profile, profile), `Commands go to ${profile.url} now.`);
   },
 
   "profile remove": ({ name }, { cli, show }) => forget(cli, profileNamed(readProfiles(cli), name), show),
 
   async doctor(_args, { cli, asked, show }) {
     const checks: Check[] = [];
-    const agent = asked.agent ?? agentIn(cli.env);
+    const agent = askerOf(cli, asked);
     checks.push({
       name: "Who asks",
       ok: true,
