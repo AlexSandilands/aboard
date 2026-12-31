@@ -157,11 +157,11 @@ A board file can be gigabytes, so it goes beside a command's JSON (`http/routes/
 | `GET /api/commands/:id/file` | The file a command gave |
 
 - **`boards import` sends the file first**, and the command names it by the id it got. The question is read from the file itself, which takes no more
-  parts from then on, so the yes is for exactly what was looked at. A no, or a request that ends without a yes, deletes it.
+  parts from then on, so the yes is for exactly what was looked at. A no, a request that ends without a yes, or one refused before it could wait, deletes it.
 - **Sending one does nothing by itself.** Only who sent a file can name it, and an agent with the owner's key is another than the owner. Three can be there at once for each, for two
   hours, and one is refused when the disk has less than three times its size.
-- **`boards export` is an ordinary command** whose result says what is in the file. Whoever ran it fetches the file, once it is done and for an hour. It is made as
-  it is fetched, so it isn't on Cortex's disk meanwhile. It is saved where `--output` says, never over a file that is there. `requests wait <id> --output` fetches one whose terminal was closed.
+- **`boards export` is an ordinary command** whose result says what is in the file. Whoever ran it fetches the file, once it is done and for an hour. It has the boards the
+  question named and no others: with `--all`, a yes is refused once the boards there are have changed. It is made as it is fetched, so it isn't on Cortex's disk meanwhile. It is saved where `--output` says, never over a file that is there. `requests wait <id> --output` fetches one whose terminal was closed.
 - **Through a runner** the files go to Cortex over HTTP with the machine's credential, not over the machine's connection, whose frames are small. That credential opens these
   paths and no command: those still come over the connection, with the agent's name.
 
@@ -170,6 +170,8 @@ A board file can be gigabytes, so it goes beside a command's JSON (`http/routes/
 A key from `keys create`, the line from `machines add` and the address where a move of the server is allowed are given once. The action's `kept` gives the data without
 it, and that is what the record, the yes's result and any later look have. The whole of it is in Cortex's memory only, for ten minutes at most, and goes to the
 terminal that asked: the same credential, and an agent only when an agent asked. A restart of Cortex loses it, and the text then says to make another.
+A terminal that ended or stopped waiting before the yes doesn't use it up. An answer that was already on its way does, and through a runner so does one whose
+terminal has gone, as Cortex can't tell: end that key and make another.
 
 ### Settings
 

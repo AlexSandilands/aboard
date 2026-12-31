@@ -110,12 +110,13 @@ export function createClient(cli: Cli, target: Pick<Target, "url" | "key" | "age
         signal: AbortSignal.any([slow.signal, ...(init.always ? [] : [cli.interrupted])]),
       });
     } catch (error) {
+      // First, as it would keep the command line from ending.
+      clearTimeout(timer);
       if (cli.interrupted.aborted && !init.always)
         throw new CliError("Stopped before Cortex answered. If it changes something, `history` says whether it ran", {
           exit: EXIT.interrupted,
           code: "INTERRUPTED",
         });
-      clearTimeout(timer);
       throw unreachable(target.url, whyOf(error));
     }
     if (init.file && res.ok) clearTimeout(timer);

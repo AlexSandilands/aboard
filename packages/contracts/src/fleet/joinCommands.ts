@@ -11,10 +11,10 @@ import { runnerConnectCommand, runnerInstallCommand } from "./runnerInstall.ts";
 export function joinUrlFrom(typed: string): string | null {
   // This package runs where there is no `URL`. A login in the address is left out, as an origin has none.
   const [, scheme = "http:", host, port] =
-    /^(?:(https?:)\/\/)?(?:[^\s/?#@]*@)?(\[[0-9a-f:.]+\]|[^\s:/?#@[\]]+)(?::(\d{1,5}))?(?:[/?#]\S*)?$/i.exec(
+    /^(?:(https?:)\/\/)?(?:[^\s/?#@]*@)?(\[[0-9a-f:.]+\]|[\p{L}\p{M}\p{N}._-]+)(?::(\d{1,5}))?(?:[/?#]\S*)?$/iu.exec(
       typed.trim(),
     ) ?? [];
-  if (!host) return null;
+  if (!host || (port !== undefined && (Number(port) < 1 || Number(port) > 65535))) return null;
   const protocol = scheme.toLowerCase();
   const usual = port === undefined || Number(port) === (protocol === "https:" ? 443 : 80);
   return `${protocol}//${host.toLowerCase()}${usual ? "" : `:${port}`}`;

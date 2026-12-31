@@ -67,7 +67,7 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
     `${BOARD_FILES_PATH}/export`,
     handle((c) => {
       const { board } = parseQuery(c, z.object({ board: z.string().max(100).optional() }));
-      const file = bringing().export(board ?? null);
+      const file = bringing().export(board === undefined ? null : [board]);
       const { leftOut } = file;
       return fileAnswer(
         c,

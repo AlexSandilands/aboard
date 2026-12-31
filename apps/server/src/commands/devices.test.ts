@@ -1,8 +1,9 @@
-import type { Passkey } from "@repo/contracts";
+import { commandAnswerPath, commandRunPath, COMMANDS_PATH, type CommandReply, type Passkey } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SignInConfig } from "../signInConfig.ts";
 import { stopServers } from "../test/boards.ts";
 import { commandLine } from "../test/commandLine.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 afterEach(stopServers);
 
@@ -97,6 +98,30 @@ describe("keys create", () => {
     expect(JSON.stringify(seen)).not.toContain(key.split(".")[1]);
     const notices = services.notifications.list({});
     expect(JSON.stringify(notices)).not.toContain(key.split(".")[1]);
+  });
+
+  it("keeps the key for who looks next when nobody was left to read the answer", async () => {
+    const { server, services } = await commandLine();
+    const { token } = services.devices.add({ kind: "cli", name: "tablet" });
+    const call = async (path: string, init: RequestInit = {}) => {
+      const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+      const res = await ownFetch(`${server.server.url}${path}`, { ...init, headers });
+      return (await res.json()) as CommandReply;
+    };
+    const body = JSON.stringify({ command: "keys create", args: { name: "codex" } });
+    const { id } = (await call(COMMANDS_PATH, { method: "POST", body })).run!;
+    const looks = vi.spyOn(server.host.commands, "look");
+    const terminal = new AbortController();
+    const lost = call(`${commandRunPath(id)}?wait=25`, { signal: terminal.signal }).catch(() => "lost");
+    await vi.waitFor(() => expect(looks).toHaveBeenCalledOnce());
+    terminal.abort();
+    expect(await lost).toBe("lost");
+    // It stops waiting at once, rather than take the key when the yes comes.
+    expect(await looks.mock.results[0]!.value).toMatchObject({ run: { state: "waiting" }, result: null });
+    await server.json(commandAnswerPath(id), { method: "POST", json: { yes: true } });
+    await vi.waitFor(() => expect(server.host.commands.waiting()).toEqual([]));
+    const { result } = await call(`${commandRunPath(id)}?wait=5`);
+    expect(services.devices.verify((result!.data as { key: string }).key)).toMatchObject({ name: "codex" });
   });
 
   it("gives a machine's key with the line that uses it", async () => {

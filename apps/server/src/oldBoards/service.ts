@@ -142,10 +142,10 @@ export interface BoardBringing {
   removeOld(input: RemoveOldFolderInput): Promise<void>;
   /** The owner is done with what the last bring left to do by hand: it shows no more. Only once the old folder is gone, and with every board's folder lines in `shown`. */
   dismissOld(input: DismissOldBoardsInput): Promise<void>;
-  /** The boards a file of one board here, or of every one, has. `leftOut`: those that can't be read. */
-  exportable(boardId: string | null): { boards: ListedBoard[]; leftOut: string[] };
-  /** A file of one board here, or of every one. `leftOut`: the boards that couldn't be read, so aren't in it. */
-  export(boardId: string | null): { fileName: string; bytes: number; stream: Readable; leftOut: string[] };
+  /** The boards a file of these boards, or of every one, has. `leftOut`: those of every one that can't be read. */
+  exportable(boardIds: readonly string[] | null): { boards: ListedBoard[]; leftOut: string[] };
+  /** A file of these boards, or of every one. `leftOut`: the boards that couldn't be read, so aren't in it. */
+  export(boardIds: readonly string[] | null): { fileName: string; bytes: number; stream: Readable; leftOut: string[] };
   /** What adding boards would do to Sail. */
   sail(): BringingSail;
   /** `by`: the command line that sends it, and the only one that may go on with it. Null for a page. */
@@ -511,13 +511,15 @@ export function createBoardBringing(
       );
     }
   };
-  const exportable = (boardId: string | null): { boards: ListedBoard[]; leftOut: string[] } => {
-    const listed = host.list().filter((b) => (boardId ? b.id === boardId : true));
-    if (boardId && listed.length === 0) throw new AppError("NOT_FOUND", "There is no such board");
+  const exportable = (boardIds: readonly string[] | null): { boards: ListedBoard[]; leftOut: string[] } => {
+    const listed = host.list().filter((b) => boardIds === null || boardIds.includes(b.id));
+    if (boardIds !== null && listed.length < boardIds.length) {
+      throw new AppError("NOT_FOUND", boardIds.length === 1 ? "There is no such board" : "One of these boards is gone");
+    }
     const boards = listed.filter((b) => host.moving.contextOf(b.id));
     const leftOut = listed.filter((b) => !boards.includes(b)).map((b) => b.name);
-    if (boardId && leftOut.length > 0) {
-      throw new AppError("CONFLICT", `${leftOut[0]} can't be read, so it can't be exported`);
+    if (boardIds !== null && leftOut.length > 0) {
+      throw new AppError("CONFLICT", `${leftOut.join(" and ")} can't be read, so it can't be exported`);
     }
     if (boards.length === 0) throw new AppError("CONFLICT", "There is no board here that can be read");
     return { boards, leftOut };
@@ -745,8 +747,8 @@ export function createBoardBringing(
 
     exportable,
 
-    export(boardId) {
-      const { boards: readable, leftOut } = exportable(boardId);
+    export(boardIds) {
+      const { boards: readable, leftOut } = exportable(boardIds);
       const boards: FileBoard[] = [];
       for (const board of readable) {
         const ctx = host.moving.contextOf(board.id)!;

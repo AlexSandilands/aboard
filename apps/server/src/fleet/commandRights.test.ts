@@ -169,7 +169,8 @@ async function everything() {
   expect((await own("/api/backup/connect", { publicKey, evenIf: null })).status).toBe(200);
   const boardNamed = (named: string) => host.list().find((board) => board.name === named)!;
   await host.archive(boardNamed("Gone").id);
-  await host.delete(boardNamed("Gone").id, "Gone");
+  // The machine keeps its store of a board while it still takes that board's settings.
+  await vi.waitFor(() => host.delete(boardNamed("Gone").id, "Gone"), { timeout: 10_000, interval: 50 });
   await owner.run("boards create", { name: "Old" });
   await host.archive(boardNamed("Old").id);
   const exported = await owner.run("boards export", { all: true });
@@ -246,12 +247,52 @@ const ALWAYS: Record<string, Asks> = {
   "passkeys remove": (all) => (withPasskeys(all), { passkey: "YubiKey" }),
 };
 
-/** Those about the server and its machines that run at once for the owner alone. */
+/** The project Site has no folder on the machine yet, and an address to clone it from. */
+const withoutFolder = ({ integrations, services, machine }: Everything): Args => {
+  const site = services.projects.list().find((p) => p.title === "Site")!;
+  vi.spyOn(integrations.machineProjects, "view").mockResolvedValue({
+    blocked: null,
+    projects: [
+      {
+        projectId: site.id,
+        title: site.title,
+        remote: "github.com/acme/site",
+        state: "not-set-up",
+        path: null,
+        cloneUrls: [{ url: "git@github.com:acme/site.git", transport: "ssh", pushes: true }],
+        clone: null,
+      },
+    ],
+  });
+  return { machine: machine.id, projectId: "Site", path: "~/site" };
+};
+
+/** The groups of `AGENTS`: what is about the server and its machines. */
+const SERVER_GROUPS = new Set(["machines", "devices", "keys", "passkeys", "boards", "backup", "cortex"]);
+/** Needs a release to go to: `commands/run.test.ts` has one, and an agent that waits. */
+const ELSEWHERE = ["cortex update"];
+/** Those about the server and its machines that run at once for the owner alone. One that is new and not here fails the test. */
 const AGENTS: Record<string, Asks> = {
   "machines rename": { machine: "old", name: "older" },
   "machines note": { machine: "old", note: "in the attic" },
+  "machines folder": (all) => {
+    const check = { ok: true, path: "~/site", branch: "main", error: null };
+    vi.spyOn(all.integrations.machineProjects, "check").mockResolvedValue(check);
+    return withoutFolder(all);
+  },
+  "machines clone": (all) => withoutFolder(all),
+  "machines fix": ({ integrations, machine }) => {
+    vi.spyOn(integrations.machineFixes, "offered").mockReturnValue("brew install tmux");
+    return { machine: machine.id, fix: "install-tmux" };
+  },
+  "machines update": ({ integrations }) => {
+    vi.spyOn(integrations.fleet, "updateRefusal").mockReturnValue(null);
+    return { machine: "old" };
+  },
   "devices list": {},
   "devices rename": { device: "phone", name: "pocket" },
+  "boards archive": { board: "Home" },
+  "boards restore": { board: "Old" },
   "boards export": { all: true },
   "boards move": { projectId: "Site", to: "Home" },
   "backup key": { repository: "kay/other" },
@@ -265,6 +306,8 @@ describe("a command that waits for the owner's yes", { timeout: PROCESS_TEST_TIM
   it("doesn't run before it, whichever way it came in", async () => {
     const waiting = COMMANDS.filter((c) => c.right === "alwaysAsks").map((c) => c.name);
     expect(Object.keys(ALWAYS).toSorted()).toEqual(waiting.toSorted());
+    const agents = COMMANDS.filter((c) => c.right === "agentAsks" && SERVER_GROUPS.has(c.name.split(" ")[0]!));
+    expect([...Object.keys(AGENTS), ...ELSEWHERE].toSorted()).toEqual(agents.map((c) => c.name).toSorted());
     const all = await everything();
 
     /** Each that did anything but wait, by every way it was tried. */

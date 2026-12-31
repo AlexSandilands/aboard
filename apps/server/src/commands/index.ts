@@ -8,6 +8,7 @@ import {
   type Command,
   type CommandArgs,
   type CommandName,
+  type CommandQuestion,
   type CommandReply,
   type CommandResult,
   type CommandRight,
@@ -61,8 +62,11 @@ const MAX_TOLD = 200;
 export interface Commands {
   /** Runs one, or has it wait for the owner's yes. Throws what is wrong with it. */
   run(input: RunCommandInput, caller: CommandCaller): Promise<CommandReply>;
-  /** How a run is doing, once it changed or `waitMs` went by. NOT_FOUND for one this caller may not see. */
-  look(id: string, caller: CommandCaller, waitMs?: number): Promise<CommandReply>;
+  /**
+   * How a run is doing, once it changed or `waitMs` went by. NOT_FOUND for one this caller may not see. `gone`: nobody
+   * reads the answer any more, so what is given only once stays for who looks next.
+   */
+  look(id: string, caller: CommandCaller, waitMs?: number, gone?: AbortSignal): Promise<CommandReply>;
   /** The file a command that is done gives, for whoever ran it. NOT_FOUND for anyone else, and once it is an hour old. */
   file(id: string, caller: CommandCaller): Promise<CommandFile>;
   /** The owner's yes or no, given at `by`. A yes runs what was asked, and this doesn't wait for it to end. */
@@ -210,18 +214,18 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       });
     });
     changed(record.id, record.state === "waiting");
-    if (record.state === "waiting") letGo(record);
+    const [board] = boards.readable();
+    if (record.state === "waiting" && board) {
+      letGo(record.command, record.settled as CommandArgs<CommandName>, onFor(board, callerOf(record), []));
+    }
   };
 
-  /** One that waited won't run: what was sent ahead for it goes. */
-  const letGo = (record: CommandRunRecord): void => {
-    const action = actionOf(record.command as CommandName);
-    const [board] = boards.readable();
-    if (!action.unused || !board) return;
+  /** One that was to wait for a yes won't run: what was sent ahead for it goes. */
+  const letGo = (command: string, args: CommandArgs<CommandName>, on: CommandOn): void => {
     try {
-      action.unused(record.settled as CommandArgs<CommandName>, onFor(board, callerOf(record), []));
+      actionOf(command as CommandName).unused?.(args, on);
     } catch (error) {
-      log.warn(`[commands] couldn't clean up after ${record.command}: ${failureOf(error)}`);
+      log.warn(`[commands] couldn't clean up after ${command}: ${failureOf(error)}`);
     }
   };
 
@@ -412,29 +416,36 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     return result;
   };
 
-  const replyOf = (record: CommandRunRecord, caller: CommandCaller): CommandReply => ({
+  const replyOf = (record: CommandRunRecord, caller: CommandCaller, gone?: AbortSignal): CommandReply => ({
     run: shown(record),
-    result: takeOnce(record, caller) ?? long.get(record.id) ?? record.result,
+    result: (gone?.aborted ? null : takeOnce(record, caller)) ?? long.get(record.id) ?? record.result,
   });
 
-  /** Until the run is in another state than `from`, or `ms` went by. */
-  const settled = async (id: string, from: CommandRunState, ms: number): Promise<CommandRunRecord> => {
+  /** Until the run is in another state than `from`, `ms` went by, or whoever waits is `gone`. */
+  const settled = async (
+    id: string,
+    from: CommandRunState,
+    ms: number,
+    gone?: AbortSignal,
+  ): Promise<CommandRunRecord> => {
     const until = Date.now() + ms;
     for (;;) {
       const record = runs.get(id)!;
       const left = until - Date.now();
-      if (closed || record.state !== from || left <= 0) return record;
+      if (closed || gone?.aborted || record.state !== from || left <= 0) return record;
       await new Promise<void>((resolve) => {
         const looks = watching.get(id) ?? new Set();
         watching.set(id, looks);
         const done = () => {
           clearTimeout(timer);
+          gone?.removeEventListener("abort", done);
           looks.delete(done);
           if (looks.size === 0) watching.delete(id);
           resolve();
         };
         const timer = setTimeout(done, left);
         looks.add(done);
+        gone?.addEventListener("abort", done);
       });
       if (closed) return record;
     }
@@ -498,8 +509,16 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       caller.deviceId !== null &&
       on.services.devices.passesOnYes(caller.deviceId);
     const waits = asks && !passedOn;
-    if (waits) refuseTooMany(caller);
-    const asked = asks ? await action.ask!(args, on) : null;
+    let asked: CommandQuestion | null;
+    try {
+      if (waits) refuseTooMany(caller);
+      asked = asks ? await action.ask!(args, on) : null;
+      // Again, as others may have come while the question was made. Nothing comes between this and its place on the record.
+      if (waits) refuseTooMany(caller);
+    } catch (error) {
+      if (waits) letGo(command.name, args, on);
+      throw error;
+    }
     const question = asked && right === "alwaysAsks" ? { ...asked, always: true } : asked;
     const createdAt = now();
     const record: CommandRunRecord = {
@@ -521,11 +540,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       error: null,
       result: null,
     };
-    store.write(() => {
-      // Again, as others may have come while the question was made.
-      if (waits) refuseTooMany(caller);
-      runs.add(record);
-    });
+    store.write(() => runs.add(record));
     if (waits) {
       expire();
       changed(record.id, true);
@@ -546,10 +561,11 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       }
     },
 
-    async look(id, caller, waitMs = 0) {
+    async look(id, caller, waitMs = 0, gone) {
       const record = recordOf(id);
       if (!maySee(record, caller)) throw notFound("Request", id);
-      return replyOf(commandEnded(record.state) ? record : await settled(record.id, record.state, waitMs), caller);
+      const latest = commandEnded(record.state) ? record : await settled(record.id, record.state, waitMs, gone);
+      return replyOf(latest, caller, gone);
     },
 
     async file(id, caller) {

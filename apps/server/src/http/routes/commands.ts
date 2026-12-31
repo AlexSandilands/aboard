@@ -110,7 +110,8 @@ export function registerCommandRoutes(
       const { wait = 0, agent } = parseQuery(c, LookQuery);
       const caller = callerOf(c, agent);
       if (!caller) return forbidden(c, NOT_A_TERMINAL);
-      return c.json((await commands().look(idParam(c), caller, wait * 1000)) satisfies CommandReply);
+      const reply = await commands().look(idParam(c), caller, wait * 1000, c.req.raw.signal);
+      return c.json(reply satisfies CommandReply);
     }),
   );
   // Beside the commands' JSON, for a file of any size (docs/features/cli.md#files). Sending one does nothing by itself:

@@ -8,7 +8,10 @@ describe("the command to run on the machine", () => {
     expect(joinUrlFrom("100.101.102.103:4317")).toBe("http://100.101.102.103:4317");
     expect(joinUrlFrom("HTTPS://me:secret@Board.example.com:443")).toBe("https://board.example.com");
     expect(joinUrlFrom("[fd7a:115c:a1e0::1]:4319/")).toBe("http://[fd7a:115c:a1e0::1]:4319");
-    for (const none of ["", "two words", "ftp://board.example.com", "https://"]) expect(joinUrlFrom(none)).toBeNull();
+    expect(joinUrlFrom("https://bücher.example:65535")).toBe("https://bücher.example:65535");
+    const wrong = ["", "two words", "ftp://board.example.com", "https://", "https://a;b", "https://a.b\\c"];
+    for (const none of [...wrong, "board.example.com:99999", "board.example.com:0"])
+      expect(joinUrlFrom(none)).toBeNull();
   });
 
   it("needs a board that answers there: one that listens, or https in front of it", () => {

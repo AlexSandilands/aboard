@@ -1,6 +1,13 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AGENT_HARNESSES, brandEnv, commandAnswerPath, COMMAND_FILES_PATH, MOVE_PART_BYTES } from "@repo/contracts";
+import {
+  ACTIVE_COMMAND_LIMITS,
+  AGENT_HARNESSES,
+  brandEnv,
+  commandAnswerPath,
+  COMMAND_FILES_PATH,
+  MOVE_PART_BYTES,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardsServer, stopServers, type BoardsServer } from "../../server/src/test/boards.ts";
 import { LOCAL_SIGN_IN } from "../../server/src/test/serverConfig.ts";
@@ -113,6 +120,40 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     // Picked up later, by its id.
     const later = await t.type("requests", "wait", asked.id, "-o", "later.boards");
     expect([later.exit, existsSync(join(t.home, "later.boards"))]).toEqual([0, true]);
+  });
+
+  it("puts only the boards the yes named in the file, whatever came since", async () => {
+    const { s } = await cortexWithTask();
+    const t = terminal(s);
+    t.cli.env[AGENT] = "11111111-1111-4111-8111-111111111111";
+    const early = t.type("boards", "export", "--all", "-o", "early.boards");
+    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1));
+    await s.add("Private");
+    await answer(s);
+    expect(await early).toMatchObject({ exit: 1, said: expect.stringContaining("changed since this was asked") });
+    expect(existsSync(join(t.home, "early.boards"))).toBe(false);
+
+    const saving = t.type("boards", "export", "--all", "-o", "both.boards");
+    const asked = await answer(s);
+    expect(asked.question!.facts[0]!.value).toContain("Private");
+    expect((await saving).exit).toBe(0);
+    await s.add("Secret");
+    const later = await t.type("requests", "wait", asked.id, "-o", "later.boards");
+    expect([later.exit, later.out]).toEqual([0, expect.not.stringContaining("Secret")]);
+    const file = readFileSync(join(t.home, "later.boards"), "utf8");
+    expect(file).toContain("Private");
+    expect(file).not.toContain("Secret");
+  });
+
+  it("keeps nothing of a file whose import is refused before it can wait for a yes", async () => {
+    const { s } = await cortexWithTask();
+    const t = terminal(s);
+    await t.type("boards", "export", "--all", "-o", "all.boards");
+    for (let i = 0; i < ACTIVE_COMMAND_LIMITS.waitingPerDevice; i++)
+      await t.type("keys", "create", `key ${i}`, "--no-wait");
+    const refused = await t.type("boards", "import", "all.boards");
+    expect([refused.exit, refused.said]).toEqual([1, expect.stringContaining("Too many commands wait")]);
+    expect(uploads(s)).toEqual([]);
   });
 
   it("refuses what is no board file before it is sent, and keeps nothing of one that got a no", async () => {

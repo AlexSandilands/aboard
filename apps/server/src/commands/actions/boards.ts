@@ -225,14 +225,13 @@ export const boardActions = [
       if ((board === undefined) === (all !== true)) {
         throw new AppError("VALIDATION", "Name one board, or pass --all for every board");
       }
-      const id = board === undefined ? null : boardNamed(on, board).id;
-      bringingOf(on).exportable(id);
-      return { id };
+      const { boards, leftOut } = bringingOf(on).exportable(board === undefined ? null : [boardNamed(on, board).id]);
+      return { all: board === undefined, ids: boards.map((b) => b.id), leftOut };
     },
-    ask: ({ id }, on) => {
-      const { boards, leftOut } = bringingOf(on).exportable(id);
+    ask: ({ all, ids, leftOut }, on) => {
+      const { boards } = bringingOf(on).exportable(ids);
       return {
-        title: id === null ? "Save every board to a file?" : `Save the board “${boards[0]!.name}” to a file?`,
+        title: all ? "Save every board to a file?" : `Save the board “${boards[0]!.name}” to a file?`,
         body: `${on.caller.name} gets a file with everything on ${boards.length === 1 ? "it" : "them"}: tasks, plans, notes, images and history. Nothing here changes.`,
         facts: [
           { label: boards.length === 1 ? "Board" : "Boards", value: boards.map((b) => b.name).join(", ") },
@@ -241,11 +240,16 @@ export const boardActions = [
         yes: "Save to a file",
       };
     },
-    run: ({ id }, on) => {
-      const { boards, leftOut } = bringingOf(on).exportable(id);
-      return { all: id === null, boards: boards.map((b) => ({ id: b.id, name: b.name })), leftOut };
+    run: ({ all, ids, leftOut }, on) => {
+      // Every board there is now, if that was asked for: the yes was for those it named.
+      const { boards } = bringingOf(on).exportable(all ? null : ids);
+      if (boards.length !== ids.length || boards.some((b) => !ids.includes(b.id))) {
+        throw new AppError("CONFLICT", "The boards here changed since this was asked. Run it again");
+      }
+      return { boards: boards.map((b) => ({ id: b.id, name: b.name })), leftOut };
     },
-    file: ({ all, boards }, on) => bringingOf(on).export(all ? null : boards[0]!.id),
+    // Those alone, also when a board came since.
+    file: ({ boards }, on) => bringingOf(on).export(boards.map((b) => b.id)),
     text: ({ boards, leftOut }) =>
       lines(
         `The file has ${boards.map((b) => b.name).join(", ")}.`,
