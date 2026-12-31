@@ -8,11 +8,11 @@ import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
 import {
   createTurns,
   didntOpen,
-  folderOpens,
+  folderGate,
   macAsksAbout,
   NO_ANSWER,
   readFolder,
-  type FolderOpens,
+  type FolderGate,
   type ReadDir,
 } from "./folderReads.ts";
 
@@ -27,8 +27,8 @@ export interface FolderRules {
   forbidden: readonly string[];
   runGit: RunGit;
   machineName: () => string;
-  /** Whether a chosen folder opens in time; the runner's own unless a test sets it. */
-  opens?: FolderOpens;
+  /** Opens a chosen folder before it is read; the runner's own unless a test sets it. */
+  gate?: FolderGate;
   platform?: NodeJS.Platform;
 }
 
@@ -134,8 +134,10 @@ export async function checkCheckout(
     return { check: refused("Type the folder's full path, starting with / or ~"), folder: null };
   }
   const shown = shortenHome(typed, rules.home);
-  if (!(await (rules.opens ?? folderOpens)(typed))) {
-    return { check: refused(didntOpen(shown, rules.platform)), folder: null };
+  const waitsFor = await (rules.gate ?? folderGate)(typed);
+  if (waitsFor !== null) {
+    const why = didntOpen(typed, waitsFor, (path) => shortenHome(path, rules.home), rules.platform);
+    return { check: refused(why), folder: null };
   }
   let folder: string;
   try {
@@ -227,8 +229,9 @@ export async function checkCloneTarget(
   // The folder itself, or the one it will be made in.
   let opened = folder;
   while (!existsSync(opened) && dirname(opened) !== opened) opened = dirname(opened);
-  if (!(await (rules.opens ?? folderOpens)(opened))) {
-    return { error: didntOpen(shortenHome(opened, rules.home), rules.platform), folder };
+  const waitsFor = await (rules.gate ?? folderGate)(opened);
+  if (waitsFor !== null) {
+    return { error: didntOpen(opened, waitsFor, (path) => shortenHome(path, rules.home), rules.platform), folder };
   }
   if (existsSync(folder)) {
     if (!statSync(folder).isDirectory()) return { error: `${shown} is a file`, folder };

@@ -42,8 +42,10 @@ import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { track } from "../../integrations/loopMonitor.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";
+import { didntOpen, folderGate, type FolderGate } from "./folderReads.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
+import { shortenHome } from "./projectFolders.ts";
 import { MACHINE_SETTING_KEYS, SESSION_UPDATE, THREAD_UPDATE } from "../shared/work.ts";
 import type { LeasedJob, StartLease } from "./startLease.ts";
 
@@ -265,6 +267,8 @@ export function createRunnerWork(deps: {
   operations: readonly MachineOperation[];
   /** Where a machine-wide operation runs: the user's home folder. */
   home?: () => string;
+  /** Opens a project's folder before an operation reads it; the runner's own unless a test sets it. */
+  folderGate?: FolderGate;
   /** Links what a run of a carried task started on Cortex too, in case the update that carries it is lost. */
   linker?: CarriedLinker;
   /**
@@ -352,6 +356,17 @@ export function createRunnerWork(deps: {
       const lease = leaseOf(job, signal);
       const stillAllowed = lease ? () => lease.check() : undefined;
       await stillAllowed?.();
+      // macOS may ask again about a project's folder after an update, and an operation's synchronous reads of it would
+      // hold the whole runner until somebody answers.
+      const waitsFor = request.target.scope === "project" ? await (deps.folderGate ?? folderGate)(cwd) : null;
+      if (waitsFor !== null) {
+        const home = (deps.home ?? homedir)();
+        throw new AppError(
+          "CONFLICT",
+          didntOpen(cwd, waitsFor, (path) => shortenHome(path, home)),
+        );
+      }
+      signal.throwIfAborted();
       try {
         const run = () =>
           operation.run({

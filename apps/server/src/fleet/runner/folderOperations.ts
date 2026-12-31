@@ -15,7 +15,7 @@ import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts
 import { defaultRunGit, stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 import { checkoutRepository, shortenHome } from "./projectFolders.ts";
-import { didntOpen, folderOpens, macAsksAbout, type FolderOpens } from "./folderReads.ts";
+import { didntOpen, folderGate, macAsksAbout, type FolderGate } from "./folderReads.ts";
 import { insideRepository, withRepositories } from "./folderRepositories.ts";
 
 // The machine's side of the board's folder and icon pickers (docs/features/fleet.md#projects-on-a-machine): Cortex has
@@ -59,8 +59,8 @@ export async function iconCandidatesWithBytes(
 export function folderOperations(deps: {
   runGit: RunGit;
   platform?: NodeJS.Platform;
-  /** Whether a folder opens in time; the runner's own unless a test sets it. */
-  opens?: FolderOpens;
+  /** Opens a folder before it is read; the runner's own unless a test sets it. */
+  gate?: FolderGate;
 }): MachineOperation[] {
   const platform = deps.platform ?? process.platform;
   return [
@@ -69,8 +69,12 @@ export function folderOperations(deps: {
       // `cwd` is the home folder of the user the runner runs as: where an empty path and `~` start.
       run: async ({ args, cwd, signal }): Promise<FsBrowseResult> => {
         const folder = browsedFolder(args.path, platform, cwd);
-        if (folder !== null && !(await (deps.opens ?? folderOpens)(folder))) {
-          throw new AppError("VALIDATION", didntOpen(shortenHome(folder, cwd), platform));
+        const waitsFor = folder === null ? null : await (deps.gate ?? folderGate)(folder);
+        if (folder !== null && waitsFor !== null) {
+          throw new AppError(
+            "VALIDATION",
+            didntOpen(folder, waitsFor, (path) => shortenHome(path, cwd), platform),
+          );
         }
         const listing = browseDirectory(args.path, platform, cwd);
         // A folder git can't read is still one to pick.

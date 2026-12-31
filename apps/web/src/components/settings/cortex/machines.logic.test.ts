@@ -1,4 +1,4 @@
-import { machineReadiness, type Machine, type MachineProjectsView } from "@repo/contracts";
+import { machineReadiness, T3_NOT_ANSWERING, type Machine, type MachineProjectsView } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   CORTEX,
@@ -133,6 +133,17 @@ describe("what needs fixing", () => {
     const problems = problemsOf(machine(codex("missing")));
     expect(problems.map((p) => p.title)).toEqual(["Codex isn't installed"]);
     expect(problems[0]!.line).toBe("Codex agents can't start here.");
+  });
+
+  it("tells a T3 Code that doesn't answer from one that isn't running", () => {
+    const t3 = (detail: string | null) => {
+      const m = machine({ t3: { state: "not-running", detail } });
+      return machineProblems(m, machineReadiness(m, [...IN_USE, "t3-code"]), true).map((p) => [p.title, p.line]);
+    };
+    expect(t3(null)).toEqual([["T3 Code isn't running", "New threads can't start here. Start it there."]]);
+    expect(t3(T3_NOT_ANSWERING)).toEqual([
+      ["T3 Code isn't answering", "New threads can't start here. It is running there; restart it if this stays."],
+    ]);
   });
 
   it("isn't tmux on Windows, which has none", () => {

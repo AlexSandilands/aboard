@@ -24,6 +24,7 @@ import { fakeSocket, success, type SentFrame } from "../../test/fakeT3Socket.ts"
 import {
   createT3Integration,
   discoverT3,
+  fetchShell,
   isT3Unavailable,
   mapThreadSnapshot,
   parsePairingCode,
@@ -653,6 +654,28 @@ describe("T3 connect", () => {
     const working = t3Fetch();
     const shellSilent = make((url, init) => (url.includes("/shell") ? timesOut(url) : working(url, init)));
     expect(await shellSilent.test()).toMatchObject({ detected: true, liveStatus: "error", error: T3_NOT_ANSWERING });
+  });
+
+  it("says so too when the answer stops halfway", async () => {
+    const { services } = fakeServices();
+    const working = t3Fetch();
+    const halfway =
+      (path: string): FetchFn =>
+      async (url, init) => {
+        const response = await working(url, init);
+        return url.includes(path) ? Object.defineProperty(response, "json", { value: timesOut }) : response;
+      };
+    await expect(fetchShell("http://127.0.0.1:1", "tok", halfway("/shell"))).rejects.toMatchObject({
+      message: T3_NOT_ANSWERING,
+      unreachable: true,
+    });
+    const t3 = createT3Integration({
+      t3Home: makeT3Home(),
+      bus: new EventBus(),
+      services: () => services,
+      fetch: halfway("/oauth/token"),
+    });
+    await expect(t3.connect(LINK)).rejects.toThrow(T3_NOT_ANSWERING);
   });
 
   it("connects a read-only link but warns that starting threads needs Operate tasks", async () => {

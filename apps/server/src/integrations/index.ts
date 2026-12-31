@@ -1082,6 +1082,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         ...folderOperations({ runGit: folders.runGit }),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
+      ...(overrides.runnerHost?.folderGate ? { folderGate: overrides.runnerHost.folderGate } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     bridge,

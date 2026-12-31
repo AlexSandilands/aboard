@@ -1849,7 +1849,10 @@ is in no backup, as the machines say it again ([Backup](backup.md)).
 - A folder the user chose (the check below, a clone's destination, the folder picker) may be one macOS asks about: the pop-up is
   right then. It is first opened without holding the runner (`createFolderGate`, five seconds, at most two at once), and only
   then read. One that doesn't open is refused with "~/Desktop didn't open. macOS may be asking for permission on that Mac's
-  screen: answer it there, then try again".
+  screen: answer it there, then try again". Of the two, only one may wait for a pop-up (all folders under one pop-up count as
+  one), so the folders macOS doesn't ask about still open; a folder refused because another is in the way names that one.
+- An operation in a project's folder (its checks, checklist and icons, say) opens it through the same gate before it starts
+  (`runnerWork.ts`), as macOS may ask again about one set up before the runner updated.
 - `PUT /fleet/projects/:id {project, path, dryRun}` checks the folder and, unless `dryRun`, records it. The folder
   must be absolute once `~` is expanded, is resolved through symlinks, may not be inside the runner's data dir or
   worktrees nor hold them, and must be the top of a main checkout (not bare, not a linked worktree, not a folder

@@ -237,6 +237,13 @@ const NOT_DETECTED: Discovery = { detected: false, origin: null, environmentId: 
 /** Whether a request was given up by its own `AbortSignal.timeout`, as opposed to refused. */
 const timedOut = (error: unknown): boolean => error instanceof Error && error.name === "TimeoutError";
 
+/** A response's JSON, or null when it isn't any. One that stops coming halfway is `late()`'s to tell. */
+const jsonOf = (response: Response, late: () => Error): Promise<unknown> =>
+  response.json().catch((error: unknown) => {
+    if (timedOut(error)) throw late();
+    return null;
+  });
+
 /** Reads `<t3Home>/userdata/server-runtime.json` and probes the unauthenticated environment descriptor. */
 export async function discoverT3(t3Home: string, fetchFn: FetchFn): Promise<Discovery> {
   let origin: string;
@@ -320,7 +327,7 @@ export async function fetchShell(origin: string, token: string, fetchFn: FetchFn
   if (response.status === 401) throw new ShellError(T3_TOKEN_REVOKED);
   if (response.status === 403) throw new ShellError(T3_TOKEN_SCOPE);
   if (!response.ok) throw new ShellError(`T3 Code returned HTTP ${response.status}`);
-  const parsed = ShellSnapshot.safeParse(await response.json().catch(() => null));
+  const parsed = ShellSnapshot.safeParse(await jsonOf(response, () => new ShellError(T3_NOT_ANSWERING, true)));
   if (!parsed.success) throw new ShellError("Unexpected response from T3 Code");
   return parsed.data;
 }
@@ -407,7 +414,7 @@ export async function exchangePairingCode(
         `In T3 Code, open Settings → Sharing & access, pick ${computer} there and create a new link`,
     );
   }
-  const body: unknown = await response.json().catch(() => null);
+  const body = await jsonOf(response, () => new AppError("VALIDATION", T3_NOT_ANSWERING));
   if (response.status === 400 && (body as { reason?: unknown } | null)?.reason === "scope_not_granted") {
     throw new AppError(
       "VALIDATION",

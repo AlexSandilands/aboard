@@ -248,7 +248,7 @@ describe("a chosen folder that doesn't open", () => {
   const stuck = (platform: NodeJS.Platform): FolderRules => ({
     ...rules,
     platform,
-    opens: (folder) => Promise.resolve(folder !== join(home, "Projects")),
+    gate: (folder) => Promise.resolve(folder === join(home, "Projects") ? folder : null),
     runGit: () => Promise.reject(new Error("git was asked")),
   });
 

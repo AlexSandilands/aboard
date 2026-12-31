@@ -8,7 +8,7 @@ import {
   type ProvidersInUseSettings,
 } from "./machineReadiness.ts";
 import { installFix } from "./machineFixes.ts";
-import type { Machine, MachineReadinessItem } from "./fleet.ts";
+import { T3_NOT_ANSWERING, type Machine, type MachineReadinessItem } from "./fleet.ts";
 import type { ModelTiers } from "../providers/modelTiers.ts";
 import type { ProviderSetting } from "../providers/providers.ts";
 
@@ -83,6 +83,12 @@ describe("what a machine is ready for", () => {
       ["t3", "ready"],
       ["cli", "ready"],
     ]);
+  });
+
+  it("tells a T3 Code that doesn't answer from one that isn't running", () => {
+    const t3 = (detail: string | null) => group(engine({ t3: { state: "not-running", detail } }), "t3");
+    expect(t3(null)?.missing).toMatchObject([{ state: "missing", words: "Not running" }]);
+    expect(t3(T3_NOT_ANSWERING)?.missing).toMatchObject([{ state: "failing", words: "Not answering" }]);
   });
 
   it("turns off CLI sessions only when tmux is missing, with the command to install it", () => {

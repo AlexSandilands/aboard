@@ -5,6 +5,7 @@ import type { Config } from "../config.ts";
 import type { CloneRepo } from "../fleet/runner/checkouts.ts";
 import type { RunProcess } from "../fleet/runner/detachedSessions.ts";
 import type { LoginProbes } from "../fleet/runner/logins.ts";
+import type { FolderGate } from "../fleet/runner/folderReads.ts";
 import type { MachineOperation } from "../fleet/runner/operations.ts";
 import type { OutwardDeps } from "../fleet/runner/outward.ts";
 import type { KindProbes } from "../fleet/runner/machineKind.ts";
@@ -203,6 +204,8 @@ export interface IntegrationOverrides {
     operations?: readonly MachineOperation[];
     /** The folder machine-wide operations run in, instead of the user's home. */
     home?: () => string;
+    /** Opens a project's folder before an operation reads it (fleet/runner/folderReads.ts). */
+    folderGate?: FolderGate;
     /** The start lease's clocks, wait and length (fleet/runner/startLease.ts). */
     startLease?: Pick<StartLeaseDeps, "now" | "mono" | "sleep" | "grantMs">;
   };
