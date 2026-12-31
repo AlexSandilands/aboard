@@ -4,7 +4,9 @@ import { pastedMcpName, providerBoardNames, setPastedMcpName } from "./serverRol
 
 const machine = (names: Partial<Record<ProviderId, string | null>>): MachineBoardAccess => ({
   machineId: Object.keys(names).join(),
+  machineName: "Laptop",
   needsUpdate: false,
+  threadsBlocked: null,
   providers: Object.entries(names).map(([provider, name]): ProviderBoardAccess => ({
     provider: provider as ProviderId,
     state: name ? "connected" : "not-connected",
@@ -12,6 +14,8 @@ const machine = (names: Partial<Record<ProviderId, string | null>>): MachineBoar
     error: null,
     command: null,
     nameUnchecked: false,
+    attention: [],
+    quiet: [],
   })),
 });
 

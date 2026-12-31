@@ -181,6 +181,10 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
           {commands.install ? (
             <Hint>Installs the runner and connects it. For Linux, and Macs with Apple silicon.</Hint>
           ) : null}
+          <Hint>
+            The board is added to the agents on that machine, for the ones switched on under Providers: its MCP server
+            and its skills.
+          </Hint>
         </div>
       ) : ready ? null : url === null && data.joinAddress.listens ? (
         <Hint>Enter this server&apos;s address below.</Hint>

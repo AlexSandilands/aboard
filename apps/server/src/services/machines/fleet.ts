@@ -22,6 +22,7 @@ import { z } from "zod";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import { sharedFieldsOf, type MachineSettings, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
 import { AppError, notFound } from "../../errors.ts";
+import { recordJoined } from "../access/boardAccess.ts";
 import { approveThroughMachines } from "../approvals.ts";
 import type { Core } from "../core.ts";
 import { assembleSummaries, listTasks } from "../summaries.ts";
@@ -190,7 +191,7 @@ const parseStored = (json: string): unknown => {
 };
 
 export function createFleetService(
-  core: Pick<Core, "repos" | "now" | "write" | "bus">,
+  core: Pick<Core, "repos" | "now" | "write" | "bus" | "server">,
   switches: MachineSwitches = switchesInMemory(),
 ): FleetService {
   const repo = core.repos.fleet;
@@ -297,6 +298,7 @@ export function createFleetService(
         repo.insert(machine);
         return machine;
       });
+      recordJoined(core, instanceId);
       publishWhenTheChoiceChanges(added.id);
       return added;
     },

@@ -62,12 +62,14 @@ const OTHERS: Readonly<Record<string, SettingOwner>> = {
   zoneFollowed: "board",
   sailFollowed: "board",
   serverCopy: "board",
+  boardAccessQuiet: "board",
   // A runner's.
   sailMachineTotals: "board",
   skillInstalls: "board",
   timeZoneChangedAt: "server",
   githubBots: "server",
   boardAccess: "server",
+  boardAccessJoined: "server",
 };
 
 export const SETTING_OWNERS: Readonly<Record<string, SettingOwner>> = { ...USERS, ...OTHERS };

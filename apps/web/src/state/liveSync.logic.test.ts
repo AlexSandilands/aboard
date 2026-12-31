@@ -28,13 +28,15 @@ describe("RECONNECT_REFETCHES", () => {
     for (const keys of Object.values(EVENT_REFETCHES)) for (const key of keys) expect(covered(key)).toBe(true);
   });
 
-  it("reads each provider's board access again when a machine's report of its CLIs is new", async () => {
-    const queryClient = new QueryClient();
+  it("reads each provider's board access again, which Settings' dots go by, on whatever can change it", async () => {
     const boardAccess = [...queryKeys.fleet, "board-access"];
-    queryClient.setQueryData(boardAccess, []);
-    for (const queryKey of EVENT_REFETCHES["machineProviders.changed"]!)
-      await queryClient.invalidateQueries({ queryKey });
-    expect(queryClient.getQueryState(boardAccess)?.isInvalidated).toBe(true);
+    for (const type of ["machineProviders.changed", "providers.changed", "fleet.changed"]) {
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(boardAccess, []);
+      for (const queryKey of refetchesOf({ type } as BoardEvent, null))
+        await queryClient.invalidateQueries({ queryKey });
+      expect([type, queryClient.getQueryState(boardAccess)?.isInvalidated]).toEqual([type, true]);
+    }
   });
 
   it("reads an open automation's request again when another board is renamed or archived", async () => {

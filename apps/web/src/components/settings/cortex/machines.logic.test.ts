@@ -24,6 +24,7 @@ import {
   standing,
   reinstalledOf,
   statusSummary,
+  threadsLine,
   updateRow,
   chosenOnMap,
 } from "./machines.logic";
@@ -87,6 +88,7 @@ const summary = (m: Machine, hasProjects = true, providersOn = true, failingChec
     providersInUse: IN_USE,
     hasProjects,
     providersOn,
+    threadsBlocked: false,
     failingChecks,
   });
 const codex = (state: "missing" | "logged-out"): Partial<Machine> => ({
@@ -95,6 +97,45 @@ const codex = (state: "missing" | "logged-out"): Partial<Machine> => ({
     { name: "codex", state, detail: null },
     { name: "gh", state: "ok", detail: null },
   ],
+});
+
+describe("T3 Code threads on a ready machine", () => {
+  const agents = { why: "none of its agents is connected to the board", fix: "providers" } as const;
+  const t3 = { why: "its T3 Code isn't running", fix: "t3" } as const;
+
+  it("says why they can't start there", () => {
+    expect(threadsLine(agents, [])).toEqual({
+      title: "T3 Code threads can't start here",
+      line: "None of its agents is connected to the board.",
+      fix: "providers",
+    });
+    expect(threadsLine(null, [])).toBeNull();
+    expect(threadsLine(undefined, [])).toBeNull();
+  });
+
+  it("leaves a problem with its T3 Code to the check that has it already", () => {
+    const m = machine({ t3: { state: "not-running", detail: null } });
+    const problems = machineProblems(m, machineReadiness(m, ["claude-code", "t3-code"]), true);
+    expect(problems.map((p) => p.id)).toContain("t3");
+    expect(threadsLine(t3, problems)).toBeNull();
+    expect(threadsLine(agents, problems)).not.toBeNull();
+    expect(threadsLine(t3, [])).not.toBeNull();
+  });
+
+  it("isn't summed up as everything being set up", () => {
+    const summed = (threadsBlocked: boolean) =>
+      statusSummary(machine(), [], {
+        version: "1.5.0",
+        lastSeen: null,
+        providersInUse: IN_USE,
+        hasProjects: true,
+        providersOn: true,
+        threadsBlocked,
+        failingChecks: 0,
+      }).line;
+    expect(summed(false)).toBe("Everything it needs is set up.");
+    expect(summed(true)).toBe("Work can run here, but not in a T3 Code thread.");
+  });
 });
 
 describe("a machine on the map and in the list", () => {

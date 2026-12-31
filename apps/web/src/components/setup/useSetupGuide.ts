@@ -1,6 +1,8 @@
 import type { AppSettings, SetupGuide, SetupItem, SetupReturn, SetupStatus } from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
+import { type PageMarks, pageMarks, providerTrouble } from "~/components/settings/shell/waiting.logic";
+import { useBoardAccess } from "~/state/fleet";
 import { useConnection } from "~/state/connection";
 import { useUpdateSettings } from "~/state/mutations";
 import { useCanManage, useSettingsSelect } from "~/state/queries";
@@ -38,6 +40,24 @@ export function useNotSetUpPages(): ReadonlySet<SettingsPageId> {
     () => new Set(SETUP_ITEM_IDS.filter((id) => items.split(",").includes(id)).map((id) => SETUP_ITEMS[id].page)),
     [items],
   );
+}
+
+/**
+ * What is wrong with the agents on the machines, for Settings' dots (`providerTrouble`): from the same answer as the
+ * Providers page, and only where the guide's dots show. Not while the user silenced that no agent is connected at all.
+ */
+export function useProviderTrouble(): string | null {
+  const setup = useSetup();
+  const access = useBoardAccess(setup !== null).data;
+  if (!setup?.status || !access) return null;
+  return setup.status.agents === "missing" && setup.guide.quiet.agents ? null : providerTrouble(access);
+}
+
+/** The settings pages with a warning dot, and what each stands for. */
+export function usePageMarks(): PageMarks {
+  const notSetUp = useNotSetUpPages();
+  const trouble = useProviderTrouble();
+  return useMemo(() => pageMarks(notSetUp, trouble), [notSetUp, trouble]);
 }
 
 /**

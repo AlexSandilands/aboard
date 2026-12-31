@@ -25,7 +25,7 @@ import {
   StatusDot,
 } from "../shell/settingsLayout";
 import { isProviderItem, isProviderMachineRow, providerOfTarget } from "../shell/settingsNav.logic";
-import { BoardAccess, StatusText } from "./BoardAccess";
+import { BoardAccess, Remind, StatusText } from "./BoardAccess";
 import { AGENT_APPS, added } from "./connectAgents.logic";
 import { ConnectProviderDialog, GetIt } from "./ConnectAgents";
 import { ProviderIcon } from "./ProviderIcon";
@@ -334,6 +334,14 @@ function CliRow({
           <CommandSnippet command={s.signIn} />
         </div>
       ) : null}
+      {/* Lacking board access has its own row, with Connect. */}
+      {(["cli", "login"] as const)
+        .filter((trouble) => s.access?.attention.includes(trouble))
+        .map((trouble) => (
+          <div key={trouble} className="mt-1.5 -ms-2.5">
+            <Remind standing={s} of={trouble} />
+          </div>
+        ))}
     </SettingsRow>
   );
 }

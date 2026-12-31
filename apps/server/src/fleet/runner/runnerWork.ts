@@ -10,7 +10,6 @@ import {
   MachineProjectJobRequest,
   BOARD_RESTARTED_ERROR,
   UpdateSettingsInput,
-  BRAND,
   customEnvName,
   implementingThread,
   ProviderId,
@@ -25,7 +24,8 @@ import {
   type ProvidersStatus,
   type TaskLink,
   type TaskSummary,
-  t3Trouble,
+  someAgentOnBoard,
+  t3StateBlocker,
 } from "@repo/contracts";
 import { z } from "zod";
 import { effectiveRunner, needsHeadless, readRunnerOptions, withNote } from "../../sail/runnerOptions.ts";
@@ -67,25 +67,6 @@ export function asRunnerRequest(request: RunnerRequest, keepRunner = false): Run
     runnerDecided: true,
     workspace: { ...request.workspace, fromOrigin: true },
   };
-}
-
-/** Why this machine's T3 Code can't take a run, in the words of "Ran headless on engine: …"; null when it can. */
-export function t3StateBlocker(status: MachineT3Status): string | null {
-  switch (status.state) {
-    case "connected":
-      return null;
-    case "read-only":
-      return "its T3 Code connection can only read, so it can't start threads";
-    case "not-connected":
-      return "its T3 Code isn't connected";
-    case "not-running": {
-      const trouble = t3Trouble(status);
-      if (trouble) return `T3 Code is running there but ${trouble.says}`;
-      return status.detail ? `T3 Code isn't answering there (${status.detail})` : "T3 Code isn't running there";
-    }
-    case "error":
-      return `its T3 Code refused the connection${status.detail ? ` (${status.detail})` : ""}`;
-  }
 }
 
 /**
@@ -134,8 +115,8 @@ export async function agentMcpBlocker(status: () => Promise<ProvidersStatus>): P
   } catch (error) {
     return `its CLIs' MCP servers couldn't be checked (${messageOf(error)})`;
   }
-  if (providers.providers.some((p) => p.cli?.found && p.mcp?.registered)) return null;
-  return `none of its CLIs has an MCP server for ${BRAND.name} on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code`;
+  if (someAgentOnBoard(providers)) return null;
+  return "none of its agents is connected to the board, so one in a T3 Code thread couldn't read its task; connect them under Settings › Providers";
 }
 
 /**

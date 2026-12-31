@@ -6,6 +6,12 @@ import {
   CLOUD_MCP_NAME,
   heldForUpdateReason,
   type MachineBoardAccess,
+  type ProviderAttention,
+  type QuietProviderInput,
+  reachesBoard,
+  someAgentOnBoard,
+  t3StateBlocker,
+  type ThreadsBlocked,
   mcpCommand,
   PROVIDERS,
   providerActive,
@@ -44,6 +50,10 @@ export interface BoardAccesses {
    * there is in the provider's `error`. Throws CONFLICT where it can't be asked.
    */
   connect(machineId: string, provider: ProviderId): Promise<MachineBoardAccess>;
+  /** Don't remind me for a provider on a machine, or taking that back. Connect takes it back too. */
+  setQuiet(machineId: string, provider: ProviderId, input: QuietProviderInput): MachineBoardAccess;
+  /** Why T3 Code threads can't start on a machine that is ready for work, from what it last said; null when they can. */
+  threadsBlocked(machineId: string): ThreadsBlocked | null;
   /**
    * The machine is connected, or takes work again after an update of Cortex was cancelled: what it missed is done, and
    * what failed there is tried again.
@@ -51,6 +61,8 @@ export interface BoardAccesses {
   connected(machineId: string): void;
   /** The providers switched on changed, or what a machine has: only that machine when it is named. */
   changed(machineId?: string): void;
+  /** Something about the machines changed: ends Don't remind me for each trouble that is over. */
+  forgetQuiet(): void;
   /** Settles once nothing is under way; for tests. */
   idle(): Promise<void>;
   stop(): void;
@@ -66,7 +78,7 @@ const runningOn = new WeakMap<object, Running>();
 
 export function createBoardAccesses(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "isConnected" | "can">;
+  fleet: Pick<FleetIntegration, "isConnected" | "can" | "t3Of">;
   work: Pick<RemoteWork, "taskless" | "syncSettings" | "clisCurrent">;
   providers: Pick<MachineProvidersIntegration, "read">;
   bus: EventBus;
@@ -101,12 +113,48 @@ export function createBoardAccesses(deps: {
   const cliFound = (machineId: string, provider: AgentHarness): boolean =>
     reported(machineId)?.providers.find((p) => p.id === provider)?.cli?.found ?? false;
 
+  /** Each harness' login as a machine reports it. Antigravity's isn't reported. */
+  const loginOf = (machine: MachineRecord, provider: AgentHarness) => {
+    const login = provider === "claude-code" ? "claude" : provider;
+    return machine.logins?.find((l) => l.name === login)?.state;
+  };
+
+  /** From what is held already, as every open window asks: nothing while the machine is away or hasn't said. */
+  const attentionOf = (
+    machine: MachineRecord,
+    provider: AgentHarness,
+    state: ProviderBoardAccess["state"],
+  ): ProviderAttention[] => {
+    if (!isConnected(machine.id) || !providerActive(deps.services().settings.get(), provider)) return [];
+    const cli = reported(machine.id)?.providers.find((p) => p.id === provider)?.cli;
+    if (!cli) return [];
+    // Nothing on PATH is one the machine doesn't have; a path set by hand, or a command that fails, is a fault.
+    if (!cli.found) {
+      return cli.path !== null || deps.services().fleet.cliPaths(machine.id)?.[provider] ? ["cli"] : [];
+    }
+    return [
+      ...(loginOf(machine, provider) === "logged-out" ? (["login"] as const) : []),
+      ...(state === "not-connected" || state === "failed" ? (["board"] as const) : []),
+    ];
+  };
+
+  const threadsBlocked = (machineId: string): ThreadsBlocked | null => {
+    if (!isConnected(machineId) || !providerActive(deps.services().settings.get(), "t3-code")) return null;
+    const t3 = deps.fleet.t3Of(machineId);
+    if (!t3) return null;
+    const off = t3StateBlocker(t3);
+    if (off) return { why: off, fix: "t3" };
+    const report = reported(machineId);
+    return report && !someAgentOnBoard(report)
+      ? { why: "its agents aren't connected to the board", fix: "providers" }
+      : null;
+  };
+
   const providerView = (machine: MachineRecord, provider: AgentHarness): ProviderBoardAccess => {
     const report = reported(machine.id);
     const status = report?.providers.find((p) => p.id === provider);
     const row = store().get(machine.instanceId, provider);
-    // For one project only (added there, or in its `.mcp.json`), it is no access anywhere else.
-    const listed = status?.mcp?.registered === true && status.mcp.scope !== "local" && status.mcp.scope !== "project";
+    const listed = reachesBoard(status?.mcp);
     // Done since the machine last said what it has.
     const newer = row !== null && (!report || row.at >= report.readAt);
     const state: ProviderBoardAccess["state"] =
@@ -121,6 +169,7 @@ export function createBoardAccesses(deps: {
               : "not-connected";
     const off = state === "not-connected" || state === "failed" ? status?.mcp?.switchedOff : undefined;
     const free = status?.mcp?.freeName;
+    const attention = attentionOf(machine, provider, state);
     return {
       provider,
       state,
@@ -129,13 +178,19 @@ export function createBoardAccesses(deps: {
       error: off ? boardSwitchedOff(provider, off) : state === "failed" ? (row?.error ?? null) : null,
       command: report && !off ? mcpCommand(provider, free ?? CLOUD_MCP_NAME, report.mcpUrl) : null,
       nameUnchecked: free === undefined,
+      attention,
+      quiet: store()
+        .quiet(machine.instanceId, provider)
+        .filter((trouble) => attention.includes(trouble)),
     };
   };
 
   const viewOf = (machine: MachineRecord): MachineBoardAccess => ({
     machineId: machine.id,
+    machineName: machine.name,
     needsUpdate: deps.fleet.can(machine.id, "boardAccess") === false,
     providers: AgentHarness.options.filter(providerOffered).map((provider) => providerView(machine, provider)),
+    threadsBlocked: threadsBlocked(machine.id),
   });
 
   /** Runs one change on a machine, unless one is under way there for the provider: that one is what is waited for. */
@@ -225,16 +280,38 @@ export function createBoardAccesses(deps: {
     if (!canAsk(machine.id)) return;
     const settings = deps.services().settings.get();
     const auto = store().auto();
+    // One that joined gets every provider that is on, whenever that was switched on.
+    const joined = store().joined(machine.instanceId);
     for (const provider of AgentHarness.options.filter(providerOffered)) {
       const row = store().get(machine.instanceId, provider);
       const due = retry && row !== null && now() - Date.parse(row.at) >= RETRY_EVERY_MS;
       if (providerActive(settings, provider)) {
-        const wanted = auto.includes(provider) && (row === null || (row.state !== "connected" && due));
+        const wanted = (joined || auto.includes(provider)) && (row === null || (row.state !== "connected" && due));
         // Switched on again before it was taken out: Cortex still answers for what is there.
         const kept = row?.state === "leaving";
         if ((wanted || kept) && cliFound(machine.id, provider)) inBackground(connectOn(machine, provider));
       } else if (row && (row.state !== "leaving" || due)) {
         inBackground(disconnectOn(machine, provider));
+      }
+    }
+  };
+
+  /** Whether a trouble is known to be over: a login that couldn't be checked, or a machine that hasn't said, isn't. */
+  const isOver = (machine: MachineRecord, provider: AgentHarness, trouble: ProviderAttention): boolean => {
+    if (trouble === "login") return loginOf(machine, provider) === "ok";
+    if (trouble === "cli") return cliFound(machine.id, provider);
+    return providerView(machine, provider).state === "connected";
+  };
+
+  /** Don't remind me ends with the trouble it was for, so the next one shows. */
+  const forgetQuiet = (): void => {
+    if (!store().anyQuiet()) return;
+    const settings = deps.services().settings.get();
+    for (const machine of machines().filter((m) => isConnected(m.id))) {
+      for (const provider of AgentHarness.options.filter((p) => providerActive(settings, p))) {
+        const quiet = store().quiet(machine.instanceId, provider);
+        const left = quiet.filter((trouble) => !isOver(machine, provider, trouble));
+        if (left.length < quiet.length) store().setQuiet(machine.instanceId, provider, left);
       }
     }
   };
@@ -259,9 +336,35 @@ export function createBoardAccesses(deps: {
       }
       if (!isConnected(machineId)) throw new AppError("CONFLICT", `${machine.name} isn't connected`);
       if (held(machineId)) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
+      store().setQuiet(
+        machine.instanceId,
+        provider,
+        store()
+          .quiet(machine.instanceId, provider)
+          .filter((trouble) => trouble !== "board"),
+      );
       await connectOn(machine, provider);
       return viewOf(machine);
     },
+
+    setQuiet(machineId, id, { trouble, quiet }) {
+      const machine = recordOf(machineId);
+      const provider = AgentHarness.safeParse(id).data;
+      if (!provider || !providerOffered(provider)) {
+        throw new AppError("VALIDATION", `Nothing reminds of ${PROVIDERS[id].label}`);
+      }
+      // One that is over by now has nothing to silence, and would hide the next.
+      const silence = quiet && providerView(machine, provider).attention.includes(trouble);
+      const others = store()
+        .quiet(machine.instanceId, provider)
+        .filter((each) => each !== trouble);
+      store().setQuiet(machine.instanceId, provider, silence ? [...others, trouble] : others);
+      tell();
+      return viewOf(machine);
+    },
+
+    threadsBlocked,
+    forgetQuiet,
 
     connected(machineId) {
       const machine = machines().find((m) => m.id === machineId);

@@ -2730,7 +2730,13 @@ Otherwise the run goes headless and its detail's first line says why, above what
 | Ran headless on engine: its T3 Code connection can only read, so it can't start threads.                                                                   | A read-only pairing                                       |
 | Ran headless on engine: its T3 Code refused the connection (…).                                                                                            | A token T3 refuses                                        |
 | Ran headless on engine: its T3 Code has no project for App; add it under Settings › Cortex, in its Projects.                                                | The project isn't in T3 Code there                        |
-| Ran headless on engine: none of its CLIs has an MCP server for … on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code. | No CLI there is registered with the runner's MCP endpoint |
+| Ran headless on engine: none of its agents is connected to the board, so one in a T3 Code thread couldn't read its task; connect them under Settings › Providers. | No CLI there is registered with the runner's MCP endpoint |
+
+Cortex says the same before a run finds out (`threadsBlocked` in `fleet/cortex/boardAccess.ts`): next to a machine that is
+ready, in its Status on [the Cortex page](#the-cortex-page) and in `list_machines`, "T3 Code threads can't start there" with
+the reason, and a button to where it is fixed. It goes by the machine's T3 state (`t3StateBlocker`) and by whether any agent
+there has [board access](mcp.md#board-access), and says nothing while T3 Code is off as a provider or the machine hasn't
+answered. A project missing from its T3 Code is left to the run, as it is about one project.
 
 A T3 Code-only automation runs headless on a machine rather than fail, since the user may not run T3 Code there at all
 and the work still gets done. A run that can only be headless (read-only, with tools or structured output) stays

@@ -4,12 +4,13 @@ import {
   type MachineT3Status,
   type ProvidersStatus,
   T3_NOT_ANSWERING,
+  t3StateBlocker,
   type TaskLink,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { RunnerRequest, RunnerResult, RunPatch } from "../../sail/types.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { agentMcpBlocker, createMachineRunner, createT3Blocker, isOwnThread, t3StateBlocker } from "./runnerWork.ts";
+import { agentMcpBlocker, createMachineRunner, createT3Blocker, isOwnThread } from "./runnerWork.ts";
 
 // The runner every run on a machine goes through (docs/features/fleet.md#work-on-the-machine): a run set to
 // T3 Code starts a thread in the machine's own T3 Code when it can, else runs headless and says why; a nudge reaches
@@ -309,8 +310,8 @@ describe("createT3Blocker", () => {
 
 describe("a T3 Code thread's agent reaching this runner's MCP", () => {
   it("is asked last, once T3 Code can take the run, and its reason sends the run headless", async () => {
-    const { blocker, looked } = blockerFor({ states: ["connected"], agentMcp: "none of its CLIs has an MCP server" });
-    expect(await blocker()).toBe("none of its CLIs has an MCP server");
+    const { blocker, looked } = blockerFor({ states: ["connected"], agentMcp: "none of its agents is connected" });
+    expect(await blocker()).toBe("none of its agents is connected");
     expect(looked).toEqual(["project App", "mcp"]);
     expect(await blockerFor({ states: ["connected"], agentMcp: null }).blocker()).toBeNull();
     // Not asked when the project is missing anyway.
@@ -320,14 +321,14 @@ describe("a T3 Code thread's agent reaching this runner's MCP", () => {
   });
 
   it("counts a CLI found here with an MCP server pointing at this runner", async () => {
-    const status = (providers: Array<{ found: boolean; registered: boolean }>) => () =>
+    const status = (providers: Array<{ found: boolean; registered: boolean; scope?: string }>) => () =>
       Promise.resolve({
         mcpUrl: "http://127.0.0.1:4318/mcp",
         checkedAt: "2026-11-29T00:00:00.000Z",
-        providers: providers.map(({ found, registered }, i) => ({
+        providers: providers.map(({ found, registered, scope = null }, i) => ({
           id: i === 0 ? "claude-code" : "codex",
           cli: { found, path: null, version: null, error: null },
-          mcp: { registered, connected: null, scope: null, name: null, detail: null },
+          mcp: { registered, connected: null, scope, name: null, detail: null },
           t3: null,
           models: null,
         })),
@@ -342,8 +343,14 @@ describe("a T3 Code thread's agent reaching this runner's MCP", () => {
     ).toBeNull();
     // Registered for a CLI that isn't installed here doesn't count.
     expect(await agentMcpBlocker(status([{ found: false, registered: true }]))).toMatch(
-      /^none of its CLIs has an MCP server for .+ on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code$/,
+      /^none of its agents is connected to the board, .+; connect them under Settings › Providers$/,
     );
+    // Nor does one for a single project, as the thread can be in any other.
+    for (const scope of ["local", "project"]) {
+      const single = { found: true, registered: true, scope };
+      expect(await agentMcpBlocker(status([single]))).toMatch(/^none of its agents is connected/);
+      expect(await agentMcpBlocker(status([single, { ...single, scope: "user" }]))).toBeNull();
+    }
     expect(await agentMcpBlocker(() => Promise.reject(new Error("timed out")))).toBe(
       "its CLIs' MCP servers couldn't be checked (timed out)",
     );
