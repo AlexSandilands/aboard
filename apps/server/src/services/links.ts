@@ -672,7 +672,7 @@ export function createLinksService(
     agentsOnMachines: () =>
       repos.links.agentsOnMachines().map((row) => ({ machineId: row.machine_id, link: toLink(row) })),
 
-    ofEpicsOn: (instanceId) => repos.links.ofEpicsOn(instanceId).map(toLink),
+    namingMachine: (instanceId) => repos.links.namingMachine(instanceId).map(toLink),
 
     unreadAgents: () => repos.links.unreadAgents().map(toLink),
 

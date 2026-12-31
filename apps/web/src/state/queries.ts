@@ -27,6 +27,7 @@ import {
   type MergeWarning,
   type ManageAsk,
   type NotificationList,
+  type NotStarting,
   type SkillInfo,
   type SocialFeed,
   type StatsPeriod,
@@ -683,6 +684,26 @@ export const machinePickQuery = (taskId: string, runOn: string | null) =>
   });
 
 /**
+ * Why Sail isn't starting a planned task flagged for it, or null (sail.md#why-a-task-isnt-starting). Asked apart from
+ * the task's detail, which has no word from the machines. A machine's room and an agent that has been quiet long
+ * enough come with no event, so it is read again each half minute while shown.
+ */
+export function useNotStarting(taskId: string, asked: boolean): NotStarting | null {
+  const { data } = useQuery({
+    queryKey: queryKeys.notStarting(taskId),
+    queryFn: ({ signal }) =>
+      api<{ notStarting: NotStarting | null }>(`/api/tasks/${encodeURIComponent(taskId)}/not-starting`, {
+        signal,
+      }).then((r) => r.notStarting),
+    enabled: asked,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+  // What was read before the task stopped asking is still cached.
+  return asked ? (data ?? null) : null;
+}
+
+/**
  * CLIs, branches and the tier's models for the new-session dialog. Cached briefly like T3's (see
  * usePrefetchSessionLaunchOptions) but always refreshed when the dialog opens.
  */
@@ -888,7 +909,9 @@ export function useBoardEvents() {
       refetch(coveringKeys(events.flatMap((event) => refetchesOf(event, sailBefore))));
       for (const event of events) {
         // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
-        if (event.type === "task.detail_changed") refetch([queryKeys.task(event.taskId)]);
+        if (event.type === "task.detail_changed") {
+          refetch([queryKeys.task(event.taskId), queryKeys.notStarting(event.taskId)]);
+        }
         // Reset rather than invalidate: a failed refetch keeps stale data, and an open panel should show not found.
         if (event.type === "task.deleted") void queryClient.resetQueries({ queryKey: queryKeys.task(event.taskId) });
         // Added, removed or switched elsewhere (another window, a board brought in): the list follows.

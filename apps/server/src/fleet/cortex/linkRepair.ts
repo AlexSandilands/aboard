@@ -36,8 +36,8 @@ export interface LinkRepair {
 type AgentLink = Extract<TaskLink, { kind: "agent_session" | "t3_thread" }>;
 
 /**
- * What was read, as of long after the work: Cortex reads it again only while the machine holds the task (an epic's,
- * whenever the machine is there), so one that says an agent is at work would say so for good, and keep a finished task
+ * What was read, as of long after the work: Cortex reads it again only while the machine holds the task (an epic's and
+ * a Planned task's, whenever the machine is there), so one that says an agent is at work would say so for good, and keep a finished task
  * from going back. As a released task's (services/machines/holds.ts).
  */
 const quietSession = ({ lastActivityAt: _waitedSince, ...snapshot }: AgentSessionSnapshot): AgentSessionSnapshot =>

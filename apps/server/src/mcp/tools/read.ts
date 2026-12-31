@@ -377,6 +377,8 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           [services.tasks.detail(services.tasks.resolveId(args.task))],
           tc.onlyMachine,
         ) as [TaskDetail];
+        const where = machineLine(ctx, task);
+        const notStarting = ctx.integrations.whyNotStarting(task.id);
         const detail = renderTaskDetail(task, safeProject(services, task.projectId), {
           logbook: args.logbook ?? 10,
           labelsInUse: services.labels.usage(),
@@ -401,7 +403,9 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           canApprove: canApprove(tc.passedOn),
           sailPauses: pauseLines(services, task.projectId),
           boardLine: boardWhere(tc),
-          machineLine: machineLine(ctx, task),
+          machineLine: where,
+          // The line above says what the machine waits for.
+          notStarting: where && notStarting?.about === "machine" ? null : notStarting,
           // Only an agent on a machine has a session or thread the board can open there.
           selfLinkHints: Boolean(tc.passedOn),
           ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task, tc.onlyMachine) } : {}),

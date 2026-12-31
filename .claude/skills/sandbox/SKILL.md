@@ -123,6 +123,9 @@ runner, on a made-up machine "Workstation" that never connects.
 - `starting`: the showcase board with 19 planned tasks an agent flagged for Sail, waiting for the owner's yes in "Start
   these tasks?" (Needs attention): one changed after an earlier yes, two that never check with the user, one Mockup first, some on a made-up
   machine. Add `--pollers` for its notification, 30 seconds after the start.
+- `not-starting`: planned tasks flagged for Sail, one for each reason it isn't starting (under **Sail may start it** in the
+  Sail section): the chat it was planned in still works or can't be read, its one try failed, a blocker, a machine that is
+  away, Start planned off in its project. One has nothing in the way, until this computer's Agents at once is 1: keep `--pollers` off, or an agent starts on it.
 - `personal`: two small projects of things at home; `--boards` uses it for the Personal board.
 - `none`: an empty board.
 

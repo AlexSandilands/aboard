@@ -762,8 +762,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * they were asked about (`ReadLinks`), without those whose T3 Code threads it couldn't read. Null when the machine
    * couldn't be asked: nothing is judged then.
    *
-   * An epic's own sessions and threads there are asked about too, by the machine their links name, as no machine holds
-   * an epic. There is nothing to let go of for one, so they aren't in the answer.
+   * The sessions and threads there of epics, which no machine holds, and of Planned tasks it doesn't hold are asked
+   * about too, by the machine their links name (`links.namingMachine`): a planning chat the user opened holds Start
+   * planned back until it is known to be done. There is nothing to let go of for those, so they aren't in the answer.
    */
   async function readLinksThere(machineId: string): Promise<ReadLinks | null> {
     const s = services();
@@ -785,15 +786,16 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         return [];
       }
     });
-    const ofEpics = s.links.ofEpicsOn(instanceId);
-    const epicLinks = new Set(ofEpics.map((l) => l.id));
-    const links = [...held, ...ofEpics];
+    const ofHeld = new Set(held.map((l) => l.id));
+    const beside = s.links.namingMachine(instanceId).filter((l) => !ofHeld.has(l.id));
+    const besideIds = new Set(beside.map((l) => l.id));
+    const links = [...held, ...beside];
     const sessions = links.flatMap((l) => (l.kind === "agent_session" ? [l] : []));
     const threads = links.flatMap((l) => (l.kind === "t3_thread" ? [l] : []));
     if (!sessions.length && !threads.length) return asked;
     const stillAsked = ({ id, taskId }: { id: string; taskId: string }) => {
       // Only that it wasn't unlinked meanwhile: `setSnapshot` refuses one that names another machine by now.
-      if (epicLinks.has(id)) return isLinked(id);
+      if (besideIds.has(id)) return isLinked(id);
       return (
         asked.get(taskId)?.generation === services().holds.generation(taskId) &&
         services().holds.get(taskId)?.machineId === machineId

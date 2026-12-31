@@ -86,7 +86,7 @@ import { createFleetSync } from "../fleet/cortex/sync.ts";
 import { createSailSync } from "../fleet/cortex/sailSync.ts";
 import { createRunnerRelease } from "../fleet/runner/runnerRelease.ts";
 import { pickFor } from "../fleet/cortex/picking.ts";
-import { canTakeNow, handOverFirst, waitAfterFailure } from "../fleet/cortex/startOn.ts";
+import { canTakeNow, handOverFirst, waitAfterFailure, whyNotTaken } from "../fleet/cortex/startOn.ts";
 import { namedWorkMachine, sailPlace, sailPlaces, taskWorkMachine, workMachine } from "../fleet/cortex/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "../fleet/cortex/launchOn.ts";
 import type { InFlight } from "../fleet/runner/types.ts";
@@ -115,6 +115,7 @@ import { createLinkRepair } from "../fleet/cortex/linkRepair.ts";
 import { fixOperations } from "../fleet/runner/fixOperations.ts";
 import { machineOperations } from "../fleet/runner/operations.ts";
 import type { FolderRules } from "../fleet/runner/projectFolders.ts";
+import { whyNotStarting } from "../sail/automations/whyNotStarting.ts";
 import { cloudPlacement, runnerPlacement } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
@@ -1650,6 +1651,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
     machinePickNow: (taskId) => launchOn.pickNow(taskId),
+    whyNotStarting: (taskId) =>
+      isRunner
+        ? null
+        : whyNotStarting(deps.services(), taskId, overrides.now?.() ?? new Date(), (id) =>
+            whyNotTaken(deps.services(), fleet, id),
+          ),
     chooseRunOn: (taskId, runOn, actor, place) => launchOn.choose(taskId, runOn, actor, place),
     launchT3TaskThread: (taskId, input, actor) => t3.launchTaskThread(taskId, input, actor),
     launchTask: (taskId, input, actor) => taskLauncher.launch(taskId, input, actor),

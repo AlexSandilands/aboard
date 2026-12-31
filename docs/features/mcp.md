@@ -178,7 +178,9 @@ counts (`PICK_STEP`, ignoring case and a final full stop), so the hint has a ste
 none ([why](task-lifecycle.md#the-mockup-in-the-tasks-links)); its result lists the mockups. Before the pick, the result of a request with an address says that nothing was linked. For `never` it says why Sail isn't merging the task's open PR
 (`TaskDetail.notMerging`, [sail.md](sail.md#why-merge-it-isnt-merging)); for a switch that is off it adds that only the user can
 change it and that `merge_task_pr` doesn't need it, and where only a merge by hand would do (`orElse`) that this is the
-user's to do. An epic can't have it. `merge_task_pr` also refuses while
+user's to do. An epic can't have it. For a planned task flagged for Sail it says "Not starting yet: …" and why, with what an
+agent may do about it (`notStartingLine`, [sail.md](sail.md#why-a-task-isnt-starting)), but not when the machine's own line
+("Waiting for bridge: …") says it already. `merge_task_pr` also refuses while
 anything else is at work on the task (an agent, a Sail run, a hand-over, or another merge) and names it. Its `self`
 argument is every id the caller linked itself by (session and T3 thread), left out of that check: the task's own agent
 is mid-turn while it asks. See

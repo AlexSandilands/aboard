@@ -897,6 +897,27 @@ export const NotMerging = z.object({
 });
 export type NotMerging = z.infer<typeof NotMerging>;
 
+/**
+ * Why Start planned isn't starting a Planned task the user flagged for it. `reason` reads after a colon ("Not starting
+ * yet: its Codex session on bridge is still working"). `about` says what it is about, for which the web and get_task
+ * each word what helps, as only one of them speaks to the user:
+ *
+ * - `sail`: a switch of Sail's, which is `setting`.
+ * - `attempt`: Sail tried it once already since it came into Planned; `runId` is that run while it can be retried.
+ * - `working`: an agent that is at work on it; the task starts once that is done.
+ * - `unsure`: an agent that may be, as far as the board can tell. `linkId` is its link, which the user can take off.
+ * - `task`: something of the task or its project (a blocker, no repository).
+ * - `machine`: no machine it may run on can take it. `room`: one can, once it has room.
+ */
+export const NotStarting = z.object({
+  reason: z.string(),
+  about: z.enum(["sail", "attempt", "working", "unsure", "task", "machine", "room"]),
+  setting: z.enum(["pause_sail", "start_planned"]).optional(),
+  linkId: z.string().optional(),
+  runId: z.string().optional(),
+});
+export type NotStarting = z.infer<typeof NotStarting>;
+
 export const TaskDetail = TaskSummary.extend({
   description: z.string().nullable(),
   planContext: z.string().nullable(),

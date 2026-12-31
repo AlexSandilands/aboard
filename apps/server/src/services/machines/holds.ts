@@ -252,8 +252,8 @@ export function createHoldsService(
   };
 
   /**
-   * The machine's sessions on the task are read there and reach Cortex only while it holds the task, or for an
-   * epic, while the machine is there at all. One that still says it runs would say so for good, so it becomes unknown:
+   * The machine's sessions on the task are read there and reach Cortex only while it holds the task, or for an epic or a
+   * Planned task, while the machine is there at all. One that still says it runs would say so for good, so it becomes unknown:
    * Cortex can't tell.
    */
   const forgetMachineSessions = (taskId: string, instanceId: string): void => {
@@ -513,8 +513,8 @@ export function createHoldsService(
 
     forgetInstall({ id, instanceId }) {
       core.write((fx) => {
-        const epics = repos.links.ofEpicsOn(instanceId).map((l) => l.task_id);
-        for (const taskId of new Set([...epics, ...holds.forMachine(id).map((h) => h.taskId)])) {
+        const named = repos.links.namingMachine(instanceId).map((l) => l.task_id);
+        for (const taskId of new Set([...named, ...holds.forMachine(id).map((h) => h.taskId)])) {
           forgetMachineSessions(taskId, instanceId);
           fx.task(taskId);
         }

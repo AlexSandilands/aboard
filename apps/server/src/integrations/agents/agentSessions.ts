@@ -28,6 +28,7 @@ import { AppError } from "../../errors.ts";
 import type { SailService } from "../../services/sail.ts";
 import type { LinksService, SettingsService } from "../../services/types.ts";
 import { readAntigravityState } from "./antigravityState.ts";
+import { createCodexTurnReader } from "./codexState.ts";
 import { createTitleReader, tidy } from "./claudeSessionTitle.ts";
 import { canonicalPath, isInside } from "../../sail/worktrees.ts";
 import { endProcess } from "../processTree.ts";
@@ -166,8 +167,14 @@ export function scanClaudeSessions(claudeDir: string): ClaudeScan | null {
 const claudeRunStatus = (status: string | undefined): AgentSessionStatus =>
   status === "busy" ? "busy" : status === "idle" ? "idle" : "running";
 
-/** Sessions run by an app on the Agent SDK (T3 Code) say `sdk-ts`, `sdk-py` and so on; the CLI says `cli`. */
-const inApp = (entrypoint: string | undefined): boolean => entrypoint?.startsWith("sdk") ?? false;
+/**
+ * Whether another program runs the session, so no terminal has it: T3 Code says `t3-code` (Claude Code 2.1.358), an app on
+ * the Agent SDK, as T3 Code was before, `sdk-ts` or `sdk-py`, and `claude -p`, which Sail's headless runs and scripts
+ * start, `sdk-cli`. In a terminal it is `cli`. The Claude desktop app's `claude-desktop` isn't one: `inApp` is shown as
+ * running in T3 Code.
+ */
+const inApp = (entrypoint: string | undefined): boolean =>
+  entrypoint === "t3-code" || (entrypoint?.startsWith("sdk") ?? false);
 
 const SNAPSHOT_UNKNOWN: AgentSessionSnapshot = { status: "unknown", inApp: false };
 const SNAPSHOT_NOT_RUNNING: AgentSessionSnapshot = { status: "not_running", inApp: false };
@@ -198,6 +205,7 @@ export function createSessionStatusReader(deps: {
   // `${pid}:${procStart}` → whether that pid's process is the one that wrote the file, and when we checked.
   const verified = new Map<string, { same: boolean; at: number }>();
   const titles = createTitleReader(deps.dirs.claudeDir);
+  const codexTurns = createCodexTurnReader(deps.dirs.codexHome, now);
 
   /** Drops session files whose pid now belongs to another process. */
   const sameProcess = async (sessions: ClaudeSessionFile[]): Promise<ClaudeSessionFile[]> => {
@@ -329,11 +337,43 @@ export function createSessionStatusReader(deps: {
    * (codex-cli 0.172.0). T3 Code runs its Codex threads through a `codex app-server` of its own, which keeps a
    * thread locked while it has it loaded: a holder under T3 Code means the thread is open there. Codex refuses a
    * second writer, so the session is running either way, and `codex resume` in a terminal wouldn't get it.
+   *
+   * While the lock is held, the end of the thread's log says whether a turn runs (codexState.ts). A log that doesn't say
+   * leaves it at running, and so does another thread of the same process that isn't known to be idle: a Codex agent's
+   * subagents are threads of its process, which may go on after its own turn.
    */
-  const codex = (ref: AgentSessionRef, locked: LockHolders | null): AgentSessionSnapshot =>
-    heldLock(join(deps.dirs.codexHome, "thread-writer-locks"), `${ref.sessionId}.lock`, locked, (pids) =>
+  const codex = async (ref: AgentSessionRef, locked: LockHolders | null): Promise<AgentSessionSnapshot> => {
+    const dir = join(deps.dirs.codexHome, "thread-writer-locks");
+    const held = heldLock(dir, `${ref.sessionId}.lock`, locked, (pids) =>
       pids.some((pid) => deps.probe.descendsFrom(pid, T3_PROCESS)),
     );
+    if (held.status !== "running") return held;
+    const turn = await codexTurns.read(ref.sessionId);
+    if (turn === null) return held;
+    if (turn === "idle") {
+      for (const other of openBeside(dir, ref.sessionId.toLowerCase(), locked!)) {
+        if ((await codexTurns.read(other)) !== "idle") return held;
+      }
+    }
+    return { ...held, status: turn };
+  };
+
+  /** The other Codex threads that a process holding this one's lock has open. */
+  const openBeside = (dir: string, threadId: string, locked: LockHolders): string[] => {
+    const inodes = new Map<string, number>();
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".lock")) continue;
+      try {
+        inodes.set(name.slice(0, -".lock".length).toLowerCase(), statSync(join(dir, name)).ino);
+      } catch {
+        // Let go since it was listed.
+      }
+    }
+    const pids = new Set(locked.get(inodes.get(threadId)!));
+    return [...inodes].flatMap(([id, inode]) =>
+      id !== threadId && locked.get(inode)?.some((pid) => pids.has(pid)) ? [id] : [],
+    );
+  };
 
   const lockPids = (dir: string, file: string, command: string): number[] => {
     try {
@@ -402,7 +442,7 @@ export function createSessionStatusReader(deps: {
           case "codex":
             // Every holder seen, the ChatGPT app's bundled Codex included, is named `codex` (codex-cli 0.172.0).
             if (codexLocked === undefined) codexLocked = deps.probe.lockHolders(AGENT_HARNESSES.codex.cli);
-            out.set(sessionKey(ref), codex(ref, codexLocked));
+            out.set(sessionKey(ref), await codex(ref, codexLocked));
             break;
           default:
             assertNever(ref.harness, "harness");

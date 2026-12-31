@@ -12,7 +12,7 @@ import type { CardPart } from "./cardLayout.logic";
 
 /**
  * Whether the link is a thread or session with an agent at work in it. A thread that waits holds for its own subagents
- * or monitors, not for the user. "running" doesn't count: it is all Codex and Copilot say of a session that is open.
+ * or monitors, not for the user. "running" doesn't count: it says no more than that the session is open.
  */
 function isWorkingLink(link: TaskLink): boolean {
   if (link.kind === "t3_thread") {

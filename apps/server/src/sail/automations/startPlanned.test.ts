@@ -20,8 +20,8 @@ import { cloudPlacement } from "../placement.ts";
 import { NO_GIT_HOSTS } from "../../integrations/git/gitHosts.ts";
 import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Automation, type Runner, type RunnerRequest } from "../types.ts";
 import { autoArchive } from "./autoArchive.ts";
-import { SAIL_START_PLANNED, START_POLL_MS, startPlanned } from "./startPlanned.ts";
-import { notStartable } from "../capacity.ts";
+import { SAIL_START_PLANNED, START_POLL_MS, startPlanned, startRefusalOf } from "./startPlanned.ts";
+import { notStartable, startKey, wouldStart } from "../capacity.ts";
 import { asRequester } from "../../services/requester.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { machineWorkingAgents } from "../limits.ts";
@@ -1309,6 +1309,69 @@ describe("start planned tasks: another agent run of the task", () => {
       await engine.idle();
     }
   });
+});
+
+describe("start planned tasks: the chat a task was planned in", () => {
+  const SESSION = "0a1b2c3d-1111-4222-8333-444455556666";
+  /** A flagged task planned in Codex in T3 Code, which links its thread and its own session, five minutes ago. */
+  function planned() {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-03T10:00:00.000Z"));
+    const t = setup();
+    const { s } = t;
+    const task = t.task("Build");
+    const thread = s.links.add(task.id, { t3Thread: { environmentId: "env-1", threadId: "planning" } }, "codex");
+    const session = s.links.add(
+      task.id,
+      { agentSession: { harness: "codex", sessionId: SESSION, cwd: "/work" } },
+      "codex",
+    );
+    t.turnOn();
+    /** What the two polls say of the chat later on. */
+    const chat = (status: "working" | "done", own: "busy" | "idle" | "running") => {
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      s.links.setSnapshot(thread.id, { title: "Plan it", status, harness: "codex" });
+      s.links.setSnapshot(session.id, { status: own, inApp: true });
+    };
+    const startable = () => wouldStart(s, s.tasks.summary(task.id));
+    return { ...t, planning: task, chat, startable };
+  }
+
+  it("holds the task back while it works, for the check, the action, the machine's last check and the room alike", async () => {
+    const { s, planning, chat, startable, pass, requests } = planned();
+    chat("working", "busy");
+    expect(startable()).toBe(false);
+    await pass();
+    expect(requests).toHaveLength(0);
+    // The chat went to work after a check that saw it idle: the start is recorded already.
+    const candidate = { dedupeKey: startKey(planning), summary: "Start", taskId: planning.id };
+    const run = s.sail.start(s.sail.record({ automation: SAIL_START_PLANNED, candidate, dryRun: false })!.id);
+    expect(startRefusalOf(s, run.id)).toMatchObject({ why: expect.stringContaining("still working"), giveBack: true });
+    const acted = await startPlanned.act(candidate, { services: s, run } as never);
+    expect(acted).toMatchObject({
+      status: "skipped",
+      release: true,
+      summary: expect.stringContaining("still working"),
+    });
+  });
+
+  it.each(["idle", "running"] as const)(
+    "holds nothing back once its turn is over, though its session is still open (%s)",
+    async (own) => {
+      const { s, planning, chat, startable, pass, requests, behaviour, runs } = planned();
+      chat("working", "busy");
+      await pass();
+      expect(requests).toHaveLength(0);
+      chat("done", own);
+      expect(startable()).toBe(true);
+      const refusals: unknown[] = [];
+      behaviour.whileWaiting = () => refusals.push(startRefusalOf(s, runs()[0]!.id));
+      await pass();
+      expect(requests).toHaveLength(1);
+      expect(refusals).toEqual([null]);
+      expect(runs()).toMatchObject([{ taskId: planning.id, status: "succeeded" }]);
+    },
+  );
 });
 
 describe("start planned tasks: an abandoned start's entry (sail.md, Start planned tasks)", () => {

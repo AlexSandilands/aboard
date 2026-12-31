@@ -1,8 +1,8 @@
 # Agent sessions
 
 Board tasks: #69, #115 (starting sessions), #96 (Codex sessions and models), #185 (sessions on a machine), #251
-(Antigravity sessions), #259 (Codex's live status). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on
-Windows (October 2026), codex-cli 0.166.0 and 0.172.0 on Linux (November 2026) and agy 1.5.19 and 1.5.20 on Linux
+(Antigravity sessions), #259 and #609 (Codex's live status). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on
+Windows (October 2026), codex-cli 0.166.0, 0.172.0 (November 2026) and 0.180.0 (December 2026) on Linux and agy 1.5.19 and 1.5.20 on Linux
 (November and December 2026; #272 for agy's working, idle and waiting states; #327 for a Sail edit run over
 `agy acp` 1.5.24).
 
@@ -130,7 +130,7 @@ So Cortex asks each machine, once per time it connects, about the links with no 
 - **Only what it has** changes. `POST /fleet/links/status` with `find: true` says of each session whether its history is
   there (`found`, with its harness, as two may use one id; a run of Sail's says so too, for the harness it recorded), as one that never was reads as not running too; a T3 thread is there when its T3 Code answers for it, and is the environment the link names (`environmentId`).
   The link then names that machine and gets the status. The rest stay as they were.
-- **It never reads as an agent at work.** Nothing reads the link again unless its task runs on that machine, so a running
+- **It never reads as an agent at work.** Nothing reads the link again unless its task is Planned or runs on that machine, so a running
   session is stored as `unknown` and a busy thread as `idle`, as when a task leaves a machine.
 - A machine that couldn't be asked, or whose T3 Code couldn't, is asked again after ten minutes, and all of them after a
   restore, of the board or of single tasks (`restored`).
@@ -140,12 +140,16 @@ So Cortex asks each machine, once per time it connects, about the links with no 
 A session's status is read from the harnesses' own files on the computer it runs on, and stored as the link's
 snapshot. A changed snapshot reaches browsers as `task.upserted`, as PR and T3 thread state do. Cortex has no such
 files: it asks each connected machine, after each read of it, for the status of the sessions and T3 threads linked to
-the tasks that run there, and to epics by the machine each link names (`readLinksThere` in `fleet/cortex/sync.ts`, `POST /fleet/links/status`,
+the tasks that run there, and to epics and Planned tasks by the machine each link names (`readLinksThere` in `fleet/cortex/sync.ts`, `POST /fleet/links/status`,
 `LinkStatusRequest`), and the machine reads them with the reader below (`agentSessions.statusOf`). A session or thread
 linked again on another machine loses the status read on the one before, whose late answer is dropped too
 (`forgetStatus` in `services/links.ts`): nothing may ever read it on the new one, and it would say it works for good. The poller in
 `agentSessions.ts`, which reads them every 20 seconds for the links a server keeps itself while a browser is
 connected, doesn't run on Cortex.
+
+A Planned task is asked about wherever its links are, as an agent that planned it links itself while no machine holds
+the task, and Start planned waits until it is known to be done ([sail.md](sail.md#start-planned-tasks-which-agents-count)).
+Once the task leaves Planned such a link is still read until it is no longer busy, so it never says so for good.
 
 A poll that fails, finds no links or takes longer than 30 seconds (a hung PowerShell, a stalled disk) never
 stops the next one. Don't reset the in-flight guard from inside the async function that is being guarded:
@@ -154,11 +158,11 @@ polling until the server restarted.
 
 | Status        | Shown as             | Claude Code                                                  | Copilot CLI                                                | Antigravity                                                                           | Codex                                             |
 | ------------- | -------------------- | ------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `busy`        | Working              | a live `sessions/<pid>.json` says `busy`                     |                                                            | locked, and the summary says `RUNNING`, `BUSY` or `CANCELING`                         |                                                   |
-| `idle`        | Idle                 | it says `idle`                                               |                                                            | locked, and the summary says `IDLE`                                                   |                                                   |
+| `busy`        | Working              | a live `sessions/<pid>.json` says `busy`                     |                                                            | locked, and the summary says `RUNNING`, `BUSY` or `CANCELING`                         | locked, and the last turn in its log hasn't ended |
+| `idle`        | Idle                 | it says `idle`                                               |                                                            | locked, and the summary says `IDLE`                                                   | locked, and the last turn in its log has ended    |
 | `input`       | Waiting for input    |                                                              |                                                            | locked, and an `ask_question` step waits on the user                                  |                                                   |
 | `approval`    | Waiting for approval |                                                              |                                                            | locked, and another tool's step waits for permission                                  |                                                   |
-| `running`     | Open                 | it says something else                                       | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock`, and agy's SQLite files don't read as expected | a lock is held on `thread-writer-locks/<id>.lock` |
+| `running`     | Open                 | it says something else                                       | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock`, and agy's SQLite files don't read as expected | locked, and its log doesn't say, or a neighbour may be at work |
 | `not_running` | Not running          | no live file for the session                                 | no live lock, or no session folder                         | no lock held on it, or no such file                                                   | no lock held on it, or no such file               |
 | `unknown`     | Status unknown       | no `sessions` folder, or a live process's file can't be read | no `session-state` folder                                  | no `presence` folder, not Linux, or a conversation the Antigravity app keeps          | no `thread-writer-locks` folder, or not Linux     |
 | `finished`    | Finished 5m ago      | a Sail run's session whose run ended well              |                                                            |                                                                                       |                                                   |
@@ -194,15 +198,23 @@ polling until the server restarted.
   FLOCK under its own pid) for as long as it is open, through turns and idle alike, and deletes the file when it exits
   (codex-cli 0.172.0); `codex exec`, the shared app-server service (`codex app-server daemon`, which keeps a thread
   locked while it has it loaded, even after `thread/unsubscribe`) and the ChatGPT app's bundled Codex hold it too,
-  and have left the file behind. So Codex's `running` means a Codex process has the thread open, never whether a turn
-  is going: Codex has no `busy` or `idle`. Every holder seen is named `codex`, so the board reads the locks the same
+  and have left the file behind. So the lock (on `thread-writer-locks/<id>.lock`) means a Codex process has the thread
+  open, never whether a turn is going. Every holder seen is named `codex`, so the board reads the locks the same
   way as agy's (`lockHolders("codex")`, once a poll, by inode), with the same `unknown` outside Linux.
+- While the lock is held, `createCodexTurnReader` (`integrations/agents/codexState.ts`) says whether a turn is going, from
+  the thread's session log (`sessions/<date>/rollout-*-<id>.jsonl`, the file its [usage](token-usage.md) is read from).
+  Checked on codex-cli 0.180.0. Each turn writes an `event_msg` line as it begins (`task_started`) and as it ends
+  (`task_complete`, or `turn_aborted` when it was stopped), so the last of them says `busy` or `idle`. It reads only the
+  end of the file, then only what was added, and nothing while the file is unchanged, as this runs on every poll. A log
+  that isn't found, can't be read or has no such line leaves the session at `running`. So does another thread that the
+  same Codex process has open and that isn't known to be idle, for one that would read `idle`: it may be its subagent
+  (Codex's subagents weren't tried).
 - T3 Code runs its Codex threads through a `codex app-server` of its own, which holds a thread's lock while it has
   the thread loaded. When a holder's parent, or its parent's, and so on, is named `t3code` (`ProcessProbe.descendsFrom`
-  walks `/proc/<pid>/stat`), the session is `running` with `inApp`, so the card says Running in T3 and Open in
+  walks `/proc/<pid>/stat`), the session has `inApp`, so the card says Running in T3 and Open in
   terminal offers the thread. That is right even when the conversation is long over: Codex refuses a second writer,
   so `codex resume` in a terminal couldn't take the thread while T3 Code has it. A thread open in the ChatGPT app
-  reads as plain `running`, since `inApp` means inside T3 Code.
+  reads without `inApp`, which means inside T3 Code.
 - A pid counts only while `process.kill(pid, 0)` finds it. Claude Code removes its file on a clean exit; after
   a crash the file stays and the pid can be reused. On Windows `procStart` is the process's creation time as a
   FILETIME, compared with `Get-Process`'s start time in one PowerShell call for all pids, cached for five
@@ -220,7 +232,8 @@ polling until the server restarted.
   run, a timeout, a killed agy and a board restart: Working throughout, then Finished or Failed, with no agy process
   left behind. A conversation reopened later with `agy --conversation` holds the lock as usual and shows its own
   status.
-- `inApp` is set when Claude Code's `entrypoint` starts with `sdk` (T3 Code runs it through the Agent SDK), and for a
+- `inApp` is set when Claude Code's `entrypoint` is `t3-code` (T3 Code, seen with Claude Code 2.1.358) or starts with
+  `sdk` (the Agent SDK, as which T3 Code's read before, and `claude -p`), not for `cli` or `claude-desktop`; and for a
   Codex thread whose lock a process under T3 Code holds.
 - A session that ran on a connected machine has that machine in its link (`ref.machine`: instance id and name),
   set by the machine as it starts the session, or by `link` passed on from a runner. Its files are there, so the

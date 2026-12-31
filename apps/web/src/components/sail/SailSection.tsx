@@ -12,13 +12,14 @@ import { Fragment, useId, useState, type ReactNode } from "react";
 import { isWebUrl } from "~/components/task/links.logic";
 import { ADD_ROW, IN_LINE, OneRow, PartHeading, type RowTone } from "~/components/shared/OneRow";
 import { SailFlags } from "~/components/task/SailFlags";
+import { asksWhyNotStarting } from "~/components/task/notStarting.logic";
 import { TaskSection } from "~/components/task/TaskSection";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useRetrySailRun } from "~/state/mutations";
-import { useSailOverview, useSailRuns } from "~/state/queries";
+import { useNotStarting, useSailOverview, useSailRuns } from "~/state/queries";
 import { useTaskPanelPrefs } from "~/state/ui";
 import { gateNotice } from "./gate.logic";
 import { ShowWaitingButton } from "./ShowWaitingButton";
@@ -51,10 +52,18 @@ export function SailSection({ task }: { task: TaskDetail }) {
   const flagged = dismissableRun(runs, task.attention) !== null;
   const notice = gateNotice(task);
   const approved = notice && !notice.needed ? notice : null;
+  const notStarting = useNotStarting(task.id, asksWhyNotStarting(task));
+  const summary = flagged
+    ? "Needs attention"
+    : notice?.needed
+      ? "Needs approval"
+      : notStarting
+        ? "Not starting yet"
+        : null;
   return (
     <TaskSection
       title="Sail"
-      summary={flagged ? "Needs attention" : notice?.needed ? "Needs approval" : null}
+      summary={summary}
       actions={
         approved ? (
           <span
@@ -73,7 +82,7 @@ export function SailSection({ task }: { task: TaskDetail }) {
           {notice.listed ? <ShowWaitingButton /> : null}
         </OneRow>
       ) : null}
-      {epic || task.manual ? null : <SailFlags task={task} />}
+      {epic || task.manual ? null : <SailFlags task={task} notStarting={notStarting} />}
       {runs.length === 0 ? null : (
         <RunList
           key={task.id}

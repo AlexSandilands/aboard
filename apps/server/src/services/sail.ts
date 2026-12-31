@@ -291,7 +291,7 @@ export interface SailService {
   epicsWithOwnSetting(automation: Pick<Automation, "key" | "epicScope">): ReadonlySet<string>;
   /** Newest first. */
   runsForTask(taskId: string, limit?: number): SailRun[];
-  /** Every real run of a task that may have an agent at work: queued or running, or one handed to a thread. */
+  /** Every real run of a task that may have an agent at work: queued or running, or one handed to a thread or session. */
   agentRunsForTask(taskId: string): AgentRun[];
   /** One run. Throws NOT_FOUND. */
   run(runId: string): SailRun;

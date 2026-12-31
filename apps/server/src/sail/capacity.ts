@@ -10,6 +10,7 @@ import { taskRunsOn } from "../services/machines/runOn.ts";
 import type { Services } from "../services/types.ts";
 import { machineWorkingAgents, roomOnMachine, STARTS_AGENTS } from "./limits.ts";
 import { liveAgent } from "./liveAgent.ts";
+import { pausedItself } from "./pauseText.ts";
 
 // How much room Sail has for agents (docs/features/sail.md#engine-settings-and-pause): what is at work on this server and on each
 // machine, and whether Start planned would start a task once there is room. Start planned decides by it, and so do
@@ -74,23 +75,30 @@ export const agentKeys = (services: Services) =>
 export const agentsAtWork = (services: Services, now: Date): number =>
   services.sail.usage(agentKeys(services), new Date(0).toISOString()).active + workingAgents(services, now);
 
-/**
- * Whether Start planned would start `task` once there is room: it can be started, its attempt isn't spent, and the
- * automation is on for it, not in preview and not paused there.
- */
-export function wouldStart(services: Services, task: TaskSummary): boolean {
+/** Why Start planned itself starts nothing for the task: off, in Preview, or paused by itself in its project. */
+export function startPlannedOff(services: Services, task: TaskSummary): string | null {
   const { sail } = services;
-  if (
-    notStartable(task) !== null ||
-    sail.hasRun(SAIL_START_PLANNED, startKey(task), false) ||
-    liveAgent(services, task.id) !== null
-  ) {
-    return false;
-  }
-  const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
-  const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
-  return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
+  const automation = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
+  if (!automation) return "Start planned is gone";
+  const resolved = sail.resolve(automation, task.projectId, task.parent?.id ?? null);
+  // Whose own setting it is, so the user knows which to change: it wins over the one for all projects, whatever that says.
+  const whose = resolved.source === "project" ? " for its project" : resolved.source === "epic" ? " for its epic" : "";
+  if (!resolved.enabled) return `Start planned tasks is off${whose}`;
+  const paused = pausedItself(services, SAIL_START_PLANNED, task.projectId);
+  if (paused) return paused;
+  return resolved.preview ? `Start planned tasks is in Preview${whose}, so it starts nothing` : null;
 }
+
+/**
+ * Whether Start planned would start `task` once there is room: it can be started, its attempt isn't spent, no agent may
+ * still be at work on it, and the automation is on for it, not in preview and not paused there. Why not is
+ * `whyNotStarting`'s to say, by these same rules.
+ */
+export const wouldStart = (services: Services, task: TaskSummary): boolean =>
+  notStartable(task) === null &&
+  !services.sail.hasRun(SAIL_START_PLANNED, startKey(task), false) &&
+  startPlannedOff(services, task) === null &&
+  liveAgent(services, task.id) === null;
 
 /**
  * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it

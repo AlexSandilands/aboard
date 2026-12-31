@@ -17,7 +17,7 @@ import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
 import { roomOnMachine } from "../limits.ts";
-import { agentKeys, machineRoomOf, notStartable, startKey, workingAgents } from "../capacity.ts";
+import { agentKeys, machineRoomOf, notStartable, startKey, startPlannedOff, workingAgents } from "../capacity.ts";
 import { liveAgent } from "../liveAgent.ts";
 import {
   defineAutomation,
@@ -148,15 +148,7 @@ export function startRefusalOf(services: Services, runId: string): StartRefusal 
 
 /** Why Start planned may not start the task now by its switches: Sail paused, in Preview, or the automation off for it. */
 function switchedOff(services: Services, task: TaskSummary): string | null {
-  const sail = services.sail;
-  if (sail.status().paused) return "Sail is paused";
-  if (sail.isAutoPaused(SAIL_START_PLANNED, task.projectId)) return "Start planned is paused in its project";
-  const automation = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
-  if (!automation) return "Start planned is gone";
-  const resolved = sail.resolve(automation, task.projectId, task.parent?.id ?? null);
-  if (!resolved.enabled) return "Start planned is off for it";
-  if (resolved.preview) return "Start planned is in Preview for it";
-  return null;
+  return services.sail.status().paused ? "Sail is paused" : startPlannedOff(services, task);
 }
 
 /**

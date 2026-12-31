@@ -6,7 +6,8 @@ import type { TaskLink } from "@repo/contracts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 
-// An epic's own sessions and threads: no machine holds an epic, so the machine their links name is asked about them
+// An epic's own sessions and threads, and those of a Planned task: no machine holds an epic, and a planning chat runs
+// wherever the user opened it, so the machine their links name is asked about them
 // (docs/features/fleet.md#tasks-on-a-machine-of-cortex).
 
 const stops: Array<() => Promise<void> | void> = [];
@@ -49,9 +50,9 @@ async function setup() {
   const project = projects.create({ title: "App", repository: "github.com/acme/app" });
   const epic = asOwner(() => tasks.createEpic({ projectId: project.id, title: "Checkout" }, [], "user"));
   const engine = { id: runner.instanceId, name: "engine" };
-  const linkSession = () =>
+  const linkSession = (taskId = epic.id) =>
     links.add(
-      epic.id,
+      taskId,
       { agentSession: { harness: "claude-code", sessionId: SESSION, cwd: root, machine: engine } },
       "claude",
     );
@@ -64,7 +65,16 @@ async function setup() {
   const statusOf = (link: TaskLink) =>
     (links.get(link.id) as Extract<TaskLink, { kind: "agent_session" }>).snapshot?.status;
   const read = () => board.integrations.fleetSync.handBackFinished(machine.id);
-  return { ...pair, epic, engine, linkSession, says, statusOf, read };
+  /** A task planned in a chat of the user's, which no machine holds. */
+  const planned = () =>
+    asOwner(() =>
+      tasks.create({
+        projectId: project.id,
+        title: "Add a basket",
+        plan: { phases: [{ title: "Do it", steps: [{ title: "Write it" }] }] },
+      }),
+    );
+  return { ...pair, epic, planned, engine, linkSession, says, statusOf, read };
 }
 
 describe("an epic's own sessions on a machine", () => {
@@ -137,5 +147,47 @@ describe("an epic's own sessions on a machine", () => {
     expect(statusOf(link)).toBe("busy");
     await board.integrations.fleet.remove(machine.id);
     expect(statusOf(link)).toBe("unknown");
+  });
+});
+
+describe("a planning chat on a machine that doesn't hold its Planned task", () => {
+  it("is read by the machine its link names, so the board learns that its turn is over", async () => {
+    const { board, planned, linkSession, says, statusOf, read } = await setup();
+    const task = planned();
+    expect(board.services.tasks.summary(task.id)).toMatchObject({ status: "planned" });
+    expect(board.services.holds.get(task.id)).toBeNull();
+    const link = linkSession(task.id);
+    says("busy");
+    await read();
+    expect(statusOf(link)).toBe("busy");
+    says("idle");
+    await read();
+    expect(statusOf(link)).toBe("idle");
+  });
+
+  it("is read on after the task left Planned while it says it works, and no more once it is quiet", async () => {
+    const { board, planned, linkSession, says, statusOf, read, net } = await setup();
+    const task = planned();
+    const link = linkSession(task.id);
+    says("busy");
+    await read();
+    asOwner(() => board.services.tasks.move(task.id, { status: "backlog" }, "user"));
+    says("idle");
+    await read();
+    expect(statusOf(link)).toBe("idle");
+    const asked = net.sent.length;
+    await read();
+    expect(net.sent).toHaveLength(asked);
+  });
+
+  it("is asked about once when the machine holds the task too", async () => {
+    const { board, runner, machine, planned, linkSession, says, read } = await setup();
+    const task = planned();
+    linkSession(task.id);
+    says("busy");
+    board.services.holds.place(task.id, machine.id, "user");
+    const status = vi.spyOn(runner.integrations, "linkStatus");
+    await read();
+    expect(status.mock.calls.flatMap(([body]) => body.sessions)).toHaveLength(1);
   });
 });
