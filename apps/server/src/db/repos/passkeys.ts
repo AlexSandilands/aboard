@@ -40,7 +40,7 @@ const recordOf = (r: PasskeyRow): PasskeyRecord => ({
 
 export function createPasskeysRepo(sql: Sql) {
   return {
-    list: (): PasskeyRecord[] => sql.all<PasskeyRow>("SELECT * FROM passkeys ORDER BY created_at, id").map(recordOf),
+    list: (): PasskeyRecord[] => sql.all<PasskeyRow>("SELECT * FROM passkeys ORDER BY created_at, rowid").map(recordOf),
     get(id: string): PasskeyRecord | null {
       const row = sql.get<PasskeyRow>("SELECT * FROM passkeys WHERE id = ?", id);
       return row ? recordOf(row) : null;

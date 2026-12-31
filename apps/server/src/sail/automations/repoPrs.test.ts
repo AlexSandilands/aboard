@@ -16,6 +16,7 @@ import {
   type RepoPr,
 } from "../../integrations/git/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
+import { nextMillisecond } from "../../test/clock.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { placementTo } from "../../test/sail.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
@@ -205,6 +206,8 @@ function setup() {
     });
   /** One pass that reads the repository afresh, then the pass that acts on what it found. */
   const pass = async () => {
+    // A look at a waiting PR is told from the one before by when the wait was written.
+    nextMillisecond();
     resetOtherPrsPolls();
     await engine.pass();
     await otherPrsPolled();

@@ -1040,7 +1040,7 @@ describe("review PRs: the agent", () => {
     // The same head, reviewed again as the first round, and now it posted.
     expect(requests).toHaveLength(2);
     expect(requests[1]!.prompt).toContain("review round 1 of 3");
-    const [first, second] = runs().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const [first, second] = runs().toReversed();
     expect(first!.dedupeKey).toMatch(new RegExp(`^review:pr:.+:${SHA_A}$`));
     expect(second!.dedupeKey).toBe(`${first!.dedupeKey}:2`);
     expect(second).toMatchObject({ status: "succeeded" });
@@ -1185,7 +1185,7 @@ describe("review PRs: the agent", () => {
     setPr();
     for (let i = 0; i < REVIEW_ATTEMPTS + 1; i += 1) await pass();
     expect(requests).toHaveLength(REVIEW_ATTEMPTS);
-    const byTime = runs().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const byTime = runs().toReversed();
     expect(byTime.map((r) => r.status)).toEqual(["skipped", "skipped", "failed"]);
     expect(byTime[2]).toMatchObject({ needsAttention: true });
     expect(byTime[2]!.error).toContain("GitHub couldn't post the review");
