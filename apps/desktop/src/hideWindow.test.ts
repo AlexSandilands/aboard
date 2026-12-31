@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
-import { hideWindow } from "./hideWindow.ts";
+import { hideWindow, keepWindow } from "./hideWindow.ts";
 
 function windowIn(fullScreen: boolean) {
   const did: string[] = [];
@@ -31,6 +31,14 @@ describe("hiding the window", () => {
     // Only that once: leaving full screen later doesn't hide it.
     window.left();
     expect(window.did).toHaveLength(2);
+  });
+
+  it("stays when it is opened again before it has left full screen", () => {
+    const window = windowIn(true);
+    hideWindow(window, "darwin");
+    keepWindow(window);
+    window.left();
+    expect(window.did).toEqual(["full screen off"]);
   });
 
   it("leaves alone a window that was destroyed meanwhile", () => {

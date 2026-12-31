@@ -66,7 +66,7 @@ import {
 } from "./boards.logic.ts";
 import { contextMenuItems } from "./contextMenu.logic.ts";
 import { signInThroughBrowser, type BrowserSignIn } from "./cortexSignIn.ts";
-import { hideWindow } from "./hideWindow.ts";
+import { hideWindow, keepWindow } from "./hideWindow.ts";
 import { appIcon, menuIcon, trayIcon } from "./icon.ts";
 import {
   APPEARANCE_ANSWER_CHANNEL,
@@ -1506,6 +1506,7 @@ function showWindow(): void {
     return;
   }
   window ??= createWindow(false);
+  keepWindow(window);
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
