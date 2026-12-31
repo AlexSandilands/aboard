@@ -12,7 +12,7 @@ import {
 
 /**
  * What may happen to a task without a person, as a switch: Sail starts it (Start planned tasks, in the Sail section), and
- * a local review round opens when it moves to Review (Auto-review, in the Local review section). Whether it merges
+ * a local review round opens when it moves to Review (Auto-review, in the Reviews section). Whether it merges
  * without one is a choice of its own (Check with me).
  */
 export type MayFlag = "start" | "review";
@@ -28,7 +28,7 @@ export function mayState(
   return { start: task.sail === true, review: task.autoReview ?? globalReview };
 }
 
-/** The update a change in the Sail or Local review section sends, so each control writes its own field. */
+/** The update a change in the Sail or Reviews section sends, so each control writes its own field. */
 export type AutomationChange =
   | { setting: "may"; flag: MayFlag; on: boolean }
   | { setting: "check"; choice: CheckChoice }

@@ -1,5 +1,5 @@
 // Cortex's version, whether a newer one is out, and how to install it on the kind of host it runs on.
-import { type AppSettings, BRAND, type CortexUpdate, isPrereleaseVersion } from "@repo/contracts";
+import { type AppSettings, BRAND, type CortexUpdate, isPrereleaseVersion, updateSteps } from "@repo/contracts";
 import { ChevronRightIcon, DownloadIcon, ExternalLinkIcon, RotateCwIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { updateStatusView } from "~/components/desktop/desktopUpdate.logic";
@@ -29,7 +29,6 @@ import {
   type UpdateProgressView,
   updateOutcomeView,
   updateProgressView,
-  updateSteps,
   updateWay,
 } from "./cortexUpdate.logic";
 

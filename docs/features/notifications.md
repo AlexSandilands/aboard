@@ -154,6 +154,12 @@ isn't set up and names both (`settings/shell/waiting.logic.ts`). A new one pops 
 once where pop-ups are on (`newAsks`, `askPopup`), not those already waiting when the page opened, and its click opens
 Sign-in & devices (`settingsTarget`).
 
+### Commands that wait for a yes
+
+These are the server's too, and handled the same ([The yes](cli.md#the-yes)): rows above the inbox on devices that can manage
+Cortex (`commands/CommandAskRow.tsx`), in the badge until they are answered, and a pop-up once for a new one
+(`newCommandAsks`). Each is also a row at the top of Needs attention. A click opens the question (`CommandAskDialog.tsx`).
+
 ### Badges
 
 `useNotificationDelivery` reports the unread count whenever it changes (`badge.ts`, `showUnreadCount`):

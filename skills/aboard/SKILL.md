@@ -430,6 +430,22 @@ hovering a card draws green lines to the tasks it unblocks and red lines to its 
 - Record a dependency when you notice one while planning (the task needs another task's migration, API or
   decision), instead of only writing it in the plan.
 
+## When no tool does it
+
+The MCP tools leave out most of what is about the board's server rather than its tasks: backups, the boards themselves,
+pausing Sail, the server's version, update and log. The command line, `aboard`, has it where it is installed (`command -v
+aboard`). Use it for something the user asked for, from your shell:
+
+- `aboard help <words>` finds a command by what it does (`aboard help backup`), and `aboard help <command>` explains one.
+- `--json` prints the data instead of text. Exit codes: 0 done, 1 failed or refused, 2 the words make no command, 3 it waits
+  for a yes or still runs, 4 not signed in or Cortex can't be reached.
+- Some commands wait for the user's yes when an agent runs them, and a few whoever does. The command prints the request's id
+  and waits a minute. Tell the user what you asked for and that it is at the top of **Needs attention** on the board, then
+  go on with `aboard requests wait <id>`. A no is their answer: don't ask again, and never look for a way round it.
+- Don't sign in for the user (`aboard login`) or use a key you find: through the runner on a machine you need neither.
+
+Keep using the tools for tasks, plans and steps.
+
 ## Suggesting changes to prompts and skills
 
 The review and planning skills the user chose, the skills chosen in Sail's automations, their custom automations'

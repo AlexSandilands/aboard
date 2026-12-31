@@ -60,6 +60,9 @@ The server explains the basics when an agent connects. For the full workflow:
   `AGENTS.md` or `CLAUDE.md`. Paste it again after an update, since tools get renamed and an old copy sends agents to
   tools that no longer exist.
 
+For what no tool does, such as a backup or a new board, agents use [the command line](command-line.md#agents), which comes
+with the background service. What changes how your server works waits for your yes on the board.
+
 ## Projects
 
 Through the runner, agents identify the project by passing their working directory, so there's nothing to configure

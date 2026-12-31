@@ -5,8 +5,9 @@ import {
   SUGGESTION_TEXT_MAX,
   type EditablePrompt,
   type Suggestion,
+  actorField,
 } from "@repo/contracts";
-import { actorField, run, textResult, type ToolRegistrar } from "../shared.ts";
+import { run, textResult, type ToolRegistrar } from "../shared.ts";
 
 const targetField = z
   .string()

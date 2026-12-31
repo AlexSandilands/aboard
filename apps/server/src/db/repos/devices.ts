@@ -126,6 +126,9 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
     touch(id: string, at: string): void {
       sql.run("UPDATE devices SET last_used_at = ? WHERE id = ?", at, id);
     },
+    setExpiry(id: string, at: string): void {
+      sql.run("UPDATE devices SET expires_at = ? WHERE id = ?", at, id);
+    },
     clearExpiry(id: string): void {
       sql.run("UPDATE devices SET expires_at = NULL WHERE id = ?", id);
     },

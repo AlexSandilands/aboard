@@ -13,7 +13,7 @@ import {
 } from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { isWaiting } from "~/components/settings/devices/devices.logic";
+import { isWaiting } from "~/components/settings/devices/waitingDevice";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError, api } from "~/lib/api";
 import { type AtOnce, changeItem, patchServerCopy, shownIn } from "./optimistic";

@@ -1,0 +1,73 @@
+import { BoardName } from "../boards.ts";
+import { command } from "./define.ts";
+import { boardRefField } from "./fields.ts";
+
+const name = BoardName.describe("The board's name.");
+
+export const BOARD_COMMANDS = [
+  command({
+    name: "boards list",
+    group: "boards",
+    summary: "List the boards, archived ones too",
+  }),
+  command({
+    name: "boards show",
+    group: "boards",
+    summary: "Show one board: its address, tasks and when it was last used",
+    input: { board: boardRefField },
+    positionals: ["board"],
+  }),
+  command({
+    name: "boards create",
+    group: "boards",
+    summary: "Make a new, empty board",
+    keywords: ["add", "new"],
+    examples: [{ run: 'boards create "Home"', does: "Make a board called Home" }],
+    input: { name },
+    positionals: ["name"],
+    changes: true,
+  }),
+  command({
+    name: "boards rename",
+    group: "boards",
+    summary: "Give a board another name",
+    details: "The addresses of its pages change with the name. Links to it by its id keep working.",
+    input: { board: boardRefField, name: name.describe("Its new name.") },
+    positionals: ["board", "name"],
+    changes: true,
+  }),
+  command({
+    name: "boards archive",
+    group: "boards",
+    summary: "Make a board read-only and stop what it runs",
+    details: "Nothing is deleted. `boards restore` makes it run again.",
+    keywords: ["close", "hide", "stop"],
+    input: { board: boardRefField },
+    positionals: ["board"],
+    right: "agentAsks",
+    changes: true,
+  }),
+  command({
+    name: "boards restore",
+    group: "boards",
+    summary: "Make an archived board run again",
+    details:
+      "Also tries again to open a board that couldn't be opened. To get a deleted board back, use `backup bring-back`.",
+    keywords: ["unarchive", "open"],
+    input: { board: boardRefField },
+    positionals: ["board"],
+    right: "agentAsks",
+    changes: true,
+  }),
+  command({
+    name: "boards delete",
+    group: "boards",
+    summary: "Delete an archived board and everything on it, for good",
+    details: "Only an archived board can be deleted. Its last backup stays where backups are kept.",
+    keywords: ["remove"],
+    input: { board: boardRefField },
+    positionals: ["board"],
+    right: "alwaysAsks",
+    changes: true,
+  }),
+] as const;

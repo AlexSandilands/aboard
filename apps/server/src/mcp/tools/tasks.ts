@@ -17,6 +17,8 @@ import {
   pickIsMade,
   type TaskDetail,
   webAddressesIn,
+  taskField,
+  actorField,
 } from "@repo/contracts";
 import type { AppContext } from "../../app.ts";
 import { cameFromField, needsApprovalNote } from "./approvals.ts";
@@ -33,7 +35,6 @@ import {
 } from "../machineNames.ts";
 import { openRoundInstructions } from "./reviews.ts";
 import {
-  actorField,
   autoMergeField,
   checkValue,
   checkWithUserField,
@@ -69,7 +70,6 @@ import {
   t3ThreadField,
   t3ThreadFieldOnCortex,
   directOnCortex,
-  taskField,
   taskResult,
   textResult,
   type ToolContext,

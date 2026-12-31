@@ -25,6 +25,7 @@ import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
 import { AppError, notFound } from "../errors.ts";
 import { machinesByDevice, serverMachines } from "../fleet/cortex/deviceMachines.ts";
+import { createCommands, type Commands } from "../commands/index.ts";
 import { CLOUD_MACHINE_NAME, createCortexBackup, type CortexBackup } from "../cortexBackup/index.ts";
 import { takeOverBackups } from "../cortexBackup/takeOver.ts";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
@@ -43,6 +44,7 @@ import { moveRefusals, refusalText } from "../serverMoves/checks.ts";
 import { createServerMoves, type ServerMoves } from "../serverMoves/index.ts";
 import { applySwitch } from "../serverMoves/staged.ts";
 import { createProjectMoves, type ProjectMoves } from "../projectMoves/index.ts";
+import { createCliSignIns, type CliSignIns } from "../services/access/cliSignIn.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "../services/access/appSignIn.ts";
 import { SAIL_PAUSED_KEY } from "../services/sailKeys.ts";
 import { sailOnBoard, sailOnRunningBoard, sailSwitchedOn } from "../services/sailOn.ts";
@@ -106,6 +108,7 @@ export interface BoardHost extends Boards {
   config: Config;
   failedSignIns: FailureLimit;
   appSignIns: AppSignInCodes;
+  cliSignIns: CliSignIns;
   /** The app of the board with this id; null for no such board. */
   fetchOf(id: string): BoardFetch | null;
   /** Whether this is a board's id, that of a deleted one included, rather than its name in an address or nothing. */
@@ -137,6 +140,8 @@ export interface BoardHost extends Boards {
   updates: UpdateCheck | null;
   /** A Cortex's: its update of itself, where it can. */
   updater: CortexUpdater | null;
+  /** Runs commands, and keeps those that wait for the owner's yes (ADR 0061). */
+  commands: Commands;
 }
 
 /**
@@ -256,6 +261,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const wrongCodes = createFailureLimit(() => new Date());
   const failedSignIns = createFailureLimit(() => new Date());
   const appSignIns = createAppSignInCodes();
+  const cliSignIns = createCliSignIns();
   let started = false;
   // One change to the list at a time: each is a few steps, some of which wait.
   let queue: Promise<unknown> = Promise.resolve();
@@ -369,6 +375,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       return first ? limitsOf(first.ctx.services.sail.engine()) : null;
     },
     asks: true,
+    commands: () => host.commands,
     log,
   });
 
@@ -459,6 +466,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     wrongCodes,
     failedSignIns,
     appSignIns,
+    cliSignIns,
     priceList,
     gitLogins,
     machines,
@@ -470,6 +478,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     backup: () => host.backup,
     updates: () => host.updates,
     updater: () => host.updater,
+    commands: () => host.commands,
     used() {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
@@ -920,10 +929,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     updates: null,
     updater: null,
     projectMoves: null as unknown as ProjectMoves,
+    commands: null as unknown as Commands,
     store,
     config,
     failedSignIns,
     appSignIns,
+    cliSignIns,
     scope,
     defaultId,
     first: firstRecord,
@@ -1178,6 +1189,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       }
     },
     close() {
+      host.commands.close();
       host.serverMoves?.close();
       host.backup?.stop();
       host.updates?.stop();
@@ -1283,6 +1295,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     ...(overrides?.projectMoveCrash ? { crash: overrides.projectMoveCrash } : {}),
     ...(overrides?.projectMoveSettleMs !== undefined ? { settleWithinMs: overrides.projectMoveSettleMs } : {}),
   });
+
+  host.commands = createCommands({ store, boards: host, now, log });
 
   try {
     prepare();

@@ -25,6 +25,7 @@ import {
   type IntegrationsStatus,
   type PrFixInfo,
   type MergeWarning,
+  type CommandRun,
   type ManageAsk,
   type NotificationList,
   type NotStarting,
@@ -164,12 +165,16 @@ export function useSailEpicScope(projectId: string, epicId: string, enabled = tr
   });
 }
 
+/** The most runs of one task the board asks for, which is the most the server gives. A task with more shows the latest. */
+export const TASK_RUNS_LIMIT = 200;
+
 /** A task's or project's runs, newest first. Invalidated by every sail.changed. */
 export function useSailRuns(scope: SailRunsScope | null) {
   return useQuery({
     queryKey: queryKeys.sailRuns(scope ?? { taskId: "" }),
     queryFn: ({ signal }) => {
       const query = new URLSearchParams(scope ?? {});
+      if (scope && "taskId" in scope) query.set("limit", String(TASK_RUNS_LIMIT));
       return api<SailRun[]>(`/api/sail/runs?${query}`, { signal });
     },
     enabled: !!scope,
@@ -234,6 +239,11 @@ const NO_ASKS: ManageAsk[] = [];
 
 /** The devices that ask to manage Cortex: only for one that can answer, and none for the others. */
 export const useManageAsks = (): readonly ManageAsk[] => useSessionInfo().data?.asks ?? NO_ASKS;
+
+const NO_COMMAND_ASKS: CommandRun[] = [];
+
+/** The commands that wait for the owner's yes, the oldest first: only for a device that can answer (ADR 0061). */
+export const useCommandAsks = (): readonly CommandRun[] => useSessionInfo().data?.commandAsks ?? NO_COMMAND_ASKS;
 
 /** Whether what only such a device changes is switched off: until the server has said that this one can. */
 export const useCantManage = (): boolean => useManageState() !== "yes";

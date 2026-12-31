@@ -76,12 +76,17 @@ A task says which board it is on: `get_task` has a **Board** line ([Results](#re
 
 ### Tools
 
+`get_task` and `update_step` are made from [the list of commands](cli.md#the-list), by `registerCommandTools`: their names, texts and
+arguments are in `packages/contracts/src/commands/tasks.ts`, and the answer is the command's. The others are registered in
+`tools/*.ts`. A new tool is a command too, or `commands.test.ts` fails.
+
 | File               | Tools                                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
-| `tools/read.ts`    | `board_overview`, `board_logbook`, `list_projects`, `list_tasks`, `get_task`, `get_task_image` (one image of a task, as image content; not for an agent on a machine), `epic_overview`, `get_handoff_prompt` (all read-only) |
+| `tools/read.ts`    | `board_overview`, `board_logbook`, `list_projects`, `list_tasks`, `get_task_image` (one image of a task, as image content; not for an agent on a machine), `epic_overview`, `get_handoff_prompt` (all read-only) |
 | `tools/tasks.ts`   | `add_to_backlog`, `create_task`, `create_epic`, `move_task`, `close_task`, `update_task`, `add_note`, `request_attention` |
 | `tools/machines.ts` | `list_machines`: the connected machines, whether each is online and ready, what it has running and which tasks it holds, and the user's note on it (read-only; see [Machines](#machines)) |
-| `tools/plans.ts`   | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                   |
+| `tools/plans.ts`   | `set_plan`, `update_plan`, `add_steps`                                                                  |
+| `commandTools.ts`  | `get_task`, `update_step`                                                                               |
 | `tools/links.ts`   | `link` (PR URL, ticket key or URL, URL, a T3 thread `{environmentId, threadId}` or bare thread ID, or the agent's own session, with the `launch` token the board's first message gave it, if any; idempotent), `unlink` (a link's URL, ticket key or id) |
 | `tools/merge.ts`   | `merge_task_pr`: merges the PR of a task that never checks with the user into the default branch (see [github-prs.md](github-prs.md#merge_task_pr)) |
 | `tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` (see [local-review.md](local-review.md))             |
@@ -180,7 +185,7 @@ none ([why](task-lifecycle.md#the-mockup-in-the-tasks-links)); its result lists 
 change it and that `merge_task_pr` doesn't need it, and where only a merge by hand would do (`orElse`) that this is the
 user's to do. An epic can't have it. For a planned task flagged for Sail it says "Not starting yet: …" and why, with what an
 agent may do about it (`notStartingLine`, [sail.md](sail.md#why-a-task-isnt-starting)), but not when the machine's own line
-("Waiting for bridge: …") says it already. `merge_task_pr` also refuses while
+("Waiting for bridge: …") says it already. The command line's `tasks show` gives the reason alone. `merge_task_pr` also refuses while
 anything else is at work on the task (an agent, a Sail run, a hand-over, or another merge) and names it. Its `self`
 argument is every id the caller linked itself by (session and T3 thread), left out of that check: the task's own agent
 is mid-turn while it asks. See
@@ -738,6 +743,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/shared.ts`       | `run` (error mapping), shared fields, `planFromArgs`, project lookup  |
 | `apps/server/src/mcp/format.ts`       | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `sailFlagHint`, `renderTranscript` |
 | `apps/server/src/mcp/tools/*.ts`      | The tools                                                            |
+| `apps/server/src/mcp/commandTools.ts` | The tools made from the [list of commands](cli.md)                   |
 | `apps/server/src/mcp/tools/approvals.ts` | `approve_task`, and `cameFrom` on the tools that create a task     |
 | `apps/server/src/mcp/boardRouting.ts` | Which board a call is for, `list_boards` and the `board` argument     |
 | `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools Cortex refuses                   |

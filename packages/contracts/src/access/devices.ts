@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CommandRun } from "../commands/runs.ts";
 
 // Who may use a board in the cloud (docs/features/cortex.md#sign-in-and-devices, ADR 0026): the one owner, through a
 // credential per device that can be revoked by itself.
@@ -62,8 +63,9 @@ export const REGISTER_PATH = "/oauth/register";
  * - `client`: an app or an agent, which sends its credential as a bearer token. It uses the board, not the devices.
  * - `connector`: the assistant the owner talks to. A `client` that may also pass on their spoken approval of a task.
  * - `runner`: a machine that runs tasks. It opens the machine API only, never the board's.
+ * - `cli`: a computer the owner signed the command line in on (ADR 0061). It opens the commands only, as the owner.
  */
-export const DeviceKind = z.enum(["browser", "client", "connector", "runner"]);
+export const DeviceKind = z.enum(["browser", "client", "connector", "runner", "cli"]);
 export type DeviceKind = z.infer<typeof DeviceKind>;
 
 export const DeviceName = z.string().trim().min(1).max(80);
@@ -170,8 +172,8 @@ export type DeviceList = z.infer<typeof DeviceList>;
 export const SignOutOthersResult = z.object({ signedOut: z.number().int() });
 export type SignOutOthersResult = z.infer<typeof SignOutOthersResult>;
 
-/** `POST /api/devices`. A browser gets its credential by signing in, never here. */
-export const AddDeviceInput = z.object({ kind: DeviceKind.exclude(["browser"]), name: DeviceName });
+/** `POST /api/devices`. A browser gets its credential by signing in, and so does the command line: never here. */
+export const AddDeviceInput = z.object({ kind: DeviceKind.exclude(["browser", "cli"]), name: DeviceName });
 export type AddDeviceInput = z.infer<typeof AddDeviceInput>;
 
 /** The one response that carries the token: the server keeps only its hash. */
@@ -209,6 +211,8 @@ export const SessionInfo = z.object({
   managed: z.boolean().default(true),
   /** Who asks, for a device that can answer; empty for every other. */
   asks: z.array(ManageAsk).default([]),
+  /** The commands that wait for a yes (ADR 0061), for a device that can give it; empty for every other. */
+  commandAsks: z.array(CommandRun).default([]),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 

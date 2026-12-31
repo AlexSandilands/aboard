@@ -1,6 +1,11 @@
 import {
   brandEnv,
   APP_SIGN_IN_PATH,
+  CLI_KEY_PATH,
+  CLI_SIGN_IN_CODE_PATH,
+  CLI_SIGN_IN_PATH,
+  CLI_SIGN_IN_TOKEN_PATH,
+  COMMANDS_PATH,
   APP_SIGN_IN_TOKEN_PATH,
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
@@ -68,6 +73,10 @@ const OPEN_PATHS = new Set([
   // trades its code (ADR 0036).
   APP_SIGN_IN_PATH,
   APP_SIGN_IN_TOKEN_PATH,
+  // A computer's command line signs in the same way, or with a code its owner types (ADR 0061).
+  CLI_SIGN_IN_PATH,
+  CLI_SIGN_IN_CODE_PATH,
+  CLI_SIGN_IN_TOKEN_PATH,
   // A machine swaps its join code for a credential there (ADR 0031). The route refuses a browser.
   FLEET_JOIN_PATH,
   // Moving the whole server here (ADR 0043): the question checks the owner's browser itself, and the old Cortex has no
@@ -89,6 +98,10 @@ const isProgramPath = (path: string) =>
 
 /** What a runner's credential opens: the machine API, and asking whose credential it is. Never the board. */
 const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH;
+
+/** What a computer's command line opens (ADR 0061): the commands, whose own rights hold it, but never the yes. */
+const isCliPath = (path: string) =>
+  path === COMMANDS_PATH || path === SESSION_PATH || path === CLI_KEY_PATH || /^\/api\/commands\/[^/]+$/.test(path);
 
 /**
  * What only the owner's browser changes, beside the devices: what a start is made of. A hand-off's prompt, Sail's
@@ -190,6 +203,7 @@ export interface PublicGuardOptions {
  * - A credential: `Authorization: Bearer`, else the browser's cookie. Never in the URL, which proxies log. With `local`
  *   sign-in a caller on this computer needs none: it is the owner, as on a board of its own (ADR 0041). Another computer
  *   needs a device's, and a browser there is told which sign-in would let it in.
+ * - A command line's opens the commands only, where each has its own right (commands/index.ts).
  * - A runner's credential opens the machine API only; devices are the owner's browser's alone (`ownerOnly`), and so is
  *   changing what a start is made of (`OWNERS_WRITES`).
  * - Of the owner's browsers, only one that can manage Cortex reaches what `needsManage` names (managePaths.ts).
@@ -327,6 +341,9 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     }
     if (accepted.kind === "runner" && !isRunnerPath(path)) {
       return forbidden(c, "A machine's credential opens the machine API only");
+    }
+    if (accepted.kind === "cli" && !isCliPath(path)) {
+      return forbidden(c, "This computer's key opens commands only");
     }
     if (accepted.kind !== "browser" && !reading && OWNERS_WRITES.some((pattern) => pattern.test(path))) {
       return forbidden(

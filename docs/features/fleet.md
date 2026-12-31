@@ -53,9 +53,11 @@ and `darwin-arm64`, with `SHA256SUMS-server.txt`. Each carries its own Node runt
 ```text
 <id>-server-<version>-<platform>/
   bin/<id>-server      launcher (POSIX sh)
+  bin/<id>             the command line's launcher (features/cli.md)
   lib/node             Node, pinned in apps/server/scripts/tarball.ts
   lib/server.mjs       the bundled server, the same file the desktop app runs
   lib/server.mjs.LEGAL.txt   the licences of the packages in it
+  lib/cli.mjs          the command line
   lib/migrations/
   lib/web/             the built web app, for the service's Cortex
   lib/NODE-LICENSE
@@ -80,8 +82,8 @@ into the service. While a new version of Cortex is on trial it also counts the s
 
 `<id>-server --version` prints the version and `--help` the commands. Other arguments are refused.
 
-`pnpm server:package [platform...]` builds the tarballs into `apps/server/release`, with `install-runner.sh` for
-that version beside them: it builds the web app, bundles the server (`apps/server/scripts/bundle.ts`), downloads Node
+`pnpm server:package [platform...]` builds the tarballs into `apps/server/release`, with the
+[command line's own files](cli.md#getting-it) and `install-runner.sh` for that version beside them: it builds the web app, bundles the server (`apps/server/scripts/bundle.ts`), downloads Node
 from nodejs.org into `node_modules/.cache/node-runtime`, checks it against the pinned SHA-256, and packs. The release
 workflow's `server` job runs it ([releases](releases.md#the-workflow)). To bump Node, change `NODE_VERSION` and the
 three checksums from that release's `SHASUMS256.txt`.
@@ -112,9 +114,11 @@ What it does without `--join`, on Linux x64 or arm64 and macOS arm64, needing `c
      releases/<id>-server-<version>-<platform>/
      current -> releases/<id>-server-<version>-<platform>
    ~/.local/bin/<id>-server -> ~/.local/share/<id>-server/current/bin/<id>-server
+   ~/.local/bin/<id> -> ~/.local/share/<id>-server/current/bin/<id>
    ```
 
-   The service runs `~/.local/bin/<id>-server`, so an update only repoints `current`.
+   The service runs `~/.local/bin/<id>-server`, so an update only repoints `current`. `<id>`
+   is [the command line](cli.md#getting-it), and a program of the user's own by that name is left alone.
 
 5. Runs `<id>-server service install`, with `brandEnv("PORT")` for `--port`.
 6. Says to choose Add machine on the board and paste the line it shows.
@@ -717,8 +721,9 @@ session's transcript and a pasted image, stay far below it.
   ([asking the board](#asking-the-board)), and `startCheck`, which a Start planned run Cortex sent asks as the last
   word before its agent launches: Cortex answers with Start planned's own rule (`startRefusalOf`, no second agent
   beside one still linked to the task and not known to be done, and Sail still wanting the start, [Sail](sail.md)),
-  only for a run it sent that machine, and refuses one whose task was moved or taken from it since; and `startGrant`,
-  a job's [start lease](#the-start-lease). The runner gives each ask a time limit (a minute, ten for the long tools) and
+  only for a run it sent that machine, and refuses one whose task was moved or taken from it since; `startGrant`,
+  a job's [start lease](#the-start-lease); and `runCommand` and `followCommand`, a [command](cli.md#agents) an agent there runs in a
+  terminal, and how it is doing, which the server answers for whichever board it is about. The runner gives each ask a time limit (a minute, ten for the long tools) and
   fails every ask waiting on a socket that drops (`CortexUnreachableError`, `fleet/runner/cortexLink.ts`), noting
   since when Cortex is out of reach.
 
@@ -3108,6 +3113,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/osService/supervisor.ts`, `switches.ts`                                             | The service's parts, and the file that switches them                                                                                               |
 | `apps/server/src/osService/definitions.ts`                                                           | The systemd unit and launchd plist                                                                                                                 |
 | `apps/server/src/osService/installedService.ts`                                                      | The installed service's file and the settings in it, for a shell that has none                                                                     |
+| `apps/server/src/osService/commandLine.ts`                                                           | Links [the command line](cli.md#getting-it) at each start of the service                                                                           |
 | `packages/contracts/src/fleet/machineService.ts`                                                     | The service's unit name, flag and switches, and `localCortexEnv`, which the desktop app reads too                                                  |
 | `packages/contracts/src/fleet/runnerInstall.ts`                                                      | The release's file names and URL, the install command and script                                                                                   |
 | `packages/contracts/src/fleet/fleetConnection.ts`                                                    | The connection a machine opens: its path, messages and what it may ask for                                                                         |

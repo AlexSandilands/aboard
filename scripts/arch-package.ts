@@ -34,7 +34,7 @@ export const PKGNAMES = [BRAND.id, `${BRAND.id}-bin`, INSIDERS_PKGNAME];
  * alsa-lib, which Debian desktops always have and a minimal Arch install doesn't. To recheck, install the package in
  * a bare `archlinux` container and run `ldd` over `/opt/<id>/<id>` and `/opt/<id>/*.so*`: nothing should be "not found".
  */
-const DEPENDS = [
+const LIBRARIES = [
   "alsa-lib",
   "gtk3",
   "libnotify",
@@ -46,6 +46,9 @@ const DEPENDS = [
   "util-linux-libs",
   "libsecret",
 ];
+
+/** `nodejs` runs the command line: the app's own Electron is built not to run as Node (apps/desktop/scripts/package.ts). */
+const DEPENDS = [...LIBRARIES, "nodejs"];
 
 /** A release version (`1.5.0`, `1.5.0-rc.1`), as the tarball's name and URL spell it. */
 const RELEASE_VERSION = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;
@@ -72,7 +75,8 @@ export function pkgbuild({ pkgname, version, sha256 }: ArchRelease): string {
     "[Desktop Entry]",
     `Name=${BRAND.name}`,
     `Comment=${pkg.description}`,
-    `Exec=/usr/bin/${BRAND.id} %U`,
+    // Not `/usr/bin/<id>`, which is the command line.
+    `Exec=/opt/${BRAND.id}/${BRAND.id} %U`,
     `Icon=${BRAND.id}`,
     "Type=Application",
     "Terminal=false",
@@ -103,7 +107,11 @@ sha256sums=('${sha256}')
 package() {
   install -d "$pkgdir/opt/${BRAND.id}" "$pkgdir/usr/bin"
   cp -a "${dir}/." "$pkgdir/opt/${BRAND.id}/"
-  ln -s "/opt/${BRAND.id}/${BRAND.id}" "$pkgdir/usr/bin/${BRAND.id}"${marker}
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/${BRAND.id}" <<'EOF'
+#!/bin/sh
+# ${BRAND.name}'s command line. The app is in the menu, or \`${BRAND.id} app open\`.
+exec /usr/bin/node /opt/${BRAND.id}/resources/server/cli.mjs "$@"
+EOF${marker}
   install -Dm644 "${dir}/resources/web/favicons/a-card.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/${BRAND.id}.svg"
   install -Dm644 "${dir}/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/${BRAND.id}.desktop" <<EOF

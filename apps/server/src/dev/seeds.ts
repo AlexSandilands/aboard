@@ -1,5 +1,8 @@
 import {
   checkFlags,
+  DEFAULT_REVIEWER_SLOT,
+  SAIL_FIX_PRS,
+  SAIL_REVIEW_PRS,
   PICK_STEP,
   taskLabel,
   sailSessionName,
@@ -9,6 +12,9 @@ import {
   type AgentSessionSnapshot,
   type PlanInput,
   type PrReviewRunOutput,
+  type ReviewHandoffOutput,
+  reviewHandoffKey,
+  type SailRun,
   prReviewDedupeKey,
   attachmentToken,
   type PrSnapshot,
@@ -386,7 +392,156 @@ const review: Scenario = (s, opts) => {
   s.reviews.submit(rereview, { findings: [{ severity: "blocking", title: "Race on concurrent saves" }] }, AGENT);
   s.reviews.resolveFinding(rereview, "R1.1", { status: "fixed" }, AGENT);
   open(rereview);
+
+  // Points for the user wait for their sign-off only where Sail reviews pull requests.
+  s.sail.setScope("project", project.id, "review_prs", { mode: "on" });
+  // The Reviews section with both kinds: local rounds, then Sail's of the pull request by two reviewers.
+  const both = addTask(s, project.id, {
+    title: "Local rounds, then pull request reviews",
+    status: "review",
+    links: ["https://github.com/acme/review-states/pull/214"],
+  });
+  open(both);
+  s.reviews.submit(
+    both,
+    {
+      summary: "The basket is saved, but two tabs overwrite each other.",
+      findings: [
+        { severity: "major", title: "Two tabs overwrite each other's basket", file: "src/basket/save.ts", line: 48 },
+        { severity: "minor", title: "The saved time ignores the time zone", file: "src/basket/SavedRow.tsx", line: 21 },
+      ],
+    },
+    AGENT,
+  );
+  s.reviews.resolveFinding(both, "R1.1", { status: "fixed" }, AGENT);
+  open(both);
+  s.reviews.submit(both, { summary: "The tabs no longer overwrite each other.", findings: [] }, AGENT);
+  prReviewed(s, both, [
+    {
+      headOid: "a90b3f1c5d7e2048b6a1f3c9d0e4b7a2586c1d3f",
+      reviews: [{ major: 2, minor: 1 }, { major: 1 }],
+      fixed: "Fixed 3 points on PR #214",
+    },
+    {
+      headOid: "7c2de08b41f6a3950d8e7c2b16f4a09d3e5b8c71",
+      reviews: [{ major: 1 }, { failed: "Codex exited with code 1: usage limit reached" }],
+      fixed: "Fixed 1 point on PR #214",
+    },
+    {
+      headOid: "e41c7d2a9f0b63857c1e4d2f8a6b0c9375d1e8f4",
+      reviews: [{ minor: 1, ask: "decide how long a saved basket is kept" }, {}],
+    },
+  ]);
+
+  // Only pull request reviews, the newest with a reviewer that failed.
+  const onPr = addTask(s, project.id, {
+    title: "Pull request reviewed, one reviewer failed",
+    status: "review",
+    links: ["https://github.com/acme/review-states/pull/215"],
+  });
+  prReviewed(s, onPr, [
+    { headOid: "91d0aa4e7b2c5f8360d9e1a4b7c0f2d5e8a3b6c9", reviews: [{ major: 1 }, {}] },
+    {
+      headOid: "5be17c3f9a2d4e6b80c1f3a5d7e9b2c4068fa1d3",
+      reviews: [{ minor: 2 }, { failed: "Codex exited with code 1: usage limit reached" }],
+    },
+  ]);
 };
+
+/** What one of two reviewers made of a commit: nothing said is a clean review. */
+interface SeededReview {
+  major?: number;
+  minor?: number;
+  /** A point only the user can settle. */
+  ask?: string;
+  failed?: string;
+}
+
+/** Sail's reviews of the task's pull request, a round for each commit, with the fixes made after it. */
+function prReviewed(
+  s: Services,
+  taskId: string,
+  rounds: Array<{ headOid: string; reviews: SeededReview[]; fixed?: string }>,
+): void {
+  const link = s.tasks.detail(taskId).links.find((l) => l.kind === "pr")!;
+  const number = link.ref!.number;
+  s.links.setSnapshot(link.id, {
+    state: "open",
+    checks: "passing",
+    reviewDecision: null,
+    mergeable: "mergeable",
+    baseRef: "main",
+    defaultBranch: "main",
+    title: s.tasks.detail(taskId).title,
+    headRef: `feature/${number}`,
+    headOid: rounds.at(-1)!.headOid,
+    updatedAt: new Date().toISOString(),
+  });
+  const record = (
+    automation: string,
+    dedupeKey: string,
+    result: Parameters<typeof s.sail.finish>[1],
+    model: SailRun["model"] = null,
+  ) => {
+    const summary = `review PR #${number}`;
+    const run = s.sail.record({ automation, candidate: { dedupeKey, summary, taskId }, dryRun: false })!;
+    s.sail.start(run.id);
+    if (model) s.sail.update(run.id, { model });
+    s.sail.finish(run.id, result);
+  };
+  const slots = [
+    { slotId: DEFAULT_REVIEWER_SLOT, provider: "claude-code", model: "claude-opus-5-5" },
+    { slotId: "second", provider: "codex", model: "gpt-5.5" },
+  ];
+  rounds.forEach(({ headOid, reviews, fixed }, i) => {
+    const round = i + 1;
+    reviews.forEach(({ major = 0, minor = 0, ask, failed }, slot) => {
+      const reviewer = slots[slot]!;
+      const model = { provider: reviewer.provider, model: reviewer.model, effort: null, source: "automation" } as const;
+      const key = prReviewDedupeKey(link.id, headOid, reviewer.slotId);
+      if (failed) {
+        record(SAIL_REVIEW_PRS, key, { status: "failed", error: failed, runner: "headless" }, model);
+        return;
+      }
+      const output: PrReviewRunOutput = {
+        kind: "pr_review",
+        linkId: link.id,
+        prUrl: link.url,
+        headOid,
+        baseRef: "main",
+        round,
+        maxRounds: 3,
+        reviewUrl: `${link.url}#pullrequestreview-${round}${slot}`,
+        reviewId: round * 10 + slot,
+        counts: { blocking: ask ? 1 : 0, major, minor, nit: 0 },
+        fyi: 0,
+        threshold: "major",
+        actionable: major + (ask ? 1 : 0),
+        handoff: major ? "fix" : ask ? "needs_person" : "clean",
+        ...(ask ? { needsPerson: [`Needs a person: ${ask}`], requests: 1 } : {}),
+        reviewer,
+        reviewers: reviews.length,
+      };
+      const summary = `Reviewed PR #${number} at ${headOid.slice(0, 7)} (round ${round} of 3)`;
+      record(SAIL_REVIEW_PRS, key, { summary, output, runner: "headless", costUsd: 0.42 }, model);
+    });
+    const handoff = reviews.some((r) => r.major) ? "fix" : reviews.some((r) => r.ask) ? "needs_person" : "clean";
+    const finished = reviews.filter((r) => !r.failed).length;
+    const output: ReviewHandoffOutput = {
+      kind: "review_handoff",
+      linkId: link.id,
+      headOid,
+      handoff,
+      reviewers: reviews.length,
+      finished,
+    };
+    record(SAIL_REVIEW_PRS, reviewHandoffKey(link.id, headOid, `review@${round}`), {
+      summary: `Handed over ${finished} of ${reviews.length} reviews of PR #${number} at ${headOid.slice(0, 7)}`,
+      output,
+    });
+    if (fixed) record(SAIL_FIX_PRS, `fix:${link.id}:${headOid}`, { summary: fixed, runner: "headless" });
+  });
+}
 
 const threads: Scenario = (s, opts) => {
   const project = s.projects.create({ title: "Links and threads", repository: acme("shop") });

@@ -3,6 +3,8 @@
  * runtime, so a remote machine needs only `curl` and `tar` to run it (docs/features/fleet.md). Built by
  * `pnpm --filter @repo/server bundle --tarballs [platform...]` after the bundle, into `apps/server/release/`.
  *
+ * Beside them it builds the command line's own tarballs, for a computer without a runner (docs/features/cli.md#getting-it).
+ *
  * The server is plain JavaScript, so one bundle serves every platform; only the Node binary differs. Any machine with
  * `tar` can build all of them.
  */
@@ -14,10 +16,13 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRAND, brandEnv } from "../../../packages/contracts/src/brand.ts";
 import { SERVER_NODE_FLAGS } from "../../../packages/contracts/src/fleet/machineService.ts";
+import { CLI_FILE, CLI_INSTALL_SCRIPT, cliInstallScript } from "../../../packages/contracts/src/fleet/cliInstall.ts";
 import {
+  CLI_LAUNCHER_NAME,
   RUNNER_INSTALL_SCRIPT,
   SERVER_CHECKSUMS,
   SERVER_LAUNCHER_NAME as LAUNCHER_NAME,
+  cliReleaseName,
   runnerInstallScript,
   serverReleaseName,
   type ServerPlatform,
@@ -64,6 +69,29 @@ if (trial) {
   });
 }`;
 
+/** Sets `$self` to the path it was started by, and `$lib` to the release's `lib/`, following symlinks to itself. */
+const FIND_LIB = `case "$0" in
+  /*) self="$0" ;;
+  *) self="$(pwd)/$0" ;;
+esac
+target="$self"
+while [ -L "$target" ]; do
+  link="$(readlink "$target")"
+  case "$link" in
+    /*) target="$link" ;;
+    *) target="$(dirname "$target")/$link" ;;
+  esac
+done
+lib="$(cd "$(dirname "$target")/../lib" && pwd)"`;
+
+/** `bin/<id>`: runs the command line on the Node beside it. */
+export const cliLauncherScript = (): string => `#!/bin/sh
+# ${BRAND.name}'s command line, on the Node runtime shipped beside it.
+set -e
+${FIND_LIB}
+exec "$lib/node" "$lib/cli.mjs" "$@"
+`;
+
 /**
  * `bin/<id>-server`: runs the bundled server on the bundled Node. It follows a symlink to itself (one in
  * `~/.local/bin`, say) to find `lib/`, and passes the path it was started by to the server as `<ID>_LAUNCHER`, so a
@@ -77,19 +105,7 @@ export function launcherScript({ everySeconds = 5, looks = 180 } = {}): string {
   return `#!/bin/sh
 # Starts the ${BRAND.name} server on the Node runtime shipped beside it.
 set -e
-case "$0" in
-  /*) self="$0" ;;
-  *) self="$(pwd)/$0" ;;
-esac
-target="$self"
-while [ -L "$target" ]; do
-  link="$(readlink "$target")"
-  case "$link" in
-    /*) target="$link" ;;
-    *) target="$(dirname "$target")/$link" ;;
-  esac
-done
-lib="$(cd "$(dirname "$target")/../lib" && pwd)"
+${FIND_LIB}
 ${launcherEnv}="$self"
 export ${launcherEnv}
 # node:sqlite prints an experimental warning on every start.
@@ -161,8 +177,8 @@ async function nodeArchive(platform: ServerPlatform, cacheDir: string): Promise<
 }
 
 /**
- * Builds a tarball per platform from the bundle in `distDir` (server.mjs and migrations) and writes their checksums.
- * Returns the tarball paths.
+ * Builds the server's tarball and the command line's per platform from the bundle in `distDir` (server.mjs, cli.mjs and
+ * migrations), and writes their checksums and the scripts that install them. Returns the paths of what the checksums cover.
  */
 export async function buildServerTarballs(options: {
   distDir: string;
@@ -174,14 +190,21 @@ export async function buildServerTarballs(options: {
   platforms: readonly ServerPlatform[];
 }): Promise<string[]> {
   const { distDir, webDir, outDir, cacheDir, version, platforms } = options;
-  if (!existsSync(join(distDir, "server.mjs"))) throw new Error(`no bundle in ${distDir}; run the bundle first`);
+  if (!existsSync(join(distDir, "server.mjs")) || !existsSync(join(distDir, "cli.mjs")))
+    throw new Error(`no bundle in ${distDir}; run the bundle first`);
   if (!existsSync(join(webDir, "index.html"))) {
     throw new Error(`no web app in ${webDir}; run \`pnpm --filter @repo/web build\` first`);
   }
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), `${LAUNCHER_NAME}-tarball-`));
-  const tarballs: string[] = [];
+  const built: string[] = [];
+  const pack = (name: string): void => {
+    const tarball = join(outDir, `${name}.tar.gz`);
+    run("tar", ["-czf", tarball, "-C", work, name]);
+    built.push(tarball);
+    console.log(`built ${tarball}`);
+  };
   try {
     for (const platform of platforms) {
       const archive = await nodeArchive(platform, cacheDir);
@@ -190,37 +213,50 @@ export async function buildServerTarballs(options: {
       mkdirSync(unpacked);
       run("tar", ["-xzf", archive, "-C", unpacked, `${nodeDir}/bin/node`, `${nodeDir}/LICENSE`]);
 
+      /** What both have: the command line and its launcher, Node, and the licences every download carries. */
+      const start = (name: string): string => {
+        const root = join(work, name);
+        mkdirSync(join(root, "bin"), { recursive: true });
+        mkdirSync(join(root, "lib"));
+        cpSync(join(distDir, "cli.mjs"), join(root, "lib", "cli.mjs"));
+        writeFileSync(join(root, "bin", CLI_LAUNCHER_NAME), cliLauncherScript(), { mode: 0o755 });
+        cpSync(join(unpacked, nodeDir, "bin", "node"), join(root, "lib", "node"));
+        cpSync(join(unpacked, nodeDir, "LICENSE"), join(root, "lib", "NODE-LICENSE"));
+        chmodSync(join(root, "lib", "node"), 0o755);
+        for (const file of ["LICENSE", "NOTICE"]) cpSync(join(REPO_ROOT, file), join(root, file));
+        writeFileSync(join(root, "VERSION"), `${version}\n`);
+        return root;
+      };
+
       const name = serverReleaseName(version, platform);
-      const root = join(work, name);
-      mkdirSync(join(root, "bin"), { recursive: true });
-      mkdirSync(join(root, "lib"));
+      const root = start(name);
       cpSync(join(distDir, "server.mjs"), join(root, "lib", "server.mjs"));
       cpSync(join(distDir, LEGAL_FILE), join(root, "lib", LEGAL_FILE));
       cpSync(join(distDir, "migrations"), join(root, "lib", "migrations"), { recursive: true });
       // Beside server.mjs, where config.ts looks for it.
       cpSync(webDir, join(root, "lib", "web"), { recursive: true });
-      cpSync(join(unpacked, nodeDir, "bin", "node"), join(root, "lib", "node"));
-      cpSync(join(unpacked, nodeDir, "LICENSE"), join(root, "lib", "NODE-LICENSE"));
-      chmodSync(join(root, "lib", "node"), 0o755);
       writeFileSync(join(root, "bin", LAUNCHER_NAME), launcherScript(), { mode: 0o755 });
-      // Every download carries the license and the third-party notices, as the desktop app's do.
-      for (const file of ["LICENSE", "NOTICE"]) cpSync(join(REPO_ROOT, file), join(root, file));
-      writeFileSync(join(root, "VERSION"), `${version}\n`);
       // For a Cortex the image runs, which starts this release on its own Node (ADR 0060).
       writeFileSync(join(root, IMAGE_LEVEL_FILE), `${IMAGE_LEVEL}\n`);
 
-      const tarball = join(outDir, `${name}.tar.gz`);
-      run("tar", ["-czf", tarball, "-C", work, name]);
-      tarballs.push(tarball);
-      console.log(`built ${tarball}`);
+      pack(name);
+
+      const cli = cliReleaseName(version, platform);
+      start(cli);
+      pack(cli);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+  // For a computer with Node and no tarball of its own.
+  const file = join(outDir, CLI_FILE);
+  cpSync(join(distDir, "cli.mjs"), file);
+  built.push(file);
   // The format `sha256sum -c` reads.
-  const sums = tarballs.map((path) => `${sha256(path)}  ${basename(path)}\n`).join("");
+  const sums = built.map((path) => `${sha256(path)}  ${basename(path)}\n`).join("");
   writeFileSync(join(outDir, SERVER_CHECKSUMS), sums);
   // Published beside the tarballs: what a machine runs to install a runner of this version by hand.
   writeFileSync(join(outDir, RUNNER_INSTALL_SCRIPT), runnerInstallScript(version), { mode: 0o755 });
-  return tarballs;
+  writeFileSync(join(outDir, CLI_INSTALL_SCRIPT), cliInstallScript(version), { mode: 0o755 });
+  return built;
 }

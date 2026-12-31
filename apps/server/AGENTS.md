@@ -22,6 +22,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
 | `services/`                                   | Business logic, one service per area; `access/` is sign-in, devices and secrets, `machines/` the machines' records, `backup/` backups                                                                                                                                                                                                                                       |
 | `db/`                                         | `database.ts` (transactions, migrations), `repos/` (each table's SQL), `migrations/`                                                                                                                                                                                                                                                                                        |
 | `http/`                                       | The Hono app's routes (`routes/`), the two guards, and the server's own pages (`pages.ts`)                                                                                                                                                                                                                                                                                  |
+| `commands/`                                   | The commands of the command line and the MCP tools made from them: rights, the owner's yes, the record, and an action for each ([cli.md](../../docs/features/cli.md))                                                                                                                                                                                                       |
 | `mcp/`                                        | The MCP server, its tools (`tools/`) and their text                                                                                                                                                                                                                                                                                                                         |
 | `integrations/`                               | The outside world: `git/` (gh, GitHub, PR polling and merges), `t3/`, `agents/` (headless drivers, providers, sessions), `acp/`, `usage/`, `backup/`, `bucket/`, `signIn/` (sign-in providers, the Tailscale serve socket); `index.ts` wires them all                                                                                                                       |
 | `fleet/`                                      | Machines ([fleet.md](../../docs/features/fleet.md)): `cortex/` is Cortex's side (the connections, the client, sync, sending work), `runner/` a runner's (its connection out, jobs, operations, its per-board stores and call routing), `shared/` what both ends use. Tests of a Cortex and a runner together are in `fleet/` itself. Nothing in `runner/` imports `cortex/` |
@@ -70,7 +71,7 @@ not lose, `dataFolder.ts` for the lock a server has on its data folder, `release
   ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)): its agents' MCP calls passed
   through (`callTool`), which board such a call is for and which boards there are (`chooseBoard` and `boards`, the server's own to answer, in
   `boards/boardMachines.ts`), and a task's image, a task found by its number, a start's last check, a task's links and a run's
-  tools (`attachment`, `findTask`, `startCheck`, `taskLinks`, `callRunTool`, `findRunPr`). Answer one only through
+  tools (`attachment`, `findTask`, `startCheck`, `taskLinks`, `callRunTool`, `findRunPr`), and its agents' commands (`runCommand`, `followCommand`). Answer one only through
   `fleetSync.ask` (`answer` in `fleet/cortex/sync.ts`), for a board that lists the machine, never by acting on what
   the frame says itself.
 - The runner's side is its machine API, `/fleet/*`, with its descriptor and update routes kept under `/machine/*`, so
@@ -99,6 +100,9 @@ not lose, `dataFolder.ts` for the lock a server has on its data folder, `release
 - Print a task's number with `taskLabel`, never `#${task.number}`: a task a machine numbered while the board couldn't
   be reached keeps a prefixed number like `#E7`
   ([numbering](../../docs/features/task-lifecycle.md#numbering)).
+- A command is an entry in `packages/contracts/src/commands/` and an action in `commands/actions/`, reached only through
+  `createCommands`, which holds it to its `right`. An action never does more than its entry says
+  ([ADR 0061](../../docs/decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md)).
 - MCP results are plain text, never `structuredContent`; only `get_task_image` adds an image block after its text. Tool descriptions are written for agents; read
   [docs/features/mcp.md](../../docs/features/mcp.md) before adding or changing a tool, and update
   `skills/aboard/` when the workflow changes (then `pnpm skill:embed`, which the installed copies sync from).

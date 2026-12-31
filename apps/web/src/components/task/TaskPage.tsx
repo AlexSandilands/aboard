@@ -25,6 +25,7 @@ import { SectionFrameContext, type SectionFrame } from "./TaskSection";
 import { TaskSectionNav } from "./TaskSectionNav";
 import { TaskTitle } from "./TaskTitle";
 import type { PlanActions } from "./usePlanActions";
+import { useSectionRuns } from "./useSectionRuns";
 
 /**
  * The task as one page: its title, Now, the description and the plan, then a folded row for everything else, in the
@@ -197,8 +198,9 @@ function Managed({
   const toggle = useTaskPanelPrefs((s) => s.toggleSection);
   const globalReview = useSettingsSelect((settings) => settings.autoReview) ?? false;
   const expanded = opened || !folded;
-  const summary = expanded ? "" : summarizeSection(id, task, undefined, globalReview);
-  const attention = expanded ? null : sectionAttention(id, task);
+  const runs = useSectionRuns(task);
+  const summary = expanded ? "" : summarizeSection(id, task, undefined, globalReview, runs);
+  const attention = expanded ? null : sectionAttention(id, task, runs);
   const frame = useMemo<SectionFrame>(
     () => ({ look, expanded, onToggle: () => toggle(id), summary, attention }),
     [id, look, expanded, summary, attention, toggle],

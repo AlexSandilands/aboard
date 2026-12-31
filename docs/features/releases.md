@@ -43,6 +43,9 @@ Publishing starts `.github/workflows/release.yml`. When it finishes, the release
 | `aboard-<version>-linux-x64.tar.gz`              | The unpacked app; the Arch package installs this    |
 | `aboard-server-<version>-<platform>.tar.gz`      | The headless server for a remote machine, with its own Node: `linux-x64`, `linux-arm64`, `darwin-arm64` ([Fleet](fleet.md)) |
 | `install-runner.sh`                              | Installs the headless server of this version on a machine as a runner and starts its service; with `--join`, in the line Add machine shows, the machine joins the board too ([Fleet](fleet.md#installing-a-runner)) |
+| `aboard-cli-<version>-<platform>.tar.gz`         | [The command line](cli.md#getting-it) for a computer without a runner, with its own Node, for the same platforms |
+| `aboard-cli.mjs`                                 | The command line for an installed Node, as on Windows |
+| `install-cli.sh`                                 | Installs the command line of this version |
 | `SHA256SUMS-windows.txt`, `SHA256SUMS-linux.txt`, `SHA256SUMS-server.txt` | Checksums of the files above |
 | `Aboard-Setup-<version>.exe.blockmap`            | Lets the Windows updater fetch only changed blocks  |
 | `latest.yml`, `latest-linux.yml`                 | The update feed the installed app reads             |
@@ -170,8 +173,8 @@ is where the updater looks. It never uploads anything itself (`publish: "never"`
 
 `server` runs beside them on `ubuntu-latest`: it stamps the version, runs `pnpm server:package`, which builds
 the web app, bundles the server and builds one tarball per platform with a pinned Node runtime
-([Fleet](fleet.md#the-release)), and uploads them with `SHA256SUMS-server.txt` and
-`install-runner.sh`, which the same command writes for that version. The bundle is plain JavaScript, so one Linux
+([Fleet](fleet.md#the-release)), and uploads them with `SHA256SUMS-server.txt`,
+`install-runner.sh` and [the command line's files](cli.md#getting-it), which the same command writes for that version. The bundle is plain JavaScript, so one Linux
 runner builds the macOS tarball too.
 
 Once `package` has finished, `pacman` and `aur` update the Arch packages from the release's Linux tarball, each
@@ -330,8 +333,9 @@ diff <(makepkg --printsrcinfo) .SRCINFO && makepkg -f   # no diff, then a packag
 ### What the Arch packages install
 
 The tarball, with its own Electron, goes in `/opt/aboard`, plus `/usr/bin/aboard`, a desktop entry, the SVG
-icon in the hicolor theme and the license. The dependencies are the libraries the bundled Electron links
-against: the same set as the .deb, plus `alsa-lib`, which a minimal Arch install lacks. `aboard-insiders` adds the
+icon in the hicolor theme and the license. `/usr/bin/aboard` is [the command line](cli.md), which the system's `nodejs` runs; the desktop
+entry starts the app at `/opt/aboard/aboard`. The dependencies are the libraries the bundled Electron links
+against: the same set as the .deb, plus `alsa-lib`, which a minimal Arch install lacks, and `nodejs`. `aboard-insiders` adds the
 `resources/package-type` marker.
 
 ### Switching from date versions

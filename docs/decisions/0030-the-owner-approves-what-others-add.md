@@ -7,6 +7,7 @@ Since #401 no board moves to Cortex: tasks brought in from an old board's folder
 the same way (`how: "moved"`), and a board file keeps its approvals as they were. Every server is a Cortex, and with `local`
 sign-in a caller on its computer is the owner ([0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)).
 Amended by [0056](0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md): an agent on a machine the owner allowed it for passes on a yes too.
+Amended by [0061](0061-one-list-of-commands-and-a-yes-on-the-board.md): a command may change what tasks are started with, and an agent's waits for the owner's yes.
 Amended by [0046](0046-machine-trust-is-a-property-of-its-credential.md): the owner gives each machine a trust level on
 its credential, which can approve its agents' tasks (approving a source once, turned down below, for a machine), and
 turning Sail on for a task or moving it to Planned approves it as a start does; there is still no Approve button.

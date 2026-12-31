@@ -24,8 +24,9 @@ if (unknown !== undefined) {
 const root = fileURLToPath(new URL("../", import.meta.url));
 const outdir = `${root}dist`;
 
-await bundleServer({ server: `${root}src/main.ts` }, outdir);
-console.log(`bundled ${outdir}/server.mjs`);
+// The command line comes with every server and with the desktop app (docs/features/cli.md#getting-it).
+await bundleServer({ server: `${root}src/main.ts`, cli: `${root}../cli/src/main.ts` }, outdir);
+console.log(`bundled ${outdir}/server.mjs and cli.mjs`);
 
 if (tarballs) {
   await buildServerTarballs({

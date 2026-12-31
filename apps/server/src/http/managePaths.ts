@@ -13,6 +13,8 @@ const CLOSED =
 const CLOSED_WRITES = [
   // Moving a project, or tasks, to another board is changing boards, and can make one.
   /^\/api\/(?:boards|project-moves|task-moves|sail|recurring|fleet)(?:\/|$)/,
+  // The owner's yes to a command that waits for one (ADR 0061).
+  /^\/api\/commands\/[^/]+\/answer$/,
   // A rule makes tasks by itself, which Sail may start.
   /^\/api\/projects\/[^/]+\/recurring$/,
 ];

@@ -1,0 +1,151 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  commandAnswerPath,
+  commandRunPath,
+  COMMANDS_PATH,
+  DEVICES_PATH,
+  type AddDeviceResult,
+  type CommandReply,
+} from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Config } from "../config.ts";
+import { startServer, type RunningServer } from "../server.ts";
+import { withoutProcesses } from "../test/harness.ts";
+import { ownFetch } from "../test/ownFetch.ts";
+import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
+import { createConnectionFile } from "./runner/connectionFile.ts";
+
+// An agent's command line on a joined machine (ADR 0061): its runner passes the command on, and Cortex runs it.
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
+});
+
+async function start(config: Partial<Config>): Promise<RunningServer> {
+  const homeDir = config.homeDir ?? mkdtempSync(join(tmpdir(), "commands-"));
+  const server = await startServer(
+    serverConfig({ ...config, homeDir }),
+    withoutProcesses({
+      log: { warn: () => {}, info: () => {} },
+      runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+    }),
+  );
+  cleanups.push(async () => {
+    await server.close();
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+  return server;
+}
+
+/** Sends as a command line does, to the runner here: no key, and nothing of a browser's. */
+async function cli(runner: RunningServer, path: string, json?: unknown, headers: Record<string, string> = {}) {
+  const res = await ownFetch(`${runner.url}${path}`, {
+    ...(json === undefined ? {} : { method: "POST", body: JSON.stringify(json) }),
+    headers: { ...(json === undefined ? {} : { "content-type": "application/json" }), ...headers },
+  });
+  return {
+    status: res.status,
+    body: (await res.json()) as CommandReply & { error?: { code: string; message: string } },
+  };
+}
+
+async function pair() {
+  const cortex = await start({ signIn: LOCAL_SIGN_IN });
+  const runner = await start({ role: "runner" });
+  const own = (path: string, json: unknown) =>
+    ownFetch(`${cortex.url}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: cortex.url },
+      body: JSON.stringify(json),
+    });
+  const added = (await (await own(DEVICES_PATH, { kind: "runner", name: "engine" })).json()) as AddDeviceResult;
+  const link = () =>
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: cortex.url,
+      token: added.token,
+      board: { instanceId: cortex.ctx.instanceId, name: "board" },
+    });
+  return { cortex, runner, own, link };
+}
+
+const connected = (runner: RunningServer) =>
+  vi.waitFor(async () => expect((await cli(runner, COMMANDS_PATH, { command: "status" })).status).toBe(200), {
+    timeout: 10_000,
+    interval: 25,
+  });
+
+describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () => {
+  it("runs on Cortex under an agent's rights, and what waits runs once the owner says yes", async () => {
+    const { cortex, runner, own, link } = await pair();
+    const before = await cli(runner, COMMANDS_PATH, { command: "status" });
+    expect([before.status, before.body.error?.message]).toEqual([409, expect.stringContaining("isn't connected")]);
+    link();
+    await connected(runner);
+
+    const listed = await cli(runner, COMMANDS_PATH, { command: "boards list" });
+    expect(listed.body.result?.data).toMatchObject({ boards: [{ isDefault: true }] });
+
+    const agent = "claude-code";
+    const made = await cli(runner, COMMANDS_PATH, { command: "boards create", args: { name: "Side" }, agent });
+    expect(made.body.run).toMatchObject({ state: "done", by: { agent: true } });
+    expect(made.body.run?.by.name).toMatch(/^claude-code on /);
+
+    const asked = await cli(runner, COMMANDS_PATH, { command: "boards archive", args: { board: "Side" }, agent });
+    expect(asked.body.run?.state).toBe("waiting");
+    const side = () => cortex.boards!.list().find((board) => board.name === "Side")?.state;
+    expect(side()).toBe("open");
+
+    const { id } = asked.body.run!;
+    const following = cli(runner, `${commandRunPath(id)}?wait=20`);
+    expect((await own(commandAnswerPath(id), { yes: true })).status).toBe(200);
+    expect((await following).body.run?.state).toBe("done");
+    expect(side()).toBe("archived");
+  });
+
+  it("says that Cortex is away as it restarts, and follows a command on once it is back", async () => {
+    const { cortex, runner, link } = await pair();
+    link();
+    await connected(runner);
+    const agent = "claude-code";
+    await cli(runner, COMMANDS_PATH, { command: "sail pause", agent });
+    const { id } = (await cli(runner, COMMANDS_PATH, { command: "sail resume", agent })).body.run!;
+
+    const { homeDir } = cortex.ctx.config as Config;
+    const port = Number(new URL(cortex.url).port);
+    const following = cli(runner, `${commandRunPath(id)}?wait=20`);
+    await cortex.close();
+    // A look that Cortex answered as it closed is fine too; the next one finds nobody.
+    expect([200, 503]).toContain((await following).status);
+    const away = await cli(runner, commandRunPath(id));
+    expect([away.status, away.body.error]).toEqual([
+      503,
+      { code: "UNAVAILABLE", message: expect.stringMatching(/can't be reached from this machine now$/) },
+    ]);
+    const asked = await cli(runner, COMMANDS_PATH, { command: "status", agent });
+    expect(asked.body.error).toMatchObject({
+      code: "UNAVAILABLE",
+      message: expect.stringContaining("nothing was run"),
+    });
+
+    await start({ signIn: LOCAL_SIGN_IN, homeDir, port });
+    await vi.waitFor(
+      async () => expect((await cli(runner, commandRunPath(id))).body.run).toMatchObject({ id, state: "waiting" }),
+      { timeout: 10_000, interval: 50 },
+    );
+  });
+
+  it("passes a refusal on with its code, and takes nothing from a page", async () => {
+    const { runner, link } = await pair();
+    link();
+    await connected(runner);
+    const missing = await cli(runner, commandRunPath("nope"));
+    expect([missing.status, missing.body.error?.code]).toEqual([404, "NOT_FOUND"]);
+    const wrong = await cli(runner, COMMANDS_PATH, { command: "boards archive", args: { board: "none such" } });
+    expect(wrong.status).toBeGreaterThanOrEqual(400);
+    const page = await cli(runner, COMMANDS_PATH, { command: "status" }, { origin: runner.url });
+    expect(page.status).toBe(403);
+  });
+});

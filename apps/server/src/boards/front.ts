@@ -4,6 +4,7 @@ import { guardedApp, registerSignIn, type GuardedBy } from "../app.ts";
 import { AppError } from "../errors.ts";
 import { errorResponse, handle } from "../http/respond.ts";
 import { registerBoardRoutes } from "../http/routes/boards.ts";
+import { registerCommandRoutes } from "../http/routes/commands.ts";
 import { registerDeviceRoutes, sessionOf } from "../http/routes/devices.ts";
 import { createConnectorAccess } from "../services/access/connectorAccess.ts";
 import { createDevicesService } from "../services/access/devices.ts";
@@ -111,6 +112,7 @@ function guardedByServer(host: BoardHost): GuardedBy {
     devices,
     failedSignIns: host.failedSignIns,
     appSignIns: host.appSignIns,
+    cliSignIns: host.cliSignIns,
     connectorAccess: createConnectorAccess(core, devices),
     passkeys: createPasskeysService(core, { rpName: BRAND.name }),
     devicesRefusal: (change) => host.serverMoves?.devicesRefusal(change) ?? null,
@@ -148,7 +150,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
   registerBoardRoutes(app, { config, server: { boardId: id, boards: host } });
   app.get(
     SESSION_PATH,
-    handle((c) => c.json(sessionOf(c, config, devices))),
+    handle((c) => c.json(sessionOf(c, config, devices, () => host.commands.waiting()))),
   );
   registerDeviceRoutes(app, {
     config,
@@ -159,8 +161,16 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     trustOf: (deviceId) => devices.trustOf(deviceId),
     redirectOf: (deviceId) => connectorAccess.redirectOf(deviceId),
     passkeys,
+    commandAsks: () => host.commands.waiting(),
     refusal: (change) => host.serverMoves?.devicesRefusal(change) ?? null,
     revoked: () => host.serverMoves?.revoked(),
+  });
+  // A command may be what gets the board back, and the asks shown above are answered from here too.
+  registerCommandRoutes(app, {
+    commands: () => host.commands,
+    devices,
+    serverMoves: () => host.serverMoves,
+    credentialRevoked: host.credentialRevoked,
   });
   for (const path of ["/api/*", "/mcp", "/mcp/*", "/events", "/fleet/*"]) {
     app.all(path, (c) => errorResponse(c, new AppError(id ? "CONFLICT" : "NOT_FOUND", why)));

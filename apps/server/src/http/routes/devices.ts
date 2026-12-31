@@ -1,6 +1,7 @@
 import type { DevicesChange } from "../../serverMoves/index.ts";
 import {
   type CallerTrust,
+  type CommandRun,
   AddDeviceInput,
   DEVICES_PATH,
   MANAGE_ASK_PATH,
@@ -38,6 +39,8 @@ export interface DeviceRoutes {
   redirectOf: (deviceId: string) => string | null;
   /** The owner's passkeys, listed beside the devices when the server signs in with them. */
   passkeys: PasskeysService;
+  /** The commands that wait for the owner's yes (ADR 0061). */
+  commandAsks: () => CommandRun[];
   /** Why a change to them is refused now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
   refusal?: (change?: DevicesChange) => string | null;
   /** A device or passkey was revoked (`ServerMoves.revoked`). */
@@ -58,6 +61,8 @@ export function sessionOf(
   c: Context,
   config: Pick<AppContext["config"], "signIn" | "bind">,
   devices: Pick<DevicesService, "managed" | "asks">,
+  /** The commands that wait for the owner's yes. */
+  commandAsks: () => CommandRun[],
 ): SessionInfo {
   const device = deviceOf(c)!;
   const manages = canManage(c);
@@ -74,6 +79,7 @@ export function sessionOf(
     managed: isLocalOwner(device) || devices.managed(),
     // For the ones who can answer: another device's name is the devices page's, which is theirs alone.
     asks: manages ? asks : [],
+    commandAsks: manages ? commandAsks() : [],
   };
 }
 
@@ -83,7 +89,18 @@ export function sessionOf(
  */
 export function registerDeviceRoutes(
   app: Hono,
-  { config, devices, machines, credentialRevoked, trustOf, redirectOf, passkeys, refusal, revoked }: DeviceRoutes,
+  {
+    config,
+    devices,
+    machines,
+    credentialRevoked,
+    trustOf,
+    redirectOf,
+    passkeys,
+    commandAsks,
+    refusal,
+    revoked,
+  }: DeviceRoutes,
 ): void {
   // Reading them is fine; a change would be lost, or a revoked credential would stay good where the server runs.
   const unchanged: MiddlewareHandler = async (c, next) => {
@@ -97,7 +114,7 @@ export function registerDeviceRoutes(
 
   app.get(
     SESSION_PATH,
-    handle((c) => c.json(sessionOf(c, config, devices))),
+    handle((c) => c.json(sessionOf(c, config, devices, commandAsks))),
   );
   // Asking is for the owner's browser that can't manage Cortex (ADR 0051), so it isn't under the closed paths. It asks for
   // itself alone: an answer is a device's that can (below).

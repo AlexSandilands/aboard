@@ -1,4 +1,4 @@
-import type { CortexRunBy, CortexUpdate, DesktopUpdateState } from "@repo/contracts";
+import { type CortexRunBy, type CortexUpdate, type DesktopUpdateState, updateSteps } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { updateStatusView } from "~/components/desktop/desktopUpdate.logic";
 import {
@@ -8,7 +8,6 @@ import {
   pageIsOld,
   updateOutcomeView,
   updateProgressView,
-  updateSteps,
   updateWay,
 } from "./cortexUpdate.logic";
 

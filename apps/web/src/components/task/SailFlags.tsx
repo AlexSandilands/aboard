@@ -58,7 +58,7 @@ const OPERATION_ROWS: ReadonlyArray<{ op: TaskOperationId; label: string; hint: 
 /**
  * What Sail may do with this task: a switch for starting it, and when it checks with the user, each with how it stands on
  * this task under it, then who does the work. Nearly every task takes that from Sail, so it is one folded line that says so, which opens
- * by itself where the task picks its own. Auto-review and the reviewer model are in Local review; Priority and For a
+ * by itself where the task picks its own. Auto-review and the reviewer model are in Reviews; Priority and For a
  * person are in Properties. Only tasks have these, so an epic leaves them out, and so does a task for a person: Sail,
  * review and merge don't apply to it.
  */
@@ -202,7 +202,7 @@ export function NotMergingText({ notMerging: { reason, setting, orElse } }: { no
 }
 
 /**
- * The task's reviewer model, for the reviewer subagent and the board reviewer, in the Local review section. Inherit
+ * The task's reviewer model, for the reviewer subagent and the board reviewer, in the Reviews section. Inherit
  * follows the project's, then the board's, and says what that comes down to for this task.
  */
 export function ReviewModelPicker({

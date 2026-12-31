@@ -1,54 +1,14 @@
 import { z } from "zod";
-import { taskLabel, attachmentToken, MAX_LAUNCH_IMAGES, StepStatus, type TaskAttachment } from "@repo/contracts";
+import { taskLabel, StepStatus, taskField, actorField, stepField } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import type { Services } from "../../services/types.ts";
 import { batchedCompletionHint } from "../format.ts";
-import {
-  NO_IMAGE_PATHS_ON_CORTEX,
-  actorField,
-  directOnCortex,
-  planFromArgs,
-  planInputFields,
-  run,
-  taskField,
-  taskResult,
-  type PassedOnCall,
-  type ToolRegistrar,
-} from "../shared.ts";
-
-const stepField = z
-  .string()
-  .min(1)
-  .describe('Step reference: the "phase.step" label from get_task (e.g. "2.3") or the step id.');
+import { planFromArgs, planInputFields, run, taskResult, type ToolRegistrar } from "../shared.ts";
 
 const SHOWN_DELETED = 15;
 
-/** Long enough for a sentence under a screenshot. */
-const MAX_CAPTION_LENGTH = 200;
-
-/** Plan tools: set_plan, update_plan, add_steps, update_step. */
-/**
- * The images an agent named by path, stored for the task. From a runner of a Cortex (ADR 0042) the paths are on the
- * machine, which read the files and sent them with the call; a path it didn't send is refused.
- */
-function storeImages(
-  services: Services,
-  taskId: string,
-  paths: readonly string[],
-  passedOn: PassedOnCall | undefined,
-): TaskAttachment[] {
-  if (!passedOn) return services.attachments.uploadFromPaths(taskId, paths);
-  const files = paths.map((path) => {
-    const file = passedOn.files.find((f) => f.path === path);
-    if (!file) throw new AppError("VALIDATION", `Can't read ${path} on ${passedOn.name}: it didn't come with the call`);
-    return { filename: file.filename, mime: file.mime, bytes: file.bytes };
-  });
-  return services.attachments.uploadFiles(taskId, files);
-}
-
+/** Plan tools: set_plan, update_plan, add_steps. */
 export const registerPlanTools: ToolRegistrar = (server, tc) => {
   const { services, ctx, actor, passedOn } = tc;
-  const direct = directOnCortex(tc);
   server.registerTool(
     "set_plan",
     {
@@ -249,94 +209,6 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         // A Mockup first task gets its build steps here, after the pick, so set_plan couldn't ask for the capture.
         const captureHint = services.tasks.summary(id).mockupFirst;
         return taskResult(ctx, id, `Added ${args.steps.length} step(s).`, { passedOn, captureHint });
-      }),
-  );
-
-  server.registerTool(
-    "update_step",
-    {
-      title: "Update a plan step",
-      description:
-        "Keep the plan current as you work: mark a step in_progress when you start it and done the moment it's " +
-        "finished (blocked with a note if stuck, skipped if no longer needed), one call per step, never saved up for " +
-        "the end of a phase. If steps can only be verified together, still mark each in_progress as you start it and " +
-        "done once it is written, with testing as its own step. `notes` replaces the step's notes; `appendNotes` " +
-        "adds a paragraph (findings, commands run, file paths). To change several steps at once use update_plan, " +
-        "never set_plan. " +
-        (direct
-          ? NO_IMAGE_PATHS_ON_CORTEX
-          : "`images` attaches screenshots: absolute paths of PNG, JPEG, WebP or GIF files on this " +
-            "machine (each up to 5 MB, so save captures as JPEG or WebP at a sensible width). The board stores them " +
-            "with the task and shows them together in its Screenshots section, and under the step; a bad path attaches " +
-            "nothing. Give each a short caption in `captions`: what it shows, in which state."),
-      inputSchema: {
-        task: taskField,
-        step: stepField,
-        status: StepStatus.optional(),
-        title: z.string().min(1).optional(),
-        notes: z.string().optional().describe("Replaces the step notes (markdown). Empty string clears them."),
-        appendNotes: z.string().optional().describe("Appended to existing notes as a new paragraph."),
-        images: z
-          .array(z.string().min(1))
-          .max(MAX_LAUNCH_IMAGES)
-          .optional()
-          .describe(
-            direct
-              ? NO_IMAGE_PATHS_ON_CORTEX
-              : "Absolute paths of image files (screenshots) to attach to the task and show under this step. Up to 10, each up to 5 MB.",
-          ),
-        captions: z
-          .array(z.string().max(MAX_CAPTION_LENGTH))
-          .max(MAX_LAUNCH_IMAGES)
-          .optional()
-          .describe(
-            direct
-              ? NO_IMAGE_PATHS_ON_CORTEX
-              : 'One short caption per image, in the same order as `images`: what it shows, such as "Menu open, dark" ' +
-                  'or "Phone width". The user reads them under the screenshots. An empty one, or none, shows the file name.',
-          ),
-        actor: actorField,
-      },
-    },
-    (args) =>
-      run(() => {
-        const id = services.tasks.resolveId(args.task);
-        const stepId = services.plans.resolveStepId(id, args.step);
-        const captions = args.captions ?? [];
-        if (captions.length > (args.images?.length ?? 0)) {
-          throw new AppError(
-            "VALIDATION",
-            `${captions.length} caption(s) for ${args.images?.length ?? 0} image(s): pass one caption per image, in the same order`,
-          );
-        }
-        // Stored before the step changes, and all-or-nothing: a bad path fails here and leaves the step as it was.
-        const images = args.images?.length ? storeImages(services, id, args.images, passedOn) : [];
-        const appendNotes = [
-          args.appendNotes,
-          ...images.map((a, i) => attachmentToken(a.id, captions[i]?.trim() || a.filename)),
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-        try {
-          services.plans.updateStep(
-            stepId,
-            {
-              ...(args.status ? { status: args.status } : {}),
-              ...(args.title ? { title: args.title } : {}),
-              ...(args.notes !== undefined ? { notes: args.notes === "" ? null : args.notes } : {}),
-              ...(appendNotes ? { appendNotes } : {}),
-            },
-            actor(args.actor),
-          );
-        } catch (error) {
-          // The images were stored ahead of the step: without a token in any notes they would be orphans.
-          services.attachments.discard(images.map((a) => a.id));
-          throw error;
-        }
-        const attached = images.length ? ` Attached ${images.length} image(s) to the task.` : "";
-        return taskResult(ctx, id, `Step ${args.step} updated${args.status ? ` to ${args.status}` : ""}.${attached}`, {
-          passedOn,
-        });
       }),
   );
 };

@@ -11,20 +11,20 @@ import {
   type HandoffMode,
   type PlanDepth,
   type TaskSummary,
+  taskField,
+  actorField,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { TaskLaunched } from "../../integrations/agents/taskLaunch.ts";
 import { linkText } from "../format.ts";
 import {
   NOT_LET,
-  actorField,
   agentsMayStart,
   askedMode,
   codeBranchOf,
   planDepthField,
   run,
   startRefusal,
-  taskField,
   threadCallerRefusal,
   textResult,
   type ToolRegistrar,

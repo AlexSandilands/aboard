@@ -12,6 +12,7 @@ import {
   firstLine,
   movePosition,
   navEntries,
+  NO_RUNS,
   PR_ATTENTION,
   SECTION_ATTENTION,
   SECTION_IDS,
@@ -84,8 +85,8 @@ const withScreenshots = (count: number): SectionTask["phases"] => {
 };
 
 describe("sectionApplies", () => {
-  const applies = (id: SectionId, patch: Partial<SectionTask>, hasSailRuns = false) =>
-    sectionApplies(id, task(patch), { hasSailRuns });
+  const applies = (id: SectionId, patch: Partial<SectionTask>, others = false, reviews = false) =>
+    sectionApplies(id, task(patch), { ...NO_RUNS, others, reviews });
 
   it("leaves out an epic's plan and review, and its Sail section until Sail has run on it", () => {
     expect(applies("plan", { kind: "epic" })).toBe(false);
@@ -94,7 +95,15 @@ describe("sectionApplies", () => {
     expect(applies("sail", { kind: "epic" }, true)).toBe(true);
   });
 
-  it("keeps Local review on a closed or manual task only for its past rounds", () => {
+  it("shows Reviews wherever Sail reviewed a pull request, an epic's own too", () => {
+    expect(applies("review", { kind: "epic" }, false, true)).toBe(true);
+    expect(applies("review", { resolution: "completed" }, false, true)).toBe(true);
+    expect(applies("review", { manual: true }, false, true)).toBe(true);
+    // Those runs are listed there, so they are no reason for a Sail section.
+    expect(applies("sail", { kind: "epic" }, false, true)).toBe(false);
+  });
+
+  it("keeps Reviews on a closed or manual task only for its past rounds", () => {
     const reviews = [{ findings: [] } as unknown as TaskReview];
     expect(applies("review", {})).toBe(true);
     expect(applies("review", { reviews })).toBe(true);
@@ -132,13 +141,13 @@ describe("navEntries", () => {
   ] as const;
 
   it("lists Top, then the sections in the page's order", () => {
-    const entries = navEntries(task(), blocks, false);
+    const entries = navEntries(task(), blocks, false, NO_RUNS);
     expect(entries.map((e) => e.id)).toEqual(["top", "description", "sessions", "links", "plan", "sail"]);
     expect(new Set(entries.map((e) => e.column))).toEqual(new Set(["main"]));
   });
 
   it("lists the main column before the side column, and says which one each scrolls", () => {
-    expect(navEntries(task(), blocks, true).map((e) => [e.id, e.column])).toEqual([
+    expect(navEntries(task(), blocks, true, NO_RUNS).map((e) => [e.id, e.column])).toEqual([
       ["top", "main"],
       ["description", "main"],
       ["plan", "main"],
@@ -150,7 +159,12 @@ describe("navEntries", () => {
 
   it("marks what needs a look and what is empty", () => {
     const failed = { kind: "session_failed", severity: "error", message: "It failed" } as AttentionReason;
-    const entries = navEntries(task({ description: "What", links: [session], attention: [failed] }), blocks, false);
+    const entries = navEntries(
+      task({ description: "What", links: [session], attention: [failed] }),
+      blocks,
+      false,
+      NO_RUNS,
+    );
     const entry = (id: string) => entries.find((e) => e.id === id)!;
     expect(entry("sessions")).toMatchObject({ attention: failed, empty: false });
     expect(entry("description")).toMatchObject({ attention: null, empty: false });
@@ -212,7 +226,7 @@ describe("sectionAttention", () => {
     expect(SECTION_ATTENTION).toEqual(EXPECTED);
     for (const [id, kinds] of Object.entries(EXPECTED)) {
       for (const kind of kinds) {
-        const shown = sectionAttention(id as keyof typeof EXPECTED, task({ attention: [reason(kind)] }));
+        const shown = sectionAttention(id as keyof typeof EXPECTED, task({ attention: [reason(kind)] }), NO_RUNS);
         expect(shown?.kind).toBe(kind);
       }
     }
@@ -224,20 +238,29 @@ describe("sectionAttention", () => {
       reason("agent_request"),
       ...PR_ATTENTION.map((k) => reason(k)),
     ];
-    for (const id of SECTION_IDS) expect(sectionAttention(id, task({ attention }))).toBeNull();
+    for (const id of SECTION_IDS) expect(sectionAttention(id, task({ attention }), NO_RUNS)).toBeNull();
+  });
+
+  it("puts Sail's flag with the run behind it", () => {
+    const flagged = task({ attention: [reason("sail")] });
+    expect(sectionAttention("review", flagged, NO_RUNS)).toBeNull();
+    expect(sectionAttention("review", flagged, { reviewFlagged: true })?.kind).toBe("sail");
+    expect(sectionAttention("sail", flagged, { reviewFlagged: true })).toBeNull();
   });
 
   it("ignores reasons that belong to another section", () => {
     const attention = [reason("blocked_step", "error")];
-    expect(sectionAttention("sessions", task({ attention }))).toBeNull();
-    expect(sectionAttention("plan", task({ attention }))?.kind).toBe("blocked_step");
+    expect(sectionAttention("sessions", task({ attention }), NO_RUNS)).toBeNull();
+    expect(sectionAttention("plan", task({ attention }), NO_RUNS)?.kind).toBe("blocked_step");
   });
 
   it("picks an error before a warning, else the first", () => {
     const warning = reason("session_needs_input");
     const error = reason("session_failed", "error");
-    expect(sectionAttention("sessions", task({ attention: [warning, error] }))).toEqual(error);
-    expect(sectionAttention("sessions", task({ attention: [warning, reason("session_failed")] }))).toEqual(warning);
+    expect(sectionAttention("sessions", task({ attention: [warning, error] }), NO_RUNS)).toEqual(error);
+    expect(sectionAttention("sessions", task({ attention: [warning, reason("session_failed")] }), NO_RUNS)).toEqual(
+      warning,
+    );
   });
 });
 
@@ -299,7 +322,7 @@ describe("summarizeSection", () => {
     expect(summarizeSection("sail", task({ sail: true, autoMerge: true, integrationBranch: "epic/9-x" }))).toBe(
       "May start",
     );
-    // An explicit Off reads like Default: nothing is on. Auto-review and the reviewer are Local review's.
+    // An explicit Off reads like Default: nothing is on. Auto-review and the reviewer are for Reviews to say.
     expect(summarizeSection("sail", task({ sail: false, autoReview: false }))).toBe("Not automated");
     expect(summarizeSection("sail", task({ autoReview: true, reviewModel: { tier: "deep" } }), NOW, true)).toBe(
       "Not automated",
@@ -323,6 +346,8 @@ describe("summarizeSection", () => {
     expect(summarizeSection("review", task({ autoReview: false, reviewModel: { tier: "deep" } }), NOW, true)).toBe(
       "Not reviewed yet · Auto-review off · Reviewer deep",
     );
+    // The runs may hold a review: it isn't "Not reviewed yet" until they have loaded.
+    expect(summarizeSection("review", task(), NOW, true, { ...NO_RUNS, unknown: true })).toBe("Auto-review on");
     // Closed and manual tasks get no new rounds, so there's nothing to set.
     expect(summarizeSection("review", task({ manual: true, reviewModel: { tier: "deep" } }))).toBe("Not reviewed yet");
     expect(summarizeSection("review", task({ resolution: "wont_do" }))).toBe("Not reviewed yet");

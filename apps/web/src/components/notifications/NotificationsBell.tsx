@@ -1,6 +1,7 @@
 import { NOTIFICATION_GROUP_LABELS, type InboxNotification, type NotificationGroup } from "@repo/contracts";
 import { BellIcon } from "lucide-react";
 import { useMemo, useState } from "react";
+import { CommandAskRow } from "~/components/commands/CommandAskRow";
 import { ManageAskRow } from "~/components/settings/devices/ManageAskRow";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -9,14 +10,14 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useMarkAllNotificationsRead, useMarkNotificationRead } from "~/state/mutations";
-import { useManageAsks, useNotifications } from "~/state/queries";
+import { useCommandAsks, useManageAsks, useNotifications } from "~/state/queries";
 import { bellText, filterByGroup, groupsPresent, unreadDescription } from "./notifications.logic";
 import { useShowNotification } from "./useShowNotification";
 
 /** The header's bell: the unread count, and the attention inbox it opens. */
 export function NotificationsBell() {
   const [open, setOpen] = useState(false);
-  const asks = useManageAsks().length;
+  const asks = useManageAsks().length + useCommandAsks().length;
   const unread = (useNotifications().data?.unread ?? 0) + asks;
   const label = unread > 0 ? `Notifications, ${unreadDescription(unread)}` : "Notifications";
   return (
@@ -70,6 +71,8 @@ function Inbox({ onClose }: { onClose: () => void }) {
   const markAll = useMarkAllNotificationsRead();
   const show = useShowNotification();
   const asks = useManageAsks();
+  const commands = useCommandAsks();
+  const asked = asks.length + commands.length > 0;
   const items = inbox.data?.items;
   const unread = inbox.data?.unread ?? 0;
   const present = useMemo(() => groupsPresent(items ?? []), [items]);
@@ -92,10 +95,13 @@ function Inbox({ onClose }: { onClose: () => void }) {
         </Button>
       </div>
       {/* The server's and not this board's, so they are no notifications to read or filter: an answer takes them away. */}
-      {asks.length > 0 ? (
+      {asked ? (
         <div className="max-h-64 shrink-0 overflow-y-auto">
           {asks.map((ask) => (
             <ManageAskRow key={ask.id} ask={ask} icon={null} />
+          ))}
+          {commands.map((ask) => (
+            <CommandAskRow key={ask.id} ask={ask} onOpen={onClose} />
           ))}
         </div>
       ) : null}
@@ -122,7 +128,7 @@ function Inbox({ onClose }: { onClose: () => void }) {
         <p className="px-3 py-8 text-center text-sm text-muted-foreground">
           {inbox.isPending
             ? "Loading..."
-            : asks.length > 0
+            : asked
               ? "Nothing else needs you right now."
               : "Nothing needs you right now."}
         </p>

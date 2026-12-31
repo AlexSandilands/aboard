@@ -313,6 +313,10 @@ describe("seed scenarios", () => {
     const findings = rounds.flatMap((r) => r.findings);
     expect(new Set(findings.map((f) => f.severity))).toEqual(new Set(["blocking", "major", "minor", "nit"]));
     expect(new Set(findings.map((f) => f.status))).toEqual(new Set(["open", "fixed", "wont_fix"]));
+    // The Reviews section with both kinds, and with one waiting for the user.
+    const both = details.find((t) => t.title === "Local rounds, then pull request reviews")!;
+    expect(both.reviews).toHaveLength(2);
+    expect(both.awaitsSignOff).toHaveLength(1);
   });
 
   it("stats spreads finished tasks and runs over the weeks", async () => {

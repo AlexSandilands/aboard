@@ -1084,8 +1084,8 @@ function notMergingLine({ reason, setting, orElse }: NotMerging, epicBranch: boo
   return `Sail isn't merging it: ${reason} (only the user can change that${still})`;
 }
 
-/** Why Sail isn't starting a planned task flagged for it, and what an agent may do about it. */
-function notStartingLine({ reason, about, runId }: NotStarting): string {
+/** Why Sail isn't starting a planned task flagged for it, and with `forAgent` what an agent may do about it. */
+function notStartingLine({ reason, about, runId }: NotStarting, forAgent: boolean): string {
   const help: Partial<Record<NotStarting["about"], string>> = {
     sail: "only the user can change that, on the board",
     attempt: runId
@@ -1095,7 +1095,7 @@ function notStartingLine({ reason, about, runId }: NotStarting): string {
     unsure: "ask the user whether it is done: once they say so, unlink it from the task or have them close it",
     room: "Sail starts the task once there is room",
   };
-  const helps = help[about];
+  const helps = forAgent ? help[about] : undefined;
   return `Not starting yet: ${reason}${helps ? ` (${helps})` : ""}`;
 }
 
@@ -1136,6 +1136,8 @@ export function renderTaskDetail(
     images?: ReadonlyArray<{ id: string; path: string; filename: string; size: number }>;
     /** In the cloud, where the images are fetched from: their paths are on a computer the agent can't read. */
     imagesUrl?: string;
+    /** For a reader who can fetch none of them: only their names are listed. */
+    imagesOnBoard?: boolean;
     /** The caller has get_task_image: each image is listed with the id to pass it. */
     imageTool?: boolean;
     /** The configured ticket systems, which name ticket links and find the keys a task hasn't linked. */
@@ -1156,6 +1158,8 @@ export function renderTaskDetail(
     sailPauses?: readonly string[];
     /** Why Sail isn't starting it (whyNotStarting), what `machineLine` says aside. */
     notStarting?: NotStarting | null;
+    /** Also what an agent may do about that, which names its tools. */
+    notStartingHelp?: boolean;
   } = {},
 ): string {
   const lines: string[] = [];
@@ -1225,7 +1229,7 @@ export function renderTaskDetail(
     task.notMerging && task.awaitsSignOff?.length ? besidesSignOff(task.notMerging.reason) : task.notMerging?.reason;
   if (task.notMerging && reason)
     lines.push(notMergingLine({ ...task.notMerging, reason }, taskTarget(task).source === "epic"));
-  if (opts.notStarting) lines.push(notStartingLine(opts.notStarting));
+  if (opts.notStarting) lines.push(notStartingLine(opts.notStarting, opts.notStartingHelp ?? false));
   // Nothing of Sail's is left to wait for on a finished task, and it leaves a manual one alone.
   if (task.status !== "done" && !task.archivedAt && !task.manual) lines.push(...(opts.sailPauses ?? []));
   if (task.priority) lines.push("Priority: yes (shown in the priority lane)");
@@ -1272,16 +1276,19 @@ export function renderTaskDetail(
   if (task.description?.trim()) lines.push("", "Description:", task.description.trim());
   if (task.planContext?.trim()) lines.push("", "Plan context:", task.planContext.trim());
   if (opts.images?.length) {
-    const how = opts.imageTool
-      ? `look at one, only when you need it, with get_task_image(task: "${taskLabel(task)}", image: "<id>"), or download it`
-      : opts.imagesUrl
-        ? "download them to look at them"
-        : "open them as files";
+    const how = opts.imagesOnBoard
+      ? "open the task on the board to look at them"
+      : opts.imageTool
+        ? `look at one, only when you need it, with get_task_image(task: "${taskLabel(task)}", image: "<id>"), or download it`
+        : opts.imagesUrl
+          ? "download them to look at them"
+          : "open them as files";
     lines.push("", `Images (pasted into the text as ![..](attachment:id); ${how}):`);
     for (const image of opts.images) {
+      const size = formatBytes(image.size);
       const where = opts.imagesUrl ? `${opts.imagesUrl}/${image.id}` : image.path;
       const id = opts.imageTool ? `  [id: ${image.id}]` : "";
-      lines.push(`- ${where} (${image.filename}, ${formatBytes(image.size)})${id}`);
+      lines.push(opts.imagesOnBoard ? `- ${image.filename} (${size})` : `- ${where} (${image.filename}, ${size})${id}`);
     }
   }
 

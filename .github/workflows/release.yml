@@ -103,7 +103,7 @@ jobs:
           # The feed last: an installed app that reads it must find the files it names already there.
           gh release upload "$TAG" ${{ matrix.feed }} --clobber
 
-  # The headless server for remote machines: a tarball per platform with its own Node runtime. The bundle is plain
+  # The headless server for remote machines, and the command line for a computer without one: a tarball per platform with its own Node runtime. The bundle is plain
   # JavaScript, so one Linux runner builds them all; only the Node binary inside differs.
   server:
     needs: version
@@ -126,7 +126,9 @@ jobs:
         run: |
           cat SHA256SUMS-server.txt
           # install-runner.sh: what a machine runs to install this version by hand (the board prints the command).
-          gh release upload "$TAG" ./*.tar.gz SHA256SUMS-server.txt install-runner.sh --clobber
+          # install-cli.sh: the command line alone, and the .mjs is that as one file, for a computer with Node.
+          gh release upload "$TAG" ./*.tar.gz ./*-cli.mjs SHA256SUMS-server.txt install-runner.sh install-cli.sh \
+            --clobber
 
   # The cloud server's image, for amd64 and arm64, beside the repo on GitHub Container Registry.
   image:
