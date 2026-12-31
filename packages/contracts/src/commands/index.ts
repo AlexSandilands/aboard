@@ -5,8 +5,10 @@ import { AUTOMATION_COMMANDS } from "./automations.ts";
 import { BACKUP_COMMANDS } from "./backup.ts";
 import { BOARD_COMMANDS } from "./boards.ts";
 import { COMMAND_GROUPS, type Command, type CommandTool } from "./define.ts";
+import { DEVICE_COMMANDS } from "./devices.ts";
 import { INSIGHT_COMMANDS } from "./insight.ts";
 import { LOOK_COMMANDS } from "./look.ts";
+import { MACHINE_COMMANDS } from "./machines.ts";
 import { PLAN_COMMANDS } from "./plans.ts";
 import { PROJECT_COMMANDS } from "./projects.ts";
 import { REVIEW_COMMANDS } from "./reviews.ts";
@@ -39,6 +41,8 @@ const LIST = [
   ...START_COMMANDS,
   ...LOOK_COMMANDS,
   ...PROJECT_COMMANDS,
+  ...MACHINE_COMMANDS,
+  ...DEVICE_COMMANDS,
   ...TASK_COMMANDS,
   ...PLAN_COMMANDS,
   ...REVIEW_COMMANDS,

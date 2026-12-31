@@ -1,6 +1,5 @@
 import type { DevicesChange } from "../../serverMoves/index.ts";
 import {
-  type CallerTrust,
   type CommandRun,
   AddDeviceInput,
   DEVICES_PATH,
@@ -13,7 +12,6 @@ import {
   SetCanManageInput,
   type AddDeviceResult,
   type DeviceList,
-  type DeviceMachine,
   type PasskeyList,
   type SessionInfo,
   type SignOutOthersResult,
@@ -21,22 +19,17 @@ import {
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
+import { listedDevices, type DeviceListDeps } from "../../services/access/deviceList.ts";
 import type { DevicesService } from "../../services/access/devices.ts";
 import type { PasskeysService } from "../../services/access/passkeys.ts";
 import { canManage, deviceOf, isLocalOwner } from "../caller.ts";
 import { ownerOnly, ownerOnlyTo } from "../publicGuard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
 
-export interface DeviceRoutes {
+export interface DeviceRoutes extends DeviceListDeps {
   config: AppContext["config"];
   devices: DevicesService;
-  /** The machines that joined, by the credential each connects with. */
-  machines: () => Map<string, DeviceMachine>;
   credentialRevoked: (deviceId: string) => void;
-  /** A machine's credential's trust (ADR 0046), `self` for this computer's runner; null for the other kinds. */
-  trustOf: (deviceId: string) => CallerTrust | null;
-  /** Where an app that connected by signing in sends the owner back to; null for any other device. */
-  redirectOf: (deviceId: string) => string | null;
   /** The owner's passkeys, listed beside the devices when the server signs in with them. */
   passkeys: PasskeysService;
   /** The commands that wait for the owner's yes (ADR 0061). */
@@ -46,12 +39,6 @@ export interface DeviceRoutes {
   /** A device or passkey was revoked (`ServerMoves.revoked`). */
   revoked?: () => void;
 }
-
-/** The host of an app's callback, or its scheme for one of an app's own. */
-const returnHost = (redirectUri: string): string => {
-  const url = new URL(redirectUri);
-  return url.host || url.protocol;
-};
 
 /**
  * Who `GET /api/session` says is calling: a board's, and an unavailable board's too (boards/front.ts). This answer is an
@@ -169,23 +156,9 @@ export function registerDeviceRoutes(
   app.get(
     DEVICES_PATH,
     handle((c) => {
-      const joined = machines();
-      const asks = new Map(devices.asks().map((ask) => [ask.id, ask.askedAt]));
-      const apps = devices.appsOf();
-      const listed = devices.list().map((device) => {
-        const redirect = device.kind === "connector" ? redirectOf(device.id) : null;
-        return {
-          ...device,
-          machine: joined.get(device.id) ?? null,
-          app: redirect === null ? null : { returnsTo: returnHost(redirect) },
-          trust: device.kind === "runner" ? trustOf(device.id) : null,
-          askedAt: asks.get(device.id) ?? null,
-          appOf: apps.get(device.id) ?? null,
-        };
-      });
       const provider = config.signIn?.provider;
       return c.json({
-        devices: listed,
+        devices: listedDevices({ devices, machines, trustOf, redirectOf }),
         current: deviceOf(c)?.id ?? null,
         othersManage: devices.managed(deviceOf(c)?.id),
         signInAs: config.signIn?.ownerEmail || null,

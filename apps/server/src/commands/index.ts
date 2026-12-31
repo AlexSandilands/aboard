@@ -48,6 +48,8 @@ const KEEP_RUNS_MS = 365 * 24 * 60 * 60 * 1000;
 const KEEP_RUNS = 5000;
 /** Longer results aren't kept: whoever waits for one gets it at once. */
 const MAX_KEPT_RESULT = 200_000;
+/** What is given only once waits this long for whoever asked: as long as a new key or a join code lasts unused. */
+const KEEP_ONCE_MS = 10 * 60 * 1000;
 /** What the record keeps of a text or a list among the arguments. */
 const MAX_KEPT_TEXT = 300;
 const MAX_KEPT_ITEMS = 50;
@@ -163,6 +165,8 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
   const watching = new Map<string, Set<() => void>>();
   /** What a command gave that is too long to keep, for whoever waits for it now. */
   const long = new Map<string, CommandResult>();
+  /** What a command gave with the key or code in it, until whoever asked has had it. Never written down. */
+  const once = new Map<string, CommandResult>();
 
   /** A run changed: whoever waits for it looks again, and pages show who waits for a yes. */
   const changed = (id: string, asks: boolean): void => {
@@ -352,25 +356,38 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
   ): Promise<void> => {
     const action = actionOf(record.command as CommandName);
     try {
-      const result = await asRequester(requester, async () => {
-        const data = await action.run(args, on);
-        return { data, text: action.text(data, on) };
+      const { data, result, kept } = await asRequester(requester, async () => {
+        const given = await action.run(args, on);
+        const resultOf = (some: unknown): CommandResult => ({ data: some, text: action.text(some, on) });
+        return { data: given, result: resultOf(given), kept: action.kept ? resultOf(action.kept(given)) : null };
       });
       const question =
         record.question && action.did
-          ? { ...record.question, texts: undefined, ...action.did(result.data, on) }
+          ? { ...record.question, texts: undefined, ...action.did(data, on) }
           : record.question;
       if (record.passedOn) tellOfYes({ ...record, question }, on);
-      end(record, "done", { result, question });
+      if (kept) {
+        once.set(record.id, result);
+        setTimeout(() => once.delete(record.id), KEEP_ONCE_MS).unref();
+      }
+      end(record, "done", { result: kept ?? result, question });
     } catch (error) {
       if (!(error instanceof AppError)) log.warn(`[commands] ${record.command} failed: ${failureOf(error)}`);
       end(record, "failed", { error: failureOf(error) });
     }
   };
 
-  const replyOf = (record: CommandRunRecord): CommandReply => ({
+  /** What only whoever asked is given, and that once: another terminal, or the same one later, gets what was kept. */
+  const takeOnce = (record: CommandRunRecord, caller: CommandCaller): CommandResult | null => {
+    const result = once.get(record.id);
+    if (!result || caller.agent !== record.by.agent || caller.deviceId !== record.deviceId) return null;
+    once.delete(record.id);
+    return result;
+  };
+
+  const replyOf = (record: CommandRunRecord, caller: CommandCaller): CommandReply => ({
     run: shown(record),
-    result: long.get(record.id) ?? record.result,
+    result: takeOnce(record, caller) ?? long.get(record.id) ?? record.result,
   });
 
   /** Until the run is in another state than `from`, or `ms` went by. */
@@ -434,7 +451,10 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     const action = actionOf(command.name);
     const args = action.prepare ? await asRequester(caller.requester, async () => action.prepare!(given, on)) : given;
 
-    if (!command.changes) {
+    const right = stricter(command.right, action.right?.(args, on) ?? "anyone");
+    const asks = needsYes(right, caller);
+    // What only reads is put on the record when it waits for a yes, which is what the record is for then.
+    if (!command.changes && !asks) {
       const result = await asRequester(caller.requester, async () => {
         const data = await action.run(args, on);
         return { data, text: action.text(data, on) };
@@ -442,8 +462,6 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       return { run: null, result };
     }
 
-    const right = stricter(command.right, action.right?.(args, on) ?? "anyone");
-    const asks = needsYes(right, caller);
     // By the machine's credential as it is now (ADR 0056), and never for what waits for a yes whoever asks.
     const passedOn =
       asks &&
@@ -484,11 +502,11 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     if (waits) {
       expire();
       changed(record.id, true);
-      return replyOf(record);
+      return replyOf(record, caller);
     }
     void execute({ ...record, passedOn }, args, on, caller.requester);
     const answerWithin = input.wait === false ? Math.min(NOT_WAITING_MS, answerWithinMs) : answerWithinMs;
-    return replyOf(await settled(record.id, "running", answerWithin));
+    return replyOf(await settled(record.id, "running", answerWithin), caller);
   };
 
   return {
@@ -504,7 +522,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     async look(id, caller, waitMs = 0) {
       const record = recordOf(id);
       if (!maySee(record, caller)) throw notFound("Request", id);
-      return replyOf(commandEnded(record.state) ? record : await settled(record.id, record.state, waitMs));
+      return replyOf(commandEnded(record.state) ? record : await settled(record.id, record.state, waitMs), caller);
     },
 
     answer(id, yes, by) {
@@ -575,6 +593,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     close() {
       closed = true;
       clearTimeout(expiry);
+      once.clear();
       for (const looks of watching.values()) for (const look of looks) look();
     },
   };

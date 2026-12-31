@@ -45,7 +45,7 @@ import type { Outward } from "./fleet/runner/outward.ts";
 import type { ServerMoveHosting } from "./serverMoves/hosting.ts";
 import type { RunnerScope } from "./fleet/runner/types.ts";
 import { requestLabel, track } from "./integrations/loopMonitor.ts";
-import { deviceOfMachine } from "./services/machines/machineTrust.ts";
+import { deviceListOf } from "./services/access/deviceList.ts";
 import type { DevicesChange } from "./serverMoves/index.ts";
 
 export interface AppContext {
@@ -223,11 +223,7 @@ export function createApp(ctx: AppContext): Hono {
         ctx.integrations.fleet.credentialRevoked(id);
         ctx.services.approvals.trustWithdrawn(id, "ask", "revoked");
       },
-      trustOf: (id) => {
-        const machine = ctx.services.fleet.list().find((m) => deviceOfMachine(m) === id);
-        return machine ? ctx.services.machineTrust.of(machine).level : devices.trustOf(id);
-      },
-      redirectOf: (id) => ctx.services.connectorAccess.redirectOf(id),
+      ...deviceListOf(ctx),
       passkeys: ctx.services.passkeys,
       commandAsks: () => ctx.server?.commands().waiting() ?? [],
       refusal: (change) => ctx.server?.serverMoves()?.devicesRefusal(change) ?? null,

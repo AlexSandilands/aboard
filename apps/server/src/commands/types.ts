@@ -51,6 +51,11 @@ export interface CommandAction<N extends CommandName, D, S extends object = Comm
    */
   did?(data: D, on: CommandOn): Pick<CommandQuestion, "facts" | "texts">;
   text(data: D, on: CommandOn): string;
+  /**
+   * The data without the key or the code in it, for a command that makes one. The whole of it goes to whoever asked, once,
+   * and this is what the record keeps and everyone else is shown.
+   */
+  kept?(data: D): D;
   /** The tool's answer where a text isn't all of it: an image, or a failure that did something all the same. */
   toolResult?(data: D, on: CommandOn): CallToolResult | null;
 }

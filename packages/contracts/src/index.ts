@@ -98,6 +98,7 @@ export * from "./access/takeBack.ts";
 export * from "./fleet/fleet.ts";
 export * from "./fleet/fleetConnection.ts";
 export * from "./fleet/fleetJoin.ts";
+export * from "./fleet/joinCommands.ts";
 export * from "./fleet/machineReadiness.ts";
 export * from "./fleet/machineWait.ts";
 export * from "./fleet/machinePick.ts";

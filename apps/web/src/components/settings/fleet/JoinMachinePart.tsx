@@ -1,4 +1,12 @@
-import { SERVER_LAUNCHER_NAME, brandEnv, type FleetResponse, type Machine } from "@repo/contracts";
+import {
+  SERVER_LAUNCHER_NAME,
+  brandEnv,
+  canJoinAt,
+  joinCommands,
+  joinUrlFrom,
+  type FleetResponse,
+  type Machine,
+} from "@repo/contracts";
 import { useId, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -9,15 +17,7 @@ import { useHoldsDraft } from "~/lib/drafts";
 import type { JoinCode } from "~/state/joinCodes";
 import { InfoHover } from "~/components/shared/InfoHover";
 import { CommandSnippet, CopyButton, StatusDot } from "../shell/settingsLayout";
-import {
-  canJoinAt,
-  countdown,
-  joinCommands,
-  joinStep,
-  joinUrlFrom,
-  proxyPaths,
-  type JoinStep,
-} from "./joinMachine.logic";
+import { countdown, joinStep, proxyPaths, type JoinStep } from "./joinMachine.logic";
 import { Hint } from "./parts";
 import { RemoveMachineCallout } from "./RemoveMachine";
 import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";

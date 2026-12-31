@@ -3,10 +3,6 @@
 import {
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
-  runnerConnectCommand,
-  runnerInstallCommand,
-  type FleetResponse,
-  type JoinAddress,
   type JoinCodeStatus,
   type Machine,
   type TaskSummary,
@@ -44,28 +40,6 @@ export function countdown(expiresAt: string, now: Date): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/**
- * The address a machine can connect to, from what is typed: a full URL, or a bare address given `http://`, as its
- * origin, which `connect` takes. Null when it is neither.
- */
-export function joinUrlFrom(typed: string): string | null {
-  const text = typed.trim();
-  if (text === "") return null;
-  try {
-    const url = new URL(/^https?:\/\//i.test(text) ? text : `http://${text}`);
-    return url.hostname ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Whether a code would be of use: the board has to answer at the address. One that listens on its own computer only
- * still does through an https address put in front of it.
- */
-export const canJoinAt = (url: string | null, address: JoinAddress): url is string =>
-  url !== null && (address.listens || url.startsWith("https:"));
-
 export interface ReplacedTasks<T> {
   /** They go on in the new install's hands, from what was last pushed. */
   started: T[];
@@ -88,28 +62,3 @@ export const proxyPaths = (base: string): [string, string] => [
   `${base}${FLEET_CONNECT_PATH}`,
   `${base}${FLEET_JOIN_PATH}`,
 ];
-
-export interface JoinCommands {
-  /** Installs the runner where it is missing, and joins. Null for a server with no release to install: run from source. */
-  install: string | null;
-  /** Joins a machine that has the runner. */
-  connect: string;
-}
-
-/** The commands to run on the machine: only with a code, at an address it can reach (`canJoinAt`). */
-export function joinCommands(
-  url: string | null,
-  fleet: Pick<FleetResponse, "joinAddress" | "version" | "releaseAvailable" | "releaseUrl">,
-  code: { code: string } | null,
-  base: string,
-): JoinCommands | null {
-  if (!code || !canJoinAt(url, fleet.joinAddress)) return null;
-  const join = { url: `${url}${base}`, code: code.code };
-  return {
-    install: fleet.releaseAvailable
-      ? // The server's version, not this page's: a tab stays open across an update of the server.
-        runnerInstallCommand(fleet.version, { baseUrl: fleet.releaseUrl, join })
-      : null,
-    connect: runnerConnectCommand(join),
-  };
-}

@@ -21,6 +21,7 @@ import { AppError } from "../../errors.ts";
 import { CortexUnreachableError } from "../../fleet/runner/cortexLink.ts";
 import { messageOf } from "../../integrations/util.ts";
 import type { ServerMoves } from "../../serverMoves/index.ts";
+import { endDevice } from "../../services/access/deviceList.ts";
 import type { DevicesService } from "../../services/access/devices.ts";
 import { requesterOf } from "../../services/requester.ts";
 import { deviceOf, fromPage, isLocalOwner, ownerAsking } from "../caller.ts";
@@ -110,9 +111,7 @@ export function registerCommandRoutes(
       if (device?.kind !== "cli") return forbidden(c, "Only a computer's command line ends its key here");
       const refused = serverMoves()?.devicesRefusal("revoke") ?? null;
       if (refused) throw new AppError("CONFLICT", refused);
-      devices.revoke(device.id);
-      credentialRevoked(device.id);
-      serverMoves()?.revoked();
+      endDevice({ devices, credentialRevoked, revoked: () => serverMoves()?.revoked() }, device.id);
       return noContent(c);
     }),
   );

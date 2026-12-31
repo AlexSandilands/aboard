@@ -40,6 +40,8 @@ export interface CommandLine {
   machineId: string;
   /** Answers a command that waits, as the owner does on the board, and says how it ended. */
   answer: (asked: Ran, yes?: boolean) => Promise<Ran>;
+  /** How it stands for the owner's terminal, or for an agent with the same key. */
+  look: (asked: Ran, agent?: string) => Promise<Ran>;
 }
 
 const ranOf = ({ run, result }: CommandReply): Ran => ({
@@ -93,6 +95,7 @@ export async function commandLine(overrides: IntegrationOverrides = {}): Promise
       }
     },
     machineId: machine.device.id,
+    look: (asked, agent) => call(key.token, `${commandRunPath(asked.run!.id)}${agent ? `?agent=${agent}` : ""}`),
     answer: async (asked, yes = true) => {
       expect(asked).toMatchObject({ state: "waiting", error: null });
       const { id } = asked.run!;

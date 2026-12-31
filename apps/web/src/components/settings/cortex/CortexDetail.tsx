@@ -1,5 +1,5 @@
 // Cortex's own settings, behind the orb: where it is, its clock, its version, and moving it.
-import { type AppSettings, BRAND, localTimeZone } from "@repo/contracts";
+import { type AppSettings, BRAND, canJoinAt, localTimeZone } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { chooseServer, useServerChoice } from "~/components/desktop/useServerSwitch";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -9,7 +9,6 @@ import { useUpdateSettings } from "~/state/mutations";
 import { useSettingsSelect } from "~/state/queries";
 import { DetailBody, DetailHeader, DetailSection } from "../agents/SplitCard";
 import { plural } from "../fleet/fleet.logic";
-import { canJoinAt } from "../fleet/joinMachine.logic";
 import { MoveServerSection } from "../serverMove/MoveServerSection";
 import { CommandSnippet, SettingsRow } from "../shell/settingsLayout";
 import { ZonePicker } from "../ZonePicker";

@@ -733,7 +733,7 @@ export const Machine = z.object({
 });
 export type Machine = z.infer<typeof Machine>;
 
-const MachineDisplayName = z.string().trim().min(1).max(100);
+export const MachineDisplayName = z.string().trim().min(1).max(100);
 
 export const MACHINE_NOTE_MAX = 120;
 

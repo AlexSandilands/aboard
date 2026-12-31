@@ -33,12 +33,17 @@ describe("the list of commands", () => {
     expect(spoken.filter((c) => c.right !== "agentAsks" || c.mcp !== null)).toEqual([]);
   });
 
+  it("has an agent ask for what only reads where that says who can use Cortex", () => {
+    const reading = COMMANDS.filter((c) => c.right !== "anyone" && !c.changes);
+    expect(reading.map((c) => c.name).toSorted()).toEqual(["devices list", "passkeys list"]);
+  });
+
   const all = COMMANDS.map((command) => [command.name, command] as const);
 
   it.each(all.filter(([, c]) => c.right !== "anyone"))(
     "holds %s, which can wait for a yes, to the record, on Cortex, and offers it to no agent",
     (_name, command) => {
-      expect(command).toMatchObject({ runs: "cortex", changes: true });
+      expect(command.runs).toBe("cortex");
       // A tool runs at once, so only somebody who passes on the owner's word gets it: their app, or approve_task's agent.
       const { mcp } = command;
       expect(mcp === null || (mcp.askFirst === true && (!mcp.agents || mcp.only === "mayApprove"))).toBe(true);

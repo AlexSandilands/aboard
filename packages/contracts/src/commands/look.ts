@@ -73,7 +73,7 @@ export const LOOK_COMMANDS = [
   }),
   command({
     name: "machines list",
-    group: "look",
+    group: "machines",
     summary: "List the machines tasks run on, and whether each can take work now",
     keywords: ["runner", "computer", "online", "fleet"],
     input: { ...projectFields },

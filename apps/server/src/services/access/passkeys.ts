@@ -54,6 +54,8 @@ export interface PasskeysService {
   /** The passkey the browser signed with, checked against `ceremony`. Throws VALIDATION for one that doesn't verify. */
   authenticate(response: AuthenticationResponseJSON, ceremony: Ceremony): Promise<Passkey>;
   rename(id: string, name: string): Passkey;
+  /** Why no passkey can be revoked now; null when one can. */
+  revokeRefusal(): string | null;
   /** Throws CONFLICT for the last one: the owner couldn't sign in again without a setup link. */
   revoke(id: string): void;
   /** A new one-time setup code, in place of any there was. Returned this once; only its hash is kept. */
@@ -102,6 +104,10 @@ export function createPasskeysService(
     if (!record) throw notFound("passkey", id);
     return record;
   };
+  const revokeRefusal = (): string | null =>
+    repo.count() <= 1
+      ? "This is the last passkey: add another first, or nobody could sign in without a setup link"
+      : null;
 
   return {
     list: () => repo.list().map(passkeyOf),
@@ -210,12 +216,13 @@ export function createPasskeysService(
       return passkeyOf(find(id));
     },
 
+    revokeRefusal,
+
     revoke(id) {
       find(id);
       write(() => {
-        if (repo.count() <= 1) {
-          throw conflict("This is the last passkey: add another first, or nobody could sign in without a setup link");
-        }
+        const refused = revokeRefusal();
+        if (refused) throw conflict(refused);
         repo.remove(id);
       });
     },
