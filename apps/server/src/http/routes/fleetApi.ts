@@ -76,7 +76,8 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { checkCheckout, checkoutRepository, shortenHome, suggestCheckouts } from "../../fleet/runner/projectFolders.ts";
-import { NO_ANSWER } from "../../fleet/runner/folderReads.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
+import { NO_ANSWER, settlesBy } from "../../fleet/runner/folderReads.ts";
 import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
 import { elapsed, logInfo, mapWithConcurrency, messageOf } from "../../integrations/util.ts";
@@ -94,7 +95,7 @@ const STATUS_LOGINS_WAIT_MS = 4_000;
 /** How many folders are asked for their repository at once: each that has one runs git. */
 const FOLDERS_AT_ONCE = 4;
 
-/** How long the folders of one request may take to answer: short of the board's request timeout, with the git after them. */
+/** How long the folders of one request may take, their git included: short of the board's request timeout. */
 const FOLDER_REMOTES_MS = 5_000;
 
 /** What a runner says it can do. Exported for tests that play an older one. */
@@ -470,18 +471,23 @@ export function registerFleetApiRoutes(
       const asked = await parseBody(c, MachineFolderRemotesRequest);
       const remotes: MachineFolderRemotes["remotes"] = [];
       const deadline = Date.now() + FOLDER_REMOTES_MS;
+      const stop = new AbortController();
+      const runGit: RunGit = (args, cwd, env) => folders.runGit(args, cwd, env, stop.signal);
       await mapWithConcurrency(folderLooks.silentLast(asked.folders), FOLDERS_AT_ONCE, async (folder) => {
         try {
-          const repository = await checkoutRepository(folder, folders.runGit, async (read) => {
+          const reading = checkoutRepository(folder, runGit, async (read) => {
             const found = await folderLooks.read(folder, read, deadline);
             if (found === NO_ANSWER) throw new Error(`${folder} didn't answer`);
             return found;
           });
-          remotes.push({ folder, repository });
+          // Its git may be the one that waits: for a git folder or a config elsewhere, on a drive that doesn't answer.
+          if (await settlesBy(reading, deadline)) remotes.push({ folder, repository: await reading });
         } catch {
           // Can't be told now (a drive that isn't mounted or doesn't answer, say): left out, so the board keeps what it knew.
         }
       });
+      // Not waited for: git that is held by a drive may not end either.
+      stop.abort(new Error("the folders' time is over"));
       return c.json({ remotes } satisfies MachineFolderRemotes);
     }),
   );

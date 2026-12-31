@@ -32,6 +32,7 @@ import { ASK_WITHIN_MS, CortexUnreachableError, beforeTheCall, unanswered, type 
 import { asAgentCall, askHeld, callSignal, untilReady } from "./heldAsk.ts";
 import { severalBoards } from "./agentBoards.ts";
 import { namedFolder } from "./namedFolder.ts";
+import { FolderSilentError, openProjectFolder } from "./projectFolders.ts";
 import { createSessionSharingFile } from "./sessionSharing.ts";
 import type { InFlight, RunnerScope } from "./types.ts";
 import { matchedStores, routeAmongStores, type RoutedStore, type StoreRoute } from "./route.ts";
@@ -45,7 +46,7 @@ import {
   type ToolCall,
 } from "../../http/toolCall.ts";
 import { createRepoGate } from "../../sail/repoGate.ts";
-import { removeWorktree, uncommittedWork, worktreesUnder } from "../../sail/worktrees.ts";
+import { removeWorktree, repositoryOfWorktree, uncommittedWork, worktreesUnder } from "../../sail/worktrees.ts";
 
 // A runner's stores (ADR 0038): one per board of the server it works for. The first is the store it always had, in its data
 // dir, for the board it knows the server by; every other board's is in `boards/<board id>/`, and its calls come in under
@@ -226,6 +227,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       })),
     dropStore: (deleted) => drop(deleted),
     runGit: overrides.runGit,
+    folderGate: overrides.runnerHost?.folderGate,
     sessionSharing,
     cortex: () => {
       const outward = first.outward;
@@ -366,6 +368,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     const kept: string[] = [];
     for (const path of worktrees) {
       try {
+        const repository = repositoryOfWorktree(path);
+        if (repository) await openProjectFolder(repository, { gate: overrides?.runnerHost?.folderGate });
         if ((await removeWorktree(runGit, path, { branchPrefixes: [] })) === "dirty") kept.push(path);
       } catch (error) {
         log.warn(`[runner] couldn't remove the worktree ${path}: ${messageOf(error)}`);
@@ -459,7 +463,9 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     const machine = first.services.settings.get().machineName;
     const wanted = boardNamedBy(call);
     try {
-      const named = workspacePath ? await namedFolder(workspacePath, callSignal(), overrides.runGit) : null;
+      const named = workspacePath
+        ? await namedFolder(workspacePath, callSignal(), overrides.runGit, overrides.runnerHost?.folderGate)
+        : null;
       const folder = named && { path: named.path, origin: named.origin };
       // By the paths as they were named first: a worktree a store made is that board's, whoever else has its main checkout.
       // One no store has is its main checkout's project.
@@ -489,7 +495,9 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       const message =
         error instanceof CortexUnreachableError
           ? unanswered(cortex, machine, beforeTheCall(error))
-          : `CONFLICT: ${cortex.board.name} refused the call from ${machine}: ${messageOf(error)}`;
+          : error instanceof FolderSilentError
+            ? `CONFLICT: ${messageOf(error)}`
+            : `CONFLICT: ${cortex.board.name} refused the call from ${machine}: ${messageOf(error)}`;
       return { to: "refused", message };
     }
   }

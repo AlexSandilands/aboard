@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRAND } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { callNames } from "../../http/toolCall.ts";
 import type { Services } from "../../services/types.ts";
@@ -144,5 +148,27 @@ describe("an agent's call at a machine's one address", () => {
     expect(await to("/home/me/code/other/src")).toEqual({ to: "store", boardId: "side1234" });
     // Known by its path as written while it never answered.
     expect(await to("/mnt/nas/app/src")).toEqual({ to: "store", boardId: null });
+  });
+
+  it.skipIf(process.platform === "win32")("doesn't read a named folder itself on a drive that is silent", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), `${BRAND.id}-route-`)));
+    try {
+      mkdirSync(join(home, "app"));
+      mkdirSync(join(home, "other"));
+      // Read synchronously, the link would lead into the second store's project whatever the drive does.
+      symlinkSync(join(home, "app"), join(home, "nas"));
+      const drive = silentFolders(join(home, "nas"));
+      const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+      const stores = [
+        store(null, [], [{ id: "p-1", workspaceRoot: join(home, "other") }]),
+        store("side1234", [], [{ id: "p-2", workspaceRoot: join(home, "app") }]),
+      ];
+      const to = () => routeAmongStores(names({ paths: [join(home, "nas")] }), stores, looks);
+      expect(await to()).toEqual({ to: "store", boardId: null });
+      await drive.release();
+      expect(await to()).toEqual({ to: "store", boardId: "side1234" });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

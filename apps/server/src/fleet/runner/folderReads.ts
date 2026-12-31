@@ -2,6 +2,7 @@ import type { Dirent } from "node:fs";
 import { opendir, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { driveOf } from "./folderDrives.ts";
 
 // Reading folders that may never answer (docs/features/fleet.md#projects-on-a-machine). macOS holds a read of a folder it
 // protects until somebody answers its pop-up, and a dead network drive can hold one for as long.
@@ -113,30 +114,34 @@ const openAndClose = async (folder: string): Promise<void> => (await opendir(fol
  * Opens a folder before the synchronous reads and the git of whoever asks: one that waits for an answer to macOS's pop-up
  * would hold the whole runner. Null once it opened, else the folder still waited for: `folder`, or another that has the
  * place it needs. Null for a folder that isn't there or refuses to open as well, as those answer at once and the caller
- * says what is wrong.
+ * says what is wrong. `read` is what else is asked of the folder right away, once it opened: it is part of what must be
+ * done in time, and one that isn't keeps the place until it is, as it keeps a file thread.
  */
 export function createFolderGate({
   open = openAndClose,
   ms = OPEN_MS,
   home = homedir(),
   platform = process.platform,
+  drive = (folder) => driveOf(folder, { home, platform }),
 }: {
   open?: (folder: string) => Promise<void>;
   ms?: number;
   home?: string;
   platform?: NodeJS.Platform;
+  /** What a folder shares its place with: those on one dead drive take one, not both. */
+  drive?: (folder: string) => Promise<string>;
 } = {}) {
-  /** By what macOS asks about, else the folder itself: a path is checked again at every pause in typing. */
+  /** By what macOS asks about, else the drive or the folder itself: a path is checked again at every pause in typing. */
   const opening = new Map<string, { folder: string; asked: boolean; done: Promise<void> }>();
-  return async (folder: string): Promise<string | null> => {
+  return async (folder: string, read?: () => Promise<unknown>): Promise<string | null> => {
     const deadline = Date.now() + ms;
     const asked = askedWith(folder, home, platform);
-    const key = asked ?? folder;
+    const key = asked ?? (await drive(folder));
     for (;;) {
       const same = opening.get(key);
       if (same) {
         if (!(await settlesBy(same.done, deadline))) return folder;
-        if (same.folder === folder) return null;
+        if (same.folder === folder && !read) return null;
         continue;
       }
       // Only one pop-up is waited for at a time, so the other place is left for the folders nothing is asked about.
@@ -146,7 +151,10 @@ export function createFolderGate({
       if (!(await settlesBy(Promise.race(inTheWay.map(([, one]) => one.done)), deadline))) return first[0];
     }
     const forget = () => void opening.delete(key);
-    const done = open(folder).then(forget, forget);
+    const done = open(folder)
+      .catch(() => {})
+      .then(() => read?.())
+      .then(forget, forget);
     opening.set(key, { folder, asked: asked !== null, done });
     return (await settlesBy(done, deadline)) ? null : folder;
   };

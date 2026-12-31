@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { canonicalPath, folderKey } from "../../sail/worktrees.ts";
 import { silentFolders } from "../../test/silentFolders.ts";
 import { createFolderLooks, realPathOf } from "./folderLooks.ts";
-import { createTurns, NO_ANSWER } from "./folderReads.ts";
+import { createFolderGate, createTurns, NO_ANSWER } from "./folderReads.ts";
 
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), `${BRAND.id}-looks-`)));
 const at = (...parts: string[]) => join(home, ...parts);
@@ -100,12 +100,29 @@ describe("looking folders up", () => {
     expect(calls).toEqual(["stat"]);
   });
 
-  it("looks at a folder that has just opened whatever another is waiting for", async () => {
+  it("looks at a folder that is being opened whatever another is waiting for", async () => {
     const drive = silentFolders(at("nas"));
     const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
     await looks.look([at("nas")], 20);
-    expect((await looks.lookOpened(at("app")))?.state).toBe("folder");
-    expect(await looks.lookOpened(at("nas"), 20)).toBeNull();
+    expect((await looks.lookOpened(at("app"))).state).toBe("folder");
+  });
+
+  it("keeps the place of a folder that opened and then went silent, however often it is asked for", async () => {
+    const drive = silentFolders(at("nas"));
+    const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+    const gate = createFolderGate({
+      ms: 30,
+      open: () => Promise.resolve(),
+      drive: (folder) => Promise.resolve(folder),
+    });
+    const look = (folder: string) => gate(folder, () => looks.lookOpened(folder));
+    for (let i = 0; i < 4; i++) expect(await look(at("nas"))).toBe(at("nas"));
+    // One read is out, not four.
+    expect(drive.asked).toEqual([at("nas")]);
+    expect(await look(at("app"))).toBeNull();
+    await drive.release();
+    expect(await look(at("nas"))).toBeNull();
+    expect(looks.last(at("nas"))?.state).toBe("folder");
   });
 
   it("doesn't wait again and again for a read of somebody else's that has the turn", async () => {

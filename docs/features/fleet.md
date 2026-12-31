@@ -1852,16 +1852,24 @@ as last seen:
 - Another project's folder that doesn't answer is compared by where it was last seen, else by its path as written: whose folder
   one is (`folderProject`, `setCheckout`), which T3 Code project is the checkout's, and which board's store an agent's
   folder is of. No git is started in it.
+- The machine's folder remotes come within five seconds, git included: a folder whose git waits for a drive elsewhere (its git
+  folder or a config there) is left out, and that git is stopped.
 - The folder that work is for must answer itself. It is opened first (`openProjectFolder`, below), and until it opens the work is
-  refused with "… didn't open in time; check the drive it is on, then try again" (`FolderSilentError`). A give-up then stops the
+  refused with "… didn't open in time; check the drive it is on, then try again" (`FolderSilentError`). That goes for the folder an
+  agent's call names (`namedFolder`) and the T3 Code project a thread is launched in, which may be another clone, too. A give-up then stops the
   task's work here and fails, so Cortex asks again rather than taking the folder for empty.
+- Two folders may be opening at once, and one that is silent keeps its place. So the folders of one network drive share a place
+  (`driveOf` in `folderDrives.ts`), told by its server or mount without asking the drive: on Linux from the system's list of mounts,
+  on Windows by the drive letter or server, on macOS by the volume. Two silent drives at once still hold back work in every project.
 - Looking a folder up takes time, so what allows a job is checked again after it: a job Cortex sent twice starts once, a
   stop that came meanwhile ends it, and of two projects that ask for one folder at once the second is refused.
 
-The same goes for the runner's own hourly clean-up (`sail/cleanup.ts`), which starts no git in a checkout that doesn't answer,
-and for the folders of a task's sessions when it is stopped, given up, asked about or cleaned up after (`ownFolder`): one in the
+The same goes for the runner's own hourly clean-up (`sail/cleanup.ts`), which starts no git in a checkout that doesn't answer and
+keeps the worktrees made from it, as removing one starts git in its checkout (`repositoryOfWorktree`); a task's clean-up is refused
+then, and asked again. It goes too for the folders of a task's sessions when it is stopped, given up, asked about or cleaned up after (`ownFolder`): one in the
 project's own folder is looked up, and only one written as in the runner's worktrees folder is read as it is. The worktree of a T3
-Code thread is opened first, as the project's folder is, before a give-up or a question about the task's code starts git in it.
+Code thread, and any other that git lists for the task's branch, is opened before git starts in it: a give-up fails while it doesn't
+open, before it pushes anything, and a question about the task's code says that what it holds is unknown.
 
 The reads inside a run or an operation that has started are as they were: a drive that dies in the middle of one can still hold the runner.
 
@@ -3220,6 +3228,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/services/machines/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
 | `apps/server/src/fleet/runner/folderOperations.ts`                                    | On a runner: `fs.browse` and `project.icons`                                                                                                       |
 | `apps/server/src/fleet/runner/folderLooks.ts` | On a runner: where the configured folders are and whether they are there, with a time limit, and what was last seen of one that doesn't answer |
+| `apps/server/src/fleet/runner/folderDrives.ts` | On a runner: which network drive a folder is on, told without asking that drive, so its folders share one place while it is silent |
 | `apps/server/src/fleet/runner/folderReads.ts` | On a runner: reading folders that may never answer, one at a time and with a time limit; the ones macOS asks about |
 | `packages/contracts/src/fleet/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |
 | `packages/contracts/src/projectChecks.ts`                                                   | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the view                                                     |

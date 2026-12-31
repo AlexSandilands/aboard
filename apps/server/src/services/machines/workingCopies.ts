@@ -199,14 +199,17 @@ export function createWorkingCopiesService(
   };
 
   /**
-   * Looks up `folder`, which has opened, and the root of every project, the archived ones too: what `projectsAt` and
+   * Opens `folder`, or refuses it, and looks it up, and the root of every project, the archived ones too: what `projectsAt` and
    * `assertMadeFor` then compare without reading a disk, in the write itself. Each root is looked at again, so a link
    * retargeted since it was chosen counts where it leads now; one that doesn't answer is where it was last seen, else as
    * written. Nothing may be awaited between this and the write: it ends only once every root there is by then was looked
    * at, so of two calls at once the second finds the first's project.
    */
   const lookAround = async (folder: string): Promise<FolderSeen> => {
-    const seen = await looks.lookOpened(folder);
+    const found: { seen?: FolderSeen } = {};
+    const read = async () => void (found.seen = await looks.lookOpened(folder));
+    await openProjectFolder(folder, { gate: deps.gate, home, read });
+    const { seen } = found;
     if (!seen) throw new FolderSilentError(folder, folder, home);
     const deadline = Date.now() + LOOK_MS;
     const asked = new Set<string>();
@@ -309,7 +312,6 @@ export function createWorkingCopiesService(
       const machineName = () => deps.services().settings.get().machineName;
       const cant = (why: string) => new AppError("CONFLICT", `${project.title} can't use that folder: ${why}`);
       if (!isFullPath(folder)) throw cant(`${folder} isn't a full path; choose the folder again`);
-      await openProjectFolder(folder, { gate: deps.gate, home });
       const seen = await lookAround(folder);
       // Everything from here on is decided at once, from what was just seen.
       const known = knownHere();

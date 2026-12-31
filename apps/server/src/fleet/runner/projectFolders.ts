@@ -275,13 +275,18 @@ export class FolderSilentError extends AppError {
 
 /**
  * Opens a project's folder before any work in it, or refuses the work. macOS may ask again about a folder set up before the
- * runner updated, and a synchronous read or git there would hold the whole runner until somebody answers.
+ * runner updated, and a synchronous read or git there would hold the whole runner until somebody answers. `read` is what is
+ * asked of the folder with it (`FolderGate`).
  */
 export async function openProjectFolder(
   folder: string,
-  { gate = folderGate, home = homedir() }: { gate?: FolderGate | undefined; home?: string } = {},
+  {
+    gate = folderGate,
+    home = homedir(),
+    read,
+  }: { gate?: FolderGate | undefined; home?: string; read?: () => Promise<unknown> } = {},
 ): Promise<void> {
-  const waitsFor = await gate(folder);
+  const waitsFor = await gate(folder, read);
   if (waitsFor !== null) throw new FolderSilentError(folder, waitsFor, home);
 }
 

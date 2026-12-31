@@ -38,21 +38,36 @@ export async function worktreesOf(runGit: RunGit, root: string): Promise<GitWork
   return result?.code === 0 ? parseWorktrees(result.stdout) : [];
 }
 
-/** The worktree a folder is in: the innermost one containing it. With no worktrees the folder isn't looked at. */
-function worktreeAt(
-  worktrees: readonly GitWorktree[],
-  cwd: string,
-  real: (path: string) => string = canonicalPath,
-): GitWorktree | null {
-  if (worktrees.length === 0) return null;
-  const at = real(cwd);
+/**
+ * How the folders of a task's sessions and worktrees are read. Any of them may be on a drive that doesn't answer, so a
+ * runner looks them up first (`ownFolder`) and opens one before git starts in it.
+ */
+export interface WorktreeFolders {
+  /** Looks the folders up, before `real` is asked about them. */
+  look: (paths: Iterable<string>) => Promise<void>;
+  /** Where a folder really is. */
+  real: (path: string) => string;
+  /** Whether the folder can be read now; true for one that isn't there. */
+  opens: (path: string) => Promise<boolean>;
+}
+
+export const readNow: WorktreeFolders = {
+  look: () => Promise.resolve(),
+  real: canonicalPath,
+  opens: () => Promise.resolve(true),
+};
+
+/** The worktree a folder is in, by where it really is: the innermost one containing it. */
+function worktreeAt(worktrees: readonly GitWorktree[], at: string, real: (path: string) => string): GitWorktree | null {
   let best: GitWorktree | null = null;
   for (const w of worktrees) {
-    const path = canonicalPath(w.path);
-    if (isInside(at, path) && (!best || isInside(path, canonicalPath(best.path)))) best = w;
+    const path = real(w.path);
+    if (isInside(at, path) && (!best || isInside(path, real(best.path)))) best = w;
   }
   return best;
 }
+
+type SessionLink = Extract<TaskSummary["links"][number], { kind: "agent_session" }>;
 
 export async function taskBranches(input: {
   task: Pick<TaskSummary, "links" | "workingBranch"> & TargetFields;
@@ -64,10 +79,9 @@ export async function taskBranches(input: {
   worktrees?: readonly GitWorktree[];
   /** This machine's instance id: a session another machine ran names a folder there, not here. */
   machineId?: string;
-  /** Where a session's folder really is; a runner's own way, as one on a dead drive would hold it (`ownFolder`). */
-  real?: (path: string) => string;
+  folders?: WorktreeFolders;
 }): Promise<TaskBranch[]> {
-  const { task, root } = input;
+  const { task, root, folders = readNow } = input;
   // Nothing to look up for a task with no links that name or imply a branch.
   if (
     !task.workingBranch?.name &&
@@ -77,11 +91,20 @@ export async function taskBranches(input: {
   }
   const worktrees = input.worktrees ?? (root ? await worktreesOf(input.runGit, root) : []);
   // The project's own folder: usually the main checkout, but a project can live in a linked worktree too.
-  const main = (root ? worktreeAt(worktrees, root) : null) ?? worktrees[0] ?? null;
+  const isHere = (link: SessionLink) =>
+    !input.machineId || !link.ref.machine || link.ref.machine.id === input.machineId;
+  // With no worktrees there is nothing to compare a session's folder with, so it isn't looked at either.
+  if (worktrees.length > 0) {
+    const sessions = task.links.flatMap((link) =>
+      link.kind === "agent_session" && isHere(link) ? [link.ref.cwd] : [],
+    );
+    await folders.look([...worktrees.map((w) => w.path), ...sessions]);
+  }
+  const main = (root ? worktreeAt(worktrees, canonicalPath(root), folders.real) : null) ?? worktrees[0] ?? null;
   const branches = linkBranches(task.links, {
     sessionBranch: (link) => {
-      if (input.machineId && link.ref.machine && link.ref.machine.id !== input.machineId) return null;
-      const at = worktreeAt(worktrees, link.ref.cwd, input.real);
+      if (worktrees.length === 0 || !isHere(link)) return null;
+      const at = worktreeAt(worktrees, folders.real(link.ref.cwd), folders.real);
       // A session in the project's own folder says nothing about the task: the folder's branch is whatever the user
       // has checked out now, and planning sessions run there.
       if (!at || at === main) return null;

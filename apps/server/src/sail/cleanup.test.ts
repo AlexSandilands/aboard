@@ -1,4 +1,4 @@
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
@@ -151,6 +151,22 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await drive.release();
     await cleanup.sweep();
     expect(there()).toBe(false);
+  });
+
+  it("keeps a worktree whose checkout doesn't answer, as git would start there, and removes it once it does", async () => {
+    // As git writes it in the worktree too, with Windows' long names.
+    const drive = silentFolders(repo.checkout, realpathSync.native(repo.checkout));
+    const { cleanup, finishedRun, advance, gitIn } = await setup(
+      createFolderLooks({ files: drive.files, turn: createTurns() }),
+    );
+    const [due, skipped] = [await finishedRun("due"), await finishedRun("skipped", { status: "skipped" })];
+    advance(8 * DAY);
+    await cleanup.sweep();
+    expect(gitIn).toEqual([]);
+    expect([existsSync(due.path), existsSync(skipped.path)]).toEqual([true, true]);
+    await drive.release();
+    await cleanup.sweep();
+    expect([existsSync(due.path), existsSync(skipped.path)]).toEqual([false, false]);
   });
 
   it("leaves worktrees it didn't make alone", async () => {

@@ -2,9 +2,9 @@ import { dirname, isAbsolute } from "node:path";
 import { parseTaskNumberRef, taskLabel } from "@repo/contracts";
 import type { CallNames } from "../../http/toolCall.ts";
 import { messageOf } from "../../integrations/util.ts";
-import { canonicalPath, isInside } from "../../sail/worktrees.ts";
+import { isInside } from "../../sail/worktrees.ts";
 import type { Services } from "../../services/types.ts";
-import { folderLooks, type FolderLooks } from "./folderLooks.ts";
+import { folderLooks, ownFolder, type FolderLooks } from "./folderLooks.ts";
 
 // Agents on a machine that works for several boards call one address, the runner's own (ADR 0038). A call that names a
 // task, a folder or a project of one board's store is that store's; one that names work of several is refused with the
@@ -37,14 +37,15 @@ type Settled = { to: "store"; boardId: string | null } | { to: "ambiguous"; mess
 /** `refused`: Cortex couldn't be asked, or answered with a refusal, in `message`. */
 export type StoreRoute = Settled | { to: "refused"; message: string };
 
-const inside = (dir: string, path: string): boolean =>
-  isAbsolute(path) && isInside(canonicalPath(path), canonicalPath(dir));
-
-/** Whether `path` is in the store's own folder or worktrees. */
-function inOwnFolder(store: RoutedStore, path: string): boolean {
-  if (inside(store.config.worktreesDir, path)) return true;
+/** Whether `path`, which was looked up, is in the store's own folder or worktrees. */
+function inOwnFolder(store: RoutedStore, path: string, looks: FolderLooks): boolean {
+  const inside = (dir: string) => {
+    const own = ownFolder(dir, looks);
+    return isInside(own.real(path), own.root);
+  };
+  if (inside(store.config.worktreesDir)) return true;
   // A non-first store keeps everything in its own folder; the first's is the runner's data dir, which holds the rest.
-  if (store.boardId !== null && store.config.dbPath !== ":memory:" && inside(dirname(store.config.dbPath), path)) {
+  if (store.boardId !== null && store.config.dbPath !== ":memory:" && inside(dirname(store.config.dbPath))) {
     return true;
   }
   return false;
@@ -123,9 +124,9 @@ const withProject = (names: Pick<CallNames, "projectIds">, stores: readonly Rout
   stores.filter((store) => names.projectIds.some((id) => hasProject(store, id)));
 
 /**
- * The stores a path is of: in the store's own folder or worktrees, or in a folder one of its projects is in. The projects'
- * folders are looked up first, as one on a drive that doesn't answer must not hold every agent's call: that one is where it
- * was last seen.
+ * The stores a path is of: in the store's own folder or worktrees, or in a folder one of its projects is in. The path and
+ * the projects' folders are looked up first, as one on a drive that doesn't answer must not hold every agent's call: that
+ * one is where it was last seen, else as written.
  */
 async function withFolder(
   names: Pick<CallNames, "paths">,
@@ -134,11 +135,11 @@ async function withFolder(
 ): Promise<RoutedStore[]> {
   const paths = names.paths.filter((path) => isAbsolute(path));
   if (paths.length === 0) return [];
-  await looks.look(stores.flatMap(rootsOf));
-  const real = paths.map(canonicalPath);
+  await looks.look([...paths, ...stores.flatMap(rootsOf)]);
+  const real = paths.map((path) => looks.place(path).real);
   return stores.filter(
     (store) =>
-      paths.some((path) => inOwnFolder(store, path)) ||
+      paths.some((path) => inOwnFolder(store, path, looks)) ||
       rootsOf(store).some((root) => real.some((path) => isInside(path, looks.place(root).real))),
   );
 }

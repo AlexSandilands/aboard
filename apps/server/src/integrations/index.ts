@@ -115,7 +115,7 @@ import { createLinkRepair } from "../fleet/cortex/linkRepair.ts";
 import { fixOperations } from "../fleet/runner/fixOperations.ts";
 import { machineOperations } from "../fleet/runner/operations.ts";
 import { folderLooks } from "../fleet/runner/folderLooks.ts";
-import type { FolderRules } from "../fleet/runner/projectFolders.ts";
+import { openProjectFolder, type FolderRules } from "../fleet/runner/projectFolders.ts";
 import { whyNotStarting } from "../sail/automations/whyNotStarting.ts";
 import { cloudPlacement, runnerPlacement } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
@@ -277,6 +277,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           findProject: (project: Project, projects: readonly T3ShellProject[]) =>
             runnerHost.t3Projects.findForLaunch(project, projects),
           missingProject: (project: Project) => runnerHost.t3Projects.missingSentence(project),
+          openFolder: (folder: string) => openProjectFolder(folder, { gate: overrides.runnerHost?.folderGate }),
         }
       : {}),
   });

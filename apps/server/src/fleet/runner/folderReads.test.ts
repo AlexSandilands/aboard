@@ -12,13 +12,15 @@ afterAll(() => rmSync(home, { recursive: true, force: true }));
 
 describe("opening a folder the user chose", () => {
   /** A gate whose `stuck` folders, and all in them, never open until they are released. */
-  const gate = (platform: NodeJS.Platform, ...stuck: string[]) => {
+  const gate = (platform: NodeJS.Platform, ...stuck: string[]) => gateOn((folder) => folder, platform, ...stuck);
+  const gateOn = (drive: (folder: string) => string, platform: NodeJS.Platform, ...stuck: string[]) => {
     const opened: string[] = [];
     const releases: Array<() => void> = [];
     const opens = createFolderGate({
       ms: 50,
       home: "/Users/me",
       platform,
+      drive: (folder) => Promise.resolve(drive(folder)),
       open: (folder) => {
         opened.push(folder);
         return stuck.some((s) => folder === s || folder.startsWith(`${s}/`))
@@ -26,7 +28,11 @@ describe("opening a folder the user chose", () => {
           : Promise.resolve();
       },
     });
-    return { opens, opened, release: () => releases.splice(0).forEach((done) => done()) };
+    return {
+      opens: (folder: string) => opens(folder),
+      opened,
+      release: () => releases.splice(0).forEach((done) => done()),
+    };
   };
 
   it("gives up in time, and opens a folder once however often it is asked for", async () => {
@@ -51,6 +57,20 @@ describe("opening a folder the user chose", () => {
     expect(opened).toEqual(["/stuck/a", "/stuck/b"]);
     release();
     expect(await opens("/fine")).toBeNull();
+  });
+
+  it("gives the folders of one dead drive one place, so those of others still open", async () => {
+    const { opens, opened, release } = gateOn(
+      (folder) => (folder.startsWith("/nas/") ? "nas" : folder),
+      "linux",
+      "/nas",
+    );
+    expect(await Promise.all(["/nas/a", "/nas/b", "/nas/c"].map(opens))).toEqual(["/nas/a", "/nas/b", "/nas/c"]);
+    expect(opened).toEqual(["/nas/a"]);
+    expect(await opens("/fine")).toBeNull();
+    release();
+    // Once it answers, each is opened itself.
+    expect(await opens("/nas/b").then(() => opened)).toContain("/nas/b");
   });
 
   // Paths as a Mac has them, which Windows' own `resolve` would put on a drive.

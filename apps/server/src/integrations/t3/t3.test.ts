@@ -824,7 +824,12 @@ describe("T3 thread launch", () => {
       workspaceKey: normalizeWorkspaceKey("/srv/acme"),
       repository: null,
     };
-    const launchWith = (project: Project, findProject?: (p: Project) => Promise<{ id: string } | null>) => {
+    const launchWith = (
+      project: Project,
+      findProject?: (p: Project) => Promise<{ id: string } | null>,
+      openFolder?: (folder: string) => Promise<void>,
+    ) => {
+      const boardName = vi.fn<() => Promise<{ name: null; taken: null }>>(async () => ({ name: null, taken: null }));
       const fake = fakeServices({ token: "tok", projects: [project] });
       const socket = fakeSocket((frame) =>
         frame.tag === "server.getConfig"
@@ -846,14 +851,41 @@ describe("T3 thread launch", () => {
           p.t3ProjectId
             ? `${p.title}'s project in T3 Code here was removed; add it again`
             : `${p.title} isn't a project in T3 Code here yet; add it`,
+        boardName,
+        ...(openFolder ? { openFolder } : {}),
       });
-      return { t3, found };
+      return { t3, found, boardName };
     };
 
     it("starts in the project the runner matches by repository", async () => {
       const { t3, found } = launchWith(elsewhere, async () => ({ id: "t3-p1" }));
       expect((await t3.launchOptions("task-1")).t3ProjectId).toBe("t3-p1");
       expect(found).toHaveBeenCalledOnce();
+    });
+
+    it("is refused when the project's own folder doesn't open, however it was found, before anything reads it", async () => {
+      const asked: string[] = [];
+      const openFolder = (folder: string) => {
+        asked.push(folder);
+        return Promise.reject(new Error(`${folder} didn't open`));
+      };
+      const matched = launchWith(elsewhere, async () => ({ id: "t3-p1" }), openFolder);
+      await expect(matched.t3.launchOptions("task-1")).rejects.toThrow("didn't open");
+      await expect(launchWith(acme, undefined, openFolder).t3.launchOptions("task-1")).rejects.toThrow("didn't open");
+      await expect(
+        matched.t3.startThread(
+          "task-1",
+          {
+            prompt: "Do it",
+            modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
+            runtimeMode: "full-access",
+            workspace: { mode: "current_checkout" },
+          } as never,
+          "user",
+        ),
+      ).rejects.toThrow("didn't open");
+      expect(asked).toHaveLength(3);
+      expect(matched.boardName).not.toHaveBeenCalled();
     });
 
     it("asks the runner first, and falls back to the stored id and folder for a project it doesn't match", async () => {

@@ -492,7 +492,7 @@ describe("a folder project's folder", () => {
       const ownRules = { home: tmpdir(), forbidden: [own], machineName: () => "box" };
       const root = process.platform === "win32" ? own.slice(0, 3) : "/";
       const seen = await createFolderLooks().lookOpened(root);
-      expect(projectFolderRefusal(root, seen!, ownRules)).toMatch(/holds the runner's own data/);
+      expect(projectFolderRefusal(root, seen, ownRules)).toMatch(/holds the runner's own data/);
     } finally {
       rmSync(own, { recursive: true, force: true });
     }

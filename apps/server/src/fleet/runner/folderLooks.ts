@@ -1,7 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { canonicalPath, isInside, keyOfReal } from "../../sail/worktrees.ts";
-import { inTurn, NO_ANSWER, settlesBy, type InTurn } from "./folderReads.ts";
+import { inTurn, NO_ANSWER, type InTurn } from "./folderReads.ts";
 
 // Where the configured folders of a machine are and whether they are there, looked up without holding the runner
 // (docs/features/fleet.md#projects-on-a-machine). `existsSync` and `realpathSync` of one on a network drive that stopped
@@ -33,10 +33,10 @@ export interface FolderLooks {
    */
   look(paths: Iterable<string>, ms?: number): Promise<ReadonlyMap<string, FolderSeen>>;
   /**
-   * One folder that has just opened (`FolderGate`), now and not in turn, so another's silence says nothing about it. Null
-   * when it doesn't answer in time.
+   * One folder, now and not in turn, so another's silence says nothing about it. It may never answer: only for the place
+   * a `FolderGate` gives (its `read`), which ends the wait and bounds how many are out.
    */
-  lookOpened(path: string, ms?: number): Promise<FolderSeen | null>;
+  lookOpened(path: string): Promise<FolderSeen>;
   /** The folder as it was last seen, however long ago; null for one that never answered since the runner started. */
   last(path: string): FolderSeen | null;
   /** Where the folder was when last seen, else its path as written. */
@@ -87,7 +87,9 @@ export function createFolderLooks({
   const slow = new Set<string>();
 
   /** Stops between two calls once its time is over: a drive that fails each only after a minute would keep the turn. */
-  const see = async (path: string, deadline: number): Promise<FolderSeen | typeof NO_ANSWER> => {
+  async function see(path: string): Promise<FolderSeen>;
+  async function see(path: string, deadline: number): Promise<FolderSeen | typeof NO_ANSWER>;
+  async function see(path: string, deadline = Infinity): Promise<FolderSeen | typeof NO_ANSWER> {
     const late = () => Date.now() > deadline;
     const state = await files.stat(path).then(
       (found) => (found.isDirectory() ? ("folder" as const) : ("file" as const)),
@@ -98,7 +100,7 @@ export function createFolderLooks({
     const found: FolderSeen = { state, real, key: keyOfReal(real) };
     seen.set(path, found);
     return found;
-  };
+  }
 
   const read: FolderLooks["read"] = async (path, work, deadline) => {
     if (Date.now() > deadline) return NO_ANSWER;
@@ -129,13 +131,7 @@ export function createFolderLooks({
       return found;
     },
 
-    async lookOpened(path, ms = LOOK_MS) {
-      const deadline = Date.now() + ms;
-      const looking = see(path, deadline);
-      if (!(await settlesBy(looking, deadline))) return null;
-      const found = await looking;
-      return found === NO_ANSWER ? null : found;
-    },
+    lookOpened: (path) => see(path),
 
     last: (path) => seen.get(path) ?? null,
 
@@ -155,21 +151,30 @@ export function createFolderLooks({
 /** One for the whole runner, so what one part of it last saw of a folder is known to the others. */
 export const folderLooks = createFolderLooks();
 
+export interface OwnFolder {
+  root: string;
+  /** Whether the path is written as in the folder. */
+  written: (path: string) => boolean;
+  /** Looks up the paths that need it, before `real` is asked about them. */
+  look: (paths: Iterable<string>) => Promise<void>;
+  /** Where the path really is, as `canonicalPath` says it; as last seen or as written for one that didn't answer. */
+  real: (path: string) => string;
+}
+
 /**
  * Tells what is in `dir`, one of the runner's own folders, from what is in a project's. A path written as in `dir` is on
  * the runner's own disk and read as it is; any other may be on a drive that doesn't answer, so it goes by a look.
  */
-export function ownFolder(dir: string, looks: FolderLooks = folderLooks) {
+export function ownFolder(dir: string, looks: FolderLooks = folderLooks): OwnFolder {
   const root = canonicalPath(dir);
   const written = (path: string) => isInside(path, dir) || isInside(path, root);
   return {
     root,
-    /** Looks up the paths that need it, before `real` is asked about them. */
+    written,
     look: async (paths: Iterable<string>): Promise<void> => {
       const elsewhere = [...paths].filter((path) => !written(path));
       if (elsewhere.length > 0) await looks.look(elsewhere);
     },
-    /** Where the path really is, as `canonicalPath` says it; as last seen or as written for one that didn't answer. */
     real: (path: string): string => (written(path) ? canonicalPath(path) : looks.place(path).real),
   };
 }

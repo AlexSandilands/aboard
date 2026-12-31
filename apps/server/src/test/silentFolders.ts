@@ -1,6 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
-import { sep } from "node:path";
 import type { FolderFiles } from "../fleet/runner/folderLooks.ts";
+import { isInside } from "../sail/worktrees.ts";
 
 /** File functions as a network drive that stopped answering leaves them: silent for `folders` and all in them. */
 export function silentFolders(...folders: string[]) {
@@ -11,8 +11,8 @@ export function silentFolders(...folders: string[]) {
     <T>(read: (path: string) => Promise<T>) =>
     async (path: string): Promise<T> => {
       asked.push(path);
-      if ([...silent].some((folder) => path === folder || path.startsWith(folder + sep)))
-        await new Promise<void>((done) => waiting.push(done));
+      // Resolved, as Windows reads `/mnt/nas/app` with either slash.
+      if ([...silent].some((folder) => isInside(path, folder))) await new Promise<void>((done) => waiting.push(done));
       return read(path);
     };
   const files: FolderFiles = {

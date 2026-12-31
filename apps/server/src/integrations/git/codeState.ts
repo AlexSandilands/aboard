@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { TaskCodeState, TaskSummary, TargetFields } from "@repo/contracts";
 import type { RunGit } from "../backup/backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
-import { parseWorktrees, taskBranches, type GitWorktree } from "./taskBranches.ts";
+import { parseWorktrees, readNow, taskBranches, type GitWorktree, type WorktreeFolders } from "./taskBranches.ts";
 
 /** What git says of a folder that isn't a repository: nothing to read, rather than a failure to read it. */
 const NOT_A_REPOSITORY = /not a git repository/i;
@@ -13,12 +13,16 @@ const NOT_A_REPOSITORY = /not a git repository/i;
 // sent in the request (ADR 0042), which Orchestrate's machine_status asks for.
 
 /** Whether `root` or a folder above it has a `.git`, or one of `worktrees` is there with one. */
-function gitAbout(root: string, worktrees: readonly string[]): boolean {
+async function gitAbout(root: string, worktrees: readonly string[], folders: WorktreeFolders): Promise<boolean> {
   for (let dir = canonicalPath(root); ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) return true;
     if (dirname(dir) === dir) break;
   }
-  return worktrees.some((path) => existsSync(join(path, ".git")));
+  for (const path of worktrees) {
+    // One that doesn't answer may have one.
+    if (!(await folders.opens(path)) || existsSync(join(path, ".git"))) return true;
+  }
+  return false;
 }
 
 export async function taskCodeState(input: {
@@ -33,10 +37,9 @@ export async function taskCodeState(input: {
   lastCommits?: boolean;
   /** This machine's instance id: a session another machine ran names a folder there, whatever is at that path here. */
   machineId?: string;
-  /** Where a session's folder really is, as for `taskBranches`. */
-  real?: (path: string) => string;
+  folders?: WorktreeFolders;
 }): Promise<TaskCodeState> {
-  const { root, runGit, defaultBranch } = input;
+  const { root, runGit, defaultBranch, folders = readNow } = input;
   // A git that never answered (timed out, not found) is -1: no exit code git gives, so never read as one of its "no".
   const git = (args: string[], cwd: string) =>
     runGit(args, cwd).catch((error: unknown) => ({ code: -1, stdout: "", stderr: String(error) }));
@@ -50,7 +53,11 @@ export async function taskCodeState(input: {
     if (list.code === 0) worktrees = parseWorktrees(list.stdout);
     // Only a folder with no git about it at all is a plain one: a checkout whose .git (or a task worktree's) is still
     // there but that git can't read (a broken HEAD) may hold work, so it is unknown.
-    else if (list.code > 0 && NOT_A_REPOSITORY.test(list.stderr) && !gitAbout(root, input.worktrees ?? [])) {
+    else if (
+      list.code > 0 &&
+      NOT_A_REPOSITORY.test(list.stderr) &&
+      !(await gitAbout(root, input.worktrees ?? [], folders))
+    ) {
       notARepository = true;
     } else unreadable = true;
   }
@@ -61,7 +68,7 @@ export async function taskCodeState(input: {
     runGit,
     worktrees,
     ...(input.machineId ? { machineId: input.machineId } : {}),
-    ...(input.real ? { real: input.real } : {}),
+    folders,
   });
   // The branch to carry on from: an open PR's head first, then the newest active branch, then any.
   const active = found.filter((b) => !b.inactive);
@@ -110,19 +117,20 @@ export async function taskCodeState(input: {
   const ownCheckout = canonicalPath(root);
   const paths = {
     add(path: string, checkout = false) {
-      const real = canonicalPath(path);
+      const real = path === root ? ownCheckout : folders.real(path);
       if (real === ownCheckout && !checkout) return;
       if (!byReal.has(real)) byReal.set(real, path);
     },
     [Symbol.iterator]: () => byReal.values(),
   };
+  await folders.look([...worktrees.map((w) => w.path), ...(input.worktrees ?? [])]);
   for (const b of found) if (b.worktreePath) paths.add(b.worktreePath);
   for (const path of input.worktrees ?? []) paths.add(path);
   // The branch a folder has checked out: the worktree list's word for a worktree it names (it reads a repository with
   // no commits yet too), else HEAD's. Null for a detached HEAD; undefined when git couldn't say.
-  const listed = new Map(worktrees.map((w) => [canonicalPath(w.path), w.branch]));
+  const listed = new Map(worktrees.map((w) => [folders.real(w.path), w.branch]));
   const branchAt = async (path: string): Promise<string | null | undefined> => {
-    const real = canonicalPath(path);
+    const real = path === root ? ownCheckout : folders.real(path);
     if (listed.has(real)) return listed.get(real);
     const head = await git(["rev-parse", "--abbrev-ref", "HEAD"], path);
     if (head.code !== 0) return undefined;
@@ -139,6 +147,14 @@ export async function taskCodeState(input: {
   if (rootBranch === undefined) unreadDirty.push(root);
   const unreadUnpushed: string[] = [];
   for (const path of paths) {
+    if (path !== root && !(await folders.opens(path))) {
+      // On a drive that doesn't answer: what it holds is unknown, though the worktree list may say its branch.
+      const checkedOut = listed.get(folders.real(path));
+      if (checkedOut) names.add(checkedOut);
+      else unreadUnpushed.push(`the branch checked out in ${path}`);
+      unreadDirty.push(path);
+      continue;
+    }
     // A worktree already removed holds nothing.
     if (!existsSync(path)) continue;
     const onBranch = await branchAt(path);

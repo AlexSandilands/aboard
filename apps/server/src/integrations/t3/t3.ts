@@ -724,6 +724,8 @@ export function createT3Integration(deps: {
    * id and folder, as on a board.
    */
   findProject?: (project: Project, projects: readonly T3ShellProject[]) => Promise<T3ShellProject | null>;
+  /** Opens a project's folder before a launch reads or starts anything there; throws when it doesn't answer in time. */
+  openFolder?: (folder: string) => Promise<void>;
   /** The sentence for a project T3 Code has no project for; "<title> isn't a project in T3 Code" otherwise. */
   missingProject?: (project: Project) => string;
 }): T3Integration {
@@ -934,6 +936,8 @@ export function createT3Integration(deps: {
     const t3Project = await findT3Project(project, shell);
     if (!t3Project)
       throw new AppError("VALIDATION", deps.missingProject?.(project) ?? `${project.title} isn't a project in T3 Code`);
+    // Whichever way it was found: it may be another clone than the runner's checkout, on a drive of its own.
+    await deps.openFolder?.(t3Project.workspaceRoot);
     return { task, modelFrom, shell, t3Project, origin, environmentId, bearer };
   };
 

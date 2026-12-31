@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BRAND,
+  type CarriedTask,
   defineMachineOperation,
   FLEET_FOLDER_REMOTES_PATH,
   FLEET_PROJECTS_PATH,
@@ -74,14 +75,18 @@ function machine() {
   let opening: Promise<void> | null = null;
   const gitIn: string[] = [];
   let worktreeList = "";
+  /** Folders git never answers in, though they open. */
+  const gitStuckIn = new Set<string>();
   let ran = 0;
   const app = createTestHarness({
     role: "runner",
+    worktreesDir: join(home, "worktrees"),
     integrations: {
       log: { warn() {}, info() {} },
       detachedSessions: { platform: "linux", run: tmux },
       sailGit: (args, cwd) => {
         gitIn.push(cwd);
+        if (gitStuckIn.has(cwd)) return new Promise(() => {});
         if (args[0] === "worktree") return Promise.resolve({ code: 0, stdout: worktreeList, stderr: "" });
         if (args[0] === "status") return Promise.resolve({ code: 0, stdout: "", stderr: "" });
         return Promise.resolve({ code: 0, stdout: "git@github.com:acme/app.git\n", stderr: "" });
@@ -89,9 +94,11 @@ function machine() {
       runnerHost: {
         home: () => home,
         folderLooks: current,
-        folderGate: async (asked) => {
+        folderGate: async (asked, read) => {
           await opening;
-          return silent.has(asked) ? asked : null;
+          if (silent.has(asked)) return asked;
+          await read?.();
+          return null;
         },
         operations: [
           defineOperation({
@@ -124,6 +131,7 @@ function machine() {
     folder,
     home,
     gitIn,
+    gitStuckIn,
     /** What git says the worktrees are: each folder and the branch it has checked out. */
     listWorktrees: (...worktrees: Array<[folder: string, branch: string]>) =>
       void (worktreeList = worktrees
@@ -228,6 +236,23 @@ describe("what Cortex asks a machine while a project's drive is silent", () => {
       await m.answers();
       const again = (await m.ask(FLEET_FOLDER_REMOTES_PATH, { folders: [nas, app] })) as MachineFolderRemotes;
       expect(again.remotes.map((one) => one.folder).sort()).toEqual([app, nas].sort());
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+});
+
+describe("the repositories a machine is asked for", () => {
+  it(
+    "come in time without the folder whose git waits for a drive elsewhere",
+    async () => {
+      const m = machine();
+      const [app, linked] = [m.folder("app"), m.folder("linked")];
+      for (const at of [app, linked]) mkdirSync(join(at, ".git"));
+      m.gitStuckIn.add(linked);
+      const before = Date.now();
+      const { remotes } = (await m.ask(FLEET_FOLDER_REMOTES_PATH, { folders: [linked, app] })) as MachineFolderRemotes;
+      expect(remotes.map((one) => one.folder)).toEqual([app]);
+      expect(Date.now() - before).toBeLessThan(9_000);
     },
     PROCESS_TEST_TIMEOUT,
   );
@@ -438,6 +463,64 @@ describe("a session in a silent folder its project has moved from", () => {
   });
 });
 
+describe("a worktree git lists on a drive that doesn't answer", () => {
+  /** A task whose pull request's branch is checked out in `nas`, a worktree the user made; the project's folder answers. */
+  const listed = async () => {
+    const m = machine();
+    const app = m.folder("app");
+    // Read synchronously, the link would lead into the project's own folder whatever the drive does.
+    const nas = join(m.home, "nas");
+    symlinkSync(app, nas);
+    const project = await m.copies.setCheckout(cloned("app"), app);
+    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
+    const summary = m.app.services.tasks.summary(task.id);
+    const carried = {
+      task: { ...summary, workingBranch: { name: "edit", takenAt: "2026-12-01T00:00:00Z" } },
+      project: cloned("app"),
+    } as unknown as CarriedTask;
+    m.listWorktrees([app, "main"], [nas, "edit"]);
+    m.silence(nas);
+    m.gitIn.length = 0;
+    return { m, nas, task, carried };
+  };
+
+  it("leaves what it holds unknown when the task's code is asked about, and starts no git there", async () => {
+    const { m, nas, carried } = await listed();
+    expect(await m.host.release.codeState({ carried, worktrees: [] })).toMatchObject({
+      branch: "edit",
+      unreadDirty: [nas],
+    });
+    expect(m.gitIn).not.toContain(nas);
+  });
+
+  it("has a give-up fail before it pushes anything, and asked again", async () => {
+    const { m, nas, task, carried } = await listed();
+    await expect(m.host.release.giveUp(task.id, carried, 2)).rejects.toThrow("didn't open");
+    expect(m.gitIn).not.toContain(nas);
+  });
+});
+
+describe("cleaning up after a task whose checkout doesn't answer", () => {
+  it("is refused until it does, as removing a worktree starts git there", async () => {
+    const m = machine();
+    const nas = m.folder("nas");
+    const project = await m.copies.setCheckout(cloned("nas"), nas);
+    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
+    const carried = { task: m.app.services.tasks.summary(task.id), project: cloned("nas") };
+    const worktree = join(m.home, "worktrees", "nas", "1-edit");
+    mkdirSync(worktree, { recursive: true });
+    writeFileSync(join(worktree, ".git"), `gitdir: ${join(nas, ".git", "worktrees", "1-edit")}\n`);
+    m.gitIn.length = 0;
+    m.silence(join(nas, ".git"));
+    const clean = () => m.host.release.clean({ carried, mergedHeads: [], worktrees: [worktree], onlyMerged: false });
+    await expect(clean()).rejects.toThrow("didn't open");
+    expect(m.gitIn).toEqual([]);
+    await m.answers();
+    await clean();
+    expect(m.gitIn).toContain(worktree);
+  });
+});
+
 describe("giving up a task whose project's folder doesn't open", () => {
   it("stops its work at once, and fails until the folder can be looked in", async () => {
     const m = machine();
@@ -495,7 +578,8 @@ describe("giving up a task whose project's folder doesn't open", () => {
       log: { warn() {}, info() {} },
     });
     await expect(release.giveUp(task.id, carried, 2)).rejects.toThrow("didn't open");
-    await expect(release.codeState({ carried, worktrees: [] })).rejects.toThrow("didn't open");
+    // What it holds is unknown, which is said rather than called clean.
+    expect(await release.codeState({ carried, worktrees: [] })).toMatchObject({ unreadDirty: [nas] });
     expect(gitIn).not.toContain(nas);
     silent = false;
     expect((await release.giveUp(task.id, carried, 2)).stopped).toEqual(["the thread"]);
