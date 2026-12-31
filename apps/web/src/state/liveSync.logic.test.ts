@@ -117,6 +117,7 @@ describe("gatherReads", () => {
     queryFn.mockClear();
     const gather = gatherReads(page);
     gather([queryKeys.machinePickAll]);
+    await vi.advanceTimersByTimeAsync(0);
     expect(queryFn).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 50; i += 1) {
       gather([queryKeys.machinePickAll]);
@@ -129,6 +130,21 @@ describe("gatherReads", () => {
     await answer();
     await vi.advanceTimersByTimeAsync(20_000);
     expect(queryFn).toHaveBeenCalledTimes(2);
+    stop();
+    page.clear();
+  });
+
+  it("reads once for all that is asked for in the same moment", async () => {
+    const page = client();
+    const { queryFn, answer, stop } = cards(page, queryKeys.plannedPicks, 2);
+    await answer();
+    queryFn.mockClear();
+    const gather = gatherReads(page);
+    for (let i = 0; i < 10; i += 1) gather([queryKeys.plannedPicks]);
+    await vi.advanceTimersByTimeAsync(0);
+    await answer();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(queryFn).toHaveBeenCalledTimes(1);
     stop();
     page.clear();
   });

@@ -260,6 +260,8 @@ export function gatherReads(queryClient: QueryClient): (keys: ReadonlyArray<Quer
   };
   const readAll = async (): Promise<void> => {
     reading = true;
+    // What is asked for in the same moment, by two parts of a card or by many cards, is one read.
+    await Promise.resolve();
     while (waiting.length > 0) await read();
     reading = false;
   };

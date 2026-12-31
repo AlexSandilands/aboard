@@ -776,6 +776,7 @@ describe("a hidden page", () => {
     expect(fleet()).toBe(false);
     const stop = followWhileHidden("fleet.changed");
     source().send({ type: "fleet.changed" });
+    await Promise.resolve();
     expect(fleet()).toBe(true);
     stop();
   });
