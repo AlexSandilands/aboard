@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  connectTimeout,
   currentBoardTakesWrites,
   taskToMarkRead,
   editingControlsState,
   manageState,
   nextPhase,
   reconnectDelay,
+  reopenDelay,
   type ConnectionEvent,
   type ConnectionPhase,
 } from "./connection.logic";
@@ -42,8 +44,24 @@ describe("nextPhase", () => {
 });
 
 describe("reconnectDelay", () => {
-  it("doubles up to five seconds", () => {
-    expect([0, 1, 2, 3, 4, 20].map(reconnectDelay)).toEqual([500, 1000, 2000, 4000, 5000, 5000]);
+  it("doubles up to one second while the wait for the banner runs, then up to five", () => {
+    const delays = (downFor: number) => [0, 1, 2, 3, 4, 20].map((failures) => reconnectDelay(failures, downFor));
+    expect(delays(7_999)).toEqual([500, 1000, 1000, 1000, 1000, 1000]);
+    expect(delays(8_000)).toEqual([500, 1000, 2000, 4000, 5000, 5000]);
+  });
+});
+
+describe("reopenDelay", () => {
+  it("doubles up to two seconds", () => {
+    expect([0, 1, 2, 3, 20].map(reopenDelay)).toEqual([500, 1000, 2000, 2000, 2000]);
+  });
+});
+
+describe("connectTimeout", () => {
+  it("is short only while another attempt fits in the 8 seconds after it", () => {
+    expect([null, 0, 500, 4_500, 5_000, 60_000].map(connectTimeout)).toEqual([
+      10_000, 3_000, 3_000, 3_000, 10_000, 10_000,
+    ]);
   });
 });
 
