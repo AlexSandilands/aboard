@@ -1,6 +1,7 @@
 # 0051 One permission says which of the owner's devices manage Cortex
 
-Status: Accepted. Decided with the owner on 2026-12-24 (Alex).
+Status: Accepted. Decided with the owner on 2026-12-24 (Alex). Amended by
+[0061](0061-one-list-of-commands-and-a-yes-on-the-board.md): the owner's terminal does what this covers too, one command at a time.
 
 Amends [0026](0026-cortex-sign-in-and-devices.md), where every signed-in browser could do everything the owner can;
 [0035](0035-any-mcp-app-connects-after-the-owners-sign-in.md), where signing in was enough to connect an app; and

@@ -165,6 +165,7 @@ files under each app.
 - [0058 One switch moves this computer between the app and the background service](decisions/0058-one-switch-moves-this-computer-between-the-app-and-the-service.md)
 - [0059 Tasks move to another board without their project, into one that board has](decisions/0059-tasks-move-to-another-board-without-their-project.md)
 - [0060 The image starts a newer release from its volume, so a hosted Cortex updates itself too](decisions/0060-the-image-starts-a-release-from-its-volume.md)
+- [0061 One list of commands behind the CLI and MCP, and a yes on the board for the riskiest](decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md)
 
 ### Reference
 
