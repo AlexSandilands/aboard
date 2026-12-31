@@ -4,6 +4,7 @@ import {
   PROVIDERS,
   PARTS_ON_CONNECT,
   type ProviderStatus,
+  T3_NOT_ANSWERING,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { machineRef } from "../../mcp/machineNames.ts";
@@ -169,13 +170,15 @@ export const accountActions = [
                 !t3
                   ? "it hasn't said"
                   : !t3.detected
-                    ? "not running"
+                    ? t3.error === T3_NOT_ANSWERING
+                      ? "not answering"
+                      : "not running"
                     : !t3.tokenSet
                       ? "running, not connected"
                       : t3.liveStatus === "error"
                         ? "connected, with an error"
                         : "connected",
-                [error, t3?.error].filter(Boolean).join(". "),
+                [error, t3?.error !== T3_NOT_ANSWERING && t3?.error].filter(Boolean).join(". "),
               ]),
             ),
             project && `\n${project.title} in T3 Code:`,

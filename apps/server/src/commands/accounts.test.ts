@@ -1,3 +1,4 @@
+import { T3_NOT_ANSWERING } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stopServers } from "../test/boards.ts";
 import { commandLine } from "../test/commandLine.ts";
@@ -111,6 +112,39 @@ describe("providers, GitHub and T3 Code", () => {
     expect(read.mock.calls[1]![0]).toMatchObject({ refresh: true });
     expect((await own("t3 status")).text).toContain("it hasn't said");
     expect((await own("providers list", { machine: "mars" })).error).toContain('No connected machine is called "mars"');
+  });
+
+  it("tells a T3 Code that doesn't answer from one that isn't running", async () => {
+    const { own, integrations } = await start();
+    const none = { detected: false, origin: null, environmentId: null, label: null, tokenSet: true };
+    const says = async (error: string | null) => {
+      const t3 = { ...none, liveStatus: "off" as const, error };
+      vi.spyOn(integrations.machineProviders, "read").mockResolvedValue({
+        machines: [
+          {
+            machine: { id: "m", instanceId: "i", name: "engine" },
+            state: "live",
+            error: null,
+            lastSeenAt: null,
+            cliPaths: {},
+            report: {
+              providers: {
+                ok: true,
+                readAt: new Date().toISOString(),
+                value: {
+                  mcpUrl: "",
+                  checkedAt: "",
+                  providers: [{ id: "claude-code", cli: null, mcp: null, t3, models: null }],
+                },
+              },
+            },
+          },
+        ],
+      });
+      return (await own("t3 status")).text?.trim();
+    };
+    expect(await says(null)).toMatch(/^engine +not running$/);
+    expect(await says(T3_NOT_ANSWERING)).toMatch(/^engine +not answering$/);
   });
 
   it("disconnects GitHub only on a yes on the board, the owner's own too", async () => {
