@@ -9,7 +9,7 @@ import {
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createAppCommands, installQuestion, type AppCommandsDeps } from "./appCommands.ts";
-import { readPrefs, type DesktopPrefs } from "./desktopPrefs.ts";
+import { readPrefs, trayIconStyles, type DesktopPrefs } from "./desktopPrefs.ts";
 import type { PageLoad } from "./pageLoad.ts";
 import type { ShellPage } from "./shellPage.logic.ts";
 
@@ -95,6 +95,7 @@ function setup({ boards: over, page, update, finds, loads = [], choosing = false
       return ends;
     },
     setTrayIcon: (trayIcon) => (prefs = { ...prefs, trayIcon }),
+    trayIcons: trayIconStyles("linux"),
     setShowReleaseNotes: (showReleaseNotes) => (prefs = { ...prefs, showReleaseNotes }),
     setInsiders: (insiders) => (state = { ...state, insiders }),
     setAutoCheckUpdates: (autoCheck) => (state = { ...state, autoCheck }),
@@ -338,6 +339,12 @@ describe("the app's switches", () => {
     expect(await run({ command: "app release-notes", args: { show: "off" } })).toMatchObject({ data: { on: false } });
     expect(await run({ command: "app release-notes", args: {} })).toMatchObject({ data: { on: false } });
     expect(await run({ command: "app insiders", args: { get: "on" } })).toMatchObject({ data: { on: true } });
+  });
+
+  it("has no tray icon to choose on a Mac", async () => {
+    const { run } = setup({ deps: { trayIcons: trayIconStyles("darwin") } });
+    expect(await run({ command: "app tray", args: { icon: "white" } })).toMatchObject({ code: "NO_CHOICE" });
+    expect(await run({ command: "app status", args: {} })).toMatchObject({ data: { trayIcon: "follows macOS" } });
   });
 
   it("leaves Insiders to the package that decides it", async () => {

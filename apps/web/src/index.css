@@ -11,6 +11,8 @@
 @custom-variant light (&:not(.dark, .dark *));
 /* Desktop shell with native window controls painted over the page (see lib/windowControlsOverlay.ts). */
 @custom-variant wco (&:is(.wco, .wco *));
+/* The same with the controls at the start of the window: a Mac's traffic lights. */
+@custom-variant wco-start (&:is(.wco-start, .wco-start *));
 
 /*
  * Focus from the keyboard, or in a text field. Replaces Tailwind's own variant, for every `focus-visible:`,
@@ -58,6 +60,10 @@
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
   --workspace-topbar-height: 52px;
+  /* How far a Mac's traffic lights reach in from the window's start (.wco below); 0 anywhere else. */
+  --workspace-native-controls-start: 0px;
+  /* The same for a bar beside the sidebar, which has them over itself while it shows. */
+  --workspace-native-controls-lead: 0px;
   /* Horizontal gutter shared by page headers and content columns. The shell has already kept them clear of a notch. */
   --workspace-gutter: 0.75rem;
   --workspace-gutter-start: var(--workspace-gutter);
@@ -94,6 +100,15 @@
   --workspace-native-controls-inset: calc(
     var(--workspace-native-controls-width) + 0.75rem + var(--title-bar-pill-space, 0px)
   );
+}
+
+/* A Mac's traffic lights are over the sidebar while it shows, else over the start of the bar beside it. */
+.wco-start {
+  --workspace-native-controls-start: env(titlebar-area-x, 0px);
+  --workspace-native-controls-lead: calc(var(--workspace-native-controls-start) + 0.25rem);
+}
+[data-slot="sidebar"]:not([data-collapsible="offcanvas"]) ~ [data-slot="sidebar-inset"] {
+  --workspace-native-controls-lead: 0px;
 }
 
 /* Window drag region (frameless title bar), from T3 Code. */

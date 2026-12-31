@@ -168,7 +168,7 @@ const NO_MOTION = "[html:not([data-panel-animations=true])_&]:transition-none";
  * A window's header row. Full screen in the desktop shell (below `sm`), it pads past the native window controls.
  */
 export const APP_WINDOW_HEADER_CLASS =
-  "flex h-12 shrink-0 items-center gap-2 border-b ps-5 pe-2 max-sm:ps-4 max-sm:wco:pe-(--workspace-native-controls-inset)";
+  "flex h-12 shrink-0 items-center gap-2 border-b ps-5 pe-2 max-sm:ps-4 max-sm:wco:pe-(--workspace-native-controls-inset) max-sm:wco-start:ps-(--workspace-native-controls-lead)";
 
 /** The window's close button, for the end of its header. */
 export function AppRouteModalClose({ className }: { className?: string }) {

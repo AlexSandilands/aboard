@@ -1,7 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, CORTEX_SIGN_IN_FILE, SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, SYSTEMD_UNIT } from "@repo/contracts";
+import {
+  BRAND,
+  CORTEX_SIGN_IN_FILE,
+  LAUNCHD_LABEL,
+  SERVER_MOVED_FILE,
+  SERVICE_SWITCHES_FILE,
+  SYSTEMD_UNIT,
+} from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   forgetMovedServer,
@@ -9,7 +16,9 @@ import {
   serviceCortexUrl,
   serviceHolds,
   serviceRuns,
+  serviceLog,
   serviceStopped,
+  startService,
   systemEnv,
 } from "./service.ts";
 
@@ -23,6 +32,12 @@ const unit = (exec: string) => {
   const dir = join(home, ".config", "systemd", "user");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, SYSTEMD_UNIT), `[Service]\nExecStart=${exec}\n`);
+};
+const plist = (...command: string[]) => {
+  const dir = join(home, "Library", "LaunchAgents");
+  mkdirSync(dir, { recursive: true });
+  const words = command.map((word) => `    <string>${word}</string>`).join("\n");
+  writeFileSync(join(dir, `${LAUNCHD_LABEL}.plist`), `<key>ProgramArguments</key>\n  <array>\n${words}\n  </array>\n`);
 };
 const switches = (text: string) => {
   const dir = join(home, `.${BRAND.id}-runner`);
@@ -43,6 +58,20 @@ describe("serviceRuns", () => {
     expect(runs("runner")).toBe(false);
     switches('{ "runner": true }');
     expect(runs("runner", "win32")).toBe(false);
+  });
+
+  it("finds the agent on a Mac, one from before it held both too", () => {
+    expect(runs("runner", "darwin")).toBe(false);
+    plist("/opt/x", "--service");
+    expect([runs("runner", "darwin"), runs("cortex", "darwin")]).toEqual([true, false]);
+    // Each system has its own place for it.
+    expect(runs("runner", "linux")).toBe(false);
+    switches('{ "cortex": true }');
+    expect([runs("runner", "darwin"), runs("cortex", "darwin")]).toEqual([false, true]);
+    switches('{ "runner": false }');
+    expect(runs("runner", "darwin")).toBe(false);
+    plist("/opt/x", "--runner");
+    expect([runs("runner", "darwin"), runs("cortex", "darwin")]).toEqual([true, false]);
   });
 
   it("reads switches from when the service held the board server, without its part", () => {
@@ -109,7 +138,7 @@ describe("serviceStopped", () => {
     let asked = 0;
     await serviceStopped(
       { env: {}, home, platform },
-      async () => states[asked++] ?? "deactivating",
+      async () => ({ code: 0, stdout: `${states[asked++] ?? "deactivating"}\n`, stderr: "" }),
       async () => {},
     );
     return asked;
@@ -123,6 +152,67 @@ describe("serviceStopped", () => {
     expect(await until(["deactivating", "deactivating", "inactive"])).toBe(3);
     expect(await until(["deactivating"], "win32")).toBe(0);
     expect(await until([])).toBeLessThan(100);
+  });
+});
+
+describe("the agent on a Mac", () => {
+  const files = () => ({ env: {}, home, platform: "darwin" as const });
+  const target = `gui/${process.getuid?.() ?? 0}/${LAUNCHD_LABEL}`;
+  /** `launchctl` over an agent in one of these states after another; null is one that isn't loaded. */
+  const launchctl = (states: Array<string | null>, { disabled = false, fails = "" } = {}) => {
+    const did: string[] = [];
+    let looks = 0;
+    const run = async (command: string, args: string[]) => {
+      const [verb] = args;
+      if (verb === "print") {
+        const state = states[Math.min(looks++, states.length - 1)];
+        return { code: state === null ? 113 : 0, stdout: `x = {\n\tstate = ${state}\n}`, stderr: "" };
+      }
+      if (verb === "print-disabled") {
+        const stdout = `\t"com.example.other" => disabled\n\t"${LAUNCHD_LABEL}" => ${disabled ? "disabled" : "enabled"}\n`;
+        return { code: 0, stdout, stderr: "" };
+      }
+      did.push([command, ...args].join(" "));
+      return verb === fails
+        ? { code: 5, stdout: "", stderr: "Input/output error\n" }
+        : { code: 0, stdout: "", stderr: "" };
+    };
+    return { run, did, looks: () => looks };
+  };
+
+  it("is waited for while it is switched off and still loaded", async () => {
+    const wait = async (at: ReturnType<typeof launchctl>) => {
+      await serviceStopped(files(), at.run, async () => {});
+      return at.looks();
+    };
+    expect(await wait(launchctl(["running"], { disabled: true }))).toBe(0);
+    plist("/opt/x", "--service");
+    expect(await wait(launchctl(["running", "running", null], { disabled: true }))).toBe(3);
+    // It runs on, whatever its switches say.
+    expect(await wait(launchctl(["running"]))).toBe(1);
+    expect(await wait(launchctl([null], { disabled: true }))).toBe(1);
+  });
+
+  it("is loaded when it isn't, started when it has ended, and left alone while it runs", async () => {
+    plist("/opt/x", "--service");
+    const path = join(home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
+    const off = launchctl([null]);
+    expect(await startService(files(), off.run)).toBeNull();
+    expect(off.did).toEqual([
+      `launchctl enable ${target}`,
+      `launchctl bootstrap ${target.split("/", 2).join("/")} ${path}`,
+    ]);
+    const ended = launchctl(["not running"]);
+    expect(await startService(files(), ended.run)).toBeNull();
+    expect(ended.did).toEqual([`launchctl kickstart ${target}`]);
+    const running = launchctl(["running"]);
+    expect(await startService(files(), running.run)).toBeNull();
+    expect(running.did).toEqual([]);
+    expect(await startService(files(), launchctl([null], { fails: "bootstrap" }).run)).toBe("Input/output error");
+  });
+
+  it("logs to a file", () => {
+    expect(serviceLog(files())).toBe(join(home, `.${BRAND.id}-runner`, "logs", "runner.log"));
   });
 });
 

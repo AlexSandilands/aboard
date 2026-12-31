@@ -29,7 +29,9 @@ export interface KeepConnectedDeps {
   serviceOn: (part: ServicePart) => boolean;
   /** Why nothing can be switched at the moment, in a sentence: the app is being updated, say. */
   unavailable: () => string | null;
-  /** Null where the service goes on after the user logs out, else the command that makes it. */
+  /** Whether the service always ends when the user logs out and starts at the next login, as on a Mac. */
+  untilLogout: boolean;
+  /** The command that makes the service go on after the user logs out; null where it does, and where nothing would. */
   lingerCommand: () => string | null;
   /** The release the service is to run: the app's own version. */
   version: string;
@@ -74,7 +76,7 @@ const REFUSAL_MS = 15_000;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The dialog's words: what stays on, for whom, and what is put on this computer for it. */
-export function keepConnectedQuestion(part: ServicePart): KeepConnectedQuestion {
+export function keepConnectedQuestion(part: ServicePart, untilLogout = false): KeepConnectedQuestion {
   const stays =
     part === "cortex"
       ? `A background service will run this computer's server from now on, also while the app is closed: your boards ` +
@@ -84,7 +86,8 @@ export function keepConnectedQuestion(part: ServicePart): KeepConnectedQuestion 
   return {
     message: "Keep this computer connected when the app is closed?",
     detail:
-      `${stays} Agents work in folders on this computer, as you, with your logins.\n\n` +
+      `${stays} Agents work in folders on this computer, as you, with your logins.` +
+      `${untilLogout ? " The service runs while you are logged in to this computer." : ""}\n\n` +
       `The app downloads the ${BRAND.name} server for it first. You can turn it off again at any time.`,
     confirm: "Keep connected",
   };
@@ -313,7 +316,7 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
     if (on) {
       asking = true;
       try {
-        if (!(await deps.ask(keepConnectedQuestion(part)))) return;
+        if (!(await deps.ask(keepConnectedQuestion(part, deps.untilLogout)))) return;
       } finally {
         asking = false;
       }

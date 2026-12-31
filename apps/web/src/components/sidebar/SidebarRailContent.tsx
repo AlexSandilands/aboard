@@ -32,14 +32,14 @@ export function SidebarRailContent({ board }: { board: BoardSnapshot | undefined
       <SidebarContent
         fixedHeader={
           // Lifted above the stage backdrop, whose fade bleeds below the brand row.
-          <SidebarGroup className="z-[1] gap-1">
+          <SidebarGroup className="z-[1] items-center gap-1">
             {board ? <RailAttention board={board} /> : null}
             <RailViews />
-            <div aria-hidden className="mx-1 mt-1 h-px bg-sidebar-border/60" />
+            <div aria-hidden className="mx-1 mt-1 h-px self-stretch bg-sidebar-border/60" />
           </SidebarGroup>
         }
       >
-        <SidebarGroup aria-busy={!board}>
+        <SidebarGroup aria-busy={!board} className="items-center">
           {board ? (
             <RailProjects board={board} click={click} />
           ) : (
@@ -48,7 +48,7 @@ export function SidebarRailContent({ board }: { board: BoardSnapshot | undefined
         </SidebarGroup>
       </SidebarContent>
       {/* Under the projects, its room kept while nothing is filtered, so filtering doesn't move the icons from under the pointer. */}
-      <SidebarGroup className={cn("pb-0", click.scope.length === 0 && "invisible")}>
+      <SidebarGroup className={cn("items-center pb-0", click.scope.length === 0 && "invisible")}>
         <RailButton label="Show all projects" onClick={click.showAll}>
           <ListRestartIcon />
         </RailButton>
@@ -159,7 +159,7 @@ function RailProjects({ board, click }: { board: BoardSnapshot; click: ReturnTyp
   const attention = useMemo(() => projectAttention(board.tasks), [board.tasks]);
   return (
     <>
-      <SortableProjects projects={board.projects}>
+      <SortableProjects projects={board.projects} className="items-center">
         {(project) => (
           <RailProject
             key={project.id}

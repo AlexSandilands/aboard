@@ -3,15 +3,18 @@ import { SidebarStageBackdrop } from "~/components/SidebarStageBackdrop";
 import { useSidebar } from "~/components/ui/sidebar";
 import { SidebarSizeButton } from "./SidebarSizeButton";
 
-/** The titlebar row of the sidebar: stage art, the button that changes its size and the wordmark, which the rail has no room for. */
+/**
+ * The titlebar row of the sidebar: stage art, the button that changes its size and the wordmark, which the rail has no room for.
+ * A Mac's traffic lights are at the start of it: the full sidebar has its contents after them, the rail its button below.
+ */
 export function SidebarBrandRow() {
   const { rail } = useSidebar();
   return (
     <div
       className={
         rail
-          ? "drag-region stage-ink relative flex h-[var(--workspace-topbar-height)] shrink-0 items-center justify-center"
-          : "drag-region stage-ink relative flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1.5 ps-2 pe-2"
+          ? "drag-region stage-ink relative flex h-[var(--workspace-topbar-height)] shrink-0 items-center justify-center wco-start:h-[calc(var(--workspace-topbar-height)+2rem)] wco-start:pt-(--workspace-topbar-height)"
+          : "drag-region stage-ink relative flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1.5 ps-[max(0.5rem,var(--workspace-native-controls-start))] pe-2"
       }
     >
       {/* On under a phone's status bar and notch, which the sidebar keeps its contents clear of. */}

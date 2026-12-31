@@ -210,7 +210,7 @@ function OpenFilter({
         if (open && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget))
           onClose({ refocus: false });
       }}
-      className="absolute start-(--workspace-gutter-start) end-(--filter-field-end,var(--workspace-gutter-end)) top-[calc((var(--workspace-topbar-height)-2rem)/2)] z-10 [--filter-width:38.75rem] motion-reduce:**:transition-none! [-webkit-app-region:no-drag] @min-[56rem]/topbar:start-auto @min-[56rem]/topbar:end-0 @min-[56rem]/topbar:w-full @min-[56rem]/topbar:max-w-(--filter-width)"
+      className="absolute start-[max(var(--workspace-gutter-start),var(--workspace-native-controls-lead))] end-(--filter-field-end,var(--workspace-gutter-end)) top-[calc((var(--workspace-topbar-height)-2rem)/2)] z-10 [--filter-width:38.75rem] motion-reduce:**:transition-none! [-webkit-app-region:no-drag] @min-[56rem]/topbar:start-auto @min-[56rem]/topbar:end-0 @min-[56rem]/topbar:w-full @min-[56rem]/topbar:max-w-(--filter-width)"
     >
       <div
         ref={frame}

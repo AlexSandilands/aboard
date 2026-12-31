@@ -22,6 +22,8 @@ import {
 import { boardUrl } from "~/lib/boardAddress";
 import { ArrowUpIcon } from "lucide-react";
 import { useMemo, useState } from "react";
+import { IS_MAC } from "~/components/layout/keyboard";
+import { formatShortcut } from "~/components/layout/keyboard.logic";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { modelLevels } from "~/components/models/choicePicker.logic";
@@ -436,7 +438,7 @@ function Composer({
             <button
               type="submit"
               aria-label="Start session"
-              title={blocker ?? "Start session (Ctrl+Enter)"}
+              title={blocker ?? `Start session (${formatShortcut("mod+enter", IS_MAC)})`}
               disabled={!!blocker || start.isPending || !prompt.trim()}
               className={cn(
                 "flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",

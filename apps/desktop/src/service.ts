@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   BRAND,
   CORTEX_SIGN_IN_FILE,
+  LAUNCHD_LABEL,
   SERVER_MOVED_FILE,
   SERVICE_FLAG,
   ServiceMovedNotice,
@@ -40,20 +41,27 @@ const read = (path: string): string | null => {
   }
 };
 
-const unitPath = ({ env, home }: Pick<ServiceFiles, "env" | "home">): string =>
-  join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd", "user", SYSTEMD_UNIT);
+/** The service's file, as the server's `service install` writes it (apps/server/src/osService/definitions.ts); null on Windows. */
+function servicePath({ env, home, platform }: ServiceFiles): string | null {
+  if (platform === "linux") return join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd", "user", SYSTEMD_UNIT);
+  return platform === "darwin" ? join(home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`) : null;
+}
+
+function serviceFile(files: ServiceFiles): string | null {
+  const path = servicePath(files);
+  return path && read(path);
+}
 
 /**
  * Whether the service is installed on this machine with `part` switched on. The runner counts only while it runs by
- * itself: inside the service's Cortex it isn't one the app could use alone. Only Linux has it.
+ * itself: inside the service's Cortex it isn't one the app could use alone. Windows has none.
  */
-export function serviceRuns(part: ServicePart, { env, home, platform }: ServiceFiles = here()): boolean {
-  if (platform !== "linux") return false;
-  const unit = read(unitPath({ env, home }));
+export function serviceRuns(part: ServicePart, files: ServiceFiles = here()): boolean {
+  const unit = serviceFile(files);
   if (unit === null) return false;
   // One from before the service held both runs the runner alone, whatever the switches say.
-  if (!unit.includes(SERVICE_FLAG)) return part === "runner" && unit.includes('"--runner"');
-  const text = read(join(runnerHome({ env, home, platform }), SERVICE_SWITCHES_FILE));
+  if (!unit.includes(SERVICE_FLAG)) return part === "runner" && /[">]--runner["<]/.test(unit);
+  const text = read(join(runnerHome(files), SERVICE_SWITCHES_FILE));
   try {
     const switches = ServiceSwitches.parse(JSON.parse(text ?? "{}"));
     return part === "runner" ? standaloneRunner(switches) : switches[part];
@@ -106,6 +114,10 @@ export function serviceCortexUrl(files: ServiceFiles = here()): string | null {
 export const serviceHolds = (part: ServicePart, files: ServiceFiles = here()): boolean =>
   serviceRuns(part, files) || (part === "runner" && serviceRuns("cortex", files));
 
+/** Where the service's log is: a command, or on a Mac a file. */
+export const serviceLog = (files: ServiceFiles = here()): string =>
+  files.platform === "darwin" ? join(runnerHome(files), "logs", "runner.log") : `journalctl --user -u ${SYSTEMD_UNIT}`;
+
 const STOPPING_MS = 30_000;
 const LOOK_MS = 500;
 
@@ -117,41 +129,70 @@ export function systemEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
   return { ...rest, PATH: path.join(":") };
 }
 
-/** What systemd says of the service: `active`, `inactive`, `deactivating` and so on; null when it can't be asked. */
-function serviceState(): Promise<string | null> {
-  return new Promise((resolve) => {
-    const child = spawn("systemctl", ["--user", "is-active", SYSTEMD_UNIT], {
-      stdio: ["ignore", "pipe", "ignore"],
-      env: systemEnv(),
-    });
+/** Runs `systemctl` or `launchctl`; the code is null when it can't be started. */
+type Run = (command: string, args: string[]) => Promise<{ code: number | null; stdout: string; stderr: string }>;
+
+const run: Run = (command, args) =>
+  new Promise((resolve) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: systemEnv() });
     let stdout = "";
+    let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
-    child.once("error", () => resolve(null));
-    child.once("close", () => resolve(stdout.trim() || null));
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
+    child.once("error", (error) => resolve({ code: null, stdout, stderr: error.message }));
+    child.once("close", (code) => resolve({ code, stdout, stderr }));
   });
+
+const launchdDomain = () => `gui/${process.getuid?.() ?? 0}`;
+const launchdTarget = () => `${launchdDomain()}/${LAUNCHD_LABEL}`;
+
+/** What launchd says of the agent: its state, such as `running`; null when it isn't loaded. */
+async function agentState(ask: Run): Promise<string | null> {
+  const { code, stdout } = await ask("launchctl", ["print", launchdTarget()]);
+  return code === 0 ? (/^\s*state = (.+)$/m.exec(stdout)?.[1] ?? "loaded") : null;
+}
+
+/**
+ * Whether the service is stopping. launchd has no such state to go by: an agent that is switched off is disabled first and
+ * then unloaded, which takes as long as its servers do, so one that is both disabled and still loaded is on its way out.
+ */
+async function stopping(platform: NodeJS.Platform, ask: Run): Promise<boolean> {
+  if (platform !== "darwin") {
+    const { stdout } = await ask("systemctl", ["--user", "is-active", SYSTEMD_UNIT]);
+    return stdout.trim() === "deactivating";
+  }
+  if ((await agentState(ask)) === null) return false;
+  const { stdout } = await ask("launchctl", ["print-disabled", launchdDomain()]);
+  return stdout
+    .split("\n")
+    .some((line) => /=> (disabled|true)$/.test(line.trim()) && line.includes(`"${LAUNCHD_LABEL}"`));
 }
 
 /** Waits for a service that is stopping, such as one switched off as the app was closed, until it has stopped. */
 export async function serviceStopped(
-  { env, home, platform }: ServiceFiles = here(),
-  state: () => Promise<string | null> = serviceState,
+  files: ServiceFiles = here(),
+  ask: Run = run,
   sleep = (ms: number) => new Promise<unknown>((resolve) => setTimeout(resolve, ms)),
 ): Promise<void> {
-  if (platform !== "linux" || read(unitPath({ env, home })) === null) return;
-  for (let waited = 0; waited < STOPPING_MS && (await state()) === "deactivating"; waited += LOOK_MS)
+  if (serviceFile(files) === null) return;
+  for (let waited = 0; waited < STOPPING_MS && (await stopping(files.platform, ask)); waited += LOOK_MS)
     await sleep(LOOK_MS);
 }
 
 /** Starts the service, which does nothing when it runs. Resolves to what went wrong, or null. */
-export function startService(): Promise<string | null> {
-  return new Promise((resolve) => {
-    const child = spawn("systemctl", ["--user", "start", SYSTEMD_UNIT], {
-      stdio: ["ignore", "ignore", "pipe"],
-      env: systemEnv(),
-    });
-    let stderr = "";
-    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
-    child.once("error", (error) => resolve(error.message));
-    child.once("close", (code) => resolve(code === 0 ? null : stderr.trim() || `systemctl exited with ${code}`));
-  });
+export async function startService(files: ServiceFiles = here(), ask: Run = run): Promise<string | null> {
+  const failed = async (command: string, args: string[]) => {
+    const { code, stderr } = await ask(command, args);
+    return code === 0 ? null : stderr.trim() || `${command} exited with ${code}`;
+  };
+  if (files.platform !== "darwin") return failed("systemctl", ["--user", "start", SYSTEMD_UNIT]);
+  const state = await agentState(ask);
+  if (state === "running") return null;
+  // Loaded, but it has ended.
+  if (state !== null) return failed("launchctl", ["kickstart", launchdTarget()]);
+  // launchd doesn't load one that is disabled, which it is once it was switched off.
+  return (
+    (await failed("launchctl", ["enable", launchdTarget()])) ??
+    (await failed("launchctl", ["bootstrap", launchdDomain(), servicePath(files)!]))
+  );
 }

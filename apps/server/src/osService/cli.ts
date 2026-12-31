@@ -6,6 +6,7 @@ import { dirname, join } from "node:path/posix";
 import {
   BRAND,
   DEFAULT_RUNNER_PORT,
+  LAUNCHD_LABEL,
   SERVER_LAUNCHER_NAME,
   SERVICE_FLAG,
   SYSTEMD_UNIT,
@@ -19,7 +20,7 @@ import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
 import { installRoot } from "../releaseInstall.ts";
 import { runningServer } from "../serverFile.ts";
 import { updateLine } from "../updates/mark.ts";
-import { LAUNCHD_LABEL, type ServiceFile, type ServiceSpec } from "./definitions.ts";
+import type { ServiceFile, ServiceSpec } from "./definitions.ts";
 import { serviceFileOf, withServiceSettings } from "./installedService.ts";
 import { keptEnv } from "./keptEnv.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
@@ -110,29 +111,72 @@ function lingering(deps: ServiceDeps): boolean {
 
 const launchdTarget = (deps: ServiceDeps) => `gui/${deps.uid}`;
 
+const agentTarget = (deps: ServiceDeps) => `${launchdTarget(deps)}/${LAUNCHD_LABEL}`;
+
+/** How long launchd may take to let go of an agent it unloads: the time that has to close its servers, and some more. */
+const UNLOAD_MS = 30_000;
+
 /**
  * Unloads the agent and waits for launchd to let go of it: `bootout` returns while the old one may still be
  * stopping, and a `bootstrap` meanwhile fails.
  */
 async function bootOut(deps: ServiceDeps): Promise<void> {
-  const target = `${launchdTarget(deps)}/${LAUNCHD_LABEL}`;
-  deps.run("launchctl", ["bootout", target]);
-  for (let i = 0; i < 20 && deps.run("launchctl", ["print", target]).status === 0; i++) await deps.sleep(250);
+  deps.run("launchctl", ["bootout", agentTarget(deps)]);
+  await unloaded(deps);
+}
+
+async function unloaded(deps: ServiceDeps): Promise<void> {
+  for (let waited = 0; waited < UNLOAD_MS && serviceRunning(deps); waited += 250) await deps.sleep(250);
+}
+
+const OK: CommandResult = { status: 0, stdout: "", stderr: "" };
+
+/** What launchctl answers while the agent is still stopping (EINPROGRESS). */
+const IN_PROGRESS = 36;
+
+/**
+ * Stops the installed service and keeps it off at the next login, with its file left in place. It may still be stopping
+ * as this returns. A Mac loads every agent in the folder at login, so there it is disabled as well as unloaded.
+ */
+export function turnOff(deps: ServiceDeps): CommandResult {
+  if (deps.platform !== "darwin") return deps.run("systemctl", ["--user", "disable", "--now", SYSTEMD_UNIT]);
+  const disabled = deps.run("launchctl", ["disable", agentTarget(deps)]);
+  if (disabled.status !== 0 || !serviceRunning(deps)) return disabled;
+  const result = deps.run("launchctl", ["bootout", agentTarget(deps)]);
+  return result.status === IN_PROGRESS ? OK : result;
+}
+
+/** Starts the installed service, now and at each login. Does nothing to one that runs. */
+export async function turnOn(deps: ServiceDeps): Promise<CommandResult> {
+  if (deps.platform !== "darwin") return deps.run("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]);
+  const enabled = deps.run("launchctl", ["enable", agentTarget(deps)]);
+  if (enabled.status !== 0) return enabled;
+  if (!serviceRunning(deps)) return deps.run("launchctl", ["bootstrap", launchdTarget(deps), servicePath(deps)]);
+  // Loaded, but it may have ended.
+  return servicePid(deps) === 0 ? deps.run("launchctl", ["kickstart", agentTarget(deps)]) : OK;
+}
+
+/** Turns the service off and puts its file back to `contents` (null: none), for `turnOn` to go by. */
+export async function putBackFile(deps: ServiceDeps, contents: string | null): Promise<void> {
+  const path = servicePath(deps);
+  turnOff(deps);
+  if (deps.platform === "darwin") await unloaded(deps);
+  if (contents === null) deps.removeFile(path);
+  else deps.writeFile(path, contents);
+  if (deps.platform !== "darwin") deps.run("systemctl", ["--user", "daemon-reload"]);
 }
 
 /** Whether the service itself is running, as opposed to a runner someone started by hand. */
 export function serviceRunning(deps: ServiceDeps): boolean {
   if (deps.platform === "darwin") {
-    return deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]).status === 0;
+    return deps.run("launchctl", ["print", agentTarget(deps)]).status === 0;
   }
   return deps.run("systemctl", ["--user", "is-active", SYSTEMD_UNIT]).stdout.trim() === "active";
 }
 
 /** The command that stops the service and leaves it installed, with its settings. */
 export const stopCommand = (deps: ServiceDeps): string =>
-  deps.platform === "darwin"
-    ? `launchctl bootout ${launchdTarget(deps)}/${LAUNCHD_LABEL}`
-    : `systemctl --user stop ${SYSTEMD_UNIT}`;
+  deps.platform === "darwin" ? `launchctl bootout ${agentTarget(deps)}` : `systemctl --user stop ${SYSTEMD_UNIT}`;
 
 /**
  * The service's process, which holds the servers it runs: null when the OS doesn't say, and 0 when it says there is none,
@@ -140,7 +184,7 @@ export const stopCommand = (deps: ServiceDeps): string =>
  */
 export function servicePid(deps: ServiceDeps): number | null {
   if (deps.platform === "darwin") {
-    const { stdout } = deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]);
+    const { stdout } = deps.run("launchctl", ["print", agentTarget(deps)]);
     const pid = /^\s*pid = (\d+)$/m.exec(stdout)?.[1];
     if (pid) return Number(pid);
     const state = /^\s*state = (.+)$/m.exec(stdout)?.[1];
@@ -217,7 +261,11 @@ async function install(deps: ServiceDeps, dryRun: boolean, cortex: boolean): Pro
   const file = serviceFile(deps, deps.serverCommand);
   const commands: Array<[string, string[]]> =
     deps.platform === "darwin"
-      ? [["launchctl", ["bootstrap", launchdTarget(deps), file.path]]]
+      ? [
+          // One that was switched off is disabled, and launchd loads no such agent.
+          ["launchctl", ["enable", agentTarget(deps)]],
+          ["launchctl", ["bootstrap", launchdTarget(deps), file.path]],
+        ]
       : [
           ["systemctl", ["--user", "daemon-reload"]],
           ["systemctl", ["--user", "enable", SYSTEMD_UNIT]],
@@ -382,7 +430,7 @@ function uninstall(deps: ServiceDeps): number {
     return 0;
   }
   if (deps.platform === "darwin") {
-    deps.run("launchctl", ["bootout", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]);
+    deps.run("launchctl", ["bootout", agentTarget(deps)]);
     deps.removeFile(path);
   } else {
     // Fails when the unit is already gone from systemd; the file is removed either way.
@@ -402,7 +450,7 @@ async function status(deps: ServiceDeps): Promise<number> {
   const installed = deps.exists(path);
   deps.out(`Service: ${installed ? path : "not installed"}`);
   if (installed && deps.platform === "darwin") {
-    const print = deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]);
+    const print = deps.run("launchctl", ["print", agentTarget(deps)]);
     const state = /^\s*state = (.+)$/m.exec(print.stdout)?.[1];
     deps.out(`launchd: ${print.status === 0 ? (state ?? "loaded") : "not loaded"}`);
   } else if (installed) {

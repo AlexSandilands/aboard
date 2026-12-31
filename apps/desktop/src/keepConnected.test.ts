@@ -46,6 +46,7 @@ function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "co
     part: () => now.part,
     serviceOn: () => now.serviceOn,
     unavailable: () => null,
+    untilLogout: false,
     lingerCommand: () => null,
     version: "1.2.3",
     ask: async () => {
@@ -449,4 +450,6 @@ describe("what the page is told", () => {
 it("asks in words of what this computer runs", () => {
   expect(keepConnectedQuestion("cortex").detail).toContain("every device");
   expect(keepConnectedQuestion("runner").detail).not.toContain("every device");
+  expect(keepConnectedQuestion("runner").detail).not.toContain("logged in");
+  expect(keepConnectedQuestion("runner", true).detail).toContain("while you are logged in");
 });

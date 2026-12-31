@@ -95,7 +95,7 @@ async function runsNothing(service: ServiceDeps): Promise<boolean> {
   return false;
 }
 
-const IN_THE_APP = "in the desktop app, with Where the server runs… in its tray menu";
+const IN_THE_APP = "in the desktop app, with Where the server runs… in its tray menu (the menu bar on a Mac)";
 
 /** Whether the server at `url` has the board this computer joined too, whichever of its boards and addresses that is. */
 async function hasOurBoard(url: string, connection: StoredConnection, deps: JoinHereDeps): Promise<boolean> {

@@ -48,7 +48,7 @@ import {
 } from "electron";
 import { createAppCommands } from "./appCommands.ts";
 import { openControlSocket, type ControlSocket } from "./controlSocket.ts";
-import { TRAY_ICON_STYLES, readPrefs, writePrefs, type DesktopPrefs, type TrayIconStyle } from "./desktopPrefs.ts";
+import { readPrefs, trayIconStyles, writePrefs, type DesktopPrefs, type TrayIconStyle } from "./desktopPrefs.ts";
 import { askCortex, checkCortexAddress, cortexSignedIn, readBoards, type ServerFetch } from "./boardServers.ts";
 import {
   boardPageUrl,
@@ -462,13 +462,12 @@ const FETCH_TIMEOUT_MS = 30 * 60_000;
 const SERVICE_TIMEOUT_MS = 5 * 60_000;
 
 const keepConnectedDeps: KeepConnectedDeps = {
-  // A service needs systemd, and a release of this very version to run (ADR 0058).
+  // A service needs systemd or launchd, and a release of this very version to run (ADR 0058).
   offered:
     app.isPackaged &&
-    process.platform === "linux" &&
+    (process.platform === "darwin" || (process.platform === "linux" && existsSync("/run/systemd/system"))) &&
     isReleaseVersion(BRAND.version) &&
-    serverPlatformOf(process.platform, process.arch) !== null &&
-    existsSync("/run/systemd/system"),
+    serverPlatformOf(process.platform, process.arch) !== null,
   part: () => {
     const setup = chosenSetup();
     return setup && servicePartOf(setup);
@@ -483,7 +482,9 @@ const keepConnectedDeps: KeepConnectedDeps = {
       ? "This computer's server was started outside the app. Stop it there first, then restart the app."
       : null;
   },
+  untilLogout: process.platform === "darwin",
   lingerCommand() {
+    if (process.platform !== "linux") return null;
     const { username } = userInfo();
     return existsSync(join("/var/lib/systemd/linger", username)) ? null : `sudo loginctl enable-linger ${username}`;
   },
@@ -1376,10 +1377,13 @@ async function joinOnce(): Promise<void> {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** macOS puts the app's icon on a notification by itself, and would show this one as a picture beside it. */
+const toastIcon = () => (process.platform === "darwin" ? undefined : appIcon());
+
 /** Shows an OS notification; clicking it shows the window and tells the page what was clicked. */
 function showToast(notification: DesktopNotification): void {
   if (!Notification.isSupported()) return;
-  const toast = new Notification({ title: notification.title, body: notification.body, icon: appIcon() });
+  const toast = new Notification({ title: notification.title, body: notification.body, icon: toastIcon() });
   toasts.add(toast);
   if (!notification.settingsTarget) boardToasts.add(toast);
   // Windows doesn't always report a toast that timed out into the Action Center as closed.
@@ -1509,6 +1513,11 @@ function showWindow(): void {
 /** Starts hidden, so a start at login stays in the tray. */
 const startAtLogin = loginItem([HIDDEN_ARG]);
 
+/** Whether the login item started this. A Mac's passes no arguments, but macOS says so itself. */
+const startedHidden = () =>
+  process.argv.includes(HIDDEN_ARG) || (process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin);
+
+const TRAY_ICONS = trayIconStyles(process.platform);
 const TRAY_ICON_LABELS: Record<TrayIconStyle, string> = { colour: "Colour", white: "White", black: "Black" };
 
 /** Whether the tray menu is dark; Windows has a separate setting for its shell, the board's theme choice must not sway it. */
@@ -1547,16 +1556,20 @@ function buildTrayMenu(): Menu {
       click: showServerChoice,
     },
     { type: "separator" },
-    {
-      label: "Tray icon",
-      icon: menuIcon("palette", dark),
-      submenu: TRAY_ICON_STYLES.map((style) => ({
-        label: TRAY_ICON_LABELS[style],
-        type: "radio" as const,
-        checked: prefs.trayIcon === style,
-        click: () => setTrayIconStyle(style),
-      })),
-    },
+    ...(TRAY_ICONS.length > 0
+      ? [
+          {
+            label: "Tray icon",
+            icon: menuIcon("palette", dark),
+            submenu: TRAY_ICONS.map((style) => ({
+              label: TRAY_ICON_LABELS[style],
+              type: "radio" as const,
+              checked: prefs.trayIcon === style,
+              click: () => setTrayIconStyle(style),
+            })),
+          },
+        ]
+      : []),
     {
       label: "Start at login",
       // Qt menus (KDE) put a checkbox in a column of its own, left of the icons, so on Linux the state is an icon.
@@ -1571,7 +1584,11 @@ function buildTrayMenu(): Menu {
         : {
             type: "checkbox" as const,
             checked: startAtLogin.get(),
-            click: (item: MenuItem) => startAtLogin.set(item.checked),
+            click: (item: MenuItem) => {
+              startAtLogin.set(item.checked);
+              // macOS may refuse, or wait for the user to allow it in System Settings.
+              refreshTrayMenu();
+            },
           }),
       // A dev build would register the bare electron binary.
       enabled: app.isPackaged,
@@ -1678,7 +1695,8 @@ function createTray(): Tray {
   const t = new Tray(trayIcon(prefs.trayIcon, badge.count > 0));
   t.setToolTip(trayToolTip());
   t.setContextMenu(buildTrayMenu());
-  t.on("click", showWindow);
+  // On a Mac a click opens the menu, whose first item opens the window.
+  if (process.platform !== "darwin") t.on("click", showWindow);
   return t;
 }
 
@@ -1702,6 +1720,7 @@ const answerCommand = createAppCommands({
   showWindow,
   openBoard,
   setTrayIcon: setTrayIconStyle,
+  trayIcons: TRAY_ICONS,
   setShowReleaseNotes: (enabled) => {
     setShowReleaseNotes(enabled);
     window?.webContents.send(WHATS_NEW_CHANNEL, currentWhatsNew());
@@ -1942,7 +1961,7 @@ let windowMayOpen = false;
 
 function openWindow(): void {
   windowMayOpen = true;
-  window = createWindow(showRequested || !process.argv.includes(HIDDEN_ARG));
+  window = createWindow(showRequested || !startedHidden());
   void loadShown();
 }
 

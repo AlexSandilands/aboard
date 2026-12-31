@@ -417,7 +417,7 @@ export interface DesktopBridge {
    * names the address, and then replaces the page: only a refusal or a failure reaches it.
    */
   followMovedServer?(address: string): Promise<DesktopFollowResult>;
-  /** Null where the app can't offer it: not on Linux, or a build from source. */
+  /** Null where the app can't offer it: on Windows, or in a build from source. */
   getKeepConnected?(): Promise<DesktopKeepConnected | null>;
   /**
    * Starts switching it, and returns; `getKeepConnected` says how it goes. The app asks the user first, in a dialog of
