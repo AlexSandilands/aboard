@@ -33,6 +33,8 @@ export async function taskCodeState(input: {
   lastCommits?: boolean;
   /** This machine's instance id: a session another machine ran names a folder there, whatever is at that path here. */
   machineId?: string;
+  /** Where a session's folder really is, as for `taskBranches`. */
+  real?: (path: string) => string;
 }): Promise<TaskCodeState> {
   const { root, runGit, defaultBranch } = input;
   // A git that never answered (timed out, not found) is -1: no exit code git gives, so never read as one of its "no".
@@ -59,6 +61,7 @@ export async function taskCodeState(input: {
     runGit,
     worktrees,
     ...(input.machineId ? { machineId: input.machineId } : {}),
+    ...(input.real ? { real: input.real } : {}),
   });
   // The branch to carry on from: an open PR's head first, then the newest active branch, then any.
   const active = found.filter((b) => !b.inactive);

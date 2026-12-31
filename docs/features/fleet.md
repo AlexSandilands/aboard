@@ -1859,8 +1859,9 @@ as last seen:
   stop that came meanwhile ends it, and of two projects that ask for one folder at once the second is refused.
 
 The same goes for the runner's own hourly clean-up (`sail/cleanup.ts`), which starts no git in a checkout that doesn't answer,
-and for the folders of a task's sessions when it is stopped or its worktrees are removed (`ownFolder`): one in the project's own
-folder is looked up, and only one written as in the runner's worktrees folder is read as it is.
+and for the folders of a task's sessions when it is stopped, given up, asked about or cleaned up after (`ownFolder`): one in the
+project's own folder is looked up, and only one written as in the runner's worktrees folder is read as it is. The worktree of a T3
+Code thread is opened first, as the project's folder is, before a give-up or a question about the task's code starts git in it.
 
 The reads inside a run or an operation that has started are as they were: a drive that dies in the middle of one can still hold the runner.
 

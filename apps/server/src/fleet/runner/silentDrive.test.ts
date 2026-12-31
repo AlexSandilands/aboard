@@ -19,6 +19,7 @@ import { RunAbandonedError } from "../../sail/types.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { silentFolders } from "../../test/silentFolders.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
+import { createRunnerRelease } from "./runnerRelease.ts";
 import { createFolderLooks, type FolderLooks } from "./folderLooks.ts";
 import type { ProcessAnswer } from "./detachedSessions.ts";
 import { createTurns } from "./folderReads.ts";
@@ -72,14 +73,17 @@ function machine() {
   /** Held while set: a folder being opened waits for it. */
   let opening: Promise<void> | null = null;
   const gitIn: string[] = [];
+  let worktreeList = "";
   let ran = 0;
   const app = createTestHarness({
     role: "runner",
     integrations: {
       log: { warn() {}, info() {} },
       detachedSessions: { platform: "linux", run: tmux },
-      sailGit: (_args, cwd) => {
+      sailGit: (args, cwd) => {
         gitIn.push(cwd);
+        if (args[0] === "worktree") return Promise.resolve({ code: 0, stdout: worktreeList, stderr: "" });
+        if (args[0] === "status") return Promise.resolve({ code: 0, stdout: "", stderr: "" });
         return Promise.resolve({ code: 0, stdout: "git@github.com:acme/app.git\n", stderr: "" });
       },
       runnerHost: {
@@ -120,6 +124,11 @@ function machine() {
     folder,
     home,
     gitIn,
+    /** What git says the worktrees are: each folder and the branch it has checked out. */
+    listWorktrees: (...worktrees: Array<[folder: string, branch: string]>) =>
+      void (worktreeList = worktrees
+        .map(([path, branch]) => `worktree ${path}\nbranch refs/heads/${branch}\n`)
+        .join("\n")),
     asked: drive.asked,
     copies: app.services.workingCopies,
     host: app.integrations.runnerHost,
@@ -391,6 +400,44 @@ describe("a session or thread started in a folder that doesn't open", () => {
   });
 });
 
+describe("a session in a silent folder its project has moved from", () => {
+  it("is judged by where it was last seen when the task's branches are read", async () => {
+    const m = machine();
+    const app = m.folder("app");
+    const worktree = m.folder("worktree");
+    // Read synchronously, the link would lead into the worktree whatever the drive does.
+    const nas = join(m.home, "nas");
+    symlinkSync(worktree, nas);
+    const project = await m.copies.setCheckout(cloned("app"), app);
+    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
+    m.app.services.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: randomUUID(),
+          cwd: nas,
+          machine: { id: m.app.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    m.listWorktrees([app, "main"], [worktree, "edit"]);
+    const carried = { task: m.app.services.tasks.summary(task.id), project: cloned("app") };
+    m.silence(nas);
+
+    m.asked.length = 0;
+    expect(await m.host.release.codeState({ carried, worktrees: [] })).toMatchObject({ branch: null });
+    expect(m.asked).toContain(nas);
+    const gaveUp = await m.host.release.giveUp(task.id, carried, 2);
+    expect(gaveUp.branches).toEqual([]);
+    expect(m.gitIn).not.toContain(nas);
+
+    await m.answers();
+    expect(await m.host.release.codeState({ carried, worktrees: [] })).toMatchObject({ branch: "edit" });
+  });
+});
+
 describe("giving up a task whose project's folder doesn't open", () => {
   it("stops its work at once, and fails until the folder can be looked in", async () => {
     const m = machine();
@@ -415,5 +462,43 @@ describe("giving up a task whose project's folder doesn't open", () => {
     // The one that gets through still says what the first stopped.
     const gaveUp = await m.host.release.giveUp(task.id, carried, 2);
     expect(gaveUp.stopped.length).toBeGreaterThan(0);
+  });
+
+  it("fails too while the worktree of one of its threads doesn't open, and starts no git there", async () => {
+    const m = machine();
+    const app = m.folder("app");
+    const nas = m.folder("nas");
+    const project = await m.copies.setCheckout(cloned("app"), app);
+    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
+    const machineRef = { id: m.app.instanceId, name: "engine" };
+    m.app.services.links.add(
+      task.id,
+      { t3Thread: { environmentId: "env", threadId: "th", machine: machineRef } },
+      "claude",
+    );
+    const carried = { task: m.app.services.tasks.summary(task.id), project: cloned("app") };
+    const gitIn: string[] = [];
+    let silent = true;
+    let stops = 0;
+    const release = createRunnerRelease({
+      services: () => m.app.services,
+      jobs: { runningFor: () => false, sentSince: () => [] },
+      runGit: (_args, cwd) => {
+        gitIn.push(cwd);
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      },
+      worktreesDir: m.folder("worktrees"),
+      instanceId: m.app.instanceId,
+      stopper: { stop: () => Promise.resolve({ stopped: stops++ === 0 ? ["the thread"] : [], left: [] }) },
+      threadWorktree: () => Promise.resolve(nas),
+      folderGate: (folder) => Promise.resolve(silent && folder === nas ? nas : null),
+      log: { warn() {}, info() {} },
+    });
+    await expect(release.giveUp(task.id, carried, 2)).rejects.toThrow("didn't open");
+    await expect(release.codeState({ carried, worktrees: [] })).rejects.toThrow("didn't open");
+    expect(gitIn).not.toContain(nas);
+    silent = false;
+    expect((await release.giveUp(task.id, carried, 2)).stopped).toEqual(["the thread"]);
+    expect(gitIn).toContain(nas);
   });
 });

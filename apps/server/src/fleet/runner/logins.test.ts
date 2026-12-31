@@ -361,15 +361,18 @@ describe("pushing from each project's checkout", () => {
   });
 
   it("reads unknown while a check runs or when it doesn't finish, and never waits for it", async () => {
-    let release: (result: ProbeResult) => void = () => {};
+    let release: ((result: ProbeResult) => void) | null = null;
     const { detector } = runner({
       url: "https://github.com/acme/aboard.git",
       push: () => new Promise((resolve) => (release = resolve)),
     });
     expect(detector.pushes()?.[0]).toMatchObject({ state: "unknown", detail: "Being checked." });
-    await vi.waitFor(() => expect(release).not.toBe(undefined));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    release({ code: null, stdout: "", stderr: "" });
+    // The folder is looked up first, so the push starts some time after it was asked for.
+    const finish = await vi.waitFor(() => {
+      if (!release) throw new Error("the push hasn't started");
+      return release;
+    });
+    finish({ code: null, stdout: "", stderr: "" });
     await vi.waitFor(() => expect(detector.pushes()?.[0]?.detail).toContain("didn't finish within 20s"));
   });
 

@@ -38,9 +38,14 @@ export async function worktreesOf(runGit: RunGit, root: string): Promise<GitWork
   return result?.code === 0 ? parseWorktrees(result.stdout) : [];
 }
 
-/** The worktree a folder is in: the innermost one containing it. */
-function worktreeAt(worktrees: readonly GitWorktree[], cwd: string): GitWorktree | null {
-  const at = canonicalPath(cwd);
+/** The worktree a folder is in: the innermost one containing it. With no worktrees the folder isn't looked at. */
+function worktreeAt(
+  worktrees: readonly GitWorktree[],
+  cwd: string,
+  real: (path: string) => string = canonicalPath,
+): GitWorktree | null {
+  if (worktrees.length === 0) return null;
+  const at = real(cwd);
   let best: GitWorktree | null = null;
   for (const w of worktrees) {
     const path = canonicalPath(w.path);
@@ -59,6 +64,8 @@ export async function taskBranches(input: {
   worktrees?: readonly GitWorktree[];
   /** This machine's instance id: a session another machine ran names a folder there, not here. */
   machineId?: string;
+  /** Where a session's folder really is; a runner's own way, as one on a dead drive would hold it (`ownFolder`). */
+  real?: (path: string) => string;
 }): Promise<TaskBranch[]> {
   const { task, root } = input;
   // Nothing to look up for a task with no links that name or imply a branch.
@@ -74,7 +81,7 @@ export async function taskBranches(input: {
   const branches = linkBranches(task.links, {
     sessionBranch: (link) => {
       if (input.machineId && link.ref.machine && link.ref.machine.id !== input.machineId) return null;
-      const at = worktreeAt(worktrees, link.ref.cwd);
+      const at = worktreeAt(worktrees, link.ref.cwd, input.real);
       // A session in the project's own folder says nothing about the task: the folder's branch is whatever the user
       // has checked out now, and planning sessions run there.
       if (!at || at === main) return null;
