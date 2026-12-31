@@ -591,16 +591,14 @@ describe("Codex session status", () => {
     expect(warn).toHaveBeenLastCalledWith("[sessions] couldn't read which sessions are open: exited with 2");
   });
 
-  it("tells an app server by its arguments, not by a prompt that mentions one", () => {
+  it("tells an app server by its arguments, and takes a doubtful one for a server", () => {
     const server = (...args: string[]) => isCodexAppServer(args);
     expect(server("/x/bin/codex", "app-server", "--listen", "unix://", "--managed-daemon")).toBe(true);
-    expect(server("codex", "-c", 'a="b c"', "--enable", "x", "app-server")).toBe(true);
-    expect(server("node", "/usr/bin/codex", "--search", "app-server")).toBe(true);
-    expect(server("codex")).toBe(false);
+    // As macOS splits them.
+    expect(server("/Volumes/my", "disk/codex", "-c", 'a=["b",', '"c"]', "app-server")).toBe(true);
+    expect(server("codex", "Fix", "the", "app-server", "crash")).toBe(true);
+    expect(server("codex", "Fix the app-server crash")).toBe(false);
     expect(server("codex", "resume", A)).toBe(false);
-    expect(server("codex", "--no-daemon", "Fix the app-server")).toBe(false);
-    expect(server("codex", "Fix", "the", "app-server")).toBe(false);
-    expect(server("app-server")).toBe(false);
   });
 
   it("is running inside T3 Code when the lock's holder runs under T3 Code", async () => {

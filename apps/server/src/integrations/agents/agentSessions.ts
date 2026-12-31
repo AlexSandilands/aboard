@@ -137,14 +137,10 @@ export interface ProcessAbout {
 }
 
 /**
- * Whether these are the arguments of a `codex app-server`, which runs many threads: only options, each with at most one
- * value, come before the subcommand, so a prompt that mentions it isn't one.
+ * Whether these are the arguments of a `codex app-server`, which runs many threads. On macOS, where they are split at
+ * every space, a prompt with that word on its own counts too: better a session left running than a shared server ended.
  */
-export function isCodexAppServer(args: readonly string[]): boolean {
-  let at = args.findIndex((arg) => basename(arg).startsWith("codex")) + 1;
-  while (args[at]?.startsWith("-")) at += args[at + 1] === "app-server" || args[at + 1]?.startsWith("-") ? 1 : 2;
-  return at > 0 && args[at] === "app-server";
-}
+export const isCodexAppServer = (args: readonly string[]): boolean => args.includes("app-server");
 
 /** The name T3 Code's processes go by on Linux (`/proc/<pid>/comm` of its desktop app and its server). */
 const T3_PROCESS = "t3code";
@@ -859,7 +855,13 @@ export function createAgentSessionsIntegration(deps: {
   spawn?: SpawnTerminal;
   log?: Logger;
 }): AgentSessionsIntegration {
-  const reader = deps.reader ?? createSessionStatusReader({ dirs: deps.dirs, probe: deps.probe ?? systemProcessProbe });
+  const reader =
+    deps.reader ??
+    createSessionStatusReader({
+      dirs: deps.dirs,
+      probe: deps.probe ?? systemProcessProbe,
+      ...(deps.log ? { log: deps.log } : {}),
+    });
   const timers = deps.timers ?? createSharedTimers();
   const host = deps.host ?? systemTerminalHost;
   const spawnFn = deps.spawn ?? spawnTerminal;
