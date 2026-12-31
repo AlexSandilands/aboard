@@ -106,6 +106,23 @@ describe("keys create", () => {
     expect(done.text).toMatch(new RegExp(`connect http\\S+ ${key.replace(".", "\\.")}`));
   });
 
+  it("names an address that answers, and says so when only Cortex's computer reaches it", async () => {
+    const { own, answer, server } = await commandLine();
+    const { fleet } = server.host.contexts()[0]!.integrations;
+    const list = fleet.list();
+    const at = vi.spyOn(fleet, "list");
+    const text = async (joinAddress: Partial<typeof list.joinAddress>) => {
+      at.mockReturnValue({ ...list, joinAddress: { ...list.joinAddress, ...joinAddress } });
+      return (await answer(await own("keys create", { name: "codex" }))).text;
+    };
+    const closed = await text({ url: "http://100.64.0.1:4319", listens: false });
+    expect(closed).toContain("Send it to http://127.0.0.1:");
+    expect(closed).toContain("for its own computer only");
+    const open = await text({ url: "http://100.64.0.1:4319", listens: true });
+    expect(open).toContain("Send it to http://100.64.0.1:4319/mcp");
+    expect(open).not.toContain("own computer only");
+  });
+
   it("goes to the agent that asked, and to no other terminal", async () => {
     const { agent, answer, look } = await commandLine();
     const asked = await agent("keys create", { name: "codex" });

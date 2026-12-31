@@ -67,7 +67,7 @@ export const MACHINE_COMMANDS = [
     details:
       "The folder is a clone of the project's repository that is there already. The machine looks at it before it is set. `machines clone` makes one.",
     keywords: ["path", "checkout", "project", "setup", "directory"],
-    examples: [{ run: "machines folder engine Aboard ~/Projects/aboard", does: "Use the clone that is there" }],
+    examples: [{ run: "machines folder engine App ~/Projects/app", does: "Use the clone that is there" }],
     input: {
       machine,
       projectId: projectRefField,
@@ -85,7 +85,7 @@ export const MACHINE_COMMANDS = [
     summary: "Clone a project's repository on a machine, and set the clone as its folder there",
     details: "The machine clones with its own logins. `machines show` says how far it is.",
     keywords: ["checkout", "project", "setup", "git"],
-    examples: [{ run: "machines clone engine Aboard ~/Projects/aboard", does: "Clone it into that folder" }],
+    examples: [{ run: "machines clone engine App ~/Projects/app", does: "Clone it into that folder" }],
     input: {
       machine,
       projectId: projectRefField,

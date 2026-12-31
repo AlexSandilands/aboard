@@ -1,5 +1,6 @@
 import {
   BRAND,
+  canJoinAt,
   runnerConnectCommand,
   type AddDeviceInput,
   type Device,
@@ -96,6 +97,8 @@ interface NewKey {
   key: string | null;
   /** The address it is for: Cortex's MCP server, or Cortex itself for a machine. */
   url: string;
+  /** Nothing but Cortex's own computer reaches it there. */
+  onlyHere: boolean;
   expiresAt: string | null;
 }
 
@@ -225,19 +228,21 @@ export const deviceActions = [
     run: ({ name, kind }, on): NewKey => {
       refuseWhileMoving(on);
       const { device, token } = on.services.devices.add({ kind, name });
-      const { url } = on.ctx.integrations.fleet.list().joinAddress;
-      const origin = url ?? `http://127.0.0.1:${on.ctx.config.port}`;
+      const { joinAddress } = on.ctx.integrations.fleet.list();
+      const known = canJoinAt(joinAddress.url, joinAddress) ? joinAddress.url : null;
+      const origin = known ?? `http://127.0.0.1:${on.ctx.config.port}`;
       return {
         id: device.id,
         name,
         kind,
         key: token,
         url: kind === "runner" ? origin : `${origin}/mcp`,
+        onlyHere: known === null,
         expiresAt: device.expiresAt,
       };
     },
     kept: (made) => ({ ...made, key: null }),
-    text: ({ name, kind, key, url, expiresAt }) =>
+    text: ({ name, kind, key, url, onlyHere, expiresAt }) =>
       key === null
         ? `Made the key ${name}, and showed it to whoever asked. It isn't kept. If it is lost, end it with \`keys revoke\` and make another.`
         : lines(
@@ -246,6 +251,8 @@ export const deviceActions = [
             kind === "runner"
               ? `On the machine, where ${BRAND.name}'s runner is installed: ${runnerConnectCommand({ url, code: key })}`
               : `Send it to ${url} as \`Authorization: Bearer <key>\`.`,
+            onlyHere &&
+              "Cortex knows no address that other computers reach it at: this one is for its own computer only.",
             expiresAt && `It ends ${inTime(expiresAt)} unless it is used.`,
           ),
   }),

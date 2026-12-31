@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   AUTOMATION_BUNDLE_FORMAT,
   COMMAND_FILES_PATH,
@@ -20,13 +23,10 @@ import type { Config } from "../config.ts";
 import type { SignInConfig } from "../signInConfig.ts";
 import { REPO } from "../test/backups.ts";
 import { createGithubSsh } from "../test/fakeGithubSsh.ts";
-import { createConnectionFile } from "./runner/connectionFile.ts";
 import { cli, connected, endMachines, pair } from "../test/joinedMachine.ts";
 import { ownFetch } from "../test/ownFetch.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createConnectionFile } from "./runner/connectionFile.ts";
 
 // The commands that wait for the owner's yes, each by every way in (ADR 0061): none runs before it.
 
