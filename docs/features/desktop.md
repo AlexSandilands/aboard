@@ -509,8 +509,13 @@ what it may never take is in [ADR 0062](../decisions/0062-the-desktop-app-takes-
   another user's, or a socket on which another app answers, means no commands: a line in the log says why, and the app runs on. A socket nothing
   answers on was left by a crash and is replaced. A caller has 5 seconds to send its one line, and 16 can be connected at once.
 - **What is asked** is checked with `AppRequest` (contracts) before anything else sees it.
-- **What is done** (`appCommands.ts`) is what the tray and Settings do, through the same functions. `app show` reads the boards again first, and
-  doesn't load a board that is on screen already, which would close what is open there.
+- **What is done** (`appCommands.ts`) is what the tray and Settings do, through the same functions.
+- **`app show`** reads the boards again first, with the app's own session, so it needs the app to be signed in. It doesn't load a board that is on
+  screen already, which would close what is open there. For another board it asks the page whether something there isn't saved, and refuses if so,
+  or if the page doesn't answer (a server from before that question never does). Then it loads the board at once and waits up to 20 seconds
+  for that load (`pageLoad.ts`): one that fails, is replaced by another or takes longer is a refusal that says so.
+- **What isn't saved** is known by `apps/web/src/lib/drafts.ts`. Every dialog counts while it is open, as do the theme editor and the editors in
+  Settings. Any other field that keeps text until it is saved says so with `useHoldsDraft`, which a new one has to do too.
 - **`app update`** checks and waits up to 25 seconds for the answer. Once an update is ready it shows the window and asks in a native
   dialog, one at a time, and answers the command without waiting for it. Only a yes there installs, and only the version it named.
 - **The theme and the look** are in the page's `localStorage`, so the app asks its page over the bridge (`pageAsk.ts`, `onAppearanceAsk`), which
@@ -749,9 +754,10 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/service.ts`                                                 | Whether the machine's background service runs this computer's Cortex or runner, and starting it                                                                                |
 | `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |
 | `apps/desktop/src/windowRecovery.ts`, `windowRecovery.logic.ts`, `windowLog.ts` | Reloading or asking when the window's page crashes or hangs, and `window.log` |
-| `apps/desktop/src/controlSocket.ts`, `appCommands.ts`, `pageAsk.ts` | Commands from a terminal: the socket or pipe, what each does, and asking the page about its look |
+| `apps/desktop/src/controlSocket.ts`, `appCommands.ts`, `pageAsk.ts`, `pageLoad.ts` | Commands from a terminal: the socket or pipe, what each does, and asking the page about its look and its unsaved work |
 | `packages/contracts/src/appControl.ts` | What the app takes and answers, and where |
 | `apps/web/src/components/desktop/appearanceAsk.ts`, `appearanceAsk.logic.ts` | The page's half: checking and saving the theme and the look (tested) |
+| `apps/web/src/lib/drafts.ts` | Whether the page holds something unsaved (tested) |
 | `apps/desktop/src/startLog.logic.ts` | The line each start adds to `start.log` (tested) |
 | `apps/desktop/src/contextMenu.logic.ts`, `spellCheckLanguages.logic.ts` | The right-click menu's items, and the dictionaries spelling is checked with (tested) |
 | `apps/desktop/src/titleBar.ts`                                                | Title bar overlay options and sync                                                                                                                                             |

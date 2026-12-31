@@ -1,5 +1,6 @@
 import {
   AppRequest,
+  DesktopLeaveAsk,
   themeModesOf,
   type AppLook,
   type AppRequestArgs,
@@ -224,17 +225,20 @@ function shortList(names: readonly string[], most = 20): string {
   return left > 0 ? `${names.slice(0, most).join(", ")} and ${left} more` : names.join(", ");
 }
 
-/** The page's own look: what it is, and saving a change as Settings does. */
+/** The page itself: its look, saving a change of it as Settings does, and whether it holds something unsaved. */
 export interface PageLook {
   theme: () => { selection: ThemeSelection; shown: ThemeAppearance; custom: readonly ThemeDefinition[] };
   saveTheme: (selection: ThemeSelection) => void;
   look: () => Look;
   saveLook: (look: Look) => void;
   fonts: FontChecks;
+  /** Whether something here would be lost if another page took its place. */
+  unsaved: () => boolean;
 }
 
 /** Answers one ask of the command line's. A change that is refused saves nothing. */
 export function answerAsk(ask: unknown, page: PageLook): DesktopAppearanceAnswer {
+  if (DesktopLeaveAsk.safeParse(ask).success) return { ok: true, data: { unsaved: page.unsaved() } };
   // From an app that can be newer than this page.
   const parsed = AppRequest.safeParse(ask);
   if (!parsed.success || (parsed.data.command !== "app theme" && parsed.data.command !== "app look")) {

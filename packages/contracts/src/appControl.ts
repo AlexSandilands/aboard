@@ -139,13 +139,20 @@ export type AppAnswer = z.infer<typeof AppAnswer>;
 
 /** What the app passes on to its page: a look at the theme or the look, or a change of them. */
 export type DesktopAppearanceAsk = Extract<AppRequest, { command: "app theme" | "app look" }>;
+/** Before `app show` puts another page in its place: whether the page holds something that isn't saved. */
+export const DesktopLeaveAsk = z.strictObject({ command: z.literal("leave") });
+export type DesktopLeaveAsk = z.infer<typeof DesktopLeaveAsk>;
+export const DesktopLeave = z.object({ unsaved: z.boolean() });
+export type DesktopLeave = z.infer<typeof DesktopLeave>;
 /** The page's answer: how things are now, or why it changed nothing. */
-export type DesktopAppearanceAnswer = { ok: true; data: AppTheme | AppLook } | { ok: false; error: string };
+export type DesktopAppearanceAnswer =
+  | { ok: true; data: AppTheme | AppLook | DesktopLeave }
+  | { ok: false; error: string };
 
 /** The app to its page (through the preload), and back. An ask isn't carried out after `until` (ms since the epoch). */
 export interface DesktopPageAsk {
   id: string;
-  ask: DesktopAppearanceAsk;
+  ask: DesktopAppearanceAsk | DesktopLeaveAsk;
   until: number;
 }
 export const DesktopPageAnswer = z.object({

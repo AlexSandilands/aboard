@@ -86,6 +86,8 @@ These control the desktop app on the same computer, while it runs:
 | `aboard app update` | Looks for a new version. When one is ready, the app asks you in its window before it installs it. `--auto on` lets it look by itself |
 
 - **Only this app changes.** Each browser, phone and computer has a look of its own, which a command here can't change.
+- **`app show` leaves unsaved work alone.** While you are writing something in the app's window, or have a dialog open there, the command says so and
+  the board stays. The app has to be signed in.
 - **The theme and the look need a board in the app's window**, which can be closed to the tray. When the app isn't signed in, or can't reach the
   server, the command says so.
 - **An app older than the command line** takes no commands until you update it.

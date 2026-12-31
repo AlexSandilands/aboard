@@ -1,6 +1,7 @@
 import { APP_RESULTS } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CARD_LAYOUT, isOff } from "~/components/board/cardLayout.logic";
+import { holdDraft, holdsDrafts } from "~/lib/drafts";
 import { DEFAULT_APPEARANCE_PREFS } from "~/theme/appearance.logic";
 import { TIDE_THEME } from "~/theme/aboardPalettes";
 import type { ThemeDefinition } from "~/theme/palettes";
@@ -146,6 +147,7 @@ describe("answering the command line", () => {
       look: () => look,
       saveLook: (next) => void (saves++, (look = next)),
       fonts: { available: () => false, monospace: () => false },
+      unsaved: () => holdsDrafts(null),
     };
     return { ask: (ask: unknown) => answerAsk(ask, page), saves: () => saves };
   }
@@ -161,6 +163,14 @@ describe("answering the command line", () => {
       settings: expect.arrayContaining([expect.objectContaining({ key: "glass", value: 60 })]),
     });
     expect(saves()).toBe(2);
+  });
+
+  it("says whether an editor holds something unsaved, for a switch to another board", () => {
+    const { ask } = setup();
+    const letGo = holdDraft();
+    expect(ask({ command: "leave" })).toEqual({ ok: true, data: { unsaved: true } });
+    letGo();
+    expect(ask({ command: "leave" })).toEqual({ ok: true, data: { unsaved: false } });
   });
 
   it("saves nothing when only asked, when refused, or for what it doesn't know", () => {

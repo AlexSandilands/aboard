@@ -31,6 +31,8 @@ export const APP_COMMANDS = [
     name: "app show",
     group: "app",
     summary: "Show a board in the app's window",
+    details:
+      "The app has to be signed in. While something in its window isn't saved, such as a plan somebody is writing, it stays as it is and the command says so.",
     keywords: ["desktop", "switch", "window"],
     input: { board: boardRefField },
     positionals: ["board"],

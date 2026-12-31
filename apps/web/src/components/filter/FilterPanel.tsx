@@ -27,6 +27,7 @@ import { Input } from "~/components/ui/input";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { activeView, canAddView, viewNameError } from "~/components/views/views.logic";
 import { cn } from "~/lib/utils";
+import { useHoldsDraft } from "~/lib/drafts";
 import { useFilterPanel, useListView } from "~/state/ui";
 import { useSavedViews, useViewActions } from "~/state/views";
 import { MistakeNotes } from "./FilterNotes";
@@ -447,6 +448,7 @@ function SaveView({ onDone }: { onDone: () => void }) {
   const params = useBoardFilterParams();
   const actions = useViewActions();
   const [name, setName] = useState("");
+  useHoldsDraft(name.trim() !== "");
   const error = name.trim() ? viewNameError(views, name) : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();

@@ -124,6 +124,7 @@ import {
 } from "./localServer.logic.ts";
 import { forgetMovedServer, movedServer, serviceCortexUrl, serviceHolds, serviceRuns } from "./service.ts";
 import { createPageAsk } from "./pageAsk.ts";
+import { loadPage, type PageLoad } from "./pageLoad.ts";
 import { createOwnRunner, triesJoiningAgain, type JoinTry } from "./ownRunner.ts";
 import {
   allowSubFrameNavigation,
@@ -844,6 +845,22 @@ async function showBoard(choice: DesktopBoardChoice): Promise<void> {
   if (!sameChoice(choice, shown)) forgetBoardSignals();
   remember(choice);
   await loadShown();
+}
+
+/**
+ * `showBoard` for the command line, which has just read the boards and asked the page whether it can go. So it loads at
+ * once, without asking the server first as `loadShown` does, and waits for how it went.
+ */
+async function openBoard(choice: DesktopBoardChoice): Promise<PageLoad> {
+  const pages = cortexPages();
+  if (!window || !pages) return { outcome: "failed", error: "the app is still starting" };
+  // A slower load that was asked for before this one doesn't come in its place.
+  loads++;
+  if (!sameChoice(choice, shown)) forgetBoardSignals();
+  remember(choice);
+  shellPage = null;
+  publishBoards();
+  return loadPage(window.webContents, boardPageUrl(pages, choice.board));
 }
 
 /**
@@ -1652,7 +1669,7 @@ const answerCommand = createAppCommands({
   shellPage: () => shellPage,
   windowOpen: () => window?.isVisible() ?? false,
   showWindow,
-  showBoard,
+  openBoard,
   setTrayIcon: setTrayIconStyle,
   setShowReleaseNotes: (enabled) => {
     setShowReleaseNotes(enabled);

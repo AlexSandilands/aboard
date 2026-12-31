@@ -16,6 +16,7 @@ import { Input } from "~/components/ui/input";
 import { FolderBrowser } from "~/components/machines/FolderBrowser";
 import { MachinePicker } from "~/components/machines/MachinePicker";
 import { api } from "~/lib/api";
+import { useHoldsDraft } from "~/lib/drafts";
 import { useBoards } from "~/state/boards";
 import { useFleet } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
@@ -75,6 +76,7 @@ export function ProjectOnMachineRow({
   );
   const updateProject = useUpdateProject();
   const [editing, setEditing] = useState(false);
+  useHoldsDraft(editing);
   const name = onMachine ? onMachineName(onMachine, machines) : null;
   const [machineId, setMachineId] = useState<string | null>(null);
   const [folder, setFolder] = useState("");

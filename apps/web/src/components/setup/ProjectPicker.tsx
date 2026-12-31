@@ -18,6 +18,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError } from "~/lib/api";
 import { cn } from "~/lib/utils";
+import { useHoldsDraft } from "~/lib/drafts";
 import { useFleet } from "~/state/fleet";
 import { useBoard, useMachineFsBrowse } from "~/state/queries";
 import {
@@ -280,6 +281,7 @@ export function RepositoryAddresses({
 }) {
   const projects = useBoard().data?.projects ?? [];
   const [text, setText] = useState("");
+  useHoldsDraft(text.trim() !== "");
   const [left, setLeft] = useState(false);
   const inputId = useId();
   const { there, wrong } = readAddresses(text, projects);

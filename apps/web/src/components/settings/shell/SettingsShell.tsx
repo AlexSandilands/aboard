@@ -21,6 +21,7 @@ import { SidebarContent, SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMe
 import { afterScroll } from "~/hooks/useScrollSpy";
 import { flashElement } from "~/lib/flashElement";
 import { cn } from "~/lib/utils";
+import { useHoldsDraft } from "~/lib/drafts";
 import { useSuggestions } from "~/state/suggestions";
 import { useManageAsks } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
@@ -83,6 +84,7 @@ function CountBadge({ count, className }: { count: number; className?: string })
 export function SettingsShell() {
   const leave = useLeaveWindow();
   const { inEditor } = useSettingsLocation();
+  useHoldsDraft(inEditor);
   return (
     <AppRouteModal label="Settings" onClosed={leave} backdropDismisses={!inEditor}>
       <div className="relative flex min-h-0 flex-1">

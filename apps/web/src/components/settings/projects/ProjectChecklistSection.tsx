@@ -18,6 +18,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
+import { useHoldsDraft } from "~/lib/drafts";
 import {
   useProjectChecklist,
   useProposeProjectChecklist,
@@ -75,6 +76,7 @@ function CheckEditor({
   onCancel: () => void;
 }) {
   const [form, setForm] = useState(initial);
+  useHoldsDraft(form !== initial);
   const [error, setError] = useState<string | null>(null);
   const save = () => {
     const read = readForm(form);

@@ -41,6 +41,7 @@ import { PlanSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
 import type { PlanActions } from "./usePlanActions";
 import { EditingControls } from "~/components/layout/OfflineBanner";
+import { useHoldsDraft } from "~/lib/drafts";
 
 const modifiers = [restrictToVerticalAxis];
 
@@ -210,6 +211,7 @@ function PlanPhases({ task, actions }: { task: TaskDetail; actions: PlanActions 
 function AddPhaseRow({ taskId, onAdd }: { taskId: string; onAdd: (title: string) => Promise<unknown> }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
+  useHoldsDraft(draft.trim() !== "");
   const added = useAdding(`phases:${taskId}`, onAdd);
   const rows = (
     <AddingRows

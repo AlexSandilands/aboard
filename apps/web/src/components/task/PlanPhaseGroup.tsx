@@ -10,6 +10,7 @@ import { useAdding } from "./useAdding";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
+import { useHoldsDraft } from "~/lib/drafts";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InlineInput } from "./InlineInput";
 import { PHASE_DROP_PREFIX } from "./plan.logic";
@@ -194,6 +195,7 @@ function AddStepRow({
   onAdd: (title: string) => Promise<unknown>;
 }) {
   const [draft, setDraft] = useState("");
+  useHoldsDraft(draft.trim() !== "");
   const added = useAdding(`steps:${phaseId}`, onAdd);
   const rows = (
     <AddingRows

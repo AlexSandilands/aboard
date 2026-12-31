@@ -15,6 +15,7 @@ import { Slider } from "~/components/ui/slider";
 import { Switch } from "~/components/ui/switch";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
+import { useHoldsDraft } from "~/lib/drafts";
 import { useAppearance, useCardLayout } from "~/state/ui";
 import {
   CONTRAST,
@@ -235,6 +236,7 @@ function FontRow({
     setAdopted(value);
     setDraft(value);
   }
+  useHoldsDraft(draft.trim() !== value.trim());
   const accepts = (candidate: string) =>
     candidate.trim().length === 0 ||
     (isFontFamilyAvailable(candidate) && (!requireMonospace || isMonospaceFamily(candidate)));

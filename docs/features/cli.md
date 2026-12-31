@@ -162,8 +162,11 @@ it, and never work around a command that waits.
 
 `app open` starts the app. The other `app` commands ask the one that runs, over a socket only its user can open
 ([Commands from a terminal](desktop.md#commands-from-a-terminal),
-[ADR 0062](../decisions/0062-the-desktop-app-takes-commands-on-a-socket-of-the-user.md)). Cortex isn't asked, so they need no
-sign-in, leave no row in the record, and an agent can run them too.
+[ADR 0062](../decisions/0062-the-desktop-app-takes-commands-on-a-socket-of-the-user.md)). The command line itself asks Cortex nothing for them,
+so it needs no sign-in of its own, they leave no row in the record, and an agent can run them too.
+
+`app show` still needs **the app** to be signed in: the app reads the list of boards again and loads the board's page, both from Cortex and
+with its own session. Signed out, it refuses. The others work without a session, but the theme and the look need a board on screen.
 
 - **`askApp`** (`apps/cli/src/desktopApp.ts`) sends one line of JSON and checks the answer with `APP_RESULTS`. What it can't read
   is a version that differs, and it says so.

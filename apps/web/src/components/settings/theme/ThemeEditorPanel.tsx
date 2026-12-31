@@ -9,6 +9,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { customThemeLibrary, endThemePreview, previewThemeColors, useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
+import { useHoldsDraft } from "~/lib/drafts";
 import { isThemeColor } from "~/theme/color";
 import { updateThemeColorFamily } from "~/theme/derive";
 import {
@@ -78,6 +79,7 @@ export function ThemeEditorPanel({
 }) {
   const { customThemes } = useTheme();
   const isEditing = editingTheme !== null;
+  useHoldsDraft(true);
   // The host remounts the panel per session (keyed by its id), so the seed is read once here.
   const [seed] = useState(() => seedThemeEditor(editingTheme ?? seedTheme, initialAppearance));
   const [name, setName] = useState(editingTheme?.label ?? seedName ?? "");

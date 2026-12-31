@@ -1,11 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  APP_RESULTS,
-  DesktopPageAnswer,
-  type AppAnswer,
-  type DesktopAppearanceAsk,
-  type DesktopPageAsk,
-} from "@repo/contracts";
+import { APP_RESULTS, DesktopLeave, DesktopPageAnswer, type AppAnswer, type DesktopPageAsk } from "@repo/contracts";
 import { refuse } from "./controlSocket.ts";
 
 /** A page answers at once when it has loaded; one that is loading gets a moment. */
@@ -17,11 +11,11 @@ export interface PageAskDeps {
   waitMs?: number;
 }
 
-/** Asks the page on screen about the look, which only it knows (ADR 0062), and matches its answers to what was asked. */
+/** Asks the page on screen what only it knows (ADR 0062): its look, and what isn't saved. Matches its answers to what was asked. */
 export function createPageAsk({ send, waitMs = PAGE_ANSWER_MS }: PageAskDeps) {
   const waiting = new Map<string, { asked: DesktopPageAsk; answer: (answer: DesktopPageAnswer["answer"]) => void }>();
 
-  function ask(request: DesktopAppearanceAsk): Promise<AppAnswer> {
+  function ask(request: DesktopPageAsk["ask"]): Promise<AppAnswer> {
     const id = randomUUID();
     const asked: DesktopPageAsk = { id, ask: request, until: Date.now() + waitMs };
     return new Promise((resolve) => {
@@ -42,7 +36,7 @@ export function createPageAsk({ send, waitMs = PAGE_ANSWER_MS }: PageAskDeps) {
       );
       const hear = (answer: DesktopPageAnswer["answer"]) => {
         if (!answer.ok) return done(refuse("REFUSED", answer.error));
-        const data = APP_RESULTS[request.command].safeParse(answer.data);
+        const data = (request.command === "leave" ? DesktopLeave : APP_RESULTS[request.command]).safeParse(answer.data);
         done(
           data.success
             ? { ok: true, data: data.data }

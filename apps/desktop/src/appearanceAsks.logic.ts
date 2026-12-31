@@ -1,6 +1,6 @@
-import type { DesktopAppearanceAnswer, DesktopAppearanceAsk, DesktopPageAnswer, DesktopPageAsk } from "@repo/contracts";
+import type { DesktopAppearanceAnswer, DesktopPageAnswer, DesktopPageAsk } from "@repo/contracts";
 
-type Listener = (ask: DesktopAppearanceAsk) => DesktopAppearanceAnswer;
+type Listener = (ask: DesktopPageAsk["ask"]) => DesktopAppearanceAnswer;
 
 /** The preload's half of asking the page about its look: a page that is still loading gets the asks once it listens. */
 export function createAppearanceAsks(answer: (answer: DesktopPageAnswer) => void, now: () => number = Date.now) {

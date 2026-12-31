@@ -7,15 +7,17 @@ import {
   type AppRequestName,
   type AppResult,
   type AppTheme,
-  type DesktopAppearanceAsk,
   type DesktopBoardChoice,
   type DesktopBoards,
+  type DesktopLeave,
   type DesktopListedBoard,
+  type DesktopPageAsk,
   type DesktopUpdateState,
 } from "@repo/contracts";
 import { isShown } from "./boards.logic.ts";
 import { refuse } from "./controlSocket.ts";
 import { TRAY_ICON_STYLES, type DesktopPrefs, type TrayIconStyle } from "./desktopPrefs.ts";
+import type { PageLoad } from "./pageLoad.ts";
 import type { ShellPage } from "./shellPage.logic.ts";
 import type { ThisComputerQuestion } from "./thisComputer.ts";
 
@@ -29,8 +31,8 @@ export interface AppCommandsDeps {
   shellPage: () => ShellPage | null;
   windowOpen: () => boolean;
   showWindow: () => void;
-  /** Settles once the board's page, or the app's page that says why not, is on its way. */
-  showBoard: (choice: DesktopBoardChoice) => Promise<void>;
+  /** Loads the board's page at once, in place of what is on screen, and says how that went. */
+  openBoard: (choice: DesktopBoardChoice) => Promise<PageLoad>;
   setTrayIcon: (icon: TrayIconStyle) => void;
   setShowReleaseNotes: (on: boolean) => void;
   setInsiders: (on: boolean) => void;
@@ -38,8 +40,8 @@ export interface AppCommandsDeps {
   updates: { state: () => DesktopUpdateState; check: () => void; checked: () => Promise<void>; install: () => void };
   /** The app's own dialog, which only the user can answer. */
   askUser: (question: ThisComputerQuestion) => Promise<boolean>;
-  /** Asks the page on screen about the look (pageAsk.ts). */
-  askPage: (ask: DesktopAppearanceAsk) => Promise<AppAnswer>;
+  /** Asks the page on screen about the look, or whether it can go (pageAsk.ts). */
+  askPage: (ask: DesktopPageAsk["ask"]) => Promise<AppAnswer>;
   /** Which side the window is on, once the page's last word on it is applied. */
   isDark: () => boolean;
   /** How long `app update` waits for a check. */
@@ -158,14 +160,46 @@ export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) 
       throw new Refused("NO_BOARDS", why);
     }
     const board = boardNamed(list.boards, named);
-    deps.showWindow();
     // One that is on screen stays as it is: loading it again would close what is open there.
-    if (deps.shellPage() !== null || !isShown(shown, board)) {
-      await deps.showBoard({ board: board.isDefault ? null : board.id });
+    if (deps.shellPage() === null && isShown(shown, board)) {
+      deps.showWindow();
+    } else {
+      if (deps.shellPage() === null) await refuseWithUnsaved();
+      deps.showWindow();
+      // Nothing between the page's answer and the load: something could be typed meanwhile.
+      const load = await deps.openBoard({ board: board.isDefault ? null : board.id });
+      refuseUnlessLoaded(load, board);
     }
+    return { board: { id: board.id, name: board.name, shown: true } };
+  }
+
+  /** Another page takes with it what somebody types in this one, and nobody may be there to ask. */
+  async function refuseWithUnsaved(): Promise<void> {
+    const answer = await deps.askPage({ command: "leave" });
+    // No window yet, so nothing to lose.
+    if (!answer.ok && answer.code === "NO_PAGE") return;
+    if (!answer.ok) throw new Refused(answer.code, answer.error);
+    if ((answer.data as DesktopLeave).unsaved) {
+      throw new Refused(
+        "UNSAVED",
+        "Something is open in the app's window that may not be saved, and another board would close it. Save or close it there, then try again.",
+      );
+    }
+  }
+
+  function refuseUnlessLoaded(load: PageLoad, board: DesktopListedBoard): void {
+    if (load.outcome === "loading") {
+      throw new Refused("STILL_LOADING", `${board.name} is still loading. Look at the app's window.`);
+    }
+    // The app's own page says better what is wrong, such as that the server can't be reached.
     const why = notShownText(deps.shellPage());
     if (why) throw new Refused("NO_BOARDS", why);
-    return { board: { id: board.id, name: board.name, shown: true } };
+    if (load.outcome === "failed") {
+      throw new Refused("NOT_LOADED", `${board.name} couldn't be loaded${because(load.error)}`);
+    }
+    if (load.outcome === "replaced" || !isShown(deps.boards().shown, board)) {
+      throw new Refused("REPLACED", `The app's window went to another page before ${board.name} was there.`);
+    }
   }
 
   function insiders({ get }: AppRequestArgs<"app insiders">): AppResult<"app insiders"> {

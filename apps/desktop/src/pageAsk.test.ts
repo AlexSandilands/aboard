@@ -41,6 +41,16 @@ describe("asking the page about the look", () => {
     expect(await second).toMatchObject({ ok: true });
   });
 
+  it("asks whether the page can go, and takes no other answer for a yes", async () => {
+    const { page, sent } = setup();
+    const leave = page.ask({ command: "leave" });
+    page.answered({ id: sent[0]!.id, answer: { ok: true, data: { unsaved: true } } });
+    expect(await leave).toEqual({ ok: true, data: { unsaved: true } });
+    const odd = page.ask({ command: "leave" });
+    page.answered({ id: sent[1]!.id, answer: { ok: true, data: LOOK } });
+    expect(await odd).toMatchObject({ ok: false, code: "NOT_UNDERSTOOD" });
+  });
+
   it("says so at once when no board is on screen", async () => {
     expect(await setup(false).page.ask({ command: "app theme", args: {} })).toMatchObject({ code: "NO_PAGE" });
   });

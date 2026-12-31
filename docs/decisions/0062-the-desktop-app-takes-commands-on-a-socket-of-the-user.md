@@ -40,7 +40,13 @@ web page or another user of the computer can use, and must not reach the session
 - **An update is only asked for.** The app shows its own dialog, and restarts when the user says yes there. The command doesn't
   wait for that answer, so it can't be used to answer it. For a pre-release the dialog says that its changes to the board's data can't be undone.
 - **It reads what the tray shows and no more**: the names of the boards, which is on screen or why none is, the server's address, the app's
-  version and switches. No task, cookie, token or file, and nothing is passed on to Cortex.
+  version and switches. No task, cookie, token or file.
+- **Nothing from a command is passed on to Cortex.** The command line needs no sign-in for these commands, and can't have the app send the server
+  anything of its choice. The app does use its own session for `app show`: it reads the list of boards again and loads the page of the one it
+  found there, as a click in its tray does. An app that isn't signed in refuses that command.
+- **`app show` never closes unsaved work.** Another board is another page, which takes what somebody types in this one with it, and an agent can
+  run the command while nobody looks. So the app asks the page first, and stays where it is when something there isn't saved or the page doesn't
+  answer. It says that the board is shown only once its page has loaded.
 
 ### The page decides about its look
 

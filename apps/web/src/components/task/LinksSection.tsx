@@ -32,6 +32,7 @@ import { Input } from "~/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { api } from "~/lib/api";
+import { useHoldsDraft } from "~/lib/drafts";
 import { useAddLink, useTaskPartEdit } from "~/state/mutations";
 import { useSettings, useT3Status } from "~/state/queries";
 import { copyToClipboard } from "./InlineInput";
@@ -232,6 +233,7 @@ export function AddLinkPopover({
 }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
+  useHoldsDraft(value.trim() !== "");
   const { mutate: addLink, isPending } = useAddLink();
   const classified = classifyLink(value, { ticketSystems, t3 });
   const preview = describeLinkInput(classified, ticketSystems);
