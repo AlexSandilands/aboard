@@ -1,7 +1,7 @@
 import { nextHue, TASK_STATUSES, type ListedBoard, type TaskStatus } from "@repo/contracts";
 import { AppError, notFound } from "../../errors.ts";
 import { boardUrlOf } from "../../config.ts";
-import { findBoard } from "../../mcp/boardRouting.ts";
+import { findBoard, listedLine } from "../../mcp/boardRouting.ts";
 import { refusedBoard } from "../refusedBoard.ts";
 import { ago, columns, facts, lines, plural } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
@@ -45,8 +45,9 @@ export const boardActions = [
         .boards.list()
         .map((b) => ({ ...b, url: urlOf(on, b) })),
     }),
-    text: ({ boards }) =>
-      columns(
+    text: ({ boards }, on) => {
+      if (on.over === "mcp") return boards.map((b) => listedLine(b, serverOf(on).boardId)).join("\n");
+      return columns(
         boards.map((b) => [
           b.isDefault ? "*" : " ",
           b.name,
@@ -55,7 +56,8 @@ export const boardActions = [
           tasksOf(b),
           b.lastUsedAt ? `used ${ago(b.lastUsedAt)}` : "",
         ]),
-      ),
+      );
+    },
   }),
 
   action("boards show", {

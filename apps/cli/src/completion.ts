@@ -33,7 +33,8 @@ function offersFor(cli: Cli, before: readonly string[], typing: string): readonl
   const named = (flag: string, short: string | null) =>
     last === `--${flag}` || (short !== null && last === `-${short}`);
   const own = args.find((a) => a.type !== "switch" && named(a.flag, a.short));
-  if (own) return own.files ? "files" : (own.choices ?? []).map((choice) => [choice, ""]);
+  if (own)
+    return own.files || own.saveTo || own.textOf !== null ? "files" : (own.choices ?? []).map((choice) => [choice, ""]);
   const shared = GLOBAL_FLAGS.find((g) => g.value !== null && named(g.flag, g.short));
   if (shared) return shared.flag === "profile" ? profiles(cli) : [];
   if (typing.startsWith("-")) {

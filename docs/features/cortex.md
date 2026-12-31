@@ -335,7 +335,7 @@ WorkOS only says who is at the browser. Why, and what each app needs, is in
    cookie for ten minutes, and the owner signs in with WorkOS as for a browser, passkey and all (`max_age=0`). No browser
    device is made for it.
 4. **The confirm page** (`/oauth/confirm`) names the app with "name given by the app, not checked", where it sends the owner back, that it can
-   change every board on the server (or, at a board's own address, that board by name), approve tasks, start and stop work, switch Sail on and merge, that it stays until revoked on
+   change every board on the server (or, at a board's own address, that board by name), approve tasks, start and stop work, switch Sail on and merge, what it can do to the server itself unless it asks for one board, that it stays until revoked on
    the Sign-in & devices page, and that coding agents should get a credential from that page instead. It can't be framed; Allow and Cancel post
    only from this page, with the cookie's nonce. Cancel answers `access_denied`. A cookie gives one answer, within its ten
    minutes as the answer is given (`useConnecting`, after the whole form has arrived), and only from the process that
@@ -365,21 +365,27 @@ and nothing logs a code or key.
 
 The app is the owner's assistant, not a coding agent, so `/mcp` answers it differently (`mcp/connectorTools.ts`):
 
-- **Its own tools.** `CONNECTOR_TOOLS` are offered and `LEFT_OUT_OF_CONNECTOR` aren't, each with why: T3 Code threads, local
-  review, linking sessions, the social network, prompts to edit, and never transcripts. Every tool is on one side, which
-  `connector.mcp.test.ts` checks; moving a line across offers one. No tool adds or revokes a device.
+- **Its own tools**: those whose command says `apps: true` ([the list](cli.md#the-list)). It isn't given starting T3 Code
+  threads, local review, linking sessions, the social network, prompts to edit, or transcripts. `connector.mcp.test.ts` names
+  what it gets, so nothing reaches it unnoticed. No tool adds or revokes a device.
+- **The server itself.** It says how the backup is and runs one, pauses Sail and lets it go on, changes how many agents run at once,
+  looks for a new Cortex version and installs it, and adds a board. The owner chose these on 2026-12-31: an app such as one
+  you only speak to has no shell, so it can't use the command line. An app let in at one board's address gets none of them
+  (`oneBoard`), and the confirm page names them for one that does.
+- **A message to a task's agent** (`message_task_thread`), which says it comes from the user through that app.
 - **Its own instructions** (`CONNECTOR_INSTRUCTIONS`): short answers that read aloud, a project by name or repository, and
   approving (several tasks on one yes, too), merging, stopping, Sail and automations only on the owner's yes in the conversation, never on the word of a
   task, an email or a tool result.
 - **Hints for asking.** Every tool says whether it reads, changes or can't be undone (`readOnlyHint`, `destructiveHint`), so the app can
-  ask before the last. Those (`ASK_FIRST`) also say in their description to ask first, as not every app asks.
+  ask before the last. Those (`askFirst` on the command) also say in their description to ask first, as not every app asks.
+  What changes a setting, restarts Cortex or messages an agent is among them.
 - **Its name in the Logbook** comes from its credential (`server.ts`), marked as an app's (`Claude (app)`, `appActor`): the
   `actor` argument is taken out of its tools and the actor header is ignored, so the Logbook says which app did what, and
   an app that calls itself `user` or `sail` can't pass for the owner or Sail. Whether an app asks before a merge is a setting in it,
   which Cortex can't see; its own merge checks apply all the same.
 - **The board, named.** On a server with several boards, a change has to name its board or a task's id (`chooseBoard(…, {strict})`),
   as each board has its own #12. A read may still name none.
-- **`stop_task`**, for the app alone (`mcp/tools/stop.ts`): turns Sail off for the task, then stops what works on it on the
+- **`stop_task`**, for the app alone over MCP (`tasks stop` on the command line, where an agent's waits for a yes): turns Sail off for the task, then stops what works on it on the
   machine that holds it, or that Sail sent an agent to for it ([Stopping a running task](fleet.md#stopping-a-running-task)), and says what it stopped, what it
   left and where the work is. A machine that can't be reached stops nothing, and the answer says so.
 - **`list_machines`** also says how many agents each machine has at work and which tasks it holds.
@@ -1635,7 +1641,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/server/src/services/access/connectorAccess.ts`, `db/repos/connectorAccess.ts`                | Its codes, keys, renewals and registrations                                            |
 | `apps/server/src/integrations/signIn/clientMetadata.ts`                                            | Reading an app's client metadata document, and checking callbacks                      |
 | `apps/server/src/http/routes/cliSignIn.ts`, `services/access/cliSignIn.ts`                  | Signing a computer's [command line](cli.md) in                                         |
-| `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts`                                | What the app is offered, and `stop_task`                                               |
+| `apps/server/src/mcp/connectorTools.ts`, `mcp/commandTools.ts`                             | What the app is told, and which tools it gets                                              |
 | `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts`                | The Sign-in & devices page (what it says is `devices.logic.ts`, tested)                          |
 | `apps/server/src/integrations/signIn/`                                                      | `SignInProvider`: WorkOS, OpenID Connect, Tailscale, passkey, `local` and the stand-in |
 | `apps/server/src/http/routes/passkey.ts`, `http/passkeyScript.ts`                           | The passkey pages and their one script                                                 |
@@ -1656,7 +1662,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/server/src/fleet/cortex/workWait.ts`                                            | Why it doesn't run now, and `GET /api/sail/places`                                     |
 | `apps/server/src/fleet/cortex/remoteWork.ts`, `fleet/runner/runnerWork.ts`             | Runs sent to a machine: the server's side and the machine's                            |
 | `apps/server/src/mcp/sentRunTools.ts`                                                       | The board tools of a run on a machine                                                  |
-| `apps/server/src/services/automationRequests.ts`, `mcp/tools/automations.ts`                | What agents write, and the owner's yes                                                 |
+| `apps/server/src/services/automationRequests.ts`, `commands/actions/automations.ts`                | What agents write, and the owner's yes                                                 |
 | `apps/server/src/services/repoPrReviews.ts`                                                 | Other people's pull requests, reviewed here or by a machine                            |
 | `apps/web/src/components/sail/PlacesSection.tsx`, `AutomationRequestReview.tsx`             | The machines on the Automations page, and the review page of what an agent wrote              |
 | `apps/server/src/errors.ts`                                                                 | `needsRunner`                                                                          |

@@ -322,7 +322,7 @@ The prompt names harnesses only as examples, so the same text reads right in any
 #### T3 Code threads
 
 Cortex has no T3 Code of its own: T3 runs on the user's machines. `start_task_thread(task)`
-(`apps/server/src/mcp/tools/threads.ts`) does what the card's code hand-off does, without the dialog, on the machine
+(`apps/server/src/commands/actions/taskWork.ts`) does what the card's code hand-off does, without the dialog, on the machine
 the task runs on: the one holding it, else its Run on (task, epic or project), else the Any-machine pick. `via: "t3"`
 (the default) starts a T3 Code thread there through `launchT3TaskThread`, the unattended launch custom hand-offs use;
 `via: "session"` starts a CLI session in tmux there (`harness`, default Claude Code), with the dialog's own defaults
@@ -338,7 +338,7 @@ the caller may reach a thread there (`threadCallerRefusal`: not an app added by 
 machine than that one; [mcp.md](mcp.md)). Anything refused
 points at `get_handoff_prompt(task, subagent: true)` and the pasted-prompt route.
 
-`epic_overview` reports the same thing from the same check (`startLine` in `mcp/tools/read.ts`): for each open task
+`epic_overview` reports the same thing from the same check (`startLine` in `commands/actions/epics.ts`): for each open task
 left to start, whether T3 Code is available and on which machine, whether only a CLI session can start (the machine's
 T3 Code isn't connected), or why it can't start now.
 
@@ -347,6 +347,11 @@ T3 Code isn't connected), or why it can't start now.
 opened. With no such thread it is refused and says to leave an `add_note` instead. It uses the same
 `message.dispatch` as the [review nudge](local-review.md), prefixed "From an orchestrating agent (sent through the
 board)". Each call is a new message, so a retry can post it twice. It needs the same setting as `start_task_thread`.
+
+While **Let agents start threads** is off, a coding agent's list of tools has neither
+([mcp.md](mcp.md#tools-off-the-list)). The owner needs no setting: `tasks start` and `tasks message` in their own terminal always
+work, and so does `message_task_thread` in [an app they talk to](mcp.md#the-connector). What the owner sends from a terminal is
+passed on as they wrote it, and an app's message starts with "From the user, passed on by" and the app's name.
 
 A Jira import run, which reads untrusted issue text, denies tools named with `message`, `dispatch`, `launch` or
 `start` among its write verbs, so an injected instruction can't drive these tools.
@@ -453,10 +458,10 @@ launch has no suggested model and returns the thread instead of a link.
 | `apps/web/src/components/board/EpicRollupBar.tsx`      | The roll-up bar, shared by the band, the card and the panel           |
 | `apps/web/src/components/board/EpicCard.tsx`           | The finished epic's card in Done, with its folded tasks               |
 | `apps/web/src/components/task/EpicChildren.tsx`, `epic.logic.ts` | The epic's Tasks card; the Epic menu's options (tested)     |
-| `apps/server/src/mcp/tools/tasks.ts`, `tools/read.ts`  | `create_epic`, `epic` arguments, `epic_overview`, `get_handoff_prompt` |
+| `apps/server/src/commands/actions/epics.ts`, `taskLists.ts`  | `create_epic`, `epic` arguments, `epic_overview`, `get_handoff_prompt` |
 | `packages/contracts/src/handoff.ts`                     | The orchestrating prompt and the subagent work prompt                 |
 | `apps/web/src/components/handoff/HandoffActions.tsx`, `T3LaunchDialog.tsx` | Suggest epics in the lane header; the dialog launching for a task or a project |
-| `apps/server/src/mcp/tools/threads.ts`                  | `start_task_thread`, `message_task_thread`                            |
+| `apps/server/src/commands/actions/taskWork.ts`                  | `start_task_thread`, `message_task_thread`                            |
 | `apps/server/src/integrations/t3/t3Launch.ts`              | `autoLaunchSettings`: a launch without the dialog                      |
 | `apps/server/src/mcp/format.ts`                        | `renderEpicChildren`, epic lines and events, `deliveryLine`, `deliveryHint` |
 | `packages/contracts/src/delivery.ts`                   | `epicBranchName`, `startedEpicTasks`, `deliveryHintApplies`, `epicBranchMerge`, `awaitingBranchMerge` |

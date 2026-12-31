@@ -2,6 +2,9 @@
 
 Status: Accepted. Decided with the owner on 2026-12-31 (Alex), from the proposal of the day before (#597)
 
+Amended with the owner on the same day (#611), when every other tool became a command: which commands may be tools, what
+connected apps may do to the server, and which tools coding agents are listed ([below](#amended-every-tool-is-a-command)).
+
 Changes three decisions:
 
 - [0026](0026-cortex-sign-in-and-devices.md): a fifth kind of credential, `cli`, and what only the owner's browser could do
@@ -34,7 +37,7 @@ this took until now.
 - **One way in for the CLI**, `POST /api/commands`. Who may run what, the yes and the record are there and nowhere else. The
   CLI is a thin client which decides nothing.
 - **An MCP tool runs the same action without that.** Only a command that never asks can be a tool, which a test holds, so
-  there is no yes to skip. MCP has its own checks of who calls and on which board.
+  there is no yes to skip (since [amended](#amended-every-tool-is-a-command)). MCP has its own checks of who calls and on which board.
 
 ### Three rights
 
@@ -85,6 +88,22 @@ database: which, with what, who, when, who said yes and how it ended. `history` 
 **An MCP tool's call isn't**, though a command stands behind the tool. Agents mark steps thousands of times a month, and the
 board's Logbook has each of those changes already, with who made it. Kept here too, they would push out what `history` is
 for: what was done to the server.
+
+### Amended: every tool is a command
+
+- **A command that can wait for a yes may be a tool where something else stands for that yes**: the tool is offered to the owner's
+  apps alone, or to whoever may pass on the owner's yes ([0056](0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md)), and
+  it says to ask the user first (`askFirst`). `tasks approve`, `tasks stop` and `sail resume` are such. A test holds it.
+- **A connected app may do some things to the server itself**: back up, pause Sail and let it go on, change how many agents run,
+  look for a new version and install it, and add a board. It never can manage Cortex
+  ([0051](0051-one-permission-says-which-devices-manage-cortex.md)); this is a named list beside that, chosen by the owner because an
+  app they speak to has no shell. What changes a setting, restarts Cortex or messages an agent takes their spoken yes first, as a
+  merge does ([0035](0035-any-mcp-app-connects-after-the-owners-sign-in.md)). Cortex can't check that yes. An app let in at
+  one board's address gets none of it.
+- **Coding agents are listed fewer tools.** What is used least is a command alone for them. A tool off the list still answers, so
+  nothing that names one breaks.
+- **What the owner can do at once in a terminal isn't always what they can do on the board.** A task added there still waits for a
+  yes, since a key on a computer is within an agent's reach.
 
 ## What this can't prove
 

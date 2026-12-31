@@ -163,7 +163,7 @@ Phase 1: Structure  (id: …)
 | File                                        | What it does                                                         |
 | ------------------------------------------- | -------------------------------------------------------------------- |
 | `apps/server/src/services/plans.ts`         | `replacePlan` (with the `protectStarted` guard), `deletionsOf`, `updatePlan`, `gate`, phase and step edits, `resolveStepId`, `withStatus` |
-| `apps/server/src/mcp/tools/plans.ts`        | `set_plan`, `update_plan`, `add_steps`, `update_step`                |
+| `apps/server/src/commands/actions/plans.ts`        | `set_plan`, `update_plan`, `add_steps`, `update_step`                |
 | `apps/server/src/http/routes/plans.ts`      | REST for phases and steps                                            |
 | `apps/server/src/http/routes/tasks.ts`      | `PUT /api/tasks/:id/plan` and `POST /api/tasks/:id/phases`           |
 | `packages/contracts/src/planMarkdown.ts`    | `parsePlanMarkdown`                                                  |

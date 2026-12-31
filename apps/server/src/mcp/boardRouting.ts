@@ -3,6 +3,7 @@ import {
   movedAwayMessage,
   MovedAwayDetails,
   READING_COMMAND_TOOLS,
+  SERVER_COMMAND_TOOLS,
   splitBoardPath,
   taskLabel,
   type ChooseBoardParams,
@@ -17,30 +18,17 @@ import type { Boards, BoardSummary, ReadableBoard } from "../boards/types.ts";
 import { placeOf, taskRefsOf, toolCallOf, type ToolCall } from "../http/toolCall.ts";
 import { AppError } from "../errors.ts";
 import type { ProjectRef } from "../services/types.ts";
-import { isConnector, run, textResult } from "./shared.ts";
+import { isConnector, run } from "./shared.ts";
 
 // Which board a tool call is for (docs/features/mcp.md#several-boards, ADR 0033). Agents have one connection, the
 // server's `/mcp`, so the board comes out of what a call names: a board, a task, a folder, a repository or a project. The
 // address `/b/<id>/mcp` is that board's alone, and so is every call there: what a board starts itself gets that one.
 
 /** The tools that change nothing, which may fall back on the default board. mcp.test.ts holds it to their annotations. */
-export const READ_TOOLS: ReadonlySet<string> = new Set([
-  ...READING_COMMAND_TOOLS,
-  "board_overview",
-  "board_logbook",
-  "list_boards",
-  "list_projects",
-  "list_machines",
-  "list_tasks",
-  "get_task_image",
-  "epic_overview",
-  "get_handoff_prompt",
-  "get_session_transcript",
-  "list_editable_prompts",
-  "get_editable_prompt",
-  "get_automation",
-  "social_read",
-]);
+export const READ_TOOLS: ReadonlySet<string> = new Set([...READING_COMMAND_TOOLS, "social_read"]);
+
+/** The tools about the server itself or its boards: any board answers them, an archived one too. */
+const SERVER_TOOLS: ReadonlySet<string> = new Set(SERVER_COMMAND_TOOLS);
 
 /**
  * The tools that change something and take no project to say which board it is for. From an agent on a machine, a call
@@ -422,6 +410,10 @@ const answer = (id: unknown, text: string): Response =>
 /** Whether `request` came to the server's own address, so that what it is for has to be found out. */
 const namesNoBoard = (request: Request): boolean => splitBoardPath(new URL(request.url).pathname).board === null;
 
+/** Whether the call came to one board's own address, so it reaches that board and nothing of the server. */
+export const atOneBoard = (ctx: Pick<AppContext, "server">, request: Request): boolean =>
+  ctx.server !== undefined && !routed.has(request) && !namesNoBoard(request);
+
 /** More boards than one, whatever state they are in: until then, nothing an agent sees has boards in it. */
 export const hasSeveral = (boards: Boards): boolean => boards.all().length > 1;
 const hasBoards = (ctx: Pick<AppContext, "server">): boolean =>
@@ -454,8 +446,7 @@ export async function routeCall(ctx: AppContext, request: Request, env: unknown)
       error: { code: -32600, message: "Send one tool call at a time: each may be for another board." },
     });
   }
-  // About the boards themselves, so any of them answers.
-  if (parsed.name === LIST_BOARDS) return null;
+  if (SERVER_TOOLS.has(parsed.name)) return null;
   const choice = chooseBoard(server.boards, parsed, { strict: isConnector() });
   if ("refused" in choice) return answer(parsed.id, choice.refused);
   const { board, byDefault } = choice;
@@ -473,8 +464,6 @@ export async function routeCall(ctx: AppContext, request: Request, env: unknown)
   return board.fetch(passed, env);
 }
 
-export const LIST_BOARDS = "list_boards";
-
 /**
  * Refuses every tool registered on `server` after this call that may change something, while the board is archived. Before
  * the tool starts: some act on GitHub or T3 Code first, and the database would refuse only what they write after.
@@ -488,7 +477,11 @@ export function guardArchivedBoard(server: McpServer, ctx: AppContext): void {
     });
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
   server.registerTool = ((name: string, config: unknown, handler: unknown) =>
-    register(name, config, READ_TOOLS.has(name) ? handler : answerRefused)) as typeof server.registerTool;
+    register(
+      name,
+      config,
+      READ_TOOLS.has(name) || SERVER_TOOLS.has(name) ? handler : answerRefused,
+    )) as typeof server.registerTool;
 }
 
 /** The last line of an answer while there are several boards: which one it is from. A machine reaches no archived one. */
@@ -530,7 +523,8 @@ export const boardField = z
       "user names a board.",
   );
 
-const listedLine = (board: ListedBoard, here: string): string =>
+/** A board as an agent is told of it. `here`: the one the answer comes from. */
+export const listedLine = (board: ListedBoard, here: string): string =>
   [
     `- "${board.name}"  [id: ${board.id}]`,
     board.isDefault ? "default" : null,
@@ -548,35 +542,13 @@ export const reachesSeveralBoards = (ctx: AppContext, request: Request): boolean
 
 /**
  * Prepares an MCP server for a call that may be for any of several boards, before its tools are registered: each takes
- * `board`, and each answer ends with the board it is from. Only where
+ * `board`, and each answer ends with the board it is from, but those about the server itself. Only where
  * `reachesSeveralBoards`.
  */
 export function withBoards(server: McpServer, ctx: AppContext, request: Request): void {
   const scope = ctx.server!;
   const how = routed.get(request);
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
-
-  register(
-    LIST_BOARDS,
-    {
-      title: "List boards",
-      description:
-        "Lists the boards on this server by name and id, with the default one, the archived ones (read-only) and how many " +
-        "tasks each has. Each board has its own projects and task numbers. You need it only when a result asks " +
-        "you to pass board, or the user names a board. Boards are made, archived and deleted by the user, in Settings.",
-      inputSchema: {},
-      annotations: { readOnlyHint: true },
-    },
-    () =>
-      run(() =>
-        textResult(
-          scope.boards
-            .list()
-            .map((b) => listedLine(b, scope.boardId))
-            .join("\n"),
-        ),
-      ),
-  );
 
   const here = () => ({ id: scope.boardId, name: scope.name() });
   const signed = (result: CallToolResult): CallToolResult =>
@@ -586,11 +558,13 @@ export function withBoards(server: McpServer, ctx: AppContext, request: Request)
     config: { inputSchema?: z.ZodRawShape },
     handler: (...args: unknown[]) => CallToolResult | Promise<CallToolResult>,
   ) =>
-    register(
-      name,
-      { ...config, inputSchema: { ...config.inputSchema, board: boardField } },
-      async (...args: unknown[]) => signed(await handler(...args)),
-    )) as typeof server.registerTool;
+    SERVER_TOOLS.has(name)
+      ? register(name, config, handler)
+      : register(
+          name,
+          { ...config, inputSchema: { ...config.inputSchema, board: boardField } },
+          async (...args: unknown[]) => signed(await handler(...args)),
+        )) as typeof server.registerTool;
 }
 
 /**
@@ -608,8 +582,8 @@ export const severalBoardsInstructions = (names: string, { onMachine = false } =
   (onMachine
     ? "Two boards can have a project for the same folder: then pass `board` with every call that names the folder, or " +
       "the project's projectId from list_projects (called with that board) instead of workspacePath. A folder or " +
-      "repository no board knows goes to the default board, and so do draft_automation and suggest_change without " +
-      "`board`. An archived board can't be used from this machine. "
+      "repository no board knows goes to the default board, and so do an automation or a suggestion that names " +
+      "no board. An archived board can't be used from this machine. "
     : "A folder or repository no board knows goes to the default board. ") +
   "In a link such as <server>/b/my-work/?task=12, what follows /b/ is the board, by its name in an address or its id: " +
   `get_task(task: "12", board: "my-work"). ${onMachine ? "Only" : "list_boards lists them; only"} the user makes, archives or deletes one. ` +

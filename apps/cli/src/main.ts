@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { homedir, hostname } from "node:os";
 import { BRAND, brandEnv, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT } from "@repo/contracts";
 import { EXIT, type Cli } from "./cli.ts";
@@ -33,6 +33,16 @@ async function browse(url: string): Promise<boolean> {
   return launch("xdg-open", [url]);
 }
 
+const gitOrigin = (folder: string): Promise<string | null> =>
+  new Promise((resolve) => {
+    execFile(
+      "git",
+      ["-C", folder, "remote", "get-url", "origin"],
+      { timeout: 10_000, windowsHide: true },
+      (error, out) => resolve(error ? null : out.trim() || null),
+    );
+  });
+
 async function stdin(): Promise<string> {
   let text = "";
   for await (const part of process.stdin.setEncoding("utf8")) text += part as string;
@@ -65,6 +75,7 @@ const cli: Cli = {
   interrupted: interrupt.signal,
   browse,
   launch,
+  gitOrigin,
   keychain: systemKeychain(platform, env),
   localCortex: `http://127.0.0.1:${DEFAULT_CORTEX_PORT}`,
   localRunner: env[brandEnv("RUNNER_URL")]?.trim() || `http://127.0.0.1:${DEFAULT_RUNNER_PORT}`,

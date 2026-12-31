@@ -21,6 +21,8 @@ export const MACHINE_SETTING_KEYS = [
   "modelProfiles",
   "providers",
   "ticketSystems",
+  // Whether its agents are shown the tools that start and message threads. Cortex decides on each call all the same.
+  "agentT3Threads",
 ] as const satisfies ReadonlyArray<keyof AppSettings & keyof UpdateSettingsInput>;
 
 /**

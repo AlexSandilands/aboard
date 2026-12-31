@@ -8,6 +8,9 @@ const kebab = (name: string): string => name.replaceAll(/[A-Z]/g, (letter) => `-
 export const flagOf = (command: Pick<Command, "flags">, argument: string): string =>
   command.flags?.[argument]?.name ?? kebab(argument);
 
+/** Typed for an argument that can be cleared: it has none any more. */
+export const NONE = "none";
+
 /** One word to a shell, on one line. */
 const word = (value: unknown): string => {
   const text = (typeof value === "string" ? value : JSON.stringify(value)).replaceAll(/\s+/g, " ").trim();
@@ -22,7 +25,9 @@ export function typedCommand(command: Command, args: Readonly<Record<string, unk
   });
   const flags = Object.entries(args).flatMap(([key, value]) => {
     if (value === undefined || value === false || command.positionals?.includes(key)) return [];
-    const flag = `--${flagOf(command, key)}`;
+    // The folder's repository, which isn't typed: `--project` takes a repository too.
+    const flag = `--${flagOf(command, command.flags?.[key]?.folder ? "projectId" : key)}`;
+    if (value === null) return [`${flag} ${NONE}`];
     if (value === true) return [flag];
     return (Array.isArray(value) ? value : [value]).map((one) => `${flag} ${word(one)}`);
   });

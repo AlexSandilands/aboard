@@ -208,7 +208,7 @@ knows it by, and the runner gives each its own store
 Every mutation, whoever makes it, takes the same path ([ADR 0001](decisions/0001-service-layer.md)):
 
 1. **Edge.** A REST route (`http/routes/*.ts`) parses input with a contracts schema inside `handle`; an
-   MCP tool (`mcp/tools/*.ts`) does the same inside `run`. A poller calls services directly.
+   MCP tool and a command (`commands/actions/*.ts`) share one action, whose arguments the list of commands checks. A poller calls services directly.
 2. **Service.** `services/*.ts` holds the rules and calls `core.write(fn)` (`services/core.ts`).
 3. **Transaction.** `write` runs `fn` in `BEGIN IMMEDIATE … COMMIT` (`transaction` in
    `db/database.ts`). Nested writes join the outer one. `fn` gets `Effects`: `fx.log(taskId, actor,

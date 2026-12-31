@@ -9,6 +9,16 @@ export const BOARD_COMMANDS = [
     name: "boards list",
     group: "boards",
     summary: "List the boards, archived ones too",
+    mcp: {
+      name: "list_boards",
+      title: "The boards of this server",
+      description: () =>
+        "The user's boards on this server, archived ones too, each with its id, the one you are on, and where one that " +
+        "moved to another server went. Pass a board's name or id as `board` to any other tool.",
+      agents: true,
+      apps: true,
+      only: "severalBoards",
+    },
   }),
   command({
     name: "boards show",
@@ -26,6 +36,14 @@ export const BOARD_COMMANDS = [
     input: { name },
     positionals: ["name"],
     changes: true,
+    mcp: {
+      name: "create_board",
+      title: "Make a board",
+      description: () =>
+        "Make a new, empty board on the server, when the user asks for one. Pass its name or id as `board` to put tasks on it. Only the user renames, archives or deletes a board.",
+      agents: false,
+      apps: true,
+    },
   }),
   command({
     name: "boards rename",

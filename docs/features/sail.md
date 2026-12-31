@@ -2267,7 +2267,7 @@ An imported copy of the old **Review repo PRs** check script keeps working until
 ### Drafts
 
 Agents can't switch a custom automation on, but they can write one for the user: `draft_automation`
-(`mcp/tools/automations.ts`) saves a new one switched **off**, or keeps a change beside the automation it `replaces`,
+(`automations draft` on the command line, which is how a coding agent does it; `commands/actions/automations.ts`) saves a new one switched **off**, or keeps a change beside the automation it `replaces`,
 and nothing runs until the owner says yes (`services/automationRequests.ts`). The whole of it is in
 [Cortex](cortex.md#automations-agents-write).
 
@@ -3638,7 +3638,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/sail/automations/orchestrate.ts`                                                                                       | Orchestrate: the schedule, Run now, its state, the tools it gets and `orchestratePrompt`                                                                                                                 |
 | `apps/server/src/sail/automations/taskSessions.ts`                                                                                      | Task sessions: the requests' candidates, the session's prompt and workspace                                                                                                                              |
 | `apps/server/src/services/taskSessions.ts`, `db/repos/taskSessionRequests.ts`                                                           | `start_task_session`'s requests and `sessionRefusal`                                                                                                                                                     |
-| `apps/server/src/mcp/tools/sail.ts`, `mcp/tools/automations.ts`                                                                         | `retry_sail_run`; `draft_automation`                                                                                                                                                                     |
+| `apps/server/src/commands/actions/taskWork.ts`, `automations.ts`                                                                         | `retry_sail_run`; `draft_automation`                                                                                                                                                                     |
 | `apps/server/src/sail/reminders.ts`                                                                                                     | The quiet-task, waiting-thread and unblocked reminders (`sendReminders`)                                                                                                                                 |
 | `apps/server/src/sail/automations/reviewPrs.ts`                                                                                         | Review PRs: the trigger, the prompt, the verdict and the hand-off, keeping a verdict across a base merge (`judgeBaseMerge`), a run per reviewer, the hand-off run and the thread message                 |
 | `apps/server/src/sail/prReviewers.ts`                                                                                                   | A task's Review PRs reviewers and their verdicts at a head, read where the task is, for Review PRs, Fix PRs and the merge gate                                                                           |

@@ -123,7 +123,7 @@ Starting blocked tasks automatically is the sail's job and reads `blocked`; noth
 | `apps/server/src/services/relations.ts`                | Add and remove with cycle detection, entries in both tasks' Logbooks             |
 | `apps/server/src/services/summaries.ts`, `core.ts`     | `blockedBy`, `blocks`, `blocked`; neighbours refreshed on publish       |
 | `apps/server/src/services/backup/*`                    | Dump, folder file and restore of relations                              |
-| `apps/server/src/mcp/tools/tasks.ts`, `mcp/format.ts`  | The arguments, and how relations render for agents                      |
+| `apps/server/src/commands/actions/taskChanges.ts`, `mcp/format.ts`  | The arguments, and how relations render for agents                      |
 | `packages/contracts/src/derive.ts`                     | `isBlocked`                                                             |
 | `apps/web/src/components/board/dependencies.logic.ts`  | Chain traversal, picker candidates, colours and curve geometry (tested) |
 | `apps/web/src/components/board/DependencyLines.tsx`    | The overlay: hover and Shift, measuring, stubs, the fade after a board transition |

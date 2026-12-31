@@ -1,18 +1,18 @@
 ---
 name: aboard-automations
-description: Write a custom Sail automation for the user of the Aboard task board and hand it over switched off for their yes, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.
+description: Write a custom Sail automation for the user of the Aboard task board and hand it over switched off for their yes, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and saving the draft.
 ---
 
 # Writing custom automations for Aboard
 
 A custom automation is a Sail automation the user defines: a **trigger** (when), optional filters, and an **action**
 (what): an agent, a shell command or a script. You can't switch one on. You write it with
-`draft_automation(automation, note)`, which saves a new automation switched **off** and returns a link to its page on the
-board. Nothing of it runs, a check script included, until the user reads it there (every script, command and prompt) and
+`aboard automations draft`, which saves a new automation switched **off** and returns a link to its page on the
+board ([Saving a draft](#saving-a-draft)). Nothing of it runs, a check script included, until the user reads it there (every script, command and prompt) and
 says yes, on that page or to their connector. Nothing else you write runs on its own.
 
 To **change** one of the user's custom automations (a better prompt, a fixed check script, another trigger), pass
-`replaces` with its id (or `custom:<id>`, or its exact name) and the whole new version. The change waits beside the
+`--replaces` with its id (or `custom:<id>`, or its exact name) and the whole new version. The change waits beside the
 automation, which goes on as it was, until the user reads the before/after diff and applies it: the automation then
 changes in place and keeps its id, its switches (Off, Preview or On), where it runs and its run history. Never draft a
 copy under a new name to change one: that makes a second automation with a history of its own. Built-in automations
@@ -29,7 +29,33 @@ Three things to know when you write one:
   automation on its page on the board, and their yes there (not to their connector) keeps it in the board's skills,
   which go to each of their machines.
 
-Read what is there with `get_automation`. To correct one that still waits, call `draft_automation` again with `replaces`.
+Read what is there with `aboard automations show`. To correct one that still waits, draft it again with `--replaces`.
+
+## Saving a draft
+
+`aboard` is the board's command line. Run it in your shell, on the user's computer:
+
+```sh
+aboard automations show                     # their automations, and what waits for a yes
+aboard automations show "Morning triage"    # all of one, as it is written
+aboard automations draft --file triage.json --project web-shop --note "Tested with an empty input"
+aboard automations draft --file triage.json --replaces "Morning triage" --note "Only looks at open defects now"
+aboard automations draft -h                 # every flag, and every field of the file
+```
+
+This skill names what you pass by the words on the left:
+
+| Here                                    | The flag                                                                   |
+| --------------------------------------- | -------------------------------------------------------------------------- |
+| `automation`                            | `--file <file>`: the JSON of the automation, in a file you write           |
+| `projects`                              | `--project <name>`, once for each                                          |
+| `inputs`                                | `--inputs '{"jira_key": "SHOP"}'`                                          |
+| `slots`                                 | `--slots '{"jira": ["mcp__server__tool"]}'`                                |
+| `machine`, `machines`, `exceptMachines` | `--machine <name>`, `--one-of <name>` and `--not-on <name>`, once for each |
+| `note`, `replaces`                      | `--note <text>`, `--replaces <its id or name>`                             |
+
+An app without a shell has the tools `draft_automation` and `get_automation` instead, which take the same by the names on the
+left. Where you have neither, give the user the file and say that `aboard` isn't installed there.
 
 ## Before you draft
 
@@ -76,7 +102,7 @@ Statuses are `backlog`, `planned`, `in_progress`, `review`, `done`. Things to kn
   by label. Its agent runs headless in an empty temporary folder and is told the project's name and folder.
 - `filters: {labels: [...]}` narrows the task triggers to tasks with any of the labels, and `epicTasks: false` skips
   tasks in epics (an epic the user switches on for itself still counts). Which projects it runs in is `projects`, as
-  the user said; which epics is theirs to switch on, so don't try to name them. A change to an existing automation (`replaces`)
+  the user said; which epics is theirs to switch on, so don't try to name them. A change to an existing automation (`--replaces`)
   keeps its own `epicTasks`, whatever the draft says.
 - Each thing is done once: the same move never gets a second run.
 
@@ -365,14 +391,13 @@ under **What it would run**, and does nothing (it still runs a check script for 
 
 ## Hand it over
 
-1. Call `draft_automation(automation, note)`, or `draft_automation(automation, note, replaces)` to change an existing
-   one. `automation` is a shared automation file without `format` and `version`: `name`, `description` (for the user),
-   `trigger`, `filters`, `action`, `inputs`, `slots`. The tool's own description lists every field. For a change, start
+1. [Save the draft](#saving-a-draft) with a note, and with `--replaces` to change an existing one. `automation` is a shared automation file without `format` and `version`: `name`, `description` (for the user),
+   `trigger`, `filters`, `action`, `inputs`, `slots`. `aboard automations draft -h` lists every field. For a change, start
    from the automation's current definition (the user's "Ask an agent" prompt includes it) and change only what was
    asked: anything you leave out shows as removed in the diff. Inputs and tool slots keep the user's values when their
    `name` stays the same, and the automation keeps its projects.
-2. If it is refused, the result lists **every** problem with where it is: fix them all and call again. To correct one
-   that still waits, call again with `replaces`: the newer version takes the place of the one before, so say what you
+2. If it is refused, the result lists **every** problem with where it is: fix them all and run it again. To correct one
+   that still waits, run it again with `--replaces`: the newer version takes the place of the one before, so say what you
    changed, as the user may already have opened it.
 3. **Write the `note` for the user**, up to 2,000 characters: what it does and when, what it will touch (a command or
    script runs on their machine with their access), the inputs to check, anything else to look at before they say yes (a
@@ -383,7 +408,7 @@ under **What it would run**, and does nothing (it still runs a check script for 
 
 ## Worked examples
 
-Each draft below shows the script first, then the `automation` you pass to `draft_automation` (written here with
+Each draft below shows the script first, then the `automation` for the file (written here with
 `"body": "<the script above>"`: put the script's text in that string).
 
 ### A Python script that uses an input and fails the run

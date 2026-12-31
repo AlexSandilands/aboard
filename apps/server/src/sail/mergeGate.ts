@@ -27,7 +27,7 @@ import { pausedItself } from "./pauseText.ts";
 import { reviewerAtHeadLabel, taskPrReviewsAtHead } from "./prReviewers.ts";
 
 // The gate every board-made merge passes: Sail's into an epic's branch (automations/mergeEpicPrs.ts), and a flagged
-// task's into its target branch or the default one (automations/mergeIntoMain.ts, merge_task_pr in mcp/tools/merge.ts).
+// task's into its target branch or the default one (automations/mergeIntoMain.ts, merge_task_pr in commands/actions/taskWork.ts).
 
 export type PrLink = Extract<TaskLink, { kind: "pr" }> & { ref: PrRef };
 

@@ -371,7 +371,8 @@ To allow a device, do one of these:
   Cortex**.
 - For the desktop app, switch it on in the machine's settings on the Cortex page.
 
-Any device can pause and resume Sail. Agents, machines and connected apps can never manage Cortex.
+Any device can pause and resume Sail. Agents, machines and connected apps can never manage Cortex, but an assistant you connected
+can do [a few things to the server](connect-an-app.md#what-it-can-do) when you say yes to them.
 
 You can always get back in. The last device that can manage Cortex can't be switched off, and if you sign out of it, the
 next browser to sign in can. The desktop app can't by signing in: allow it from a browser. If you can't reach any device

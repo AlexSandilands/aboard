@@ -1138,6 +1138,8 @@ export function renderTaskDetail(
     boardLine?: string | null;
     /** The caller is the user's connector, which may record their approval (approvalLine). */
     canApprove?: boolean;
+    /** For the command line, which has other words for what to do next than an agent's tools. */
+    inTerminal?: boolean;
     /** The automations that paused themselves in the task's project, a line each (pauseLines). */
     sailPauses?: readonly string[];
   } = {},
@@ -1180,7 +1182,11 @@ export function renderTaskDetail(
     lines.push(`Ran on: ${task.ranOn.machineName} (the machine this task last ran on; it runs on none now)`);
   }
   if (task.sail !== null) lines.push(`Sail: flagged ${task.sail ? "on" : "off"}`);
-  const approval = approvalLine(task, opts.canApprove ?? false);
+  const approval =
+    opts.inTerminal && task.gate?.needed
+      ? `Approval: needed.${task.gate.origin ? ` It came from ${originText(task.gate.origin, "the user")}.` : ""} ` +
+        `Nothing starts on it until then. Say yes on the board, or ask for it with \`tasks approve ${taskLabel(task).slice(1)}\``
+      : approvalLine(task, opts.canApprove ?? false);
   if (approval) lines.push(approval);
   if (task.prReviewers) {
     const which =

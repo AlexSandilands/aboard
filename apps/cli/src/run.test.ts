@@ -41,6 +41,89 @@ function withKey(s: BoardsServer, own: Parameters<typeof testCli>[0] = {}) {
   return t;
 }
 
+/** The board `s` has, with a project of the repository the folder of `gitOrigin` is a checkout of. */
+const boardWith = (s: BoardsServer) => {
+  const { services } = s.host.contexts()[0]!;
+  const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  return { services, project };
+};
+/** With a login in it, as some checkouts have. */
+const gitOrigin = async () => "https://alex:s3cret@github.com/acme/app.git";
+
+describe("a command for a task", { timeout: DISK_TEST_TIMEOUT }, () => {
+  it("adds one to the project of the folder, planned from a file, and shows its plan", async () => {
+    const s = await start();
+    const { services, project } = boardWith(s);
+    const { type, home } = withKey(s, { gitOrigin });
+    writeFileSync(join(home, "plan.md"), "## Build\n\n- [ ] Write it\n- [ ] Test it\n");
+    const made = await type("tasks", "create", "Ship it", "--file", "plan.md", "--tier", "light", "--json");
+    expect(made.exit).toBe(0);
+    const { task } = JSON.parse(made.out);
+    expect(services.tasks.detail(task.id)).toMatchObject({
+      projectId: project.id,
+      status: "planned",
+      phases: [{ title: "Build", steps: [{ title: "Write it" }, { title: "Test it" }] }],
+      suggestedModel: { tier: "light" },
+    });
+    // What is kept of the command has the address, and no login.
+    const record = (await type("history", "--json")).out;
+    expect(record).toContain("github.com/acme/app");
+    expect(record).not.toContain("s3cret");
+    expect((await type("plan", "show", "1")).out).toMatch(/#1 Ship it\n0 of 2 steps done/);
+    writeFileSync(join(home, "steps.json"), JSON.stringify([{ step: "1.1", notes: "Half way" }]));
+    expect((await type("plan", "edit", "1", "--file", "steps.json")).exit).toBe(0);
+    expect(services.tasks.detail(task.id).phases[0]!.steps[0]!.notes).toBe("Half way");
+  });
+
+  it("asks for the project where the folder has no repository, and takes it by its name", async () => {
+    const s = await start();
+    const { services, project } = boardWith(s);
+    const { type } = withKey(s);
+    const lost = await type("tasks", "add", "Log it");
+    expect(lost).toMatchObject({ exit: 2, out: "" });
+    expect(lost.said).toMatch(/--project, or pass --general/);
+    expect((await type("tasks", "add", "Log it", "--project", "app")).exit).toBe(0);
+    expect((await type("tasks", "add", "Other", "--general")).exit).toBe(0);
+    const unknown = await type("tasks", "add", "x", "--project", "Nope");
+    expect(unknown.said).toMatch(/no project Nope.*App/);
+    expect(services.tasks.summaries({ projectId: project.id }).map((t) => t.title)).toEqual(["Log it"]);
+    expect((await type("tasks", "list", "--project", "github.com/acme/app")).out).toContain("Log it");
+  });
+
+  it("asks which board, when two have the project", async () => {
+    const s = await start();
+    boardWith(s);
+    const home = await s.add("Home");
+    s.host
+      .contexts()
+      .find((c) => c.server!.boardId === home.id)!
+      .services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const { type } = withKey(s, { gitOrigin });
+    expect((await type("tasks", "add", "x", "--project", "App")).said).toContain("Name the board with --board");
+    expect((await type("tasks", "add", "x")).said).toContain("--board");
+    expect((await type("tasks", "add", "x", "--project", "App", "--board", "Home", "--json")).exit).toBe(0);
+  });
+
+  it("saves an image, over no other file and in no other folder", async () => {
+    const s = await start();
+    const { services, project } = boardWith(s);
+    const task = services.tasks.create({ projectId: project.id, title: "Fix the layout" });
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const image = services.attachments.upload({ taskId: task.id, filename: "bug.png", mime: "image/png", bytes });
+    const { type, home } = withKey(s);
+    const saved = await type("tasks", "image", "1", image.id, "--json");
+    expect(JSON.parse(saved.out)).toMatchObject({ savedTo: join(home, "bug.png") });
+    expect(saved.out).not.toContain(bytes.toString("base64"));
+    expect(readFileSync(join(home, "bug.png"))).toEqual(bytes);
+    const again = await type("tasks", "image", "1", image.id);
+    expect(again).toMatchObject({ exit: 1, out: "" });
+    expect(again.said).toContain("a file of that name already");
+    expect((await type("tasks", "image", "1", image.id, "-o", "other.png")).out).toBe(
+      `Saved ${join(home, "other.png")}`,
+    );
+  });
+});
+
 describe("a command", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("prints what it gives, as text or as data", async () => {
     const s = await start();

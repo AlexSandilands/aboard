@@ -1,6 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOARDS_PATH, DEVICES_PATH, type ListedBoard } from "@repo/contracts";
+import { BOARDS_PATH, COMMANDS, DEVICES_PATH, type ListedBoard } from "@repo/contracts";
+import type { ZodType } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TASK_ARGUMENTS } from "../http/toolCall.ts";
 import type { Services } from "../services/types.ts";
@@ -109,18 +110,29 @@ describe("a server with one board", TIMEOUT, () => {
       expect(listed.filter((t) => t.annotations?.readOnlyHint && !READ_TOOLS.has(t.name)).map((t) => t.name)).toEqual(
         [],
       );
-      // Nothing is in the list by mistake: what it has beyond the annotated ones only reads, by its name.
-      const reads = new Set(listed.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name));
-      const others = listed.filter((t) => READ_TOOLS.has(t.name) && !reads.has(t.name)).map((t) => t.name);
-      expect(others.toSorted()).toEqual(["get_editable_prompt", "list_editable_prompts"]);
-      // The rest say which board they are for, or are among those a machine's agent may call without.
+      const unsaid = listed.filter((t) => READ_TOOLS.has(t.name) && !t.annotations?.readOnlyHint);
+      expect(unsaid.map((t) => t.name)).toEqual([]);
+      // The rest say which board they are for. Those that don't aren't listed (NAMELESS_TOOLS).
       const named = [...TASK_ARGUMENTS, "projectId", "workspacePath", "repository"];
       const required = (t: Listed) => named.some((arg) => t.inputSchema.required?.includes(arg));
       const placed = (t: Listed) => named.some((arg) => arg !== "task" && t.inputSchema.properties?.[arg]);
       const nameless = listed.filter((t) => !READ_TOOLS.has(t.name) && !required(t) && !placed(t)).map((t) => t.name);
-      // Listed only while the social network is on.
-      expect([...nameless, "social_post"].toSorted()).toEqual([...NAMELESS_TOOLS].toSorted());
+      expect(nameless).toEqual([]);
     }
+  });
+
+  it("lets a machine's agent call the tools that name no board without one", () => {
+    const named = new Set([...TASK_ARGUMENTS, "projectId", "workspacePath", "repository"]);
+    const place = { onMachine: true, app: false };
+    const nameless = COMMANDS.flatMap(({ mcp, changes, board, input }) => {
+      if (!mcp?.agents || !changes || board === "none") return [];
+      const args = Object.entries(mcp.input?.(place) ?? input);
+      const says = args.some(
+        ([arg, type]) => named.has(arg) && (arg !== "task" || !(type as ZodType).safeParse(undefined).success),
+      );
+      return says ? [] : [mcp.name];
+    });
+    expect([...nameless, "social_post"].toSorted()).toEqual([...NAMELESS_TOOLS].toSorted());
   });
 });
 

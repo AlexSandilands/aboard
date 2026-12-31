@@ -247,7 +247,7 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
 
 | File                                                              | What it does                                                                 |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `apps/server/src/services/attention.ts`, `mcp/tools/tasks.ts`     | `request_attention`: the request, its notification, clearing it              |
+| `apps/server/src/services/attention.ts`, `commands/actions/taskChanges.ts`     | `request_attention`: the request, its notification, clearing it              |
 | `apps/web/src/components/task/NowCard.tsx`                        | The request's row in the panel, with its ×                                   |
 | `packages/contracts/src/notifications.ts`                         | Kinds, `InboxNotification`, settings, `badgeText`                            |
 | `apps/server/src/db/migrations/014_notifications.sql`             | The table                                                                    |

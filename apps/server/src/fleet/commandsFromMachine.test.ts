@@ -15,6 +15,7 @@ import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { ownFetch } from "../test/ownFetch.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
+import { asOwner } from "../test/signIn.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
 
 // An agent's command line on a joined machine (ADR 0061): its runner passes the command on, and Cortex runs it.
@@ -103,6 +104,34 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     expect((await own(commandAnswerPath(id), { yes: true })).status).toBe(200);
     expect((await following).body.run?.state).toBe("done");
     expect(side()).toBe("archived");
+  });
+
+  it("works on a task as its tools do: under its own name, on its machine, with no yes of its own", async () => {
+    const { cortex, runner, link } = await pair();
+    link();
+    await connected(runner);
+    const { services } = cortex.ctx;
+    const run = async (command: string, args: Record<string, unknown>) =>
+      (await cli(runner, COMMANDS_PATH, { command, args, agent: "claude-code" })).body;
+    const [machine] = services.fleet.list();
+
+    const plan = "## Do\n- [ ] It";
+    const made = await run("tasks create", { title: "Ship it", general: true, markdown: plan });
+    expect(made.run?.state).toBe("done");
+    const task = services.tasks.summaries({}).find((t) => t.title === "Ship it")!;
+    expect(task.gate?.origin).toMatchObject({ kind: "runner", id: machine!.id });
+
+    const asked = await run("tasks approve", { tasks: ["1"] });
+    expect(asked.run).toMatchObject({ state: "waiting", question: { title: "Approve #1?" } });
+    asOwner(() => services.approvals.approve(task.id, services.tasks.summary(task.id).gate!.version!));
+
+    expect((await run("tasks move", { task: "1", status: "in_progress" })).run?.state).toBe("done");
+    expect(services.holds.get(task.id)?.machineId).toBe(machine!.id);
+    expect((await run("step", { task: "1", step: "1.1", status: "done" })).run?.state).toBe("done");
+    expect((await run("tasks stop", { task: "1" })).run?.state).toBe("waiting");
+    const { events } = services.tasks.detail(task.id);
+    const actors = events.filter((e) => e.type !== "approved").map((e) => e.actor);
+    expect(new Set(actors)).toEqual(new Set([expect.stringMatching(/^claude-code on /)]));
   });
 
   it("says that Cortex is away as it restarts, and follows a command on once it is back", async () => {

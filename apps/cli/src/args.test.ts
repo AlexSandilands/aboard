@@ -32,9 +32,33 @@ describe("the words typed", () => {
     expect(read("step 42 2.3 --notes=--dashes -- done").args).toMatchObject({ notes: "--dashes", status: "done" });
   });
 
+  it("take a text from a file or the standard input, JSON, and `none` for what can be cleared", () => {
+    const parsed = (line: string) => parse(line.split(" ")) as Extract<ReturnType<typeof parse>, { kind: "command" }>;
+    expect(parsed("plan set 42 --file plan.md --tier deep")).toMatchObject({
+      args: { task: "42", tier: "deep" },
+      texts: [{ key: "markdown", path: "plan.md" }],
+    });
+    expect(parsed("tasks note 42 -")).toMatchObject({ args: { task: "42" }, texts: [{ key: "text", path: null }] });
+    expect(parsed("tasks note 42 --file -").texts).toEqual([{ key: "text", path: null }]);
+    expect(read('plan edit 42 --steps [{"step":"1.1","status":"done"}]').args).toEqual({
+      task: "42",
+      steps: [{ step: "1.1", status: "done" }],
+    });
+    expect(read("tasks edit 42 --due none --epic 7 --machine None").args).toEqual({
+      task: "42",
+      dueDate: null,
+      epic: "7",
+      machine: null,
+    });
+    expect(read("tasks approve 42 43").args).toEqual({ tasks: ["42", "43"] });
+  });
+
   it("may be the ones other command lines use", () => {
     expect(findCommand(["board", "ls"])?.command.name).toBe("boards list");
     expect(findCommand(["task", "get", "42"])).toMatchObject({ command: { name: "tasks show" }, length: 2 });
+    expect(findCommand(["epic", "list"])?.command.name).toBe("epics list");
+    expect(findCommand(["tasks", "create"])?.command.name).toBe("tasks create");
+    expect(findCommand(["project", "new"])?.command.name).toBe("projects add");
     expect(findCommand(["profile", "rm"])?.command.name).toBe("profile remove");
     expect(parse(["boards"])).toMatchObject({ kind: "group", noun: "boards" });
   });
@@ -50,6 +74,12 @@ describe("the words typed", () => {
     ["logs --search a --search b", /takes one value/],
     ["step 42 2.3 finished", /one of: todo, in_progress, done/],
     ["whoami now", /takes no words/],
+    ["tasks note 42", /needs <text>, or --file <path>/],
+    ["tasks note 42 hello --file note.md", /Give <text> or --file, not both/],
+    ["plan set 42 --plan - --context -", /Only one text/],
+    ["plan edit 42 --steps {", /--steps takes JSON/],
+    ["plan edit 42 --steps [{}]", /--steps \(0\.step\)/],
+    ["tasks add x --repository github.com/o/r", /no flag --repository/],
     ["--frob status", /no flag --frob before a command/],
   ])("%s is refused with what is wrong", (line, why) => {
     expect(() => parse(line.split(" "))).toThrow(why);

@@ -6,7 +6,8 @@ import { onBoardServer, RUN_MCP_NAME } from "../access/connectors.ts";
 
 // The "Ask an agent" hand-offs on Settings → Automations: a prompt to paste into the user's own agent, or to start a
 // T3 Code thread with. There is no chat box: the agent already has the board's MCP tools, so each prompt points it at
-// the skill and the one tool that fits, and holds it to what it can do. An agent can't switch an automation on or
+// the skill and the one tool that fits (or its command, as only connected apps are offered the tool), and holds it to
+// what it can do. An agent can't switch an automation on or
 // change Sail's settings; `draft_automation` only saves what the user then reads and turns on: an automation that is
 // off, or a change kept beside one.
 
@@ -24,6 +25,15 @@ const CHANGE_HANDOVER_LINE =
 
 const READ_SKILL_LINE = `If the ${SKILL} skill is installed, read it first: it covers the triggers, actions, placeholders, inputs and tool slots, and how to test a script.`;
 
+/**
+ * How a draft is saved: the tool for an app, and its command for a coding agent, whose list of tools leaves it out
+ * (docs/features/mcp.md#tools-off-the-list).
+ */
+const draftWith = (mcpName: string, replaces?: string): string =>
+  `draft_automation(automation, note${replaces ? `, replaces: "${replaces}"` : ""}) ${onBoardServer(mcpName)}, or, ` +
+  `where you aren't offered that tool, with \`${BRAND.id} automations draft --file <the JSON file>` +
+  `${replaces ? ` --replaces ${replaces}` : ""} --note <text>\` in your shell`;
+
 /** "Ask an agent" beside + Add: write a new automation as a draft. */
 export function createAutomationPrompt({
   boardUrl,
@@ -40,7 +50,7 @@ export function createAutomationPrompt({
     `1. Ask me what should start it, what should happen and what must never happen. Ask when something is ambiguous; don't invent a Jira key, a channel or a repository (those are inputs).`,
     `2. ${READ_SKILL_LINE}`,
     "3. Pick the lightest action that does the job: a script or command when a program can decide it, an agent only for judgement.",
-    `4. Save it with draft_automation(automation, note) ${onBoardServer(mcpName)}. ${HANDOVER_LINE}`,
+    `4. Save it with ${draftWith(mcpName)}. ${HANDOVER_LINE}`,
     "Don't change Sail's settings or any other automation: you can't, and a draft is all I need from you.",
   ].join("\n");
 }
@@ -92,14 +102,14 @@ export function changeAutomationPrompt({
       "",
       "1. Ask me what to change, and why, before you write anything.",
       `2. ${READ_SKILL_LINE}`,
-      `3. Save the changed version with draft_automation(automation, note, replaces: "${custom.id}") ${onBoardServer(mcpName)}, keeping what I didn't ask you to change. In the note, say what you changed and why. ${CHANGE_HANDOVER_LINE}`,
+      `3. Save the changed version with ${draftWith(mcpName, custom.id)}, keeping what I didn't ask you to change. In the note, say what you changed and why. ${CHANGE_HANDOVER_LINE}`,
     ].join("\n");
   }
   return [
     ...head,
-    "It is a built-in automation: you can't change its settings, and draft_automation is only for custom ones.",
+    "It is a built-in automation: you can't change its settings, and a draft is only for custom ones.",
     "1. Ask me what I want it to do differently.",
-    `2. Tell me exactly which of its settings to change on the board (Settings → Automations → ${automation.title}), or, when no setting does it, write a custom automation for it with draft_automation(automation, note) ${onBoardServer(mcpName)}. ${READ_SKILL_LINE} ${HANDOVER_LINE}`,
+    `2. Tell me exactly which of its settings to change on the board (Settings → Automations → ${automation.title}), or, when no setting does it, write a custom automation for it with ${draftWith(mcpName)}. ${READ_SKILL_LINE} ${HANDOVER_LINE}`,
   ].join("\n");
 }
 
@@ -157,7 +167,7 @@ export function fixRunPrompt({
     "",
     "1. Find out why it failed: read the error and output above, then the task with get_task if it was on one, and the automation's prompt or script.",
     custom
-      ? `2. If its prompt or script is at fault, save the corrected version with draft_automation(automation, note, replaces: "${custom.id}") ${onBoardServer(mcpName)}. ${READ_SKILL_LINE} ${CHANGE_HANDOVER_LINE}`
+      ? `2. If its prompt or script is at fault, save the corrected version with ${draftWith(mcpName, custom.id)}. ${READ_SKILL_LINE} ${CHANGE_HANDOVER_LINE}`
       : `2. It is a built-in, so there is no draft to write: if a setting of mine caused it, say which one to change and where (Settings → Automations → ${automation.title}); if the cause is in the repo or the project's setup, fix that.`,
     run.taskId
       ? `3. Once the cause is gone, you can let it try again with retry_sail_run(task, automation: "${automation.key}"). Don't push an empty commit to re-trigger it.`

@@ -5,6 +5,7 @@ import {
   commandNamed,
   flagOf,
   MAX_AGENT_NAME,
+  NONE,
   type Command,
   type CommandGroup,
 } from "@repo/contracts";
@@ -20,7 +21,7 @@ export interface Arg {
   /** Without the dashes. */
   flag: string;
   short: string | null;
-  type: "text" | "number" | "switch" | "list";
+  type: "text" | "number" | "switch" | "list" | "json";
   /** What a value stands for in help. */
   value: string;
   choices: readonly string[] | null;
@@ -28,7 +29,14 @@ export interface Arg {
   required: boolean;
   /** Given by its place too. */
   positional: boolean;
+  /** Paths of images, which go along with the call. */
   files: boolean;
+  /** `none` clears it. */
+  nullable: boolean;
+  /** This flag is the path of a file, whose text is the argument of that name. */
+  textOf: string | null;
+  /** The path to save what the command gives at. Cortex doesn't hear of it. */
+  saveTo: boolean;
 }
 
 interface JsonArg {
@@ -36,6 +44,15 @@ interface JsonArg {
   enum?: string[];
   description?: string;
   items?: JsonArg;
+  anyOf?: JsonArg[];
+}
+
+/** An argument's type where it can be null, and whether it can. */
+function unwrapped(json: JsonArg): { json: JsonArg; nullable: boolean } {
+  const some = json.anyOf?.filter((one) => one.type !== "null");
+  if (!some || some.length === json.anyOf!.length) return { json, nullable: false };
+  const inner = some.length === 1 ? some[0]! : { anyOf: some };
+  return { json: { ...inner, description: json.description ?? inner.description }, nullable: true };
 }
 
 const known = new Map<string, readonly Arg[]>();
@@ -47,30 +64,54 @@ export function argsOf(command: Command): readonly Arg[] {
     properties?: Record<string, JsonArg>;
     required?: string[];
   };
-  const args = Object.entries(schema.properties ?? {}).flatMap(([key, json]): Arg[] => {
+  const args = Object.entries(schema.properties ?? {}).flatMap(([key, property]): Arg[] => {
     const own = command.flags?.[key];
-    if (own?.hidden) return [];
+    const positional = command.positionals?.includes(key) ?? false;
+    if (own?.hidden || (own?.folder && !positional)) return [];
+    const { json, nullable } = unwrapped(property);
     const flag = flagOf(command, key);
     const type =
-      json.type === "boolean"
-        ? "switch"
-        : json.type === "integer" || json.type === "number"
-          ? "number"
-          : json.type === "array"
-            ? "list"
-            : "text";
+      own?.value === "json"
+        ? "json"
+        : json.type === "boolean"
+          ? "switch"
+          : json.type === "integer" || json.type === "number"
+            ? "number"
+            : json.type === "array"
+              ? "list"
+              : "text";
+    const arg: Arg = {
+      key,
+      flag,
+      short: own?.short ?? null,
+      type,
+      value: own?.value ?? flag,
+      choices: json.enum ?? json.items?.enum ?? null,
+      about: own?.about ?? json.description ?? json.items?.description ?? "",
+      required: schema.required?.includes(key) ?? false,
+      positional,
+      files: own?.files ?? false,
+      nullable,
+      textOf: null,
+      saveTo: own?.saveTo ?? false,
+    };
+    if (!own?.file) return [arg];
+    const instead = positional ? `<${arg.value}>` : `--${flag}`;
     return [
+      arg,
       {
-        key,
-        flag,
-        short: own?.short ?? null,
-        type,
-        value: own?.value ?? flag,
-        choices: json.enum ?? json.items?.enum ?? null,
-        about: own?.about ?? json.description ?? json.items?.description ?? "",
-        required: schema.required?.includes(key) ?? false,
-        positional: command.positionals?.includes(key) ?? false,
-        files: own?.files ?? false,
+        ...arg,
+        key: `${key} file`,
+        flag: own.file,
+        short: null,
+        type: "text",
+        value: "path",
+        choices: null,
+        about: `Reads ${instead} from this file.`,
+        required: false,
+        positional: false,
+        nullable: false,
+        textOf: key,
       },
     ];
   });
@@ -119,8 +160,14 @@ export const GLOBAL_FLAGS = [
 type GlobalFlag = (typeof GLOBAL_FLAGS)[number]["flag"];
 type ValuedFlag = "server" | "profile" | "board" | "agent";
 
+/** An argument whose text is still to be read: from a file, or from the standard input (`path` null). */
+export interface TextSource {
+  key: string;
+  path: string | null;
+}
+
 export type Parsed =
-  | { kind: "command"; command: Command; args: Record<string, unknown>; globals: Globals }
+  | { kind: "command"; command: Command; args: Record<string, unknown>; texts: TextSource[]; globals: Globals }
   /** Only the first word of several commands: `boards`. */
   | { kind: "group"; noun: string; globals: Globals }
   | { kind: "none"; globals: Globals };
@@ -134,16 +181,30 @@ const NOUNS: Record<string, string> = {
   backups: "backup",
   log: "logs",
   steps: "step",
+  epic: "epics",
+  link: "links",
+  project: "projects",
+  machine: "machines",
+  plans: "plan",
+  reviews: "review",
+  session: "sessions",
+  automation: "automations",
+  suggestion: "suggestions",
   "sign-in": "login",
   "sign-out": "logout",
 };
 const VERBS: Record<string, readonly string[]> = {
   ls: ["list"],
+  list: ["show"],
   get: ["show"],
   view: ["show"],
   info: ["show", "status"],
-  new: ["create"],
+  new: ["create", "add"],
   add: ["create"],
+  create: ["add"],
+  update: ["edit"],
+  change: ["edit"],
+  comment: ["note"],
   rm: ["delete", "remove"],
   delete: ["remove"],
   remove: ["delete"],
@@ -282,9 +343,9 @@ export function parse(argv: readonly string[]): Parsed {
     throw unknownCommand(words);
   }
   const { command, length } = found;
-  if (globals.help) return { kind: "command", command, args: {}, globals };
+  if (globals.help) return { kind: "command", command, args: {}, texts: [], globals };
   place(command, words.slice(length), values);
-  return { kind: "command", command, args: typed(command, values, switches), globals };
+  return { kind: "command", command, ...typed(command, values, switches), globals };
 }
 
 function setSwitch(globals: Globals, flag: GlobalFlag, on: boolean): void {
@@ -322,40 +383,103 @@ function place(command: Command, words: readonly string[], values: Map<string, s
   );
 }
 
-/** The arguments as the command takes them, checked as Cortex will check them. */
+const once = (arg: Arg, given: readonly string[]): string => {
+  if (given.length > 1) throw usageError(`--${arg.flag} is given ${given.length} times, and takes one value`);
+  return given[0]!;
+};
+
+/** The arguments as the command takes them, checked as Cortex will check them, and those whose text is to be read. */
 function typed(
   command: Command,
   values: Map<string, string[]>,
   switches: Map<string, boolean>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = Object.fromEntries(switches);
-  for (const arg of argsOf(command)) {
+): { args: Record<string, unknown>; texts: TextSource[] } {
+  const args: Record<string, unknown> = Object.fromEntries(switches);
+  const texts: TextSource[] = [];
+  const all = argsOf(command);
+  for (const arg of all) {
     const given = values.get(arg.key);
+    if (arg.textOf !== null) {
+      if (!given) continue;
+      const other = all.find((a) => a.key === arg.textOf)!;
+      if (values.has(other.key)) {
+        throw usageError(
+          `Give ${other.positional ? `<${other.value}>` : `--${other.flag}`} or --${arg.flag}, not both`,
+        );
+      }
+      const path = once(arg, given);
+      texts.push({ key: arg.textOf, path: path === "-" ? null : path });
+      continue;
+    }
     if (!given) {
-      if (!arg.required) continue;
+      const file = all.find((a) => a.textOf === arg.key);
+      if (!arg.required || (file && values.has(file.key))) continue;
+      const or = file ? `, or --${file.flag} <${file.value}>` : "";
       throw usageError(
-        `\`${command.name}\` needs ${arg.positional ? `<${arg.value}>` : `--${arg.flag} <${arg.value}>`}. ${arg.about}`.trim(),
+        `\`${command.name}\` needs ${arg.positional ? `<${arg.value}>` : `--${arg.flag} <${arg.value}>`}${or}. ${arg.about}`.trim(),
       );
     }
     if (arg.type === "list") {
-      out[arg.key] = given;
+      args[arg.key] = given;
       continue;
     }
-    if (given.length > 1) throw usageError(`--${arg.flag} is given ${given.length} times, and takes one value`);
-    const [value] = given;
-    if (arg.type === "number") {
-      if (!/^-?\d+(?:\.\d+)?$/.test(value!)) throw usageError(`--${arg.flag} takes a number, not "${value}"`);
-      out[arg.key] = Number(value);
-    } else out[arg.key] = value;
+    const value = once(arg, given);
+    if (arg.nullable && value.toLowerCase() === NONE) args[arg.key] = null;
+    else if (value === "-" && takesText(arg)) texts.push({ key: arg.key, path: null });
+    else if (arg.type === "json") args[arg.key] = jsonIn(arg, value);
+    else if (arg.type === "number") {
+      if (!/^-?\d+(?:\.\d+)?$/.test(value)) throw usageError(`--${arg.flag} takes a number, not "${value}"`);
+      args[arg.key] = Number(value);
+    } else args[arg.key] = value;
   }
-  const checked = z.object(command.input).safeParse(out);
-  if (!checked.success) {
-    const [issue] = checked.error.issues;
-    const arg = argsOf(command).find((a) => a.key === issue!.path[0]);
-    const which = arg ? (arg.positional ? `<${arg.value}>` : `--${arg.flag}`) : "That";
-    throw usageError(arg?.choices ? `${which} is one of: ${arg.choices.join(", ")}` : `${which}: ${issue!.message}`);
+  if (texts.filter((t) => t.path === null).length > 1) {
+    throw usageError("Only one text can come from the standard input");
   }
-  return out;
+  check(
+    command,
+    args,
+    texts.map((t) => t.key),
+  );
+  return { args, texts };
+}
+
+/** Whether `-` stands for the standard input. */
+export const takesText = (arg: Arg): boolean =>
+  arg.type === "json" || (arg.type === "text" && arg.textOf === null && arg.value === "text");
+
+function jsonIn(arg: Arg, text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (error) {
+    throw usageError(`--${arg.flag} takes JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** `args` with the texts that were read for it. */
+export function withTexts(
+  command: Command,
+  args: Record<string, unknown>,
+  texts: ReadonlyArray<{ key: string; text: string }>,
+): Record<string, unknown> {
+  const all = { ...args };
+  for (const { key, text } of texts) {
+    const arg = argsOf(command).find((a) => a.key === key)!;
+    all[key] = arg.type === "json" ? jsonIn(arg, text) : text;
+  }
+  check(command, all);
+  return all;
+}
+
+/** Refuses what the command won't take, leaving out what is still to be read. */
+function check(command: Command, args: Record<string, unknown>, unread: readonly string[] = []): void {
+  const checked = z.object(command.input).safeParse(args);
+  const issue = checked.error?.issues.find(({ path }) => !unread.includes(String(path[0])));
+  if (!issue) return;
+  const [key, ...within] = issue.path;
+  const arg = argsOf(command).find((a) => a.key === key);
+  const which = arg ? (arg.positional ? `<${arg.value}>` : `--${arg.flag}`) : "That";
+  const at = arg?.type === "json" && within.length > 0 ? ` (${within.join(".")})` : "";
+  throw usageError(arg?.choices ? `${which} is one of: ${arg.choices.join(", ")}` : `${which}${at}: ${issue.message}`);
 }
 
 export const groupsInOrder = (): CommandGroup[] => Object.keys(COMMAND_GROUPS) as CommandGroup[];

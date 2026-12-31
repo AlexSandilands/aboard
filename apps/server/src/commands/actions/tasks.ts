@@ -20,7 +20,7 @@ import {
   safeProject,
   taskResultText,
 } from "../../mcp/shared.ts";
-import { openRoundPointer } from "../../mcp/tools/reviews.ts";
+import { openRoundPointer } from "../../mcp/reviewRound.ts";
 import { fixPrsTrustedBots } from "../../sail/automations/fixPrs.ts";
 import { pauseLines } from "../../sail/pauseText.ts";
 import { action, type CommandOn } from "../types.ts";
@@ -47,7 +47,7 @@ function taskText({ task, logbook }: ShownTask, on: CommandOn): string {
     images: passedOn ? images.map((image) => ({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` })) : images,
     // A terminal's key opens commands and nothing else, so it is told of no address.
     ...(on.over === "cli"
-      ? { imagesOnBoard: true }
+      ? { imagesOnBoard: true, inTerminal: true }
       : passedOn
         ? {}
         : { imagesUrl: `${boardUrl(ctx)}/api/attachments` }),

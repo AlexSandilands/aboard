@@ -1,5 +1,5 @@
-import { BRAND, brandEnv, COMMAND_GROUPS, COMMANDS, type Command } from "@repo/contracts";
-import { argsOf, commandsUnder, findCommand, GLOBAL_FLAGS, groupsInOrder, type Arg } from "./args.ts";
+import { BRAND, brandEnv, COMMAND_GROUPS, COMMANDS, NONE, type Command } from "@repo/contracts";
+import { argsOf, commandsUnder, findCommand, GLOBAL_FLAGS, groupsInOrder, takesText, type Arg } from "./args.ts";
 import { EXIT } from "./cli.ts";
 
 // Help, made from the shared list: what is in there is all there is to say about a command.
@@ -12,12 +12,18 @@ function rows(all: ReadonlyArray<readonly [string, string]>): string {
   return all.map(([name, about]) => (about ? `  ${name.padEnd(width)}  ${about}` : `  ${name}`).trimEnd()).join("\n");
 }
 
-/** Breaks a paragraph where a terminal is usually wide enough. */
-function wrap(text: string, width = 90): string {
+/** Breaks each paragraph where a terminal is usually wide enough. */
+const wrap = (text: string): string =>
+  text
+    .split("\n\n")
+    .map((p) => wrapped(p))
+    .join("\n\n");
+
+function wrapped(text: string): string {
   const lines = [""];
   for (const word of text.split(" ")) {
     const line = lines.at(-1)!;
-    if (line && line.length + word.length + 1 > width) lines.push(word);
+    if (line && line.length + word.length + 1 > 90) lines.push(word);
     else lines[lines.length - 1] = line ? `${line} ${word}` : word;
   }
   return lines.join("\n");
@@ -85,6 +91,7 @@ const about = (arg: Arg): string =>
     arg.about,
     arg.choices && `One of: ${arg.choices.join(", ")}.`,
     arg.type === "list" && !arg.positional && "Can be given more than once.",
+    arg.nullable && !arg.about.includes(`\`${NONE}\``) && `\`${NONE}\` clears it.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -94,6 +101,11 @@ const RIGHTS: Record<Command["right"], string | null> = {
   agentAsks: "Runs at once for you. An agent's waits for your yes on the board.",
   alwaysAsks: "Waits for your yes on the board, whoever runs it. No flag skips that.",
 };
+
+function stdinLine(args: readonly Arg[]): string[] {
+  const words = [...new Set(args.filter(takesText).map((a) => `\`<${a.value}>\``))];
+  return words.length > 0 ? [`${words.join(" and ")} can be \`-\`, to read it from the standard input.`] : [];
+}
 
 export function commandHelp(command: Command): string {
   const args = argsOf(command);
@@ -109,9 +121,7 @@ export function commandHelp(command: Command): string {
     ...(flags.length > 0
       ? [`Flags\n${rows(flags.map((a) => [flagRow({ ...a, value: a.type === "switch" ? null : a.value }), about(a)]))}`]
       : []),
-    ...(flags.some((a) => a.type === "text" && a.value === "text")
-      ? ["`<text>` can be `-`, to read it from the standard input."]
-      : []),
+    ...stdinLine(args),
     ...(command.examples?.length
       ? [`Examples\n${command.examples.map((e) => `  ${e.does}:\n    ${BRAND.id} ${e.run}`).join("\n")}`]
       : []),
@@ -124,6 +134,8 @@ function fit(command: Command, word: string): number {
   const stem = word.length > 4 ? word.replace(/(?:ing|ed|es|s|e)$/, "") : word;
   const has = (text: string | undefined) => (text ?? "").toLowerCase().includes(stem);
   return (
+    // What it is about: "stop sail" is `sail pause`, not another command whose text has both words.
+    (command.name.split(" ")[0]!.startsWith(stem) ? 5 : 0) +
     (has(command.name) ? 5 : 0) +
     (has(command.keywords?.join(" ")) ? 4 : 0) +
     (has(command.summary) ? 3 : has(command.details) ? 1 : 0)
@@ -181,13 +193,14 @@ export const described = (command: Command) => ({
   usage: usageOf(command),
   right: command.right,
   changes: command.changes,
-  arguments: argsOf(command).map(({ key, flag, type, choices, about: text, required, positional }) => ({
-    name: key,
+  arguments: argsOf(command).map(({ key, flag, type, choices, about: text, required, positional, textOf }) => ({
+    name: textOf ?? key,
     flag: `--${flag}`,
     type,
     ...(choices ? { choices } : {}),
     about: text,
     required,
     positional,
+    ...(textOf === null ? {} : { file: true }),
   })),
 });

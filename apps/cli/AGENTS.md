@@ -7,6 +7,8 @@ server, sends the command and prints what comes back. It decides nothing: who ma
 - **A command is an entry in the shared list**, `packages/contracts/src/commands/`, and an action on the server,
   `apps/server/src/commands/actions/`. Arguments, flags, help and completion here are all made from the entry, so a new
   command that Cortex runs needs nothing in this package.
+- **What of the folder is sent** is what a flag names (a text file, an image) and, where nothing says which project, the address of its
+  git remote, with any login taken out (`Cli.gitOrigin`). A file a command gives is saved here and never over another.
 - Only a command about this computer (`runs: "cli"`) has code here, in `onThisComputer.ts`.
 - What is asked for goes to the standard output, everything said about it to the standard error. `EXIT` in `cli.ts` never
   changes a number's meaning: scripts and agents go by them.

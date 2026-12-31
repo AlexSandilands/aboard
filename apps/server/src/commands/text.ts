@@ -1,3 +1,6 @@
+import { COMMANDS, commandNamed, type CommandName } from "@repo/contracts";
+import type { CommandOn } from "./types.ts";
+
 // What commands' texts are written with. A time is said by how long ago it was: Cortex doesn't know the zone of whoever
 // reads it.
 
@@ -40,3 +43,16 @@ export const facts = (rows: ReadonlyArray<readonly [name: string, value: string 
 
 export const lines = (...all: ReadonlyArray<string | null | undefined | false>): string =>
   all.filter((line) => line !== null && line !== undefined && line !== false).join("\n");
+
+/** The commands of the tools whose names no sentence has by chance. */
+const TOOLS = new Map(COMMANDS.flatMap((c) => (c.cli && c.mcp?.name.includes("_") ? [[c.mcp.name, c.name]] : [])));
+const TOOL = new RegExp(`\\b(?:${[...TOOLS.keys()].join("|")})\\b`, "g");
+
+/** What a service says is wrong, whose words are an agent's, with commands in place of the tools it names. */
+export const inCommands = (message: string): string => message.replaceAll(TOOL, (tool) => `\`${TOOLS.get(tool)}\``);
+
+/** A command as its reader runs it: over MCP that is its tool, where it has one. */
+export function commandWord({ over }: Pick<CommandOn, "over">, name: CommandName): string {
+  const tool = over === "mcp" && commandNamed(name)?.mcp?.name;
+  return tool || `\`${name}\``;
+}
