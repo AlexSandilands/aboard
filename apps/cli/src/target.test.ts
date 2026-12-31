@@ -1,9 +1,9 @@
 import { BRAND, brandEnv, T3_THREAD_ENV_VAR } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Cli } from "./cli.ts";
-import { saveProfile } from "./profiles.ts";
+import { readProfiles, removeProfile, saveProfile } from "./profiles.ts";
 import { findTarget } from "./target.ts";
-import { removeHomes, testCli } from "./testCli.ts";
+import { memoryKeychain, removeHomes, testCli } from "./testCli.ts";
 
 afterEach(removeHomes);
 
@@ -28,6 +28,23 @@ function computer(roles: Record<string, "cortex" | "runner">, own: Partial<Cli> 
     saveProfile(cli, { name: "cloud", url: CLOUD, device: { id: "d1", name: "laptop" }, key: "the key" });
   return { cli, said, signIn };
 }
+
+it("forgets only the profile it was asked to, not one that took its place meanwhile", async () => {
+  const keychain = memoryKeychain();
+  const { cli } = testCli({ keychain });
+  const signIn = (id: string) =>
+    saveProfile(cli, { name: "cloud", url: CLOUD, device: { id, name: "laptop" }, key: id });
+  const { profile } = await signIn("d1");
+  const remove = keychain.remove.bind(keychain);
+  // The keychain asks its user, who signs in again in another terminal.
+  keychain.remove = async (account) => {
+    await signIn("d2");
+    await remove(account);
+  };
+  await removeProfile(cli, profile);
+  expect(readProfiles(cli)).toMatchObject({ current: "cloud", profiles: [{ device: { id: "d2" } }] });
+  expect([...keychain.held.keys()]).toEqual(["d2"]);
+});
 
 describe("where a command goes", () => {
   it("is where the user signed in, before this computer's Cortex", async () => {

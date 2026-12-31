@@ -81,24 +81,44 @@ export async function keyOf(cli: Cli, profile: Profile): Promise<string | null> 
   );
 }
 
-/** Keeps a profile, in place of the one with its name, and makes it the current one. */
+/**
+ * Keeps a profile and makes it the current one, in place of the one with its name, which it returns: its key is the
+ * caller's to end. Without a `name` it takes that of the one for the same server, or a new one. Another command may have
+ * kept one while this one's sign-in was open, so what is there is read here: a name another server has by now is refused.
+ */
 export async function saveProfile(
   cli: Cli,
-  { name, url, device, key }: { name: string; url: string; device: Profile["device"]; key: string | null },
-): Promise<Profile> {
+  { name, url, device, key }: { name?: string | undefined; url: string; device: Profile["device"]; key: string | null },
+): Promise<{ profile: Profile; replaced: Profile | null }> {
   const inKeychain = key !== null && device !== null && ((await cli.keychain?.store(device.id, key)) ?? false);
+  const file = readProfiles(cli);
+  const replaced = profileFor(file, url, name);
   const profile: Profile = {
-    name,
+    name: name ?? replaced?.name ?? newProfileName(file, url),
     url,
     device,
     key: key === null ? null : inKeychain ? { in: "keychain" } : { in: "file", value: key },
   };
-  // Read again: a window of the keychain may have been open for a while.
-  const { profiles } = readProfiles(cli);
-  const at = profiles.findIndex((p) => sameName(p.name, name));
-  write(cli, { current: name, profiles: at < 0 ? [...profiles, profile] : profiles.with(at, profile) });
-  return profile;
+  if (replaced && replaced.url !== url) {
+    await forgetKey(cli, profile);
+    throw new CliError(
+      `The profile ${replaced.name} is for ${replaced.url} by now, so this sign-in wasn't kept. Sign in again with another --name`,
+      { code: "CONFLICT" },
+    );
+  }
+  const { profiles } = file;
+  write(cli, {
+    current: profile.name,
+    profiles: replaced ? profiles.map((p) => (p === replaced ? profile : p)) : [...profiles, profile],
+  });
+  return { profile, replaced };
 }
+
+/** The profile that signing in to `url` is for: the one called `name`, else the server's, the current one first. */
+export const profileFor = (file: ProfilesFile, url: string, name: string | undefined): Profile | null =>
+  (name === undefined
+    ? [currentProfile(file), ...file.profiles].find((p) => p?.url === url)
+    : file.profiles.find((p) => sameName(p.name, name))) ?? null;
 
 export function switchProfile(cli: Cli, name: string): Profile {
   const file = readProfiles(cli);
@@ -111,13 +131,12 @@ export function switchProfile(cli: Cli, name: string): Profile {
 export async function removeProfile(cli: Cli, profile: Profile): Promise<void> {
   await forgetKey(cli, profile);
   const file = readProfiles(cli);
-  const profiles = file.profiles.filter((p) => !sameName(p.name, profile.name));
-  const current = sameName(profile.name, file.current)
-    ? profiles.length === 1
-      ? profiles[0]!.name
-      : null
-    : file.current;
-  write(cli, { current, profiles });
+  // By more than its name: a sign-in may have put another in its place meanwhile.
+  const profiles = file.profiles.filter(
+    (p) => !(sameName(p.name, profile.name) && p.url === profile.url && p.device?.id === profile.device?.id),
+  );
+  const current = currentProfile({ ...file, profiles }) ?? (profiles.length === 1 ? profiles[0]! : null);
+  write(cli, { current: file.current === null ? null : (current?.name ?? null), profiles });
 }
 
 export async function forgetKey(cli: Cli, profile: Profile): Promise<void> {

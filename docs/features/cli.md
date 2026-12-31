@@ -128,7 +128,8 @@ on Linux and `security` on macOS. Without one that answers, and on Windows, it i
 read. `login` says which it was. Names are the same whatever their case, so none takes another's place by it.
 
 `logout` and `profile remove` end the key on Cortex too. When Cortex can't be reached they say which device to sign out
-on the board. Signing in again replaces the old key only once the new one is saved.
+on the board. Signing in again replaces the old key only once the new one is saved. Which profile that is, is read
+again then: when two sign-ins are open at once, one that finds its name taken for another server isn't kept, and its key is ended.
 
 ### Where a command goes
 

@@ -295,6 +295,54 @@ describe("login", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect([exit, said]).toEqual([4, expect.stringMatching(/isn't signed in to \S+\. Sign in with/)]);
   });
 
+  /** Starts signing in, and gives the page it opened and the end of it. */
+  const opening = async (t: ReturnType<typeof testCli>, ...words: string[]) => {
+    const before = t.opened.length;
+    const done = t.type("login", ...words);
+    await vi.waitFor(() => expect(t.opened).toHaveLength(before + 1), SERVER_WAIT);
+    return { page: t.opened[before]!, done };
+  };
+  const profilesOf = (t: ReturnType<typeof testCli>) =>
+    JSON.parse(readFileSync(join(t.home, "profiles.json"), "utf8")) as {
+      current: string;
+      profiles: Array<{ name: string; url: string }>;
+    };
+
+  it("takes no other server's place when two are open at once, and leaves no key behind", async () => {
+    const keychain = memoryKeychain();
+    const { s: one, t } = await strict({ keychain });
+    const two = await start();
+    const first = await opening(t, one.server.url, "--name", "Work");
+    const second = await opening(t, two.server.url, "--name", "work");
+    await press(two, second.page, "allow");
+    expect((await second.done).exit).toBe(0);
+    await press(one, first.page, "allow");
+    expect(await first.done).toMatchObject({ exit: 1, said: expect.stringContaining("wasn't kept") });
+    expect(profilesOf(t)).toMatchObject({ current: "work", profiles: [{ name: "work", url: two.server.url }] });
+    expect([await cliKeys(one), await cliKeys(two)]).toMatchObject([[], [{ name: "laptop" }]]);
+    expect(keychain.held.size).toBe(1);
+    expect((await t.type("whoami")).exit).toBe(0);
+  });
+
+  it("finds names of their own for two that weren't given one, and keeps one key for each server", async () => {
+    const { s: one, t } = await strict();
+    const two = await start();
+    const logins = [
+      await opening(t, one.server.url),
+      await opening(t, two.server.url),
+      await opening(t, one.server.url),
+    ];
+    for (const [i, s] of [one, two, one].entries()) {
+      await press(s, logins[i]!.page, "allow");
+      expect((await logins[i]!.done).exit).toBe(0);
+    }
+    const { profiles } = profilesOf(t);
+    expect(profiles.map((p) => p.url)).toEqual([one.server.url, two.server.url]);
+    expect(new Set(profiles.map((p) => p.name)).size).toBe(2);
+    expect([(await cliKeys(one)).length, (await cliKeys(two)).length]).toEqual([1, 1]);
+    for (const { name } of profiles) expect((await t.type("whoami", "--profile", name)).exit).toBe(0);
+  });
+
   it("shows a code where there is no browser", async () => {
     let said = "";
     const { s, t } = await strict({ browse: async () => false, say: (text) => void (said += `${text}\n`) });

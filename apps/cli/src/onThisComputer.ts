@@ -12,7 +12,7 @@ import {
   forgetKey,
   isLoopback,
   keyOf,
-  newProfileName,
+  profileFor,
   profileNamed,
   readProfiles,
   removeProfile,
@@ -131,25 +131,28 @@ export const OWN: Own = {
         health ? "that is a runner. Give the address of the Cortex it works for" : `that isn't ${BRAND.name}`,
       );
     }
-    const old =
-      known ??
-      (name === undefined
-        ? [currentProfile(file), ...file.profiles].find((p) => p?.url === url)
-        : file.profiles.find((p) => sameName(p.name, name))) ??
-      null;
+    const as = name ?? known?.name;
+    const old = profileFor(file, url, as);
     if (old && old.url !== url) {
       throw usageError(
         `The profile ${old.name} is for ${old.url}. Choose another --name, or remove it first with \`profile remove ${old.name}\``,
       );
     }
-    const as = name ?? old?.name ?? newProfileName(file, url);
 
+    /** Ends the key of the profile that the new one took the place of, now that the new one is kept. */
+    const endReplaced = async (replaced: Profile | null): Promise<void> => {
+      if (!replaced) return;
+      const why = await endKey(cli, replaced);
+      await forgetKey(cli, replaced);
+      if (why) cli.say(stillThere(replaced, why));
+    };
     // This computer's own Cortex, signed in to by being on it, takes any caller here as the owner.
     if (isLoopback(url) && (await needsNoKey(cli, url))) {
-      await saveProfile(cli, { name: as, url, device: null, key: null });
+      const { profile, replaced } = await saveProfile(cli, { name: as, url, device: null, key: null });
+      await endReplaced(replaced);
       return show(
-        { profile: as, url, key: null },
-        `${url} needs no key on this computer. Commands go there now, as profile ${as}.`,
+        { profile: profile.name, url, key: null },
+        `${url} needs no key on this computer. Commands go there now, as profile ${profile.name}.`,
       );
     }
     if (url.startsWith("http:") && !isLoopback(url)) {
@@ -158,16 +161,18 @@ export const OWN: Own = {
       );
     }
     const signedIn = await signIn(cli, url, code);
-    const saved = await saveProfile(cli, { name: as, url, device: signedIn.device, key: signedIn.key });
-    // Only now that the new one is kept: a sign-in that fails leaves the old one as it was.
-    if (old) {
-      const why = await endKey(cli, old);
-      await forgetKey(cli, old);
-      if (why) cli.say(stillThere(old, why));
-    }
+    const { device, key } = signedIn;
+    const { profile, replaced } = await saveProfile(cli, { name: as, url, device, key }).catch(async (error) => {
+      // Nothing here knows the new key, so it mustn't stay good.
+      const unkept: Profile = { name: as ?? "", url, device, key: { in: "file", value: key } };
+      const why = await endKey(cli, unkept);
+      if (why) cli.say(stillThere(unkept, why));
+      throw error;
+    });
+    await endReplaced(replaced);
     return show(
-      { profile: as, url, device: signedIn.device, key: saved.key?.in },
-      `Signed in to ${url} as "${signedIn.device.name}", profile ${as}. The key is in ${saved.key?.in === "keychain" ? "this computer's keychain" : "a file only you can read"}.`,
+      { profile: profile.name, url, device, key: profile.key?.in },
+      `Signed in to ${url} as "${device.name}", profile ${profile.name}. The key is in ${profile.key?.in === "keychain" ? "this computer's keychain" : "a file only you can read"}.`,
     );
   },
 
