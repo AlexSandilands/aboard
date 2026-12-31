@@ -2756,7 +2756,9 @@ one only when the user asks (`fleet/runner/t3Projects.ts`):
 3. **By repository**: a T3 project whose folder's `origin` (as configured, as the checkout was checked) names the same
    `host/owner/repo`, another clone of it there. The thread then works in that clone.
 
-Nothing else matches, so a project is never made twice. Choosing another folder for the checkout forgets the stored
+Nothing else matches, so a project is never made twice. The folders get two seconds to be looked up: when one didn't
+answer in time and nothing matched, the state is `unavailable`, with no Add, and a launch fails with the same sentence,
+as the folder may be the one. Choosing another folder for the checkout forgets the stored
 match.
 
 | State           | Means                                                                                       |
@@ -2765,7 +2767,7 @@ match.
 | `not-in-t3`     | None; `canAdd` unless the connection is read-only (its `detail` says so)                    |
 | `gone`          | The stored one isn't in T3 Code any more (removed there); Add again                         |
 | `not-connected` | The machine's T3 Code isn't running, connected or accepting the token: nothing can be told  |
-| `unavailable`   | Cortex can't know: a runner without `t3Projects`, the checkout not set up, the machine away |
+| `unavailable`   | Cortex can't know: a runner without `t3Projects`, the checkout not set up, the machine away, a T3 project's folder not answering |
 
 `GET /fleet/projects/:id/t3?remote=…` answers the state and stores a match; `POST` with the board's project adds
 the checkout under the board's title with T3's `projects.mutate` (`project.create`, `T3Integration.createProject`),

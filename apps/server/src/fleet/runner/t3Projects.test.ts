@@ -103,7 +103,10 @@ describe("matchT3Project", () => {
     };
     const projects = [t3("gone", "/mnt/nas/app"), t3("app", "/home/u/code/app")];
     expect((await matchT3Project({ ...input, checkout: "/home/u/code/app", projects }))?.project.id).toBe("app");
-    expect(await matchT3Project({ ...input, checkout: "/home/u/other", projects })).toBeNull();
+    // Any of them may be the one, so it can't say there is none.
+    await expect(matchT3Project({ ...input, checkout: "/home/u/other", projects })).rejects.toThrow(/didn't answer/);
+    const stored = await matchT3Project({ ...input, storedId: "gone", checkout: "/home/u/other", projects });
+    expect(stored?.project.id).toBe("gone");
     expect(remoteOf).not.toHaveBeenCalled();
   });
 
@@ -133,6 +136,7 @@ describe("createRunnerT3Projects", () => {
     projects?: T3ShellProject[];
     status?: MachineT3Status;
     checkout?: string | null;
+    turn?: InTurn;
   }) => {
     let own = local(opts.stored ?? null);
     const projects = [...(opts.projects ?? [])];
@@ -171,6 +175,7 @@ describe("createRunnerT3Projects", () => {
           ? { code: 0, stdout: "https://github.com/acme/app.git\n", stderr: "" }
           : { code: 1, stdout: "", stderr: "" },
       home: "/home/u",
+      turn: opts.turn,
     });
     return { service, setT3Project, createProject, current: () => own };
   };
@@ -200,6 +205,26 @@ describe("createRunnerT3Projects", () => {
     expect((await setup({}).service.state(project, "engine")).state).toBe("not-in-t3");
     const gone = await setup({ stored: "deleted" }).service.state(project, "engine");
     expect(gone).toMatchObject({ state: "gone", canAdd: true });
+  });
+
+  it("offers no Add, and makes none, while a folder that doesn't answer hides a clone listed after it", async () => {
+    const projects = [t3("stuck", "/mnt/nas/docs"), t3("clone", "/home/u/src/app")];
+    const turns = createTurns();
+    // The checkout, looked up first, answers; the drive after it never does.
+    let asked = 0;
+    const turn: InTurn = (read, deadline) => turns(++asked === 1 ? read : () => new Promise<never>(() => {}), deadline);
+    const { service, setT3Project, createProject, current } = setup({ projects, turn });
+    const copy = { ...project, title: "App", remoteUrl: null } as never;
+
+    expect(await service.state(project, "engine")).toMatchObject({
+      state: "unavailable",
+      canAdd: false,
+      detail: expect.stringMatching(/didn't answer/),
+    });
+    await expect(service.add(copy, "engine")).rejects.toThrow(/didn't answer/);
+    await expect(service.findForLaunch(current(), projects)).rejects.toThrow(/didn't answer/);
+    expect(createProject).not.toHaveBeenCalled();
+    expect(setT3Project).not.toHaveBeenCalled();
   });
 
   it("can't add over a read-only connection, and says why", async () => {
