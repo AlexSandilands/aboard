@@ -1,4 +1,5 @@
 import {
+  holdsLine,
   migrationProjectLine,
   oldWorktreeWork,
   type BroughtBoards,
@@ -12,7 +13,7 @@ import { Callout } from "../fleet/parts";
 import { CommandSnippet, SettingsLink } from "../shell/settingsLayout";
 import { FoldedList } from "../shell/FoldedList";
 import { rowOf } from "../shell/foldedList.logic";
-import { boardLines, heldLists, holdsLine } from "./boardFiles.logic";
+import { boardLines, heldLists } from "./boardFiles.logic";
 
 // What the windows that bring boards in have in common: the old folder's and a board file's.
 

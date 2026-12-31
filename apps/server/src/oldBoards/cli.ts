@@ -11,7 +11,6 @@ import {
   heldNoteLine,
   migrationProjectLine,
   oldFolderSummary,
-  oldWorktreeWork,
   type BoardFileHeader,
   type OldFolderReport,
 } from "@repo/contracts";
@@ -19,6 +18,7 @@ import { defaultHomeDir } from "../config.ts";
 import { defaultRunGit, type RunGit } from "../integrations/backup/backup.ts";
 import { readInstanceId } from "../instance.ts";
 import { writeBoardFile } from "./file.ts";
+import { leftToDoLines } from "./words.ts";
 import { hasOldData, oldDataDirOf, readOldFolder } from "./folder.ts";
 
 // `<id>-server old-boards`: the old board server's folder at a terminal. It shows what is there and writes its
@@ -45,20 +45,7 @@ export function reportLines(report: OldFolderReport): string[] {
   }
   if (report.movedAlready.length > 0) lines.push("", `On a Cortex already: ${report.movedAlready.join(", ")}`);
   for (const line of report.unreadable) lines.push(`Can't be read: ${line}`);
-  if (report.machines.length > 0) {
-    lines.push(
-      "",
-      "Machines aren't contacted. Each joins Cortex again: run on it, with a code from Cortex's Add machine:",
-    );
-    for (const machine of report.machines) lines.push(`  ${machine.name}: ${machine.command}`);
-  }
-  if (report.worktrees.length > 0) {
-    lines.push("", "Work not committed or not pushed in Sail's worktrees and clones stays where it is:");
-    for (const tree of report.worktrees) lines.push(`  ${tree.path} (${oldWorktreeWork(tree)})`);
-  }
-  if (report.backups.length > 0) {
-    lines.push("", `Its backup to GitHub (${report.backups.join(", ")}) doesn't come: connect one on Cortex.`);
-  }
+  lines.push(...leftToDoLines(report));
   return lines;
 }
 

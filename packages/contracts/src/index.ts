@@ -14,6 +14,7 @@ export * from "./boardSkill.ts";
 export * from "./boards.ts";
 export * from "./moves/moves.ts";
 export * from "./moves/oldBoards.ts";
+export * from "./moves/boardFiles.ts";
 export * from "./standalonePage.ts";
 export * from "./webAppFiles.ts";
 export * from "./moves/serverMoves.ts";

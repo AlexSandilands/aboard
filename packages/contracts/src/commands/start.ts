@@ -98,8 +98,12 @@ export const START_COMMANDS = [
     name: "requests wait",
     group: "start",
     summary: "Wait for the answer to a request, and show what came of it",
-    input: { id: requestId },
+    input: {
+      id: requestId,
+      output: z.string().optional().describe("Where to save the file, for a command that gives one."),
+    },
     positionals: ["id"],
+    flags: { output: { short: "o", value: "file", saveTo: "download" } },
     runs: "cli",
   }),
   command({

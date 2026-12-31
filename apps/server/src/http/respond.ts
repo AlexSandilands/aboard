@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { ACTOR_HEADER, type ApiErrorBody } from "@repo/contracts";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -92,6 +93,20 @@ export function parseQuery<S extends z.ZodType>(c: Context, schema: S): z.infer<
 
 /** Actor for REST writes: the `ACTOR_HEADER` header, else "user". */
 export const actorOf = (c: Context): string => c.req.header(ACTOR_HEADER)?.trim() || "user";
+
+/** A file as a download, sent as it is read. */
+export const fileAnswer = (
+  c: Context,
+  { fileName, bytes, stream }: { fileName: string; bytes: number; stream: Readable },
+  headers: Record<string, string> = {},
+): Response =>
+  c.body(Readable.toWeb(stream) as ReadableStream, 200, {
+    "content-type": "application/octet-stream",
+    "content-length": String(bytes),
+    "content-disposition": `attachment; filename="${fileName}"`,
+    "cache-control": "no-store",
+    ...headers,
+  });
 
 export const noContent = (c: Context): Response => c.body(null, 204);
 

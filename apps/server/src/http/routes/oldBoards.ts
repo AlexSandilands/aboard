@@ -9,7 +9,6 @@ import {
   StartBoardUpload,
   type BoardFilesView,
 } from "@repo/contracts";
-import { Readable } from "node:stream";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -18,7 +17,7 @@ import { AppError } from "../../errors.ts";
 import type { BoardBringing } from "../../oldBoards/service.ts";
 import { ownerAsking } from "../caller.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
-import { bodyBytes, errorResponse, handle, noContent, parseBody, parseQuery } from "../respond.ts";
+import { bodyBytes, errorResponse, fileAnswer, handle, noContent, parseBody, parseQuery } from "../respond.ts";
 
 // Cortex's routes for bringing boards in (docs/features/board-moves.md#migrating-into-cortex): the old board
 // server's folder on its computer, and board files out and in. Only the owner at a browser uses them: a file holds every
@@ -69,15 +68,12 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
     handle((c) => {
       const { board } = parseQuery(c, z.object({ board: z.string().max(100).optional() }));
       const file = bringing().export(board ?? null);
-      return c.body(Readable.toWeb(file.stream) as ReadableStream, 200, {
-        "content-type": "application/octet-stream",
-        "content-length": String(file.bytes),
-        "content-disposition": `attachment; filename="${file.fileName}"`,
-        "cache-control": "no-store",
-        ...(file.leftOut.length > 0
-          ? { [BOARD_FILE_LEFT_OUT_HEADER]: encodeURIComponent(JSON.stringify(file.leftOut)) }
-          : {}),
-      });
+      const { leftOut } = file;
+      return fileAnswer(
+        c,
+        file,
+        leftOut.length > 0 ? { [BOARD_FILE_LEFT_OUT_HEADER]: encodeURIComponent(JSON.stringify(leftOut)) } : {},
+      );
     }),
   );
   app.get(

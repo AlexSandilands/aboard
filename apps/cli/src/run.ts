@@ -6,6 +6,8 @@ import { argsOf, parse, withTexts, type Globals, type TextSource } from "./args.
 import { CliError, EXIT, usageError, type Cli, type ExitCode } from "./cli.ts";
 import { createClient } from "./client.ts";
 import { complete, COMPLETE } from "./completion.ts";
+import { sendBoardFile } from "./boardFile.ts";
+import { reasonOf } from "./files.ts";
 import { follow } from "./follow.ts";
 import { commandHelp, described, generalHelp, groupHelp } from "./help.ts";
 import { OWN } from "./onThisComputer.ts";
@@ -73,9 +75,12 @@ async function start(cli: Cli, command: Command, args: Record<string, unknown>, 
   const { [saveTo?.key ?? ""]: path, ...asks } = await withFolder(cli, command, withoutRepositoryLogins(args));
   const target = await findTarget(cli, asked);
   const client = createClient(cli, target);
+  const upload = argsOf(command).find((a) => a.upload);
+  // Sent before the command is: a yes is for what is in the file.
+  const sent = upload ? { [upload.key]: await sendBoardFile(cli, client, asks[upload.key] as string) } : {};
   const reply = await client.run({
     command: command.name,
-    args: asks,
+    args: { ...asks, ...sent },
     ...(globals.board === undefined ? {} : { board: globals.board }),
     ...(files.length > 0 ? { files } : {}),
     ...(globals.wait ? {} : { wait: false }),
@@ -83,7 +88,8 @@ async function start(cli: Cli, command: Command, args: Record<string, unknown>, 
   });
   return follow(cli, client, target, reply, {
     ...globals,
-    ...(saveTo ? { keep: (data: unknown) => saveFile(cli, data, path as string | undefined) } : {}),
+    ...(saveTo?.saveTo === true ? { keep: (data: unknown) => saveFile(cli, data, path as string | undefined) } : {}),
+    ...(path === undefined ? {} : { output: path as string }),
   });
 }
 
@@ -113,14 +119,6 @@ async function readTexts(cli: Cli, command: Command, texts: readonly TextSource[
   }
   return read;
 }
-
-const reasonOf = (error: unknown): string => {
-  const code = (error as NodeJS.ErrnoException | null)?.code;
-  if (code === "ENOENT") return "there is no such file or folder";
-  if (code === "EISDIR") return "it is a folder";
-  if (code === "EEXIST") return "there is a file of that name already";
-  return error instanceof Error ? error.message : String(error);
-};
 
 /**
  * Names the project by the repository of the folder this runs in, where a command wants one and none was typed. Only its

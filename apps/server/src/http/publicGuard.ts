@@ -96,12 +96,23 @@ const INSTALL_PATHS = new Set(INSTALL_FILES);
 const isProgramPath = (path: string) =>
   path !== GITHUB_APP_CONNECT_PATH && /^\/(?:api|mcp|events|fleet|machine|auth|server-moves)(?:\/|$)/.test(path);
 
-/** What a runner's credential opens: the machine API, and asking whose credential it is. Never the board. */
-const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH;
+/** A file sent ahead of a command, and the one a command gave: beside `COMMANDS_PATH`, and only for whoever ran it. */
+const isCommandFilePath = (path: string) =>
+  /^\/api\/commands\/(?:files(?:\/[^/]+\/parts\/\d+)?|[^/]+\/file)$/.test(path);
+
+/**
+ * What a runner's credential opens: the machine API, asking whose credential it is, and the files of the commands its
+ * agents run, which it passes on (http/routes/commands.ts). Never the board.
+ */
+const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH || isCommandFilePath(path);
 
 /** What a computer's command line opens (ADR 0061): the commands, whose own rights hold it, but never the yes. */
 const isCliPath = (path: string) =>
-  path === COMMANDS_PATH || path === SESSION_PATH || path === CLI_KEY_PATH || /^\/api\/commands\/[^/]+$/.test(path);
+  path === COMMANDS_PATH ||
+  path === SESSION_PATH ||
+  path === CLI_KEY_PATH ||
+  /^\/api\/commands\/[^/]+$/.test(path) ||
+  isCommandFilePath(path);
 
 /**
  * What only the owner's browser changes, beside the devices: what a start is made of. A hand-off's prompt, Sail's

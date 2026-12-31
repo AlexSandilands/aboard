@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { BoardName } from "../boards.ts";
 import { command } from "./define.ts";
 import { boardRefField } from "./fields.ts";
@@ -87,6 +88,43 @@ export const BOARD_COMMANDS = [
     keywords: ["remove"],
     input: { board: boardRefField },
     positionals: ["board"],
+    right: "alwaysAsks",
+    changes: true,
+  }),
+  command({
+    name: "boards export",
+    group: "boards",
+    summary: "Save a board, or every board, to a file on this computer",
+    details:
+      "The file has the board's tasks, plans, images and history, so keep it as you would the board itself. It is saved in this folder unless --output says otherwise, and never over a file that is there. `boards import` adds it to a Cortex.",
+    keywords: ["download", "copy", "file", "backup"],
+    examples: [
+      { run: "boards export Work", does: "Save the board Work in this folder" },
+      { run: "boards export --all -o ~/backups", does: "Save every board in one file, in ~/backups" },
+    ],
+    input: {
+      board: boardRefField.optional(),
+      all: z.boolean().optional().describe("Every board, archived ones too."),
+      output: z
+        .string()
+        .optional()
+        .describe("The file to save to, or the folder. Its own name in this folder unless set."),
+    },
+    positionals: ["board"],
+    flags: { output: { short: "o", value: "file", saveTo: "download" } },
+    right: "agentAsks",
+  }),
+  command({
+    name: "boards import",
+    group: "boards",
+    summary: "Add the boards of a file to this Cortex",
+    details:
+      "Takes a file from `boards export`, or one downloaded from the Boards page. Its boards are added beside the ones here, with their history. Sail is paused when it is on, here or for one of them.",
+    keywords: ["upload", "add", "restore", "file"],
+    examples: [{ run: "boards import work.boards", does: "Add the boards in that file" }],
+    input: { file: z.string().trim().min(1).max(1000).describe("The board file on this computer.") },
+    positionals: ["file"],
+    flags: { file: { upload: true } },
     right: "alwaysAsks",
     changes: true,
   }),

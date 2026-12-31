@@ -9,6 +9,14 @@ export const commandRunPath = (id: string): string => `${COMMANDS_PATH}/${encode
 /** `POST CommandAnswerInput`: the owner's yes or no, from a device that can manage Cortex. */
 export const commandAnswerPath = (id: string): string => `${commandRunPath(id)}/answer`;
 
+/** `GET`: the file that a command which is done gives, as a download. Only for whoever ran it, for an hour. */
+export const commandFilePath = (id: string): string => `${commandRunPath(id)}/file`;
+/** `POST StartBoardUpload`: starts sending a file that a command will name by the id this answers with (`BoardUpload`). */
+export const COMMAND_FILES_PATH = `${COMMANDS_PATH}/files`;
+/** `PUT`: one part of it, `MOVE_PART_BYTES` long but for the last. */
+export const commandFilePartPath = (id: string, index: number): string =>
+  `${COMMAND_FILES_PATH}/${encodeURIComponent(id)}/parts/${index}`;
+
 /** `DELETE`: a computer's command line ends its own key. */
 export const CLI_KEY_PATH = "/api/cli-key";
 

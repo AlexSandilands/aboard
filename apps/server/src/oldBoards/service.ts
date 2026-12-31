@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statfsSync,
   statSync,
   writeFileSync,
   writeSync,
@@ -23,8 +24,10 @@ import {
   boardFileName,
   rejoinCommand,
   typedPathMatches,
+  type BoardFileHeader,
   type BoardUpload,
   type BringingSail,
+  type ListedBoard,
   type OldBoardsView,
   type OldFolderReport,
   type OldMachine,
@@ -51,7 +54,7 @@ import {
   type BringDeps,
   type WaitingFolder,
 } from "./bring.ts";
-import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
+import { boardFileStream, readBoardFile, readBoardFileHeader, type FileBoard } from "./file.ts";
 import {
   hasOldData,
   oldDatabasesStamp,
@@ -99,6 +102,10 @@ export const boardsBringing = (store: BoardHost["store"]): string[] =>
   (Bringing.safeParse(store.settings.get(BRINGING_KEY)).data?.boards ?? []).map((b) => b.id);
 /** How long an upload that isn't imported is kept. */
 const UPLOAD_MS = 24 * 60 * 60_000;
+/** The same for one a command line sent: longer than its import can wait for a yes. */
+const COMMAND_UPLOAD_MS = 2 * 60 * 60_000;
+/** How many a command line may have here at once: an agent needs no yes to send one. */
+const COMMAND_UPLOADS = 3;
 
 const Brought = BroughtBoards.extend({
   dataDir: z.string(),
@@ -111,7 +118,14 @@ const Brought = BroughtBoards.extend({
 type Brought = z.infer<typeof Brought>;
 const Imported = z.record(z.string(), z.object({ at: z.string(), boardIds: z.array(z.string()) }));
 
-const UploadMeta = z.object({ bytes: z.number().int(), parts: z.number().int(), name: z.string(), at: z.string() });
+const UploadMeta = z.object({
+  bytes: z.number().int(),
+  parts: z.number().int(),
+  name: z.string(),
+  at: z.string(),
+  /** Which command line sends it (`BoardBringing.startUpload`). Null for a page's, which only the owner has. */
+  by: z.string().nullable().default(null),
+});
 
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const newId = (): string => Array.from({ length: 16 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
@@ -128,13 +142,22 @@ export interface BoardBringing {
   removeOld(input: RemoveOldFolderInput): Promise<void>;
   /** The owner is done with what the last bring left to do by hand: it shows no more. Only once the old folder is gone, and with every board's folder lines in `shown`. */
   dismissOld(input: DismissOldBoardsInput): Promise<void>;
-  /** A file of one board here, or of every one. */
-  /** `leftOut`: the boards that couldn't be read, so aren't in a file of every one. */
+  /** The boards a file of one board here, or of every one, has. `leftOut`: those that can't be read. */
+  exportable(boardId: string | null): { boards: ListedBoard[]; leftOut: string[] };
+  /** A file of one board here, or of every one. `leftOut`: the boards that couldn't be read, so aren't in it. */
   export(boardId: string | null): { fileName: string; bytes: number; stream: Readable; leftOut: string[] };
   /** What adding boards would do to Sail. */
   sail(): BringingSail;
-  startUpload(input: StartBoardUpload): BoardUpload;
-  part(id: string, index: number, bytes: Uint8Array): BoardUpload;
+  /** `by`: the command line that sends it, and the only one that may go on with it. Null for a page. */
+  startUpload(input: StartBoardUpload, by?: string | null): BoardUpload;
+  part(id: string, index: number, bytes: Uint8Array, by?: string | null): BoardUpload;
+  /**
+   * What a file that `by` sent says is in it, checked as far as it can be without reading all of it. No part of it is
+   * taken after this, so what is imported later is what was looked at. One that is refused is deleted.
+   */
+  sealUpload(id: string, by: string): Promise<{ name: string; bytes: number; header: BoardFileHeader }>;
+  /** Deletes one that won't be imported. */
+  dropUpload(id: string): void;
   /** Reads an uploaded file and builds its boards here. */
   importUpload(id: string, by: Requester): Promise<BroughtBoards>;
   /**
@@ -418,12 +441,14 @@ export function createBoardBringing(
     if (!/^[a-z0-9]{16}$/.test(id)) throw new AppError("NOT_FOUND", "No such upload");
     return join(uploadsRoot, id);
   };
-  const metaOf = (id: string) => {
+  const metaOf = (id: string, by?: string | null) => {
     const dir = uploadDir(id);
     const meta = existsSync(join(dir, "meta.json"))
       ? UploadMeta.safeParse(JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"))).data
       : undefined;
-    if (!meta) throw new AppError("NOT_FOUND", "The upload is gone: start the import again");
+    if (!meta || (by !== undefined && meta.by !== by)) {
+      throw new AppError("NOT_FOUND", "The upload is gone: start the import again");
+    }
     return { dir, meta };
   };
   const missingOf = (dir: string, parts: number): number[] =>
@@ -439,6 +464,63 @@ export function createBoardBringing(
     } catch {
       return 0;
     }
+  };
+
+  const keptFor = (id: string): number => {
+    try {
+      return metaOf(id).meta.by === null ? UPLOAD_MS : COMMAND_UPLOAD_MS;
+    } catch {
+      return 0;
+    }
+  };
+  const refuseMissing = (dir: string, parts: number): void => {
+    const missing = missingOf(dir, parts);
+    if (missing.length > 0) throw new AppError("CONFLICT", `${missing.length} part(s) of the file haven't arrived`);
+  };
+  /** Keeps what comes without a yes from filling the disk that the boards are on. */
+  const refuseUpload = (bytes: number, by: string): void => {
+    host.refuseWhileLeaving("Boards can't be brought in");
+    mkdirSync(uploadsRoot, { recursive: true });
+    const theirs = readdirSync(uploadsRoot).filter((id) => {
+      try {
+        return metaOf(id).meta.by === by;
+      } catch {
+        return false;
+      }
+    });
+    if (theirs.length >= COMMAND_UPLOADS) {
+      throw new AppError(
+        "CONFLICT",
+        "Too many files that were sent wait to be imported already. Have those answered on the board, or try again in two hours",
+      );
+    }
+    const { bavail, bsize } = statfsSync(uploadsRoot);
+    // The file, what is unpacked from it, and the boards made of that.
+    if (bytes * 3 > bavail * bsize) {
+      throw new AppError("CONFLICT", "Cortex has too little disk space left for this file and the boards in it");
+    }
+  };
+  const readImported = () => Imported.safeParse(store.settings.get(IMPORTED_KEY) ?? {}).data ?? {};
+  const refuseImported = (fileId: string): void => {
+    const before = readImported()[fileId];
+    const here = before ? stillHere(before.boardIds) : [];
+    if (before && here.length > 0) {
+      throw new AppError(
+        "CONFLICT",
+        `This file was added here on ${before.at.slice(0, 10)}, and ${here.length} of its boards still are. Delete those to add it again.`,
+      );
+    }
+  };
+  const exportable = (boardId: string | null): { boards: ListedBoard[]; leftOut: string[] } => {
+    const listed = host.list().filter((b) => (boardId ? b.id === boardId : true));
+    if (boardId && listed.length === 0) throw new AppError("NOT_FOUND", "There is no such board");
+    const boards = listed.filter((b) => host.moving.contextOf(b.id));
+    const leftOut = listed.filter((b) => !boards.includes(b)).map((b) => b.name);
+    if (boardId && leftOut.length > 0) {
+      throw new AppError("CONFLICT", `${leftOut[0]} can't be read, so it can't be exported`);
+    }
+    if (boards.length === 0) throw new AppError("CONFLICT", "There is no board here that can be read");
+    return { boards, leftOut };
   };
 
   /** A sweep is under way: one slow to hear from a runner isn't joined by the next. */
@@ -661,18 +743,13 @@ export function createBoardBringing(
         store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, dismissed: true }));
       }),
 
+    exportable,
+
     export(boardId) {
-      const listed = host.list().filter((b) => (boardId ? b.id === boardId : true));
-      if (boardId && listed.length === 0) throw new AppError("NOT_FOUND", "There is no such board");
+      const { boards: readable, leftOut } = exportable(boardId);
       const boards: FileBoard[] = [];
-      const leftOut: string[] = [];
-      for (const board of listed) {
-        const ctx = host.moving.contextOf(board.id);
-        if (!ctx) {
-          if (boardId) throw new AppError("CONFLICT", `${board.name} can't be read, so it can't be exported`);
-          leftOut.push(board.name);
-          continue;
-        }
+      for (const board of readable) {
+        const ctx = host.moving.contextOf(board.id)!;
         const attachmentsDir = host.moving.attachmentsDirOf(board.id);
         boards.push({
           name: board.name,
@@ -689,7 +766,6 @@ export function createBoardBringing(
           held: [],
         });
       }
-      if (boards.length === 0) throw new AppError("CONFLICT", "There is no board here that can be read");
       const at = now();
       const file = boardFileStream(boards, {
         from: "cortex",
@@ -714,14 +790,15 @@ export function createBoardBringing(
 
     sail: () => host.moving.sailState(),
 
-    startUpload(input) {
+    startUpload(input, by = null) {
+      if (by !== null) refuseUpload(input.bytes, by);
       const id = newId();
       const dir = uploadDir(id);
       mkdirSync(join(dir, "got"), { recursive: true });
       const parts = Math.ceil(input.bytes / MOVE_PART_BYTES);
       writeFileSync(
         join(dir, "meta.json"),
-        JSON.stringify({ bytes: input.bytes, parts, name: input.name, at: now().toISOString() }),
+        JSON.stringify({ bytes: input.bytes, parts, name: input.name, at: now().toISOString(), by }),
       );
       // Its full size at once: each part is written where it goes.
       const fd = openSync(join(dir, "file"), "w");
@@ -733,8 +810,9 @@ export function createBoardBringing(
       return { id, parts, missing: Array.from({ length: parts }, (_, i) => i) };
     },
 
-    part(id, index, bytes) {
-      const { dir, meta } = metaOf(id);
+    part(id, index, bytes, by = null) {
+      const { dir, meta } = metaOf(id, by);
+      if (existsSync(join(dir, "sealed"))) throw new AppError("CONFLICT", "This file is complete, so it takes no more");
       if (!Number.isInteger(index) || index < 0 || index >= meta.parts) {
         throw new AppError("VALIDATION", `There is no part ${index} of ${meta.parts}`);
       }
@@ -748,6 +826,25 @@ export function createBoardBringing(
       }
       writeFileSync(join(dir, "got", String(index)), "");
       return { id, parts: meta.parts, missing: missingOf(dir, meta.parts) };
+    },
+
+    async sealUpload(id, by) {
+      const { dir, meta } = metaOf(id, by);
+      host.refuseWhileLeaving("Boards can't be brought in");
+      refuseMissing(dir, meta.parts);
+      writeFileSync(join(dir, "sealed"), "");
+      try {
+        const header = await readBoardFileHeader(join(dir, "file"));
+        refuseImported(header.id);
+        return { name: meta.name, bytes: meta.bytes, header };
+      } catch (error) {
+        rmSync(dir, { recursive: true, force: true });
+        throw error;
+      }
+    },
+
+    dropUpload(id) {
+      if (!importing.has(id)) rmSync(uploadDir(id), { recursive: true, force: true });
     },
 
     bringSaved: (boards, { by, replaceStarter }, done) =>
@@ -773,20 +870,11 @@ export function createBoardBringing(
       importing.add(id);
       return inTurn(async () => {
         const { dir, meta } = metaOf(id);
-        const missing = missingOf(dir, meta.parts);
-        if (missing.length > 0) throw new AppError("CONFLICT", `${missing.length} part(s) of the file haven't arrived`);
+        refuseMissing(dir, meta.parts);
         if (statSync(join(dir, "file")).size !== meta.bytes) throw new AppError("VALIDATION", "The upload is damaged");
         try {
           const read = await readBoardFile(join(dir, "file"), join(dir, "read"));
-          const imported = Imported.safeParse(store.settings.get(IMPORTED_KEY) ?? {}).data ?? {};
-          const before = imported[read.header.id];
-          const here = before ? stillHere(before.boardIds) : [];
-          if (before && here.length > 0) {
-            throw new AppError(
-              "CONFLICT",
-              `This file was added here on ${before.at.slice(0, 10)}, and ${here.length} of its boards still are. Delete those to add it again.`,
-            );
-          }
+          refuseImported(read.header.id);
           const at = now().toISOString();
           const built = await journaled(
             (journal) =>
@@ -807,7 +895,7 @@ export function createBoardBringing(
               ),
             (done) => {
               store.settings.set(IMPORTED_KEY, {
-                ...imported,
+                ...readImported(),
                 [read.header.id]: { at, boardIds: done.boards.map((b) => b.id) },
               });
               store.settings.set(WAITING_KEY, [...readWaiting(), ...done.waiting]);
@@ -847,7 +935,7 @@ export function createBoardBringing(
       if (existsSync(uploadsRoot)) {
         for (const id of readdirSync(uploadsRoot)) {
           if (importing.has(id)) continue;
-          if (touchedAt(id) + UPLOAD_MS <= now().getTime()) {
+          if (touchedAt(id) + keptFor(id) <= now().getTime()) {
             rmSync(join(uploadsRoot, id), { recursive: true, force: true });
           }
         }

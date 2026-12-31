@@ -80,8 +80,16 @@ export interface CommandFlag {
    * itself.
    */
   folder?: true;
-  /** Where to save the file the command gives (`file` in its data). The CLI does that, and Cortex doesn't hear of it. */
-  saveTo?: true;
+  /**
+   * The path of one file on this computer, however large, which the CLI sends ahead in parts (`COMMAND_FILES_PATH`). The
+   * argument is then the id it was given there.
+   */
+  upload?: true;
+  /**
+   * Where to save the file the command gives. The CLI does that, and Cortex doesn't hear of it. `true`: it is `file` in
+   * its data. `download`: it is fetched from the run once that is done (`commandFilePath`), however large.
+   */
+  saveTo?: true | "download";
 }
 
 export interface Command<Name extends string = string, I extends z.ZodRawShape = z.ZodRawShape> {

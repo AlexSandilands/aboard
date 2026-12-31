@@ -35,7 +35,7 @@ describe("the list of commands", () => {
 
   it("has an agent ask for what only reads where that says who can use Cortex", () => {
     const reading = COMMANDS.filter((c) => c.right !== "anyone" && !c.changes);
-    expect(reading.map((c) => c.name).toSorted()).toEqual(["devices list", "passkeys list"]);
+    expect(reading.map((c) => c.name).toSorted()).toEqual(["boards export", "devices list", "passkeys list"]);
   });
 
   const all = COMMANDS.map((command) => [command.name, command] as const);

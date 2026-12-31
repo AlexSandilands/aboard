@@ -1,5 +1,13 @@
-import { BRAND, commandEnded, MAX_COMMAND_WAIT_S, type CommandReply, type CommandRun } from "@repo/contracts";
+import {
+  BRAND,
+  commandEnded,
+  commandNamed,
+  MAX_COMMAND_WAIT_S,
+  type CommandReply,
+  type CommandRun,
+} from "@repo/contracts";
 import { CliError, EXIT, pause, type Cli, type ExitCode } from "./cli.ts";
+import { saveDownload } from "./boardFile.ts";
 import { isAway, type Client } from "./client.ts";
 import type { Target } from "./target.ts";
 
@@ -12,6 +20,8 @@ export interface Shown {
   saidYes?: boolean;
   /** Puts a file the command gave on this computer, and gives what to print instead. */
   keep?: (data: unknown) => { data: unknown; text: string };
+  /** Where to save a file that is fetched from the command once it is done. In this folder unless set. */
+  output?: string;
 }
 
 /**
@@ -59,11 +69,27 @@ const ENDED: Partial<Record<CommandRun["state"], (run: CommandRun) => string>> =
   cancelled: () => "It was taken back. Nothing was changed",
 };
 
+/** Whether a command gives a file that is fetched from its run. */
+const givesDownload = (name: string): boolean =>
+  Object.values(commandNamed(name)?.flags ?? {}).some((flag) => flag?.saveTo === "download");
+
 /** Prints how a command ended, and says what the command line ends with. */
-function conclude(cli: Cli, { run, result: given }: CommandReply, { json, keep }: Shown): ExitCode {
+async function conclude(
+  cli: Cli,
+  client: Client,
+  { run, result: given }: CommandReply,
+  { json, keep, output }: Shown,
+): Promise<ExitCode> {
   const failed = run && ENDED[run.state];
   if (failed) throw new CliError(failed(run), { code: run.state.toUpperCase() });
-  const result = given && keep ? keep(given.data) : given;
+  let result = given && keep ? keep(given.data) : given;
+  if (run && givesDownload(run.command)) {
+    const savedTo = await saveDownload(cli, client, run.id, output);
+    result = {
+      data: { ...(given?.data as object | undefined), savedTo },
+      text: `Saved ${savedTo}\n${given?.text ?? ""}`.trim(),
+    };
+  }
   if (json) print(cli, result?.data ?? null);
   else cli.out(result?.text || "Done.");
   return EXIT.done;
@@ -81,7 +107,7 @@ export async function follow(
   shown: Shown,
 ): Promise<ExitCode> {
   let reply = first;
-  if (!reply.run || commandEnded(reply.run.state)) return conclude(cli, reply, shown);
+  if (!reply.run || commandEnded(reply.run.state)) return conclude(cli, client, reply, shown);
   const { id } = reply.run;
   if (reply.run.state === "waiting") announce(cli, reply.run, target, shown.saidYes);
   if (cli.tty && shown.wait) {
@@ -114,7 +140,7 @@ export async function follow(
       if (cli.interrupted.aborted) return stopped(cli, client, reply.run!);
     }
   }
-  return conclude(cli, reply, shown);
+  return conclude(cli, client, reply, shown);
 }
 
 async function stopped(cli: Cli, client: Client, run: CommandRun): Promise<ExitCode> {

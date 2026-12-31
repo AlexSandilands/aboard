@@ -1,4 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { Readable } from "node:stream";
 import type { CommandArgs, CommandName, CommandQuestion, CommandRight, Requester } from "@repo/contracts";
 import type { PassedOnCall, ToolContext } from "../mcp/shared.ts";
 import type { Services } from "../services/types.ts";
@@ -14,6 +15,12 @@ export interface CommandCaller {
   requester: Requester;
   /** The credential it came with; null for a caller that needed none (`local` sign-in). */
   deviceId: string | null;
+}
+
+export interface CommandFile {
+  fileName: string;
+  bytes: number;
+  stream: Readable;
 }
 
 /** What an action gets beside its arguments: the board it is for, and who asks. */
@@ -56,6 +63,13 @@ export interface CommandAction<N extends CommandName, D, S extends object = Comm
    * and this is what the record keeps and everyone else is shown.
    */
   kept?(data: D): D;
+  /**
+   * The file it gives, for a command whose `saveTo` flag is a `download`: made of its data as it is fetched, by whoever ran it, once
+   * the command is done. So such a command is always on the record, also when it only reads.
+   */
+  file?(data: D, on: CommandOn): CommandFile;
+  /** It waited for a yes that didn't come: lets go of what was sent ahead for it. */
+  unused?(args: S, on: CommandOn): void;
   /** The tool's answer where a text isn't all of it: an image, or a failure that did something all the same. */
   toolResult?(data: D, on: CommandOn): CallToolResult | null;
 }

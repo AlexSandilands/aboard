@@ -1,12 +1,18 @@
 import {
   type ApiErrorCode,
   CLI_KEY_PATH,
+  COMMAND_FILES_PATH,
   COMMANDS_PATH,
+  commandFilePartPath,
+  commandFilePath,
   CommandAnswerInput,
   MAX_AGENT_NAME,
   MAX_COMMAND_WAIT_S,
   RunCommandInput,
+  type BoardUpload,
   type CommandReply,
+  MOVE_PART_BYTES,
+  StartBoardUpload,
   FollowCommandParams,
   MachineCommandParams,
   MachineCommandReply,
@@ -16,17 +22,19 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import type { Commands } from "../../commands/index.ts";
+import { senderOf } from "../../commands/sentFiles.ts";
 import type { CommandCaller } from "../../commands/types.ts";
 import { AppError } from "../../errors.ts";
 import { CortexUnreachableError } from "../../fleet/runner/cortexLink.ts";
 import { messageOf } from "../../integrations/util.ts";
+import type { BoardBringing } from "../../oldBoards/service.ts";
 import type { ServerMoves } from "../../serverMoves/index.ts";
 import { endDevice } from "../../services/access/deviceList.ts";
 import type { DevicesService } from "../../services/access/devices.ts";
 import { requesterOf } from "../../services/requester.ts";
 import { deviceOf, fromPage, isLocalOwner, ownerAsking } from "../caller.ts";
 import { forbidden } from "../guard.ts";
-import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
+import { bodyBytes, errorResponse, fileAnswer, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /** Ten screenshots of 5 MB, in base64, and the rest of the call. */
 const MAX_BODY = 72 * 1024 * 1024;
@@ -46,7 +54,7 @@ function callerOf(c: Context, agent: string | undefined): CommandCaller | null {
   const local = isLocalOwner(device);
   if (device.kind === "browser" && (!local || fromPage(c))) return null;
   const where = local ? "this computer" : device.name;
-  const isAgent = device.kind === "client" || agent !== undefined;
+  const isAgent = device.kind === "client" || device.kind === "runner" || agent !== undefined;
   return {
     agent: isAgent,
     name: (agent !== undefined ? `${agent} on ${where}` : local ? "This computer" : device.name).slice(0, 64),
@@ -55,9 +63,18 @@ function callerOf(c: Context, agent: string | undefined): CommandCaller | null {
   };
 }
 
+/** Who sends a file ahead of its command, or fetches the one a command gave: `?agent=` says which agent, if one does. */
+const FileQuery = LookQuery.pick({ agent: true });
+const partLimit = bodyLimit({
+  maxSize: MOVE_PART_BYTES + 1024,
+  onError: (c) => errorResponse(c, new AppError("VALIDATION", "That part is too large")),
+});
+
 /** All of it the server's: these answer at the address of a board that can't be opened too. */
 export interface CommandRouteDeps {
   commands: () => Commands;
+  /** Where the files are that a command line sends. */
+  bringing: () => Pick<BoardBringing, "startUpload" | "part"> | null;
   devices: Pick<DevicesService, "revoke">;
   serverMoves: () => Pick<ServerMoves, "devicesRefusal" | "revoked"> | null;
   /** A credential was revoked: what is connected with it is cut off. */
@@ -72,7 +89,7 @@ const NOT_A_TERMINAL = "Commands are the command line's. A page does what it doe
  */
 export function registerCommandRoutes(
   app: Hono,
-  { commands, devices, serverMoves, credentialRevoked }: CommandRouteDeps,
+  { commands, bringing, devices, serverMoves, credentialRevoked }: CommandRouteDeps,
 ): void {
   app.post(
     COMMANDS_PATH,
@@ -94,6 +111,40 @@ export function registerCommandRoutes(
       const caller = callerOf(c, agent);
       if (!caller) return forbidden(c, NOT_A_TERMINAL);
       return c.json((await commands().look(idParam(c), caller, wait * 1000)) satisfies CommandReply);
+    }),
+  );
+  // Beside the commands' JSON, for a file of any size (docs/features/cli.md#files). Sending one does nothing by itself:
+  // the command that names it has its own right.
+  const uploads = () => {
+    const it = bringing();
+    if (!it) throw new AppError("NOT_FOUND", "This server takes no files");
+    return it;
+  };
+  app.post(
+    COMMAND_FILES_PATH,
+    handle(async (c) => {
+      const caller = callerOf(c, parseQuery(c, FileQuery).agent);
+      if (!caller) return forbidden(c, NOT_A_TERMINAL);
+      const started = uploads().startUpload(await parseBody(c, StartBoardUpload), senderOf(caller));
+      return c.json(started satisfies BoardUpload, 201);
+    }),
+  );
+  app.put(
+    `${COMMAND_FILES_PATH}/:id/parts/:index`,
+    partLimit,
+    handle(async (c) => {
+      const caller = callerOf(c, parseQuery(c, FileQuery).agent);
+      if (!caller) return forbidden(c, NOT_A_TERMINAL);
+      const index = Number(c.req.param("index"));
+      return c.json(uploads().part(idParam(c), index, await bodyBytes(c), senderOf(caller)) satisfies BoardUpload);
+    }),
+  );
+  app.get(
+    `${COMMANDS_PATH}/:id/file`,
+    handle(async (c) => {
+      const caller = callerOf(c, parseQuery(c, FileQuery).agent);
+      if (!caller) return forbidden(c, NOT_A_TERMINAL);
+      return fileAnswer(c, await commands().file(idParam(c), caller));
     }),
   );
   app.post(
@@ -166,6 +217,51 @@ export function registerRunnerCommandRoutes(app: Hono, ctx: AppContext): void {
       const params = MachineCommandParams.parse({ ...input, agent: input.agent ?? "agent" });
       return passOn(c, "runCommand", params);
     }),
+  );
+  // Files don't go over the connection, which holds each frame whole: they go to Cortex as they come, with this machine's
+  // credential, under which Cortex takes whoever asks for an agent here.
+  const passFile = async (c: Context, path: string, init: RequestInit): Promise<Response> => {
+    if (fromPage(c)) return forbidden(c, NOT_A_TERMINAL);
+    const cortex = ctx.runner?.cortex() ?? null;
+    if (!cortex) throw new AppError("CONFLICT", "This machine isn't connected to a Cortex, so no command can run");
+    let answer: Response;
+    try {
+      answer = await cortex.fetch(path, { ...init, signal: c.req.raw.signal });
+    } catch {
+      const message = `Cortex at ${cortex.url} can't be reached from this machine now`;
+      return c.json({ error: { code: "UNAVAILABLE", message } }, 503);
+    }
+    const headers: Record<string, string> = {};
+    for (const name of ["content-type", "content-length", "content-disposition"]) {
+      const value = answer.headers.get(name);
+      if (value !== null) headers[name] = value;
+    }
+    return new Response(answer.body, { status: answer.status, headers });
+  };
+  app.post(
+    COMMAND_FILES_PATH,
+    handle(async (c) =>
+      passFile(c, COMMAND_FILES_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(await parseBody(c, StartBoardUpload)),
+      }),
+    ),
+  );
+  app.put(
+    `${COMMAND_FILES_PATH}/:id/parts/:index`,
+    partLimit,
+    handle(async (c) =>
+      passFile(c, commandFilePartPath(idParam(c), Number(c.req.param("index"))), {
+        method: "PUT",
+        headers: { "content-type": "application/octet-stream" },
+        body: await bodyBytes(c),
+      }),
+    ),
+  );
+  app.get(
+    `${COMMANDS_PATH}/:id/file`,
+    handle((c) => passFile(c, commandFilePath(idParam(c)), {})),
   );
   app.get(
     `${COMMANDS_PATH}/:id`,

@@ -2,11 +2,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  COMMAND_FILES_PATH,
   commandAnswerPath,
+  commandFilePartPath,
+  commandFilePath,
   commandRunPath,
   COMMANDS_PATH,
   DEVICES_PATH,
   type AddDeviceResult,
+  type BoardUpload,
   type CommandReply,
   type CommandRight,
 } from "@repo/contracts";
@@ -160,6 +164,54 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     const { events } = services.tasks.detail(task.id);
     const actors = events.filter((e) => e.type !== "approved").map((e) => e.actor);
     expect(new Set(actors)).toEqual(new Set([expect.stringMatching(/^claude-code on /)]));
+  });
+
+  it("passes the files of commands on, both ways, for an agent here alone", async () => {
+    const { cortex, runner, own, link } = await pair();
+    const begin = (url: string, headers: Record<string, string> = {}, bytes = 2) =>
+      ownFetch(`${url}${COMMAND_FILES_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify({ bytes, name: "x.boards" }),
+      });
+    expect((await begin(runner.url)).status).toBe(409);
+    link();
+    await connected(runner);
+    const agent = "claude-code";
+    const run = async (command: string, args: Args) =>
+      (await cli(runner, COMMANDS_PATH, { command, args, agent })).body;
+    const agreed = async ({ run: asked }: CommandReply) => {
+      expect(asked?.state).toBe("waiting");
+      expect((await own(commandAnswerPath(asked!.id), { yes: true })).status).toBe(200);
+      return vi.waitFor(async () => {
+        const { body } = await cli(runner, commandRunPath(asked!.id));
+        expect(body.run?.endedAt).not.toBeNull();
+        return body;
+      });
+    };
+
+    const exported = await run("boards export", { all: true });
+    expect((await ownFetch(`${runner.url}${commandFilePath(exported.run!.id)}`)).status).toBe(409);
+    await agreed(exported);
+    const file = await ownFetch(`${runner.url}${commandFilePath(exported.run!.id)}`);
+    const bytes = Buffer.from(await file.arrayBuffer());
+    expect([file.status, bytes.length]).toEqual([200, Number(file.headers.get("content-length"))]);
+    expect(file.headers.get("content-disposition")).toMatch(/\.boards"$/);
+
+    const sent = (await (await begin(runner.url, {}, bytes.length)).json()) as BoardUpload;
+    const part = await ownFetch(`${runner.url}${commandFilePartPath(sent.id, 0)}`, { method: "PUT", body: bytes });
+    expect(await part.json()).toMatchObject({ id: sent.id, missing: [] });
+    const added = await agreed(await run("boards import", { file: sent.id }));
+    expect(added).toMatchObject({ run: { state: "done" }, result: { text: expect.stringMatching(/^Added 1 board/) } });
+    expect(cortex.boards!.list()).toHaveLength(2);
+
+    // The credential opens the files, and no command: those come over the connection, with the agent's name.
+    const { token } = createConnectionFile((runner.ctx.config as Config).homeDir).read()!;
+    const headers = { authorization: `Bearer ${token}` };
+    expect((await ownFetch(`${cortex.url}${COMMANDS_PATH}/abc`, { headers })).status).toBe(403);
+    expect((await begin(cortex.url, headers)).status).toBe(201);
+    // A page isn't an agent.
+    expect((await begin(runner.url, { origin: runner.url })).status).toBe(403);
   });
 
   it("shows its machine's own log, masked, and says so when its runner is too old for that", async () => {

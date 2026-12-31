@@ -168,6 +168,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
   // A command may be what gets the board back, and the asks shown above are answered from here too.
   registerCommandRoutes(app, {
     commands: () => host.commands,
+    bringing: () => host.bringing,
     devices,
     serverMoves: () => host.serverMoves,
     credentialRevoked: host.credentialRevoked,

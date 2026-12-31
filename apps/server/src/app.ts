@@ -233,6 +233,7 @@ export function createApp(ctx: AppContext): Hono {
     if (server) {
       registerCommandRoutes(app, {
         commands: server.commands,
+        bringing: server.bringing,
         devices: services.devices,
         serverMoves: server.serverMoves,
         credentialRevoked: (id) => server.boards.credentialRevoked(id),

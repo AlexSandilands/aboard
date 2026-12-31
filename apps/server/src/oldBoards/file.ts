@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { open } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -299,6 +299,56 @@ export interface ReadFileBoard {
 
 const damaged = (why: string) => new AppError("VALIDATION", `The board file is damaged: ${why}`);
 
+/** The header of an open board file, checked against the file's size, and where the pieces it lists begin. */
+async function headerOf(file: FileHandle, size: number): Promise<{ header: BoardFileHeader; bodyAt: number }> {
+  // The header line: read in blocks until its newline.
+  const blocks: Buffer[] = [];
+  let lineEnd = -1;
+  let scanned = 0;
+  while (lineEnd < 0) {
+    const block = Buffer.allocUnsafe(64 * 1024);
+    const { bytesRead } = await file.read(block, 0, block.length, scanned);
+    if (bytesRead === 0) break;
+    const piece = block.subarray(0, bytesRead);
+    const newline = piece.indexOf(10);
+    if (newline >= 0) lineEnd = scanned + newline;
+    blocks.push(piece);
+    scanned += bytesRead;
+    if (lineEnd < 0 && scanned > BOARD_FILE_MAX_HEADER_BYTES) break;
+  }
+  if (lineEnd < 0 || lineEnd > BOARD_FILE_MAX_HEADER_BYTES) {
+    // No line at all: one cut short in its header, or a file of something else.
+    const start = Buffer.concat(blocks).subarray(0, 64).toString("utf8");
+    if (start.startsWith(`{"format":"${BOARD_FILE_FORMAT}"`))
+      throw damaged("it is cut short. Copy or download it again.");
+    throw new AppError(
+      "VALIDATION",
+      `This isn't a board file: download one from a board's menu in ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE}`,
+    );
+  }
+  let header: BoardFileHeader;
+  try {
+    header = parseBoardFileHeader(Buffer.concat(blocks).subarray(0, lineEnd).toString("utf8"));
+  } catch (error) {
+    throw new AppError("VALIDATION", (error as Error).message);
+  }
+  const bodyAt = lineEnd + 1;
+  const expected = bodyAt + boardFileBodyBytes(header);
+  if (size < expected) throw damaged("it is cut short. Copy or download it again.");
+  if (size > expected) throw damaged("it has more in it than its header says");
+  return { header, bodyAt };
+}
+
+/** What the board file at `path` says is in it, without reading what it is about. */
+export async function readBoardFileHeader(path: string): Promise<BoardFileHeader> {
+  const file = await open(path, "r");
+  try {
+    return (await headerOf(file, statSync(path).size)).header;
+  } finally {
+    await file.close();
+  }
+}
+
 /**
  * Reads the board file at `path` into `intoDir`: its header, checked, then every piece in order, each checked against
  * its length and hash. Refuses a file that isn't one, that a newer version wrote, that is too big, cut short or longer
@@ -330,41 +380,8 @@ export async function readBoardFile(
       return buffer;
     };
 
-    // The header line: read in blocks until its newline.
-    const blocks: Buffer[] = [];
-    let lineEnd = -1;
-    let scanned = 0;
-    while (lineEnd < 0) {
-      const block = Buffer.allocUnsafe(64 * 1024);
-      const { bytesRead } = await file.read(block, 0, block.length, scanned);
-      if (bytesRead === 0) break;
-      const piece = block.subarray(0, bytesRead);
-      const newline = piece.indexOf(10);
-      if (newline >= 0) lineEnd = scanned + newline;
-      blocks.push(piece);
-      scanned += bytesRead;
-      if (lineEnd < 0 && scanned > BOARD_FILE_MAX_HEADER_BYTES) break;
-    }
-    if (lineEnd < 0 || lineEnd > BOARD_FILE_MAX_HEADER_BYTES) {
-      // No line at all: one cut short in its header, or a file of something else.
-      const start = Buffer.concat(blocks).subarray(0, 64).toString("utf8");
-      if (start.startsWith(`{"format":"${BOARD_FILE_FORMAT}"`))
-        throw damaged("it is cut short. Copy or download it again.");
-      throw new AppError(
-        "VALIDATION",
-        `This isn't a board file: download one from a board's menu in ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE}`,
-      );
-    }
-    let header: BoardFileHeader;
-    try {
-      header = parseBoardFileHeader(Buffer.concat(blocks).subarray(0, lineEnd).toString("utf8"));
-    } catch (error) {
-      throw new AppError("VALIDATION", (error as Error).message);
-    }
-    at = lineEnd + 1;
-    const expected = at + boardFileBodyBytes(header);
-    if (size < expected) throw damaged("it is cut short. Copy or download it again.");
-    if (size > expected) throw damaged("it has more in it than its header says");
+    const { header, bodyAt } = await headerOf(file, size);
+    at = bodyAt;
 
     const boards: ReadFileBoard[] = [];
     for (const [index, entry] of header.boards.entries()) {
