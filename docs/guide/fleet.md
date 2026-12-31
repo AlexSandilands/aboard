@@ -145,7 +145,8 @@ project by itself. Open **Settings → Projects** and pick the project: a projec
 machine, **Folder on <machine>**, with its folder there or **Not set up**. **Set up…** offers two ways:
 
 - **Use a folder** that is already a clone of the project there. Type its path (`~/code/app` works); the machine
-  checks it as you type, and suggests the clones of the same repository it finds in its home folder. It has to be
+  checks it as you type, and suggests the clones of the same repository it finds in its home folder. On a Mac it doesn't look in Desktop, Documents, Downloads,
+  Movies, Music, Pictures or Public; type the path of a clone in there. It has to be
   the main checkout (not a worktree), outside the runner's own folder, with `origin` pointing at the same repository.
 - **Clone into a folder** you name, new or empty, over the URL you pick. The one that pushes already work over on
   that machine is listed first. The row shows the clone's progress, and the project is set up when it finishes.
@@ -234,7 +235,8 @@ Code desktop app, open Settings → Sharing & access, pick the machine there and
 "Operate tasks" (or threads can't be started), then paste it and press **Connect**. On the machine itself,
 `t3 auth pairing create --ttl 10m` prints a token that works too. A T3 server the desktop app started over SSH stops
 when the app disconnects, and the machine then says T3 Code isn't running; `t3 service install` (or `t3 up`) on the machine
-keeps one running.
+keeps one running. **Not answering** means T3 Code runs there but didn't reply in time; restart it there if that stays.
+**Unexpected answer** means it replied with an error or in a way the board doesn't know.
 
 Threads go in the project T3 Code there has for the project's folder, so they sit with the threads you start yourself.
 Under each folder you set up in **Settings → Projects**, a line says whether T3 Code there has it: **In T3 Code on
@@ -405,6 +407,10 @@ aboard-server service uninstall
 ## Good to know
 
 - On macOS the runner runs while you are logged in at the Mac's desktop and stops when you log out.
+- On macOS, choosing a project folder in Desktop, Documents, Downloads or another folder macOS protects makes macOS ask, on that
+  Mac's screen, whether "node" may access it. Choose **Allow**, then try again. Until somebody answers, the board says the folder
+  didn't open. If you chose **Don't Allow**, change it in System Settings → Privacy & Security → Files and Folders. macOS may
+  ask again after the runner updates, so a folder outside those, such as `~/Projects`, is easier on a Mac without a screen.
 - A board run from source (not an installed release) has no install command to show, because there is no release of
   its version to download. Install a runner of that version yourself, then run the `connect` command.
 

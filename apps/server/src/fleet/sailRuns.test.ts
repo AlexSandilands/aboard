@@ -555,7 +555,9 @@ describe("a custom automation on a machine", () => {
     await passes();
     await board.integrations.fleet.check(spare.machine.id);
     await board.integrations.sailSettled();
-    expect([did.scripts.length, spareScripts.length]).toEqual([0, 1]);
+    // The machine opens the project's folder before the script starts.
+    await vi.waitFor(() => expect(spareScripts).toHaveLength(1));
+    expect(did.scripts).toHaveLength(0);
   });
 
   it("gives a held task's script the task's real folder", async () => {

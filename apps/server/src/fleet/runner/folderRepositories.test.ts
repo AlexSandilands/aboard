@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { browseDirectory } from "../../fs.ts";
 import { testEnv } from "../../test/gitEnv.ts";
+import { createTurns, type InTurn } from "./folderReads.ts";
 import { originIn, withRepositories } from "./folderRepositories.ts";
 
 const dirs: string[] = [];
@@ -73,11 +74,61 @@ describe("the folders of a listing", () => {
     expect(entries.filter((e) => e.git).map((e) => e.name)).toEqual(["f299"]);
   });
 
+  it("are looked in one at a time, and still listed when one doesn't answer", async () => {
+    const root = folders("a", "b", "c");
+    for (const name of ["a", "b", "c"]) mkdirSync(join(root, name, ".git"));
+    const turns = createTurns();
+    let reads = 0;
+    // The second read never returns, as on a drive that is gone.
+    const turn: InTurn = (ask, deadline) =>
+      turns(() => (++reads === 2 ? new Promise<never>(() => {}) : ask()), deadline);
+    const look = async () => (await withRepositories(browseDirectory(root), { turn, ms: 50 })).map((e) => e.git);
+    expect(await look()).toEqual([true, false, false]);
+    // Listing it again starts no other read beside the stuck one.
+    expect(await look()).toEqual([false, false, false]);
+    expect(reads).toBe(2);
+  });
+
+  it("aren't asked about one by one once the time is over, however many there are", async () => {
+    const root = folders(...Array.from({ length: 500 }, (_, i) => `f${i}`));
+    const turns = createTurns();
+    let asked = 0;
+    const turn: InTurn = (ask, deadline) => {
+      asked++;
+      return turns(() => (asked === 3 ? new Promise<never>(() => {}) : ask()), deadline);
+    };
+    expect(await withRepositories(browseDirectory(root), { turn, ms: 200 })).toHaveLength(500);
+    expect(asked).toBe(3);
+  });
+
+  it.skipIf(process.platform === "win32")("have the links to folders among them, looked in last", async () => {
+    const root = folders("app", "zoo");
+    const away = folders("closed", "open");
+    for (const name of ["closed", "open"]) mkdirSync(join(away, name, ".git"));
+    symlinkSync(join(away, "open"), join(root, "beside"));
+    symlinkSync(join(away, "closed"), join(root, "kept"));
+    symlinkSync(join(away, "nowhere"), join(root, "broken"));
+    const closed = realpathSync(join(away, "closed"));
+    const entries = await withRepositories(browseDirectory(root), { leaveClosed: (path) => path === closed });
+    expect(entries.map((e) => [e.name, e.git])).toEqual([
+      ["app", false],
+      ["beside", true],
+      ["kept", false],
+      ["zoo", false],
+    ]);
+    // A link that doesn't answer takes nothing from the folders themselves.
+    const stuck = createTurns();
+    let reads = 0;
+    const turn: InTurn = (ask, deadline) => stuck(() => (++reads > 2 ? new Promise<never>(() => {}) : ask()), deadline);
+    const listed = await withRepositories(browseDirectory(root), { turn, ms: 50 });
+    expect(listed.map((e) => e.name)).toEqual(["app", "zoo"]);
+  });
+
   it("stop being read once nobody waits for them", async () => {
     const root = folders("a");
-    await expect(withRepositories(browseDirectory(root), AbortSignal.abort(new Error("stopped")))).rejects.toThrow(
-      "stopped",
-    );
+    await expect(
+      withRepositories(browseDirectory(root), { signal: AbortSignal.abort(new Error("stopped")) }),
+    ).rejects.toThrow("stopped");
   });
 });
 

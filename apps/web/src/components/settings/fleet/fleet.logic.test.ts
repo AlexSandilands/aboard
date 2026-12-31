@@ -1,4 +1,4 @@
-import { machineReadiness, pushName, type Machine, type MachineProjectT3 } from "@repo/contracts";
+import { machineReadiness, pushName, T3_NOT_ANSWERING, type Machine, type MachineProjectT3 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   removeMachineText,
@@ -80,6 +80,11 @@ describe("the machine's T3 Code", () => {
     expect(line("not-running")).toMatchObject({ badge: { label: "Not running" }, connect: true });
     // How to start it is in the pairing help beside it.
     expect(line("not-running").text).toBe("Start it on engine to connect it.");
+    expect(line("not-running", T3_NOT_ANSWERING)).toMatchObject({
+      badge: { label: "Not answering", tone: "warning" },
+      text: "T3 Code is running on engine but isn't answering. Restart it there if this stays.",
+      connect: true,
+    });
     expect(line("error", "Token expired or revoked. Paste a new pairing link")).toMatchObject({
       badge: { label: "Connection refused", tone: "error" },
       text: "Token expired or revoked. Paste a new pairing link. Make one in T3 Code's environment for engine, under Settings → Sharing & access.",

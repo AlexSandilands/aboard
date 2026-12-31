@@ -7,6 +7,7 @@ import { z } from "zod";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import { RunAbandonedError } from "../../sail/types.ts";
+import type { FolderGate } from "./folderReads.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 
 const cleanups: Array<() => void> = [];
@@ -100,7 +101,7 @@ const OPERATIONS: MachineOperation[] = [
   }),
 ];
 
-async function setup() {
+async function setup(folderGate?: FolderGate) {
   const home = mkdtempSync(join(tmpdir(), "taskless-"));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
   const pair = await createBoardAndRunner({
@@ -108,6 +109,7 @@ async function setup() {
       runnerHost: {
         operations: OPERATIONS,
         home: () => home,
+        ...(folderGate ? { folderGate } : {}),
         // A clone that leaves an empty folder: enough for the machine to take the project as its own.
         clone: (_url, dir) => {
           mkdirSync(dir, { recursive: true });
@@ -159,6 +161,22 @@ describe("a job on a machine without a task", () => {
     },
     PROCESS_TEST_TIMEOUT,
   );
+
+  it("starts nothing in a project's folder that doesn't open, as macOS may ask about it again", async () => {
+    let stuck = true;
+    const { board, runner, work, machine, setUpFor } = await setup((folder) => Promise.resolve(stuck ? folder : null));
+    const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const remoteUrl = "git@github.com:acme/app.git";
+    const copied = { id: project.id, title: "App", remote: "github.com/acme/app", remoteUrl };
+    await setUpFor(copied);
+    const cwd = runner.services.workingCopies.projectFor(copied)!.workspaceRoot;
+    const where = () => work.taskless(machine.id, { scope: "project", projectId: project.id }, WHERE, {});
+    await expect(where()).rejects.toThrow("didn't open");
+    // One in the home folder reads no project's.
+    await expect(work.taskless(machine.id, { scope: "machine" }, LOOK, {})).resolves.toEqual({ seen: true });
+    stuck = false;
+    await expect(where()).resolves.toEqual({ cwd });
+  });
 
   it("runs a project's operation in the machine's checkout of it, and refuses a project it hasn't got", async () => {
     const { board, runner, work, machine, setUpFor } = await setup();

@@ -6,6 +6,7 @@ import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts"
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
+import type { FolderGate } from "./folderReads.ts";
 
 // Several of an epic's tasks started on a machine at once (docs/features/sail.md#runners): each start fetches the
 // project's checkout, and git lets one fetch at a time move a ref, so side by side all but one would fail.
@@ -36,7 +37,7 @@ function movedEpic() {
 }
 
 /** A machine, and `start(n)`: a Sail start of one of the epic's tasks, as Cortex sends it. */
-function machineWith(checkout: string) {
+function machineWith(checkout: string, folderGate?: FolderGate) {
   const folders: string[] = [];
   const fetches = { now: 0, most: 0 };
   const sailGit: RunGit = async (args, cwd, env, signal) => {
@@ -59,6 +60,7 @@ function machineWith(checkout: string) {
         return Promise.resolve(JSON.stringify({ type: "result", subtype: "success", result: "Done" }));
       },
       sailGit,
+      ...(folderGate ? { runnerHost: { folderGate } } : {}),
     },
   });
   cleanups.push(() => app.db.close());
@@ -165,4 +167,23 @@ describe("tasks of one epic started at once on a machine", () => {
     },
     PROCESS_TEST_TIMEOUT,
   );
+});
+
+describe("work in a project's folder that doesn't open", () => {
+  it("is refused before a run or a session does anything there", async () => {
+    const repo = createGitFixture();
+    cleanups.push(() => repo.cleanup());
+    const asked: string[] = [];
+    const { app, start, session, folders, fetches } = machineWith(repo.checkout, (folder) => {
+      asked.push(folder);
+      return Promise.resolve(folder);
+    });
+    const ended = await start("First");
+    expect(ended).toMatchObject({ state: "failed", error: { message: expect.stringContaining("didn't open") } });
+    // Refused before this machine records the run as one it took.
+    expect(app.services.sail.adopted(ended.id)).toBeNull();
+    await expect(session("Look at it")).rejects.toThrow("didn't open");
+    expect(asked).toEqual([repo.checkout, repo.checkout]);
+    expect([folders, fetches.most]).toEqual([[], 0]);
+  });
 });
