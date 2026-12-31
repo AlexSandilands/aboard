@@ -1,4 +1,10 @@
-import { AUTOMATION_BUNDLE_FORMAT, type CommandName, customAutomationKey, resolvedModeLabel } from "@repo/contracts";
+import {
+  ANY_MACHINE,
+  AUTOMATION_BUNDLE_FORMAT,
+  type CommandName,
+  customAutomationKey,
+  resolvedModeLabel,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Services } from "../services/types.ts";
 import { stopServers } from "../test/boards.ts";
@@ -195,6 +201,43 @@ describe("sail set", () => {
 
     // Asked again, the yes is for what it is now.
     expect((await answer(await turnOn())).state).toBe("done");
+    expect(mode()).toBe("on");
+  });
+
+  it("refuses a yes for every project once a machine on another board is another", async () => {
+    const { server, services, own, answer, machineId } = await commandLine();
+    const side = await server.add("Side");
+    const there = server.host.readable().find((b) => b.id === side.id)!.ctx.services;
+    const engine = services.fleet.add({
+      instanceId: "11111111-1111-4111-8111-111111111111",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: machineId }],
+    });
+    const tool = there.projects.create({ title: "Tool", repository: "github.com/acme/tool" });
+    const board = server.host.defaultId();
+    const mode = () =>
+      services.sail.modes().find((m) => m.scopeKind === "board" && m.automation.startsWith("custom"))?.mode;
+    const added = await answer(await own("automations import", { automation: script() }, { board }));
+    expect([added.error, mode()]).toEqual([null, "preview"]);
+
+    for (const [command, args] of [
+      ["sail set", { automation: "Nightly", mode: "on" }],
+      ["automations approve", { automation: "Nightly" }],
+    ] as const) {
+      there.projects.update(tool.id, { runOn: engine.id });
+      const asked = await own(command, args, { board });
+      there.projects.update(tool.id, { runOn: ANY_MACHINE });
+      const late = await answer(asked);
+      expect([command, late.state]).toEqual([command, "failed"]);
+      expect(late.error).toMatch(/changed since/);
+      expect(mode()).toBe("preview");
+    }
+    // One that has it off is no part of what the yes is for.
+    const key = customAutomationKey(services.customAutomations.list()[0]!.id);
+    there.sail.setScope("project", tool.id, key, { mode: "off" });
+    const asked = await own("sail set", { automation: "Nightly", mode: "on" }, { board });
+    there.projects.update(tool.id, { runOn: engine.id });
+    expect((await answer(asked)).error).toBeNull();
     expect(mode()).toBe("on");
   });
 

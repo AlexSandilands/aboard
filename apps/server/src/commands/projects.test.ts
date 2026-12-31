@@ -198,6 +198,34 @@ describe("the other project commands", () => {
     expect(await text()).toBe("No check was started.\nNot on shuttle: it isn't connected.");
   });
 
+  it("starts no checks on a machine that waits for an update, and says so", async () => {
+    const { server, services, own, machineId, app } = await start();
+    const { fleet } = server.host.contexts()[0]!.integrations;
+    const engine = services.fleet.add({
+      instanceId: "11111111-1111-4111-8111-111111111111",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: machineId }],
+    });
+    const checks = [{ label: "pnpm 11", program: "pnpm", args: ["--version"], expect: { minVersion: "11" } }];
+    await own("projects checks set", { projectId: "App", checks });
+    const listed = fleet.list();
+    vi.spyOn(fleet, "list").mockReturnValue({
+      ...listed,
+      machines: listed.machines.map((m) => ({ ...m, connection: "connected" as const })),
+    });
+    vi.spyOn(fleet, "clonesProjects").mockReturnValue(false);
+    vi.spyOn(fleet, "can").mockReturnValue(true);
+    vi.spyOn(fleet, "checkouts").mockReturnValue([{ projectId: app.id, title: "App", path: "~/app", state: "ready" }]);
+    const held = vi.spyOn(services.fleet, "heldForUpdate").mockReturnValue(true);
+    const run = await own("projects checks run", { projectId: "App" });
+    expect(held).toHaveBeenCalledWith(engine.id);
+    expect(run.text).toMatch(/^No check was started\.\nNot on engine: engine starts nothing new until its server/);
+    // Changing them says it too, and not that they are being checked now.
+    const set = await own("projects checks set", { projectId: "App", checks: [{ ...checks[0], label: "pnpm" }] });
+    expect(set.text).toContain("engine starts nothing new");
+    expect(set.text).not.toContain("checking now");
+  });
+
   it("tells the owner what the checks were when an agent changes them on a yes it passes on", async () => {
     const { services, own, onMachine, machineId } = await start();
     const checks = [{ label: "pnpm 11", program: "pnpm", args: ["--version"], expect: { minVersion: "11" } }];

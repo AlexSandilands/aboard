@@ -3,6 +3,7 @@ import {
   PROJECT_CHECKS_INTERVAL_MS,
   PROJECT_CHECKS_OPERATION,
   ProjectChecksResult,
+  heldForUpdateReason,
   listedChecklist,
   runnableChecks,
   sameCheck,
@@ -132,8 +133,23 @@ export function createProjectChecks(deps: {
   /** Of those, the ones a run can reach now. */
   const reachable = (project: Project) => setUpOn(project).filter((m) => outOfReach(m) === null);
 
+  /**
+   * Why the machine would refuse a run that is sent now (`taskless`); null when it takes one. Unlike `outOfReach`, what
+   * it hasn't said yet counts: it can be asked, but nothing has started there.
+   */
+  const refuses = (m: Pick<Machine, "id" | "name" | "connection">): string | null =>
+    outOfReach(m) ??
+    (held(m.id)
+      ? heldForUpdateReason(m.name)
+      : deps.fleet.can(m.id, "tasklessJobs") === null
+        ? "it hasn't said yet what it can do: try again in a moment"
+        : null);
+
   /** One that starts nothing until its server has restarted: a run nobody asked for waits, rather than fail there. */
   const held = (machineId: string) => deps.services().fleet.heldForUpdate(machineId);
+
+  const couldNotRun = (machineName: string, why: string): string =>
+    `Couldn't run the checks on ${machineName}: ${why.replace(/[.\s]+$/, "")}.`;
 
   const run = (machineId: string, project: Project): Promise<void> => {
     const entry = entryOf(machineId, project.id);
@@ -168,7 +184,7 @@ export function createProjectChecks(deps: {
         entry.checkedAt = new Date(now()).toISOString();
         entry.error = null;
       } catch (error) {
-        entry.error = `Couldn't run the checks on ${machineName}: ${messageOf(error).replace(/[.\s]+$/, "")}.`;
+        entry.error = couldNotRun(machineName, messageOf(error));
         log.warn(`[checklist] ${project.title} on ${machineName}: ${entry.error}`);
       } finally {
         entry.running = null;
@@ -286,8 +302,13 @@ export function createProjectChecks(deps: {
       return setUpOn(project)
         .filter((m) => !machineId || m.id === machineId)
         .map((m) => {
-          const why = outOfReach(m);
+          const why = refuses(m);
           if (why === null) void run(m.id, project);
+          else if (outOfReach(m) === null) {
+            // Asked for, so the machine's row says why nothing came of it.
+            entryOf(m.id, project.id).error = couldNotRun(m.name, why);
+            changed();
+          }
           return { machineId: m.id, name: m.name, why };
         });
     },

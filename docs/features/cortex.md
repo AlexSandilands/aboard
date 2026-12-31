@@ -1204,7 +1204,7 @@ script really runs in it.
 - **A change to any other** waits beside it, and the automation goes on as it was. Both kinds are in `sail_custom.proposal_json`.
 - **The yes** is given on its review page, signed in, or by the connector's `approve_automation`
   ([MCP](mcp.md#automations-agents-write)), a tool no other credential is offered. It names `version`, a hash of all that was shown: the
-  definition with its whole command, script or prompt, its settings, the projects and their machines, and the epics where it is on only in those. If anything changed since, it is a
+  definition with its whole command, script or prompt, its settings, the projects and their machines, those on every other board it takes effect on too, and the epics where it is on only in those. If anything changed since, it is a
   `CONFLICT`. Who said yes, how and when is kept in `sail_custom.approval_json` and shown on the automation.
 - **Where it goes on** is where it was asked for or, for one of the user's own, where it is in Preview: every project, or
   those projects and epics. In Preview in other boards' projects, the yes is given on each of those boards for its own.

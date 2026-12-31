@@ -105,7 +105,7 @@ They follow the same rules as the tools, as the same action answers. What differ
 - **`sail set`** is the switch and the settings of one automation, for every project, one project or one epic, as the
   [scopes](sail.md#switches-and-scopes) have them. The owner's own automations can run a script on their machine, so switching one on, or changing its
   settings, always waits. That is the one way back on from a terminal for one the owner switched off: `automations approve` refuses it.
-  The yes is for what the automation runs then and on which machine (`automationRequests.runsAs`): once either is another, it
+  The yes is for what the automation runs then and on which machine, in the projects of every board where it is for all of them (`automationRequests.runsAs`): once either is another, it
   fails. The question says that a check script runs for real, in Preview too.
 - **`automations import`** adds one in Preview, and says to switch it on with `automations approve`, which does so where it is in
   Preview: `sail set` with no project would switch it on in all of them.
