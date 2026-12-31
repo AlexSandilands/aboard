@@ -1,15 +1,15 @@
 # Agent sessions
 
 Board tasks: #69, #115 (starting sessions), #96 (Codex sessions and models), #185 (sessions on a machine), #251
-(Antigravity sessions), #259 and #609 (Codex's live status). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on
+(Antigravity sessions), #259 and #609 (Codex's live status), #276 (both on macOS). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on
 Windows (October 2026), codex-cli 0.166.0, 0.172.0 (November 2026) and 0.180.0 (December 2026) on Linux and agy 1.5.19 and 1.5.20 on Linux
 (November and December 2026; #272 for agy's working, idle and waiting states; #327 for a Sail edit run over
-`agy acp` 1.5.24).
+`agy acp` 1.5.24), and on macOS 27.3 agy 1.6.7 and codex-cli 0.180.0 (January 2027).
 
 An agent in Claude Code, Codex, Copilot CLI or Antigravity links its own session to the task it works on, or the board
 starts a session itself from the hand-off menu: it links a Claude Code or Copilot CLI session, and a Codex or
 Antigravity session links itself ([Starting a session](#starting-a-session)).
-The board then shows whether that session is still running (Codex and Antigravity on Linux only: see
+The board then shows whether that session is still running (Codex and Antigravity on Linux and macOS only: see
 [Live status](#live-status)) and, for a session on a connected machine, offers **Open on <machine>**, which resumes it
 in tmux there, with **Copy resume command** (**Copy attach command** for one in tmux) as a fallback. T3 Code threads
 already link back to their conversation ([agent hand-off](agent-handoff.md)); this does the same for sessions run in
@@ -63,7 +63,7 @@ Codex sessions are linked by agents running in Codex, like the other two, and by
 ([sail](sail.md#headless-drivers)), which read the id from `codex exec`'s first event. Codex picks its own
 session id (`AGENT_HARNESSES.codex.presetSessionId` is false), so a Codex session the board starts from the hand-off
 menu can't be linked before it runs: its prompt tells it to link itself ([Starting a session](#starting-a-session)).
-The board resumes one with `codex resume <id>` and never forks it. On Linux it reads whether a Codex session is open
+The board resumes one with `codex resume <id>` and never forks it. On Linux and macOS it reads whether a Codex session is open
 from the thread's writer lock ([Live status](#live-status)).
 
 The link is an `agent_session` link stored under `agent-session://<harness>/<id>`, so linking the same
@@ -164,7 +164,7 @@ polling until the server restarted.
 | `approval`    | Waiting for approval |                                                              |                                                            | locked, and another tool's step waits for permission                                  |                                                   |
 | `running`     | Open                 | it says something else                                       | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock`, and agy's SQLite files don't read as expected | locked, and its log doesn't say, or a neighbour may be at work |
 | `not_running` | Not running          | no live file for the session                                 | no live lock, or no session folder                         | no lock held on it, or no such file                                                   | no lock held on it, or no such file               |
-| `unknown`     | Status unknown       | no `sessions` folder, or a live process's file can't be read | no `session-state` folder                                  | no `presence` folder, not Linux, or a conversation the Antigravity app keeps          | no `thread-writer-locks` folder, or not Linux     |
+| `unknown`     | Status unknown       | no `sessions` folder, or a live process's file can't be read | no `session-state` folder                                  | no `presence` folder, Windows, a failed read, or a conversation the Antigravity app keeps | no `thread-writer-locks` folder, Windows, or a failed read |
 | `finished`    | Finished 5m ago      | a Sail run's session whose run ended well              |                                                            |                                                                                       |                                                   |
 | `failed`      | Failed 5m ago        | a Sail run's session whose run failed                  |                                                            |                                                                                       |                                                   |
 
@@ -173,11 +173,23 @@ polling until the server restarted.
   is the app's); Codex's is `$CODEX_HOME`, else `~/.codex` (`SessionDirs.codexHome`). No format is documented, so anything unexpected reads as unknown rather than a guess.
 - agy makes `presence/<id>.lock` when a conversation opens and leaves the empty file behind when it exits, so the
   file says nothing; agy holds a lock on it (a FLOCK under its own pid) while the conversation is open (agy 1.5.19).
-  The board reads Linux's `/proc/locks` once a poll (`ProcessProbe.lockHolders("agy")`), keeps the locks whose holder's
-  `/proc/<pid>/comm` starts with `agy`, and matches the file by inode but not device: `/proc/locks` names the
-  filesystem's device, which on btrfs isn't the one `stat` gives, so the holder's name is what keeps another program's
-  lock on a same-numbered file elsewhere out. macOS and Windows have no such list, so an Antigravity session is
-  `unknown` there.
+- Who holds a lock is read once a poll for both CLIs (`ProcessProbe.lockHolders`, which is given the lock files), and not
+  at all when no session of theirs is linked:
+  - **Linux**: `/proc/locks`. It keeps the locks whose holder's `/proc/<pid>/comm` starts with the CLI's name (`agy`,
+    `codex`) and matches the file by inode but not device: `/proc/locks` names the filesystem's device, which on btrfs
+    isn't the one `stat` gives, so the holder's name is what keeps another program's lock on a same-numbered file
+    elsewhere out.
+  - **macOS** (`integrations/agents/macProcesses.ts`): one `lsof -F pn -- <files>`, matched by the file's real path, so
+    the holder's name doesn't matter (agy's process is `antigravity` there). `lsof` says who has a file open, not who
+    locks it; both CLIs keep theirs open only while they hold the lock. The board never tries the lock itself, as the CLI
+    could be refused its own session in that moment. `lsof` exits with 1 whenever one of the files isn't open, so that is
+    an answer. Files that aren't there are left out first: asked only about such, `lsof` fails. A call that takes over 5
+    seconds, or ends any other way, leaves these sessions `unknown`, never `not_running`, and no other is started while a
+    hung one is still there. The reason is in the runner's log, once until it changes or a read works again.
+  - The lock files' folders are looked up without holding the runner (`integrations/agents/lockReads.ts`), for 5 seconds at
+    most and one at a time, as a CLI's home may be on a drive that doesn't answer. Only a folder or file that isn't there
+    means nobody has it open: one that can't be read leaves its sessions `unknown`.
+  - **Windows** has nothing the board reads yet, so these sessions are `unknown` there (#187).
 - While agy holds the lock, `readAntigravityState` (`integrations/agents/antigravityState.ts`) says what the conversation is
   doing from agy's SQLite files, opened read-only with a busy timeout and never written. It reads them only then: a
   killed agy (SIGKILL) leaves `RUNNING` and a waiting step behind, with `killed` still 0. Checked on agy 1.5.20:
@@ -199,8 +211,8 @@ polling until the server restarted.
   (codex-cli 0.172.0); `codex exec`, the shared app-server service (`codex app-server daemon`, which keeps a thread
   locked while it has it loaded, even after `thread/unsubscribe`) and the ChatGPT app's bundled Codex hold it too,
   and have left the file behind. So the lock (on `thread-writer-locks/<id>.lock`) means a Codex process has the thread
-  open, never whether a turn is going. Every holder seen is named `codex`, so the board reads the locks the same
-  way as agy's (`lockHolders("codex")`, once a poll, by inode), with the same `unknown` outside Linux.
+  open, never whether a turn is going. Every holder seen is named `codex`. The board reads the
+  locks with agy's, all the threads' at once. `.coordination.lock` in the same folder is no thread's.
 - While the lock is held, `createCodexTurnReader` (`integrations/agents/codexState.ts`) says whether a turn is going, from
   the thread's session log (`sessions/<date>/rollout-*-<id>.jsonl`, the file its [usage](token-usage.md) is read from).
   Checked on codex-cli 0.180.0. Each turn writes an `event_msg` line as it begins (`task_started`) and as it ends
@@ -209,11 +221,12 @@ polling until the server restarted.
   that isn't found, can't be read or has no such line leaves the session at `running`. So does a damaged line after the
   last end of a turn, which may have begun another. So does another thread that the
   same Codex process has open and that isn't known to be idle, for one that would read `idle`: it may be its subagent
-  (Codex's subagents weren't tried). A turn that began before the process that has the thread now started was cut off with
+  (Codex's subagents weren't tried). The interactive CLI (0.180.0, macOS) opens a second thread as it starts, which never
+  gets a log, so its session reads `running` rather than `idle` between turns. A turn that began before the process that has the thread now started was cut off with
   an earlier one (a kill, a reboot), so it leaves the session at `running` rather than `busy`.
 - T3 Code runs its Codex threads through a `codex app-server` of its own, which holds a thread's lock while it has
-  the thread loaded. When a holder's parent, or its parent's, and so on, is named `t3code` (`ProcessProbe.descendsFrom`
-  walks `/proc/<pid>/stat`), the session has `inApp`, so the card says Running in T3 and Open in
+  the thread loaded. When a holder's parent, or its parent's, and so on, is T3 Code (`ProcessProbe.about`: named
+  `t3code` in `/proc` on Linux; `t3`, or `T3 Code (…)` for the desktop app, in one `ps` call on macOS), the session has `inApp`, so the card says Running in T3 and Open in
   terminal offers the thread. That is right even when the conversation is long over: Codex refuses a second writer,
   so `codex resume` in a terminal couldn't take the thread while T3 Code has it. A thread open in the ChatGPT app
   reads without `inApp`, which means inside T3 Code.
@@ -568,7 +581,11 @@ the board says where it is (`startDetachedOnMachine` in `sessionLaunch.ts`, `fle
 [a task that has to stop there](fleet.md#stopping-a-running-task): it is asked to end, then killed after 5 seconds. The
 process is found by what the status reader uses: Claude Code's session file, or who holds the session's lock. A Codex or
 Antigravity process counts as the session's only when it runs in the session's folder, as an app's server may have other
-sessions open; that folder is read from `/proc`, so on macOS and Windows such a session is reported as an app's and left. One
+sessions open; that folder is read from `/proc` on Linux and with `lsof` on macOS; on Windows, where nothing says who
+holds the lock, such a session is taken for not running. On macOS any program may have the file open, so the process's
+name has to be the CLI's too (`codex`, or `antigravity` for agy). When macOS couldn't be asked, the session is named as
+left instead. A `codex app-server`, told by its arguments, never counts: codex-cli 0.180.0 runs a terminal's thread in a shared
+one unless started with `--no-daemon`, and that keeps the folder of whichever CLI started it. Such a session is left. One
 that T3 Code or the Agent SDK runs is never ended this way. Nothing in the UI ends a session.
 
 ### Names

@@ -1074,10 +1074,10 @@ describe("a held task put back from a backup", () => {
         processProbe: {
           isAlive: (pid) => alive.includes(pid),
           startTimes: () => Promise.resolve(null),
-          lockHolders: () => null,
-          descendsFrom: () => false,
-          startedAt: () => null,
-          cwd: () => null,
+          lockHolders: async () => null,
+          about: async () => new Map(),
+          cwd: async () => null,
+          args: async () => null,
           end: (pid) => {
             ended.push(pid);
             alive.splice(alive.indexOf(pid), 1);

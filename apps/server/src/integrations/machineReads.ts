@@ -57,7 +57,11 @@ export function createMachineReads(config: ReadsConfig, overrides: IntegrationOv
     linkAsks: createGathering(LINK_ASKS_WITHIN_MS),
     t3: createT3Reads(config.t3Home, overrides.fetch ?? ((input, init) => fetch(input, init))),
     sessions: shareSessionReads(
-      createSessionStatusReader({ dirs: config.sessionDirs, probe: overrides.processProbe ?? systemProcessProbe }),
+      createSessionStatusReader({
+        dirs: config.sessionDirs,
+        probe: overrides.processProbe ?? systemProcessProbe,
+        ...(overrides.log ? { log: overrides.log } : {}),
+      }),
     ),
     usageLocator: createUsageLocator(usageDirsOf(config), now ? () => now().getTime() : Date.now),
     usageTurns: createTurns(),

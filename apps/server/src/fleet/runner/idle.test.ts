@@ -101,11 +101,11 @@ async function machine(boards: string[]) {
       processProbe: {
         isAlive: () => true,
         startTimes: async () => null,
-        descendsFrom: () => false,
-        startedAt: () => null,
-        cwd: () => null,
+        about: async () => new Map(),
+        cwd: async () => null,
+        args: async () => null,
         end: () => {},
-        lockHolders: () => {
+        lockHolders: async () => {
           count("session read");
           return new Map();
         },

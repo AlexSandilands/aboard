@@ -43,7 +43,8 @@ function rank(link: ActivityLink): number {
  *
  * - The Claude sessions the panel folds into a thread, and a Codex one T3 Code holds (`inApp`): the thread runs them
  *   underneath, so they would show twice.
- * - Unknown ones: Codex in T3 Code links its own session too, and off Linux nothing tells whose it is.
+ * - Unknown ones: Codex in T3 Code links its own session too, and on Windows, or
+ *   when it couldn't be read, nothing tells whose it is.
  * - Stopped ones: the thread is the way back in, and Sail's finished runs would otherwise stay on every card.
  */
 export function activityLinks(links: ReadonlyArray<TaskLink>): ActivityLink[] {
