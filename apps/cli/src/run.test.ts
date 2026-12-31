@@ -13,6 +13,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardsServer, stopServers, type BoardsServer } from "../../server/src/test/boards.ts";
 import { LOCAL_SIGN_IN } from "../../server/src/test/serverConfig.ts";
+import { DISK_TEST_TIMEOUT, SERVER_WAIT } from "../../server/src/test/timeouts.ts";
 import { memoryKeychain, removeHomes, testCli } from "./testCli.ts";
 
 // The command line against a whole Cortex: `local` sign-in, whose pages are the owner, as a computer's own.
@@ -30,7 +31,7 @@ const waiting = (s: BoardsServer) =>
     const [run] = s.host.commands.waiting();
     if (!run) throw new Error("nothing waits");
     return run;
-  });
+  }, SERVER_WAIT);
 /** The command line of a computer that is signed in with a key of its own, as another than the server's is. */
 function withKey(s: BoardsServer, own: Parameters<typeof testCli>[0] = {}) {
   const { token } = s.host.contexts()[0]!.services.devices.add({ kind: "cli", name: "laptop" });
@@ -39,7 +40,7 @@ function withKey(s: BoardsServer, own: Parameters<typeof testCli>[0] = {}) {
   return t;
 }
 
-describe("a command", () => {
+describe("a command", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("prints what it gives, as text or as data", async () => {
     const s = await start();
     const { type } = withKey(s);
@@ -109,7 +110,7 @@ describe("a command", () => {
     away = 4;
     const deleting = t.type("boards", "delete", "old");
     const { id } = await waiting(s);
-    await vi.waitFor(() => expect(away).toBeLessThan(0));
+    await vi.waitFor(() => expect(away).toBeLessThan(0), SERVER_WAIT);
     away = Number.POSITIVE_INFINITY;
     await answer(s, id, false);
     away = 0;
@@ -159,7 +160,7 @@ describe("a command", () => {
   });
 });
 
-describe("who asks", () => {
+describe("who asks", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("is an agent under one's host, and through no flag less than that", async () => {
     const s = await start();
     const t = withKey(s);
@@ -191,7 +192,7 @@ async function press(s: BoardsServer, url: string, decision: "allow" | "cancel")
   return fetch(res.headers.get("location")!);
 }
 
-describe("login", () => {
+describe("login", { timeout: DISK_TEST_TIMEOUT }, () => {
   /** A Cortex that needs a key, which `local` sign-in on the same computer doesn't. */
   const strict = async (own: Parameters<typeof testCli>[0] = {}) => {
     const s = await start();
@@ -211,7 +212,7 @@ describe("login", () => {
   it("keeps a key the owner allowed in the browser, and ends it at logout", async () => {
     const { s, t } = await strict();
     const signingIn = t.type("login", s.server.url);
-    await vi.waitFor(() => expect(t.opened).toHaveLength(1));
+    await vi.waitFor(() => expect(t.opened).toHaveLength(1), SERVER_WAIT);
     expect((await press(s, t.opened[0]!, "allow")).status).toBe(200);
     expect(await signingIn).toMatchObject({ exit: 0, out: expect.stringContaining("Signed in to") });
     const file = join(t.home, "profiles.json");
@@ -222,7 +223,7 @@ describe("login", () => {
 
     // Signing in again ends the key from before.
     const again = t.type("login");
-    await vi.waitFor(() => expect(t.opened).toHaveLength(2));
+    await vi.waitFor(() => expect(t.opened).toHaveLength(2), SERVER_WAIT);
     await press(s, t.opened[1]!, "allow");
     expect((await again).exit).toBe(0);
     expect(await cliKeys(s)).toHaveLength(1);
@@ -236,7 +237,7 @@ describe("login", () => {
     const keychain = memoryKeychain();
     const { s, t } = await strict({ keychain });
     const signingIn = t.type("login", s.server.url, "--name", "home");
-    await vi.waitFor(() => expect(t.opened).toHaveLength(1));
+    await vi.waitFor(() => expect(t.opened).toHaveLength(1), SERVER_WAIT);
     await press(s, t.opened[0]!, "allow");
     expect((await signingIn).out).toContain("keychain");
     const [key] = keychain.held.values();
@@ -253,7 +254,7 @@ describe("login", () => {
   it("gets nothing when the owner cancels", async () => {
     const { s, t } = await strict();
     const signingIn = t.type("login", s.server.url);
-    await vi.waitFor(() => expect(t.opened).toHaveLength(1));
+    await vi.waitFor(() => expect(t.opened).toHaveLength(1), SERVER_WAIT);
     await press(s, t.opened[0]!, "cancel");
     expect(await signingIn).toMatchObject({ exit: 1, said: expect.stringContaining("cancelled") });
     expect(existsSync(join(t.home, "profiles.json"))).toBe(false);
@@ -266,7 +267,7 @@ describe("login", () => {
     let said = "";
     const { s, t } = await strict({ browse: async () => false, say: (text) => void (said += `${text}\n`) });
     const signingIn = t.type("login", s.server.url);
-    const code = await vi.waitFor(() => /\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/.exec(said)![0]);
+    const code = await vi.waitFor(() => /\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/.exec(said)![0], SERVER_WAIT);
     const typed = await s.request(CLI_SIGN_IN_CODE_PATH, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -290,7 +291,7 @@ describe("login", () => {
   });
 });
 
-describe("finding what is wrong", () => {
+describe("finding what is wrong", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("checks each part, and fails when one does", async () => {
     const s = await start();
     const good = await testCli({ localCortex: s.server.url }).type("doctor");
