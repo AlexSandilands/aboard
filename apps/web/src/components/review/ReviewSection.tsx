@@ -98,7 +98,8 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
         ) : top && state ? (
           <span className="min-w-0 truncate">
             {top.kind === "local" ? "Local" : "Pull request"} ·{" "}
-            <span className={ROW_TONE[state.tone]}>{state.word}</span>
+            {/* Beside the flag's icon it takes the flag's colour. */}
+            <span className={flagged ? undefined : ROW_TONE[state.tone]}>{state.word}</span>
           </span>
         ) : null
       }
