@@ -577,7 +577,7 @@ describe("a folder on a Windows machine", () => {
     const check = { ok: true, path: "~/app", branch: "main", error: null };
     const folderProjects = createFolderProjects({
       services: () => board.services,
-      fleet: { list: () => ({ machines: [{ id: machine.id, connection: "connected" }] }) as never },
+      fleet: { isConnected: (id) => id === machine.id },
       projects: {
         browse: async (_id, path) => ({
           path: path!,

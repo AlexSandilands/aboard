@@ -606,6 +606,7 @@ export function createTasksService(
   };
 
   const service: TasksService = {
+    stamp: () => repos.changes(),
     summaries(query: TaskQuery = {}): TaskSummary[] {
       const records = query.includeArchived ? repos.tasks.list(query) : listTasks(repos, query);
       // A filter, not a label list: no cap, and a term that normalises to nothing just matches nothing.

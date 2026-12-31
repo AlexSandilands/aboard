@@ -68,6 +68,17 @@ export type MachinePick =
       skipped: Array<{ id: string; name: string; skip: PickSkip; detail: string }>;
     };
 
+/** The pick of a Planned task, with the choice it was made by as it is stored: a page may show another one by now. */
+export interface PlannedPick {
+  by: string;
+  pick: MachinePick;
+}
+
+/** `GET /api/machine-picks`: the pick of every Planned task the board picks a machine for, by the task's id. */
+export interface PlannedPicks {
+  picks: Record<string, PlannedPick>;
+}
+
 const percent = (share: number): string => `${Math.round(share * 100)}%`;
 
 const memoryFreeShare = (load: MachineLoad): number => load.memoryFree / load.memoryTotal;

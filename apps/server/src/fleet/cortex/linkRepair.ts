@@ -39,7 +39,7 @@ const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b
 
 export function createLinkRepair(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "list" | "request">;
+  fleet: Pick<FleetIntegration, "isConnected" | "request">;
   bus: Pick<EventBus, "subscribe">;
   log?: Logger;
   now?: () => number;
@@ -50,8 +50,7 @@ export function createLinkRepair(deps: {
   const asked = new Map<string, number | null>();
   const running = new Map<string, Promise<void>>();
 
-  const isConnected = (machineId: string): boolean =>
-    deps.fleet.list().machines.some((m) => m.id === machineId && m.connection === "connected");
+  const { isConnected } = deps.fleet;
 
   const restored = () => asked.clear();
   const unsubscribe = deps.bus.subscribe((event) => {

@@ -306,7 +306,7 @@ export const startPlanned = defineAutomation({
     const starts = fresh.filter((c) => !c.startsNoAgent);
     if (starts.length === 0) return [...handOvers, ...previewed];
     // The engine's cap counts runs, which for T3 end once the thread starts: leave room for the threads still working.
-    const running = services.sail.usage(agentKeys(services), new Date(0).toISOString()).active;
+    const running = services.sail.agentsGoing(agentKeys(services));
     const atWork = running + workingAgents(services, now);
     const room = Math.min(
       engine.maxConcurrent - atWork - services.sail.agentsElsewhere(),

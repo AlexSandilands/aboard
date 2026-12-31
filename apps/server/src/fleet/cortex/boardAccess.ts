@@ -66,7 +66,7 @@ const runningOn = new WeakMap<object, Running>();
 
 export function createBoardAccesses(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "list" | "can">;
+  fleet: Pick<FleetIntegration, "isConnected" | "can">;
   work: Pick<RemoteWork, "taskless" | "syncSettings" | "clisCurrent">;
   providers: Pick<MachineProvidersIntegration, "read">;
   bus: EventBus;
@@ -88,8 +88,7 @@ export function createBoardAccesses(deps: {
   };
   const changed = () => running().tell.forEach((each) => each());
   const machines = (): MachineRecord[] => deps.services().fleet.list();
-  const isConnected = (machineId: string) =>
-    deps.fleet.list().machines.some((m) => m.id === machineId && m.connection === "connected");
+  const { isConnected } = deps.fleet;
   /** One that starts nothing until its server has restarted: `connected` is called for it once it is let go. */
   const held = (machineId: string) => deps.services().fleet.heldForUpdate(machineId);
   const canAsk = (machineId: string) =>

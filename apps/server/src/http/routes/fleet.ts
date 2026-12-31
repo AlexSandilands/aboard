@@ -41,6 +41,11 @@ import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts
 export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
   const { integrations, services } = ctx;
   const { fleet } = integrations;
+  /** What the machine's credential allows is shown on every board of the server, an archived one too. */
+  const tellBoards = () => {
+    const boards = ctx.server?.boards.readable().map((board) => board.ctx) ?? [ctx];
+    for (const { bus } of boards) bus.publish({ type: "fleet.changed" });
+  };
   // How far the owner trusts the machine's agents (ADR 0046). Only the owner's browser writes under /api/fleet
   // (publicGuard's OWNERS_WRITES), and an agent can't make itself trusted from there.
   app.put(
@@ -55,9 +60,9 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
       else services.approvals.recheckTrust();
       if (before !== trust) {
         console.info(`[fleet] ${services.fleet.get(id).name} is trusted ${trust} (was ${before})`);
-        ctx.bus.publish({ type: "fleet.changed" });
+        tellBoards();
       }
-      return c.json(fleet.list().machines.find((m) => m.id === id) ?? null);
+      return c.json(fleet.machine(id));
     }),
   );
   // Whether the machine's agents may pass on the owner's yes to a task (ADR 0056): the owner's alone, as the trust is.
@@ -70,11 +75,11 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
       if (before !== passesOnYes) {
         const { name } = services.fleet.get(id);
         console.info(`[fleet] agents on ${name} may ${passesOnYes ? "now" : "no longer"} pass on the user's yes`);
-        ctx.bus.publish({ type: "fleet.changed" });
+        tellBoards();
         // So the machine lists the tool, or stops, now rather than at the next round. Cortex goes by its own either way.
         void integrations.remoteWork.syncSettings(id).catch(() => {});
       }
-      return c.json(fleet.list().machines.find((m) => m.id === id) ?? null);
+      return c.json(fleet.machine(id));
     }),
   );
   app.get(

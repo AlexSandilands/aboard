@@ -7,10 +7,18 @@ import { z } from "zod";
 /** Every part starts with a capital, as names do. `Intl` also takes any letter case, and offsets like `+05:30`. */
 const NAME = /^[A-Z][\w+-]*(?:\/[A-Z][\w+-]*)*$/;
 
+/** The names found so far: asking `Intl` for one takes a good part of a millisecond, and a server asks for its own all day. */
+const resolvedZones = new Map<string, string>();
+
 /** The name this engine uses for a zone, or null when it doesn't know it. */
 export function resolveTimeZone(zone: string): string | null {
+  const known = resolvedZones.get(zone);
+  if (known) return known;
   try {
-    return new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone ?? null;
+    const name = new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
+    // Any letter case is a zone to `Intl`, so what callers may send has no end.
+    if (name && resolvedZones.size < 1000) resolvedZones.set(zone, name);
+    return name ?? null;
   } catch {
     return null;
   }

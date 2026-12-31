@@ -31,7 +31,7 @@ to its TanStack Query cache.
 | `settings.changed`     | nothing                       | Invalidates the settings query: something shown in Settings was changed, in another window or on [another board of the server](boards.md#what-the-boards-share). And the open task's detail and why Sail isn't starting it: Auto-review is part of why it isn't merging |
 | `time_zone.changed`    | the server's time zone     | Patches the settings query's `timeZone`, which every time shown goes by, and refetches Stats. Sent before the `sail.changed` of the same write ([Cortex](cortex.md#time-zone)) |
 | `stats.changed`        | nothing                       | Refetches Stats: the machines asked when it opened have answered ([Stats](stats.md#commits)) |
-| `fleet.changed`     | `onlyShown`, when all that changed is what the pages show of a machine, such as when it was last heard from | Invalidates Settings' machines query, either way ([Fleet](fleet.md#the-cortex-page)). With `onlyShown` Sail starts no pass |
+| `fleet.changed`     | `onlyShown`, when all that changed is what the pages show of a machine, such as how far a check of its projects is | Refetches the machines, the picks and what else goes by them, [once for a burst](#web-app) ([Fleet](fleet.md#the-cortex-page)). Not sent for a machine that only checked in. With `onlyShown` Sail starts no pass |
 | `board.reset`          | nothing                     | Invalidates every query: a restore replaced the whole board ([backup](backup.md#restoring)) |
 
 Most settings, Sail and the skills are shared by every board of the server, so a change on one board sends
@@ -73,6 +73,11 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   with nothing read and no read under way asks for the board. A `board.reset` or a reconnect during the first read
   (`resync`) marks it the same way: invalidating a query with no data joins the read in flight, so without the mark the
   snapshot from before would land as fresh.
+- **A burst of `fleet.changed`** (`gatherReads`): with many machines the event comes many times a second, and a request
+  cancelled for the next one costs the server its whole work all the same. So the first event refetches at once, nothing on
+  its way is cancelled, and all that come while a query is read, or in the second after it, lead to one more read of it. After a slow
+  answer the rest before the next read is longer (four times what the read took, 10 seconds at most). Each query goes at its
+  own pace: the machines' providers are asked of the machines, and one that doesn't answer holds back nothing else.
 - **Who can manage Cortex** (`followDeviceReads`): what `devices.changed` refetches (the session, the devices and the
   boards) is read once more too, when that event or a reconnect came during its first read. The first `ready` also reads
   it again, as no event tells of a change between the page's first read and that connection. A device could else miss the

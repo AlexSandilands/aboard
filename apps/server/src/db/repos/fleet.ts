@@ -2,6 +2,7 @@ import { MachineKind, OwnSailLimits, MachineLogin, MachineRoute, withMachineRepl
 import { z } from "zod";
 import { parseJson } from "../database.ts";
 import { createSailCustomRepo } from "./sailCustom.ts";
+import type { Changes } from "./changes.ts";
 import type { Sql } from "./sql.ts";
 
 /** A connected machine as stored: who it is, how to reach it, and what it last said of itself. */
@@ -89,17 +90,17 @@ export function routesOf(json: string): MachineRoute[] {
 }
 const Logins = z.array(MachineLogin);
 
-const recordOf = (r: MachineRow): MachineRecord => ({
+const recordOf = (r: MachineRow, { routes, logins }: Pick<MachineRecord, "routes" | "logins">): MachineRecord => ({
   id: r.id,
   instanceId: r.instance_id,
   name: r.name,
   prefix: r.prefix,
   prefixFixed: r.prefix_fixed === 1,
-  routes: routesOf(r.routes_json),
+  routes,
   version: r.version,
   protocolVersion: r.protocol_version,
   platform: r.platform,
-  logins: r.logins_json === null ? null : (Logins.safeParse(parseJson(r.logins_json)).data ?? null),
+  logins,
   lastSeenAt: r.last_seen_at,
   disconnectedAt: r.disconnected_at,
   note: r.note,
@@ -130,8 +131,53 @@ const rowOf = (m: MachineRecord): MachineRow => ({
 });
 
 /** Typed access to the machines a board is connected to. */
-export function createFleetRepo(sql: Sql) {
+export function createFleetRepo(sql: Sql, changes: Changes) {
   const custom = createSailCustomRepo(sql);
+  /** Each machine's JSON as last parsed: a row is written twice a minute for when it was last heard from alone. */
+  const parsed = new Map<
+    string,
+    Pick<MachineRow, "routes_json" | "logins_json"> & Pick<MachineRecord, "routes" | "logins">
+  >();
+  const read = (row: MachineRow): MachineRecord => {
+    const { id, routes_json, logins_json } = row;
+    let json = parsed.get(id);
+    if (json?.routes_json !== routes_json || json.logins_json !== logins_json) {
+      json = {
+        routes_json,
+        logins_json,
+        routes: routesOf(routes_json),
+        logins: logins_json === null ? null : (Logins.safeParse(parseJson(logins_json)).data ?? null),
+      };
+      parsed.set(id, json);
+    }
+    return recordOf(row, json);
+  };
+  /**
+   * The machines as they were read last, for as long as nothing is written: everything that shows or picks a machine
+   * asks for them, several times for each one that says something, and with many machines that was most of the work.
+   */
+  let kept: { stamp: string; list: readonly MachineRecord[]; byId: ReadonlyMap<string, MachineRecord> } | null = null;
+  const current = () => (kept?.stamp === changes.everyRow() ? kept : null);
+  const all = (): readonly MachineRecord[] => {
+    const now = current();
+    if (now) return now.list;
+    const stamp = changes.everyRow();
+    const list = sql.all<MachineRow>("SELECT * FROM fleet ORDER BY created_at, rowid").map(read);
+    // What a transaction reads may be rolled back, which moves no stamp.
+    if (sql.inTransaction()) return list;
+    const byId = new Map(list.map((machine) => [machine.id, machine]));
+    for (const id of parsed.keys()) if (!byId.has(id)) parsed.delete(id);
+    kept = { stamp, list, byId };
+    return list;
+  };
+  /** The same, but for when each was last heard from: that alone is written quietly, so the stamp of changes stands. */
+  let known: { stamp: string; list: readonly MachineRecord[] } | null = null;
+  const allButSeen = (): readonly MachineRecord[] => {
+    const stamp = changes();
+    if (stamp === null) return all();
+    if (known?.stamp !== stamp) known = { stamp, list: all() };
+    return known.list;
+  };
 
   /** Puts `to` in the place of `from` in the lists of machines a column holds, and returns the rows it changed. */
   const giveInLists = (table: string, column: string, from: string, to: string): number[] =>
@@ -147,16 +193,25 @@ export function createFleetRepo(sql: Sql) {
       });
 
   return {
-    all(): MachineRecord[] {
-      return sql.all<MachineRow>("SELECT * FROM fleet ORDER BY created_at, rowid").map(recordOf);
-    },
+    /** The records are shared between callers, so never change one: spread it. */
+    all: (): MachineRecord[] => [...all()],
+    /**
+     * The machines with a `lastSeenAt` that may be old, for what goes by anything else of them: the same list, not to be
+     * changed, however many of them check in, which each does twice a minute. Compare it to know whether what was worked
+     * out from it still holds.
+     */
+    allButSeen,
     get(id: string): MachineRecord | null {
+      const now = current();
+      if (now) return now.byId.get(id) ?? null;
       const row = sql.get<MachineRow>("SELECT * FROM fleet WHERE id = ?", id);
-      return row ? recordOf(row) : null;
+      return row ? read(row) : null;
     },
     byInstance(instanceId: string): MachineRecord | null {
+      const now = current();
+      if (now) return now.list.find((machine) => machine.instanceId === instanceId) ?? null;
       const row = sql.get<MachineRow>("SELECT * FROM fleet WHERE instance_id = ?", instanceId);
-      return row ? recordOf(row) : null;
+      return row ? read(row) : null;
     },
     insert(machine: MachineRecord): void {
       sql.insert("fleet", { ...rowOf(machine) });

@@ -213,6 +213,7 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
           const [board, shared] = [own.changes.mark(), server.changes()];
           return board === null || shared === null ? null : { ...board, rest: `${board.rest}/${shared}` };
         },
+        everyRow: own.changes.everyRow,
         tasksSince: own.changes.tasksSince,
       },
     ),

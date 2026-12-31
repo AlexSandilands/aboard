@@ -64,6 +64,7 @@ import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 import type { AskedOver } from "./connections.ts";
 import { track } from "../../integrations/loopMonitor.ts";
+import { outOfStep } from "../shared/retry.ts";
 
 // A board's side of tasks on its machines, live (docs/features/fleet.md#held-tasks): handing a task to a machine and
 // taking it back, reading the machine's change log and applying it, and answering what the machine asks. A machine keeps
@@ -127,7 +128,7 @@ export type CallTool = (params: CallToolParams, machineId: string) => Promise<Ca
 
 export interface FleetSyncDeps {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "request" | "list"> & Partial<Pick<FleetIntegration, "waitFor">>;
+  fleet: Pick<FleetIntegration, "machine" | "isConnected" | "request"> & Partial<Pick<FleetIntegration, "waitFor">>;
   /** What a machine needs before it works on a task: the board's settings. */
   work?: Pick<RemoteWork, "syncSettings" | "observeSettings">;
   /** Sends a machine the board's Sail when it changed, so it runs the board's work without a task by it. */
@@ -455,8 +456,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     return result;
   }
 
-  const connectedTo = (machineId: string): boolean =>
-    deps.fleet.list().machines.find((m) => m.id === machineId)?.connection === "connected";
+  const connectedTo = (machineId: string): boolean => deps.fleet.isConnected(machineId);
 
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -471,14 +471,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     try {
       const running = () => started;
       while (running()) {
-        const machine = services()
-          .fleet.list()
-          .find((m) => m.id === machineId);
+        const machine = services().fleet.find(machineId);
         if (!machine) return;
         // Read here, with the check above: a failed round can end after the board's database has closed.
         const name = () => machine.name;
         try {
-          const result = await pump(machineId, { wait: pollWaitMs });
+          const result = await pump(machineId, { wait: outOfStep(pollWaitMs) });
           // An entry this board can't read stays where it is, and the runner answers at once while it does: wait
           // as for a machine that can't be reached, rather than ask again straight away.
           if (result.error) throw new Error(result.error);
@@ -504,7 +502,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
             logInfo(log, "fleet", `can't read ${name()}'s log, retrying with backoff: ${messageOf(error)}`);
           }
           // Not connected, or it dropped: the link keeps trying its routes, and this waits for it.
-          await sleep(delay);
+          await sleep(outOfStep(delay));
           delay = Math.min(delay * 2, RETRY_MAX_MS);
         }
       }
@@ -606,7 +604,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     from?: string,
   ): TaskDetail {
     const machine = services().fleet.get(machineId);
-    const listed = deps.fleet.list().machines.find((m) => m.id === machineId);
+    const listed = deps.fleet.machine(machineId);
     // Set to No, it takes nothing new and finishes what it holds.
     if (listed?.takesWork === "no") {
       throw new AppError(

@@ -85,6 +85,30 @@ const heldTo = (services: Services, automation: string | undefined, projectId: s
   return providers?.length ? providers : undefined;
 };
 
+/** What a pick goes by of a machine, whatever the work. */
+interface Slots {
+  load: PickCandidate["load"];
+  room: number;
+  alwaysOn: boolean;
+  /** Its limit on agents is reached. */
+  full: boolean;
+}
+
+/** Each machine's slots as things are now, read once: for one pick, or for several made together. */
+function slotsNow(services: Services, fleet: WorkFleet, now: Date): (machineId: string) => Slots {
+  const kept = new Map<string, Slots>();
+  return (id) => {
+    const slots = kept.get(id) ?? {
+      load: fleet.reading(id),
+      room: machineRoomOf(services, id, now).room,
+      alwaysOn: services.fleet.alwaysOn(id, now),
+      full: machineAgentsFull(services, id, now),
+    };
+    kept.set(id, slots);
+    return slots;
+  };
+}
+
 /**
  * Each machine as a candidate for one run of work in the project on Any machine, or each a list leaves (`chosen`), as
  * pickCandidates sees one for a task: what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
@@ -101,12 +125,12 @@ export function workPickCandidates(
   providers?: readonly ProviderId[],
   target?: TaskTarget,
   chosen: PickedFor = {},
+  slotsOf = slotsNow(services, fleet, now),
 ): PickCandidate[] {
   return machinesFor(services, chosen).map(({ id, name }) => {
-    const load = fleet.reading(id);
+    const { load, room, alwaysOn, full: agentsFull } = slotsOf(id);
     const said = load && load.ageMs <= READING_STALE_AFTER_MS ? load.reading.freeSlots : undefined;
-    const { room } = machineRoomOf(services, id, now);
-    const full = needsAgent && machineAgentsFull(services, id, now);
+    const full = needsAgent && agentsFull;
     return {
       id,
       name,
@@ -116,7 +140,7 @@ export function workPickCandidates(
         (full ? { detail: `${name} has no free slot` } : null),
       freeSlots: needsAgent ? Math.max(0, Math.min(room, said ?? Number.POSITIVE_INFINITY)) : 1,
       load,
-      alwaysOn: services.fleet.alwaysOn(id, now),
+      alwaysOn,
     };
   });
 }
@@ -135,9 +159,10 @@ export function pickForWork(
   automation?: string,
   target?: TaskTarget,
   chosen: PickedFor = {},
+  slotsOf = slotsNow(services, fleet, now),
 ): MachinePick {
   const held = heldTo(services, automation, projectId);
-  const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now, held, target, chosen);
+  const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now, held, target, chosen, slotsOf);
   const works = (machineId: string, provider: ProviderId) =>
     machineWorkWait(services, fleet, machineId, projectId, true, [provider], target) === null;
   const rank = needsAgent && automation ? mcpRankOf(services, automation, projectId, works) : null;
@@ -184,6 +209,7 @@ function machineFor(
   now: Date,
   automation?: string,
   target?: TaskTarget,
+  slotsOf?: (machineId: string) => Slots,
 ): WorkMachine {
   if (choice.machineId) {
     const held = heldTo(services, automation, projectId);
@@ -191,7 +217,7 @@ function machineFor(
     return wait ? { machine: null, wait } : { machine: named(services, choice.machineId), wait: null };
   }
   if (choice.any) {
-    const pick = pickForWork(services, fleet, projectId, needsAgent, now, automation, target, choice);
+    const pick = pickForWork(services, fleet, projectId, needsAgent, now, automation, target, choice, slotsOf);
     return pick.machineId
       ? { machine: named(services, pick.machineId), wait: null }
       : { machine: null, wait: { reason: "none-free", detail: pick.reason } };
@@ -219,6 +245,7 @@ export function workMachine(
   { automation, projectId }: SailWork,
   needsAgent: boolean,
   now = new Date(),
+  slotsOf?: (machineId: string) => Slots,
 ): WorkMachine {
   const early = folderWait(services, projectId);
   if (early) return { machine: null, wait: early };
@@ -230,7 +257,7 @@ export function workMachine(
   }
   const place = services.workPlaces.placeOf(automation, projectId);
   if (place.leftOut) return { machine: null, wait: { reason: "left-out", detail: folderLeftOut(place.machineName!) } };
-  return machineFor(services, fleet, place, projectId, needsAgent, now, automation);
+  return machineFor(services, fleet, place, projectId, needsAgent, now, automation, undefined, slotsOf);
 }
 
 /**
@@ -275,11 +302,12 @@ export function sailPlace(
   fleet: WorkFleet,
   { automation, projectId }: SailWork,
   now = new Date(),
+  slotsOf?: (machineId: string) => Slots,
 ): SailPlace {
   const { machineId: namedId, any, list, source, picked } = services.workPlaces.placeOf(automation, projectId);
   const entry = services.sail.automations().find((a) => a.key === automation);
   const needsAgent = entry?.needsAgent ?? true;
-  const { machine, wait } = workMachine(services, fleet, { automation, projectId }, needsAgent, now);
+  const { machine, wait } = workMachine(services, fleet, { automation, projectId }, needsAgent, now, slotsOf);
   const machineId = machine?.id ?? namedId;
   const resolved = entry ? services.sail.resolve(entry, projectId) : null;
   const on =
@@ -327,9 +355,10 @@ export function sailPlaces(services: Services, fleet: WorkFleet, now = new Date(
     SAIL_REVIEW_PRS,
     ...services.customAutomations.list().map((custom) => customAutomationKey(custom.id)),
   ];
+  const slotsOf = slotsNow(services, fleet, now);
   return services.projects
     .list()
     .flatMap(({ id: projectId }) =>
-      automations.map((automation) => sailPlace(services, fleet, { automation, projectId }, now)),
+      automations.map((automation) => sailPlace(services, fleet, { automation, projectId }, now, slotsOf)),
     );
 }

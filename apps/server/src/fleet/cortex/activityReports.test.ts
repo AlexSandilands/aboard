@@ -50,9 +50,10 @@ function setup() {
   } as unknown as Services;
   const fleet = {
     list: () => ({ machines }),
+    machine: (id: string) => machines.find((m) => m.id === id) ?? null,
     can: (id: string, capability: MachineCapability) => !cannot.has(`${id}/${capability}`),
     checkouts: (id: string) => checkouts[id] ?? null,
-  } as unknown as Pick<FleetIntegration, "list" | "can" | "checkouts">;
+  } as unknown as Pick<FleetIntegration, "list" | "machine" | "can" | "checkouts">;
   const sent: Array<{ machine: string; project: string; since: string | null }> = [];
   let inFlight = 0;
   let mostAtOnce = 0;
