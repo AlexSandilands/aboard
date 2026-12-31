@@ -70,6 +70,8 @@ export async function matchT3Project(input: {
   turn?: InTurn;
   ms?: number;
 }): Promise<T3ProjectMatch | null> {
+  // With none to match, the checkout's own lookup could only fail behind some other read that is stuck.
+  if (input.projects.length === 0) return null;
   const { checkout, turn = inTurn, ms = LOOK_UP_MS } = input;
   const real = await realFolders([checkout, ...input.projects.map((p) => p.workspaceRoot)], turn, ms);
   const folderKey = (path: string) => normalizeWorkspaceKey(real.get(path) ?? path);

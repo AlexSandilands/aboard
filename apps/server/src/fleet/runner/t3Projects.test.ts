@@ -227,6 +227,17 @@ describe("createRunnerT3Projects", () => {
     expect(setT3Project).not.toHaveBeenCalled();
   });
 
+  it("adds the first project to an empty T3 Code while another read is stuck", async () => {
+    const turns = createTurns();
+    void turns(() => new Promise<never>(() => {}), Date.now());
+    const { service, createProject } = setup({ turn: turns });
+    const copy = { ...project, title: "App", remoteUrl: null } as never;
+
+    expect(await service.state(project, "engine")).toMatchObject({ state: "not-in-t3", canAdd: true });
+    expect(await service.add(copy, "engine")).toMatchObject({ state: "in-t3", t3Project: { id: "made" } });
+    expect(createProject).toHaveBeenCalledTimes(1);
+  });
+
   it("can't add over a read-only connection, and says why", async () => {
     const answer = await setup({ status: { state: "read-only", detail: null } }).service.state(project, "engine");
     expect(answer.canAdd).toBe(false);
