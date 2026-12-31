@@ -1,4 +1,12 @@
-import { BRAND, COMMANDS, COMMAND_GROUPS, commandNamed, type Command, type CommandGroup } from "@repo/contracts";
+import {
+  BRAND,
+  COMMANDS,
+  COMMAND_GROUPS,
+  commandNamed,
+  flagOf,
+  type Command,
+  type CommandGroup,
+} from "@repo/contracts";
 import { z } from "zod";
 import { usageError } from "./cli.ts";
 
@@ -22,8 +30,6 @@ export interface Arg {
   files: boolean;
 }
 
-const kebab = (name: string): string => name.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-
 interface JsonArg {
   type?: string;
   enum?: string[];
@@ -43,7 +49,7 @@ export function argsOf(command: Command): readonly Arg[] {
   const args = Object.entries(schema.properties ?? {}).flatMap(([key, json]): Arg[] => {
     const own = command.flags?.[key];
     if (own?.hidden) return [];
-    const flag = own?.name ?? kebab(key);
+    const flag = flagOf(command, key);
     const type =
       json.type === "boolean"
         ? "switch"

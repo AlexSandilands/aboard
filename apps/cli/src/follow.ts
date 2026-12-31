@@ -30,7 +30,7 @@ function announce(cli: Cli, run: CommandRun, target: Pick<Target, "url" | "via">
 
 const notNow = (run: CommandRun): string =>
   run.state === "waiting"
-    ? `Still waiting for a yes on the board. It asks for an hour. Go on with: ${BRAND.id} requests wait ${run.id}`
+    ? `No answer yet. The request lasts an hour. Go on with: ${BRAND.id} requests wait ${run.id}`
     : `Still running. Go on with: ${BRAND.id} requests wait ${run.id}`;
 
 /** What it ended with, when that isn't a result. */

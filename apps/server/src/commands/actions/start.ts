@@ -1,4 +1,4 @@
-import { BRAND, type CommandRun, taskLabel } from "@repo/contracts";
+import { BRAND, commandNamed, type CommandRun, taskLabel, typedCommand } from "@repo/contracts";
 import { boardUrlOf } from "../../config.ts";
 import { ago, columns, facts, inTime, lines, plural } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
@@ -28,13 +28,10 @@ const STATES = {
   cancelled: "taken back",
 } as const satisfies Record<CommandRun["state"], string>;
 
-/** The command as it was typed, near enough to know it again. */
+/** The command as it was typed, near enough to know it again. One from another version may not be on the list. */
 function typed({ command, args }: CommandRun): string {
-  const given = Object.values(args).flatMap((value) => {
-    const text = Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : JSON.stringify(value);
-    return text ? [text.replaceAll(/\s+/g, " ")] : [];
-  });
-  const all = [command, ...given].join(" ");
+  const known = commandNamed(command);
+  const all = known ? typedCommand(known, args) : command;
   return all.length > 80 ? `${all.slice(0, 79)}…` : all;
 }
 

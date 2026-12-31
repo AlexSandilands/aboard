@@ -113,7 +113,10 @@ export const needsYes = (command: Pick<Command, "right">, caller: Pick<CommandCa
 /** `chooseBoard` answers an agent's tool call: its code, and what it says to pass, are said as the CLI has them. */
 const refusedBoard = (refused: string): AppError => {
   const [, code, text] = /^([A-Z_]+): ([\s\S]*)$/.exec(refused) ?? [null, "CONFLICT", refused];
-  return new AppError(code as AppError["code"], text.replaceAll(/\b(pass) board\b/gi, "$1 --board"));
+  return new AppError(
+    code as AppError["code"],
+    text.replaceAll(/\b(pass) board\b/gi, "$1 --board").replace("with its board as board", "with its board as --board"),
+  );
 };
 
 export function createCommands({ store, boards, now, log, answerWithinMs = ANSWER_WITHIN_MS }: CommandsDeps): Commands {
