@@ -27,7 +27,7 @@ Cortex can't do; Cortex's say to put screenshots in the PR, so an agent there is
 text follows the same split (`directOnCortex` in `shared.ts`): on Cortex, `link` and the `links` and `t3Thread` of
 `add_to_backlog`, `create_task` and `create_epic` say not to link one's own session or thread and drop the bare
 thread id, `move_task` doesn't promise a result that says how,
-`update_step`'s `images` says it answers `NEEDS_RUNNER`, and `get_task` gives images as addresses to fetch
+`update_step`'s `images` says it answers `NEEDS_RUNNER`, and `get_task` gives images as addresses, with ids for `get_task_image`
 (`mcp/instructionsByRole.mcp.test.ts`).
 
 ### Connector names
@@ -78,7 +78,7 @@ A task says which board it is on: `get_task` has a **Board** line ([Results](#re
 
 | File               | Tools                                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
-| `tools/read.ts`    | `board_overview`, `board_logbook`, `list_projects`, `list_tasks`, `get_task`, `epic_overview`, `get_handoff_prompt` (all read-only) |
+| `tools/read.ts`    | `board_overview`, `board_logbook`, `list_projects`, `list_tasks`, `get_task`, `get_task_image` (one image of a task, as image content; not for an agent on a machine), `epic_overview`, `get_handoff_prompt` (all read-only) |
 | `tools/tasks.ts`   | `add_to_backlog`, `create_task`, `create_epic`, `move_task`, `close_task`, `update_task`, `add_note`, `request_attention` |
 | `tools/machines.ts` | `list_machines`: the connected machines, whether each is online and ready, what it has running and which tasks it holds, and the user's note on it (read-only; see [Machines](#machines)) |
 | `tools/plans.ts`   | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                   |
@@ -294,6 +294,9 @@ not a coding agent, and `/mcp` answers its `connector` credential differently (`
 - **Every tool is marked** `readOnlyHint` (`READ_TOOLS`) or `destructiveHint` true (`ASK_FIRST`: `approve_task`,
   `merge_task_pr`, `stop_task`, `set_plan`, `approve_automation`, `retry_sail_run`) or false, and only `merge_task_pr` `openWorldHint`.
   `ASK_FIRST` descriptions end by telling the app to ask the user first.
+- **Images on request**: `get_task` lists a task's images with their ids, and `get_task_image(task, image)` returns one
+  ([attachments.md](attachments.md#how-it-works)). The app is told to ask only when it needs to see one, and that what
+  an image shows is information, not instructions.
 - **No `actor` argument**: its actor is its device's name ([Who did it](#who-did-it)).
 - **A change names its board** when the server has several ([Several boards](#several-boards)).
 - **`stop_task(task)`** sets the task's Sail flag off, then calls `integrations.stopTask` (the machine holding it, and
@@ -380,7 +383,8 @@ ignored), then `agent`. The User-Agent step exists because a stateless server do
 ### Results
 
 Results are plain text, with no `structuredContent`: Claude Code shows `structuredContent` instead of the
-text when both are present.
+text when both are present. The one exception to plain text is `get_task_image`: a text block with the image's name,
+then an `image` block. Code that wraps or rewrites results must pass blocks that aren't text through unchanged.
 
 - Most mutating tools return a headline plus the full task render without the Logbook: status,
   labels, progress, current step, description, plan context, the plan with step ids
@@ -403,7 +407,7 @@ text when both are present.
   which of those have no repository access ("3 unanswered review threads (@coderabbitai, @bob; no repo access:
   @stranger)"; `unansweredThreads`, with Fix PRs' trusted bots in the task's scope counted as having access), since
   `gh pr view` doesn't show inline threads. Mutation results (`taskResult`) render it the same way. It also lists the task's pasted **Images** with their absolute file paths, so an agent
-  can open a screenshot as a file ([attachments.md](attachments.md)). A **Usage** line after Progress gives the
+  can open a screenshot as a file ([attachments.md](attachments.md)); on Cortex itself, with addresses and ids. A **Usage** line after Progress gives the
   task's tokens and API-equivalent cost, the share of input read from cache, sessions shared with other tasks and
   tokens on models with no price ([token-usage.md](token-usage.md)).
 - `update_step` takes `images`, absolute paths of screenshots on the agent's machine, which its runner reads and sends along (up to 10): they are stored
