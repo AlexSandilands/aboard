@@ -14,7 +14,16 @@ import type {
   TaskLink,
   TaskSummary,
 } from "@repo/contracts";
-import { BRAND, CLOUD_MCP_NAME, normalizeWorkspaceKey, onBoardServer, T3_NOT_ANSWERING } from "@repo/contracts";
+import {
+  BRAND,
+  CLOUD_MCP_NAME,
+  normalizeWorkspaceKey,
+  onBoardServer,
+  T3_NOT_ANSWERING,
+  t3OddAnswer,
+  t3Trouble,
+} from "@repo/contracts";
+import { machineT3Status } from "../../fleet/runner/runnerInteractive.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus } from "../../bus.ts";
 import type { TakenBoardName } from "../agents/userMcp.ts";
@@ -654,6 +663,25 @@ describe("T3 connect", () => {
     const working = t3Fetch();
     const shellSilent = make((url, init) => (url.includes("/shell") ? timesOut(url) : working(url, init)));
     expect(await shellSilent.test()).toMatchObject({ detected: true, liveStatus: "error", error: T3_NOT_ANSWERING });
+  });
+
+  it("says a T3 Code that answers with an error, or with something else, is running", async () => {
+    const { services } = fakeServices({ token: "tok" });
+    const working = t3Fetch();
+    for (const [reply, error] of [
+      [json({}, 500), t3OddAnswer("HTTP 500")],
+      [json({ newer: true }), t3OddAnswer()],
+    ] as const) {
+      const t3 = createT3Integration({
+        t3Home: makeT3Home(),
+        bus: new EventBus(),
+        services: () => services,
+        fetch: (url, init) => (url.includes("/shell") ? Promise.resolve(reply) : working(url, init)),
+      });
+      const status = await t3.test();
+      expect(status).toMatchObject({ detected: true, liveStatus: "error", error });
+      expect(t3Trouble(machineT3Status(status, true, "operate"))?.label).toBe("Unexpected answer");
+    }
   });
 
   it("says so too when the answer stops halfway", async () => {

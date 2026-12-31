@@ -236,6 +236,7 @@ Code desktop app, open Settings → Sharing & access, pick the machine there and
 `t3 auth pairing create --ttl 10m` prints a token that works too. A T3 server the desktop app started over SSH stops
 when the app disconnects, and the machine then says T3 Code isn't running; `t3 service install` (or `t3 up`) on the machine
 keeps one running. **Not answering** means T3 Code runs there but didn't reply in time; restart it there if that stays.
+**Unexpected answer** means it replied with an error or in a way the board doesn't know.
 
 Threads go in the project T3 Code there has for the project's folder, so they sit with the threads you start yourself.
 Under each folder you set up in **Settings → Projects**, a line says whether T3 Code there has it: **In T3 Code on

@@ -1134,6 +1134,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       mcpUrl: () => boardMcpUrl(deps.config),
       // The desktop app's server has a token, and so does a runner beside it.
       mcpToken: () => deps.config.token ?? null,
+      ...(overrides.runnerHost?.folderGate ? { folderGate: overrides.runnerHost.folderGate } : {}),
       ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
     }),
   };

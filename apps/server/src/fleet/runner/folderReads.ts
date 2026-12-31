@@ -1,7 +1,7 @@
 import type { Dirent } from "node:fs";
 import { opendir, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // Reading folders that may never answer (docs/features/fleet.md#projects-on-a-machine). macOS holds a read of a folder it
 // protects until somebody answers its pop-up, and a dead network drive can hold one for as long.
@@ -12,6 +12,36 @@ const ASKED_ABOUT = new Set(["Desktop", "Documents", "Downloads", "Movies", "Mus
 /** Whether reading `folder` makes macOS ask its user: only right for a folder the user chose. */
 export const macAsksAbout = (folder: string, home: string, platform: NodeJS.Platform): boolean =>
   platform === "darwin" && dirname(folder) === resolve(home) && ASKED_ABOUT.has(basename(folder));
+
+/** The first part of `path` below `parent`, or null when it isn't in it. Case is ignored, as a Mac's disk does. */
+function firstBelow(parent: string, path: string): string | null {
+  const below = relative(parent.toLowerCase(), path.toLowerCase());
+  if (!below || below.startsWith("..") || isAbsolute(below)) return null;
+  return below.split(sep)[0] ?? null;
+}
+
+/**
+ * What macOS asks about when `folder` is read: the home folder's own folder it is or is in, or its drive under `/Volumes`.
+ * One pop-up holds every read under it. Null for a folder nothing is asked about.
+ */
+function askedWith(folder: string, home: string, platform: NodeJS.Platform): string | null {
+  if (platform !== "darwin") return null;
+  const path = resolve(folder);
+  const own = firstBelow(resolve(home), path);
+  const asked = [...ASKED_ABOUT].find((name) => name.toLowerCase() === own);
+  if (asked) return join(home, asked);
+  const volume = firstBelow(resolve("/Volumes"), path);
+  return volume ? join("/Volumes", volume) : null;
+}
+
+/**
+ * Whether reading `folder` makes macOS ask about something that reading `chosen`, a folder the user picked, doesn't: such
+ * a folder is left alone.
+ */
+export function asksBeyond(chosen: string, folder: string, home: string, platform: NodeJS.Platform): boolean {
+  const asked = askedWith(folder, home, platform);
+  return asked !== null && asked !== askedWith(chosen, home, platform);
+}
 
 export type ReadDir = (dir: string) => Promise<Dirent[]>;
 
@@ -57,30 +87,18 @@ export function createTurns() {
   };
 }
 
+/**
+ * One for the whole runner, for reads of folders nobody chose: the searches for clones and what the folder picker looks up
+ * beside the folder it lists. A folder that never answers so holds one file thread, whoever came upon it.
+ */
+export const inTurn = createTurns();
+
 /** How long a folder may take to open: short of the 15 seconds Cortex waits for the whole answer. */
 const OPEN_MS = 5_000;
-/** How many may be opening at once: with the search's one read, that leaves a file thread for everything else. */
+/** How many may be opening at once: with the one of `inTurn`, that leaves a file thread for everything else. */
 const OPENING_AT_ONCE = 2;
 
 const openAndClose = async (folder: string): Promise<void> => (await opendir(folder)).close();
-
-/**
- * What macOS asks about when `folder` is read: the home folder's own folder it is in, or its drive under `/Volumes`. One
- * pop-up holds every read under it. Null for a folder nothing is asked about. Names ignore case, as a Mac's disk does.
- */
-function askedWith(folder: string, home: string, platform: NodeJS.Platform): string | null {
-  if (platform !== "darwin") return null;
-  const path = resolve(folder);
-  const under = (parent: string): string | null =>
-    path.toLowerCase().startsWith(`${parent.toLowerCase()}/`)
-      ? (path.slice(parent.length + 1).split("/")[0] ?? null)
-      : null;
-  const own = under(resolve(home))?.toLowerCase();
-  const asked = [...ASKED_ABOUT].find((name) => name.toLowerCase() === own);
-  if (asked) return join(home, asked);
-  const volume = under("/Volumes");
-  return volume ? join("/Volumes", volume) : null;
-}
 
 /**
  * Opens a folder before the synchronous reads and the git of whoever asks: one that waits for an answer to macOS's pop-up

@@ -1,4 +1,4 @@
-import { DEFAULT_SETUP_GUIDE, T3_NOT_ANSWERING, type SetupGuide, type SetupStatus } from "@repo/contracts";
+import { DEFAULT_SETUP_GUIDE, T3_NOT_ANSWERING, t3OddAnswer, type SetupGuide, type SetupStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   guideRow,
@@ -156,6 +156,7 @@ describe("installing T3 Code", () => {
   it("is offered where it doesn't run, not where it runs and doesn't answer", () => {
     expect(offersT3({ t3: { state: "not-running", detail: null } })).toBe(true);
     expect(offersT3({ t3: { state: "not-running", detail: T3_NOT_ANSWERING } })).toBe(false);
+    expect(offersT3({ t3: { state: "not-running", detail: t3OddAnswer() } })).toBe(false);
     expect(offersT3({ t3: { state: "connected", detail: null } })).toBe(false);
     expect(offersT3({ t3: null })).toBe(false);
   });

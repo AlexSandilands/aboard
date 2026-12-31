@@ -1,7 +1,7 @@
 // The setup guide's rules (docs/features/setup-guide.md): its steps, what is still missing, and what reminds of it. What is
 // there comes from the server (`GET /api/setup`), so none of it depends on whether the guide was run.
 import {
-  t3NotAnswering,
+  t3Trouble,
   type Machine,
   type SetupGuide,
   type SetupItem,
@@ -147,5 +147,5 @@ export function guideRow(guide: SetupGuide, status: SetupStatus | undefined): { 
     : { button: "Open", text: `Not known yet: ${names(steps.filter((step) => !isDone(status, step)))}.` };
 }
 
-/** Whether the guide offers to install T3 Code there: not when it runs and only doesn't answer. */
-export const offersT3 = ({ t3 }: Pick<Machine, "t3">): boolean => t3?.state === "not-running" && !t3NotAnswering(t3);
+/** Whether the guide offers to install T3 Code there: not when it runs and only can't be used now. */
+export const offersT3 = ({ t3 }: Pick<Machine, "t3">): boolean => t3?.state === "not-running" && !t3Trouble(t3);

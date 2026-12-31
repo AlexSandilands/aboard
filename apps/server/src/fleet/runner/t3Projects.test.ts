@@ -14,6 +14,7 @@ const remotes =
 describe("matchT3Project", () => {
   it("matches the checkout's own folder", async () => {
     const match = await matchT3Project({
+      home: "/home/u",
       checkout: "/home/u/code/app",
       remote: REPO,
       storedId: null,
@@ -25,6 +26,7 @@ describe("matchT3Project", () => {
 
   it("matches another clone of the same repository when no T3 project has the folder", async () => {
     const match = await matchT3Project({
+      home: "/home/u",
       checkout: "/home/u/code/app",
       remote: REPO,
       storedId: null,
@@ -36,6 +38,7 @@ describe("matchT3Project", () => {
 
   it("finds none when no folder or repository matches", async () => {
     const match = await matchT3Project({
+      home: "/home/u",
       checkout: "/home/u/code/app",
       remote: REPO,
       storedId: null,
@@ -50,6 +53,7 @@ describe("matchT3Project", () => {
       remotes({ "/home/u/src/app": REPO, "/home/u/code/app": REPO }),
     );
     const match = await matchT3Project({
+      home: "/home/u",
       checkout: "/home/u/code/app",
       remote: REPO,
       storedId: null,
@@ -63,6 +67,7 @@ describe("matchT3Project", () => {
 
   it("keeps the stored project while T3 Code still has it, ahead of a repository match", async () => {
     const match = await matchT3Project({
+      home: "/home/u",
       checkout: "/home/u/code/app",
       remote: REPO,
       storedId: "stored",
@@ -74,6 +79,7 @@ describe("matchT3Project", () => {
 
   it("doesn't match by repository for a project with none", async () => {
     const match = await matchT3Project({
+      home: "/home/u",
       checkout: "/home/u/notes",
       remote: null,
       storedId: null,
@@ -82,6 +88,21 @@ describe("matchT3Project", () => {
     });
     expect(match).toBeNull();
   });
+
+  it.skipIf(process.platform === "win32")(
+    "reads no folder macOS would ask about, unless the checkout is in it",
+    async () => {
+      const clone = t3("clone", "/Users/u/Documents/app");
+      const match = async (checkout: string) => {
+        const remoteOf = vi.fn<(folder: string) => Promise<string | null>>(async () => REPO);
+        const input = { remote: REPO, storedId: null, projects: [clone], remoteOf, home: "/Users/u" };
+        const found = await matchT3Project({ ...input, checkout, platform: "darwin" });
+        return [found?.project.id ?? null, remoteOf.mock.calls.length];
+      };
+      expect(await match("/Users/u/Projects/app")).toEqual([null, 0]);
+      expect(await match("/Users/u/Documents/other")).toEqual(["clone", 1]);
+    },
+  );
 });
 
 describe("createRunnerT3Projects", () => {

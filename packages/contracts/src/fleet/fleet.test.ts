@@ -13,6 +13,7 @@ import {
   compareReleaseVersions,
   suggestMachinePrefix,
   T3_NOT_ANSWERING,
+  t3OddAnswer,
 } from "./fleet.ts";
 import { cliInstallCommand, cliInstallScript } from "./cliInstall.ts";
 import { runnerConnectCommand, runnerInstallCommand, runnerInstallScript, serverPlatformOf } from "./runnerInstall.ts";
@@ -235,6 +236,9 @@ describe("machineT3Unavailable", () => {
       "engine's T3 Code isn't connected: connect it under Settings › Cortex › engine",
     );
     expect(machineT3Unavailable("engine", t3("not-running"))).toBe("T3 Code isn't running on engine");
+    expect(machineT3Unavailable("engine", { state: "not-running", detail: t3OddAnswer("HTTP 500") })).toBe(
+      "T3 Code on engine is running but gave an unexpected answer",
+    );
     expect(machineT3Unavailable("engine", { state: "not-running", detail: T3_NOT_ANSWERING })).toBe(
       "T3 Code on engine is running but isn't answering",
     );

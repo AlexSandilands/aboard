@@ -1,14 +1,16 @@
 import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { originAddressOf, repositoryUrl, type MachineCheckoutCheck } from "@repo/contracts";
+import { AppError } from "../../errors.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
 import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
 import {
-  createTurns,
   didntOpen,
   folderGate,
+  inTurn,
   macAsksAbout,
   NO_ANSWER,
   readFolder,
@@ -222,17 +224,20 @@ export async function checkCloneTarget(
 ): Promise<{ error: string | null; folder: string }> {
   const typed = expandHome(input, rules.home);
   if (!isAbsolute(typed)) return { error: "Type the folder's full path, starting with / or ~", folder: typed };
+  const didnt = (path: string, waitsFor: string) =>
+    didntOpen(path, waitsFor, (one) => shortenHome(one, rules.home), rules.platform);
+  // Before anything looks for it synchronously: on a drive that doesn't answer, that alone would hold the runner.
+  const typedWaits = await (rules.gate ?? folderGate)(resolve(typed));
+  if (typedWaits !== null) return { error: didnt(resolve(typed), typedWaits), folder: typed };
   const folder = realOrNearest(resolve(typed));
   const shown = shortenHome(folder, rules.home);
   const own = forbiddenReason(folder, rules);
   if (own) return { error: own, folder };
-  // The folder itself, or the one it will be made in.
+  // Then the one it will be made in, when it isn't there.
   let opened = folder;
   while (!existsSync(opened) && dirname(opened) !== opened) opened = dirname(opened);
   const waitsFor = await (rules.gate ?? folderGate)(opened);
-  if (waitsFor !== null) {
-    return { error: didntOpen(opened, waitsFor, (path) => shortenHome(path, rules.home), rules.platform), folder };
-  }
+  if (waitsFor !== null) return { error: didnt(opened, waitsFor), folder };
   if (existsSync(folder)) {
     if (!statSync(folder).isDirectory()) return { error: `${shown} is a file`, folder };
     if (readdirSync(folder).length > 0) return { error: `${shown} isn't empty; choose a new folder`, folder };
@@ -254,6 +259,22 @@ export function projectFolderRefusal(
   const real = canonicalPath(folder);
   if (!statSync(real).isDirectory()) return `${shortenHome(real, rules.home)} is a file, not a folder`;
   return forbiddenReason(real, rules);
+}
+
+/**
+ * Opens a project's folder before any work in it, or refuses the work. macOS may ask again about a folder set up before the
+ * runner updated, and a synchronous read or git there would hold the whole runner until somebody answers.
+ */
+export async function openProjectFolder(
+  folder: string,
+  { gate = folderGate, home = homedir() }: { gate?: FolderGate | undefined; home?: string } = {},
+): Promise<void> {
+  const waitsFor = await gate(folder);
+  if (waitsFor !== null)
+    throw new AppError(
+      "CONFLICT",
+      didntOpen(folder, waitsFor, (one) => shortenHome(one, home)),
+    );
 }
 
 /** How far the suggestion scan looks: deep enough for `~/code/acme/app`, short enough to answer while the user types. */
@@ -307,9 +328,6 @@ export async function checkoutRepository(folder: string, runGit: RunGit): Promis
   // Of this folder alone: git would go on to the repository around a broken one.
   return gitDir === null ? null : originAddressOf(await configuredOrigin(folder, runGit, gitDir));
 }
-
-/** One for the whole runner: searches for several projects share it, so a folder that never answers holds only one. */
-const inTurn = createTurns();
 
 /**
  * Main checkouts of `remote` under the home folder, nearest first, `~`-relative: a breadth-first walk that skips

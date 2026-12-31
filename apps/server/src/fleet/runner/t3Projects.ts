@@ -12,6 +12,7 @@ import type { RunGit } from "../../integrations/backup/backup.ts";
 import type { T3Integration, T3ShellProject } from "../../integrations/t3/t3.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
+import { asksBeyond } from "./folderReads.ts";
 import { shortenHome } from "./projectFolders.ts";
 
 // A project's checkout on this runner as a project in this machine's own T3 Code
@@ -23,14 +24,16 @@ export interface T3ProjectMatch {
   via: "folder" | "repository";
 }
 
-/** A folder's key with its symlinks resolved where it exists, so `~/code` and the folder it links to are the same. */
-const folderKey = (path: string): string => {
+const realFolder = (path: string): string => {
   try {
-    return normalizeWorkspaceKey(realpathSync.native(path));
+    return realpathSync.native(path);
   } catch {
-    return normalizeWorkspaceKey(path);
+    return path;
   }
 };
+
+/** A folder's key with its symlinks resolved where it exists, so `~/code` and the folder it links to are the same. */
+const folderKey = (path: string): string => normalizeWorkspaceKey(realFolder(path));
 
 /** The repository a folder's `origin` names, as configured (as the checkout was checked); null for none. */
 export async function originOf(folder: string, runGit: RunGit): Promise<string | null> {
@@ -48,6 +51,9 @@ export async function matchT3Project(input: {
   storedId: string | null;
   projects: readonly T3ShellProject[];
   remoteOf: (folder: string) => Promise<string | null>;
+  /** The home folder and system, for what macOS asks about; this computer's unless a test sets it. */
+  home: string;
+  platform?: NodeJS.Platform;
 }): Promise<T3ProjectMatch | null> {
   const key = folderKey(input.checkout);
   const via = (project: T3ShellProject): T3ProjectMatch["via"] =>
@@ -57,8 +63,18 @@ export async function matchT3Project(input: {
   const stored = input.storedId ? input.projects.find((p) => p.id === input.storedId) : undefined;
   if (stored) return { project: stored, via: via(stored) };
   if (!input.remote) return null;
-  const remotes = await Promise.all(input.projects.map((p) => input.remoteOf(p.workspaceRoot).catch(() => null)));
-  const same = input.projects.find((_, i) => remotes[i] === input.remote);
+  // Nobody chose T3 Code's other folders here, so none that macOS would ask about is read.
+  const readable = input.projects.filter(
+    (p) =>
+      !asksBeyond(
+        realFolder(input.checkout),
+        realFolder(p.workspaceRoot),
+        input.home,
+        input.platform ?? process.platform,
+      ),
+  );
+  const remotes = await Promise.all(readable.map((p) => input.remoteOf(p.workspaceRoot).catch(() => null)));
+  const same = readable.find((_, i) => remotes[i] === input.remote);
   return same ? { project: same, via: "repository" } : null;
 }
 
@@ -149,6 +165,7 @@ export function createRunnerT3Projects(deps: {
       storedId: found.own.t3ProjectId,
       projects,
       remoteOf,
+      home: deps.home,
     });
     if (match) return matched(found.own, match);
     const readOnly = status.state === "read-only";
@@ -194,6 +211,7 @@ export function createRunnerT3Projects(deps: {
         storedId: project.t3ProjectId,
         projects,
         remoteOf,
+        home: deps.home,
       });
       if (!match) return null;
       deps.services().projects.setT3Project(project.id, match.project.id);

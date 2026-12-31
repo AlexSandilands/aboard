@@ -261,6 +261,11 @@ describe("a chosen folder that doesn't open", () => {
     });
     // A clone's new folder is made in it.
     expect((await checkCloneTarget("~/Projects/new/app", stuck("darwin"))).error).toBe(`~/Projects ${asked}`);
+    // Asked of the typed folder first: looking for it alone holds the runner on a drive that doesn't answer.
+    const asks: string[] = [];
+    const gate = (folder: string) => (asks.push(folder), Promise.resolve(folder));
+    expect((await checkCloneTarget("~/gone/app", { ...rules, gate })).error).toMatch("~/gone/app didn't open");
+    expect(asks).toEqual([join(home, "gone", "app")]);
     expect((await checkCheckout("~/Projects", REMOTE, stuck("linux"))).check.error).toBe(
       "~/Projects didn't open in time; check the drive it is on, then try again",
     );

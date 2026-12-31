@@ -204,7 +204,7 @@ export interface IntegrationOverrides {
     operations?: readonly MachineOperation[];
     /** The folder machine-wide operations run in, instead of the user's home. */
     home?: () => string;
-    /** Opens a project's folder before an operation reads it (fleet/runner/folderReads.ts). */
+    /** Opens a project's folder before any work in it (fleet/runner/folderReads.ts). */
     folderGate?: FolderGate;
     /** The start lease's clocks, wait and length (fleet/runner/startLease.ts). */
     startLease?: Pick<StartLeaseDeps, "now" | "mono" | "sleep" | "grantMs">;

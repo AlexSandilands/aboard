@@ -25,6 +25,7 @@ import {
   type T3ModelCatalog,
   type T3ProjectCandidate,
   T3_NOT_ANSWERING,
+  t3OddAnswer,
   type T3ThreadRef,
   type T3ThreadSnapshot,
   type TaskLink,
@@ -326,9 +327,9 @@ export async function fetchShell(origin: string, token: string, fetchFn: FetchFn
   }
   if (response.status === 401) throw new ShellError(T3_TOKEN_REVOKED);
   if (response.status === 403) throw new ShellError(T3_TOKEN_SCOPE);
-  if (!response.ok) throw new ShellError(`T3 Code returned HTTP ${response.status}`);
+  if (!response.ok) throw new ShellError(t3OddAnswer(`HTTP ${response.status}`));
   const parsed = ShellSnapshot.safeParse(await jsonOf(response, () => new ShellError(T3_NOT_ANSWERING, true)));
-  if (!parsed.success) throw new ShellError("Unexpected response from T3 Code");
+  if (!parsed.success) throw new ShellError(t3OddAnswer());
   return parsed.data;
 }
 

@@ -253,9 +253,25 @@ export type MachineT3Status = z.infer<typeof MachineT3Status>;
  */
 export const T3_NOT_ANSWERING = "T3 Code is running but isn't answering";
 
-/** Whether a machine's T3 Code is running and doesn't answer, as opposed to not running. */
-export const t3NotAnswering = (t3: MachineT3Status | null | undefined): boolean =>
-  t3?.state === "not-running" && t3.detail === T3_NOT_ANSWERING;
+/** The same of one that answered, but not with what the board asked for (an error, a newer version's reply). */
+export const T3_ODD_ANSWER = "T3 Code is running but gave an unexpected answer";
+export const t3OddAnswer = (what?: string): string => (what ? `${T3_ODD_ANSWER} (${what})` : T3_ODD_ANSWER);
+
+/** What is wrong with a machine's T3 Code that runs and still can't be used; null for any other, one not running too. */
+export function t3Trouble(t3: MachineT3Status | null | undefined): { label: string; says: string } | null {
+  if (t3?.state !== "not-running") return null;
+  if (t3.detail === T3_NOT_ANSWERING) return { label: "Not answering", says: "isn't answering" };
+  if (t3.detail?.startsWith(T3_ODD_ANSWER)) return { label: "Unexpected answer", says: "gave an unexpected answer" };
+  return null;
+}
+
+/** That a machine's T3 Code isn't running, or what is wrong with it when it is, as a sentence with no full stop. */
+export function t3StoppedOn(machineName: string, t3: MachineT3Status): string {
+  const trouble = t3Trouble(t3);
+  return trouble
+    ? `T3 Code on ${machineName} is running but ${trouble.says}`
+    : `T3 Code isn't running on ${machineName}`;
+}
 
 /**
  * Why a machine's T3 Code can't start a thread now, as a sentence; null when it can (connected), or when that isn't
@@ -271,9 +287,7 @@ export function machineT3Unavailable(machineName: string, t3: MachineT3Status | 
     case "not-connected":
       return `${machineName}'s T3 Code isn't connected: connect it under ${settings}`;
     case "not-running":
-      return t3NotAnswering(t3)
-        ? `T3 Code on ${machineName} is running but isn't answering`
-        : `T3 Code isn't running on ${machineName}`;
+      return t3StoppedOn(machineName, t3);
     case "error":
       return `${machineName}'s T3 Code refused its connection: connect it again under ${settings}`;
     case undefined:

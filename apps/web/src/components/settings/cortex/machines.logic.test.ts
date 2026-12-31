@@ -1,4 +1,10 @@
-import { machineReadiness, T3_NOT_ANSWERING, type Machine, type MachineProjectsView } from "@repo/contracts";
+import {
+  machineReadiness,
+  T3_NOT_ANSWERING,
+  t3OddAnswer,
+  type Machine,
+  type MachineProjectsView,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   CORTEX,
@@ -141,6 +147,7 @@ describe("what needs fixing", () => {
       return machineProblems(m, machineReadiness(m, [...IN_USE, "t3-code"]), true).map((p) => [p.title, p.line]);
     };
     expect(t3(null)).toEqual([["T3 Code isn't running", "New threads can't start here. Start it there."]]);
+    expect(t3(t3OddAnswer("HTTP 500"))[0]?.[0]).toBe("T3 Code gave an unexpected answer");
     expect(t3(T3_NOT_ANSWERING)).toEqual([
       ["T3 Code isn't answering", "New threads can't start here. It is running there; restart it if this stays."],
     ]);

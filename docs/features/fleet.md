@@ -1844,15 +1844,15 @@ is in no backup, as the machines say it again ([Backup](backup.md)).
   `.git/config` without running git, and doesn't descend into a repository. On macOS it leaves out the home folder's own
   Desktop, Documents, Downloads, Movies, Music, Pictures and Public (`macAsksAbout` in `folderReads.ts`): reading one makes macOS
   show a pop-up, and the read waits until somebody answers it. The answer comes at two seconds even when a folder never
-  answers, with what was found, and all searches on the runner read one folder at a time (`createTurns`), so a stuck one holds one
+  answers, with what was found, and all searches on the runner read one folder at a time (`inTurn`), so a stuck one holds one
   of Node's four file threads, not all.
 - A folder the user chose (the check below, a clone's destination, the folder picker) may be one macOS asks about: the pop-up is
   right then. It is first opened without holding the runner (`createFolderGate`, five seconds, at most two at once), and only
   then read. One that doesn't open is refused with "~/Desktop didn't open. macOS may be asking for permission on that Mac's
   screen: answer it there, then try again". Of the two, only one may wait for a pop-up (all folders under one pop-up count as
   one), so the folders macOS doesn't ask about still open; a folder refused because another is in the way names that one.
-- An operation in a project's folder (its checks, checklist and icons, say) opens it through the same gate before it starts
-  (`runnerWork.ts`), as macOS may ask again about one set up before the runner updated.
+- Work in a project's folder (an operation such as its checks or icons, a Sail run, a command or script, a CLI session) opens it
+  through the same gate first (`openProjectFolder`), as macOS may ask again about one set up before the runner updated.
 - `PUT /fleet/projects/:id {project, path, dryRun}` checks the folder and, unless `dryRun`, records it. The folder
   must be absolute once `~` is expanded, is resolved through symlinks, may not be inside the runner's data dir or
   worktrees nor hold them, and must be the top of a main checkout (not bare, not a linked worktree, not a folder
@@ -1877,7 +1877,9 @@ a browser), which is the task-less operation `fs.browse` (scope `machine`, capab
 folders only, no files, of `path` (from the home folder when relative or absent, `~` expanded), hidden ones left out, in name order,
 with the `repository` that `path` itself is the top of a main checkout of (`checkoutRepository`, read with git's own
 config reader, as the check of a checkout does; null for any other folder, absent from an older runner). Each folder listed says whether it is in a git repository (`git`)
-and, at the top of a checkout, its `repository`, read from its files without starting git; an older runner leaves both out. The
+and, at the top of a checkout, its `repository`, read from its files without starting git; an older runner leaves both out. Those
+are read one at a time, sharing the search's turn (`inTurn`), for three seconds at most and links last, so a folder that never
+answers costs the rest only their marks. A folder macOS would ask about, also behind a link, isn't looked in (`asksBeyond`). The
 Set up dialog, a project's Folder row (machine and folder for a project keyed by one) and the palette's "add a folder
 as a project" (Add project's **Local folder**, only on the board's own computer: [Cortex](cortex.md#in-the-web-app)) and the [setup guide](setup-guide.md#the-steps) all use it; what is chosen goes to the map as above.
 
@@ -2720,8 +2722,9 @@ keep a server running once the app that started it over SSH disconnects.
 | `error`         | T3 Code refuses the token (expired or revoked, or too few scopes); its sentence is in `detail` |
 
 A T3 Code that runs but doesn't answer in time is `not-running` with `T3_NOT_ANSWERING` as its `detail`, not a state of its own,
-so a Cortex from before it still reads the status (`t3NotAnswering`). The board then says **Not answering** instead of
-**Not running**. A refused connection is not running: a T3 Code that quit leaves its runtime file behind.
+so a Cortex from before it still reads the status (`t3Trouble`). The board then says **Not answering** instead of
+**Not running**. One that answers the board's request with an error or something unknown has `t3OddAnswer` there, and reads
+**Unexpected answer**. A refused connection is not running: a T3 Code that quit leaves its runtime file behind.
 
 **Connect** posts to `POST /api/fleet/:id/t3/connect`, which `fleet.connectT3` sends straight to the machine
 (`POST /fleet/t3/connect`), then reads the machine's status again at once, so the badge doesn't wait for the

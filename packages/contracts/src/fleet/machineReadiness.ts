@@ -18,7 +18,7 @@ import type {
   MachineReadinessGroup,
   MachineReadinessItem,
 } from "./fleet.ts";
-import { MACHINE_PUSH_CHECKING, t3NotAnswering } from "./fleet.ts";
+import { MACHINE_PUSH_CHECKING, t3Trouble } from "./fleet.ts";
 import type { ModelChoice } from "../providers/modelProfiles.ts";
 import { MODEL_TIERS } from "../providers/modelTiers.ts";
 import {
@@ -315,10 +315,12 @@ function t3Row(machine: ReadinessMachine): ReadinessRow {
       };
     case "not-connected":
       return { ...base, state: "missing", words: "Not connected", detail: "Connect it under T3 Code on the machine." };
-    case "not-running":
-      return t3NotAnswering(t3)
-        ? { ...base, state: "failing", words: "Not answering", detail: "It is running, but doesn't answer." }
+    case "not-running": {
+      const trouble = t3Trouble(t3);
+      return trouble
+        ? { ...base, state: "failing", words: trouble.label, detail: `It is running, but ${trouble.says}.` }
         : { ...base, state: "missing", words: "Not running", detail: t3.detail };
+    }
     case "error":
       return { ...base, state: "failing", words: "Refused", detail: t3.detail };
   }

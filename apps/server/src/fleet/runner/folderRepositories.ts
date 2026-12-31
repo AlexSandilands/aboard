@@ -1,13 +1,15 @@
 import { existsSync, type Stats } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { originAddressOf, type FsBrowseResult } from "@repo/contracts";
+import { byName, type FolderListing } from "../../fs.ts";
+import { inTurn, NO_ANSWER } from "./folderReads.ts";
 
 // Which of the folders in a listing are git repositories, for a picker that shows them all. Read from their files: a home
 // folder can have hundreds, and a git process for each would take longer than whoever waits for the list.
 
-/** How many folders are read at once. */
-const AT_ONCE = 32;
+/** How long the folders of a listing are looked in: with the folder's own opening, short of what the board waits. */
+const LOOK_MS = 3_000;
 /** A config file larger than this isn't one git wrote. */
 const MAX_CONFIG_BYTES = 256 * 1024;
 
@@ -56,8 +58,6 @@ async function readEntry(folder: string): Promise<{ git: boolean; repository: st
   return { git: true, repository: originAddressOf(originIn(text)) };
 }
 
-const CLOSED = Promise.resolve({ git: false, repository: null });
-
 /** Whether a folder is in a repository, by its own `.git` or that of a folder above it. */
 export function insideRepository(folder: string): boolean {
   for (let at = folder; ; at = dirname(at)) {
@@ -66,24 +66,50 @@ export function insideRepository(folder: string): boolean {
   }
 }
 
+/** What is read of the folders in a listing goes through this, one at a time; the runner's own unless a test sets it. */
+export type InTurn = <T>(read: () => Promise<T>, deadline: number) => Promise<T | typeof NO_ANSWER>;
+
+/** Where a symbolic link leads, when that is a folder. */
+async function folderBehind(link: string): Promise<string | null> {
+  if (!(await statOf(link))?.isDirectory()) return null;
+  return realpath(link).catch(() => null);
+}
+
 /**
- * The folders of a listing, each with whether it is a git repository and what its `origin` names. One `leaveClosed`
- * names isn't looked in: listing the home folder mustn't make macOS ask about the folders in it.
+ * The folders of a listing, its links to folders among them, each with whether it is a git repository and what its
+ * `origin` names. One `leaveClosed` names isn't looked in: listing the home folder mustn't make macOS ask about the folders
+ * in it. Nobody chose the folders looked in here, so they are read one at a time and only until `ms` is over: the rest are
+ * listed without it. The links come last, as they are what may lead to a drive that doesn't answer; one that can't be
+ * followed in time is left out.
  */
 export async function withRepositories(
-  listing: Pick<FsBrowseResult, "path" | "entries">,
-  signal?: AbortSignal,
-  leaveClosed: (path: string) => boolean = () => false,
+  listing: Pick<FolderListing, "path" | "entries" | "links">,
+  {
+    signal,
+    leaveClosed = () => false,
+    turn = inTurn,
+    ms = LOOK_MS,
+  }: { signal?: AbortSignal; leaveClosed?: (path: string) => boolean; turn?: InTurn; ms?: number } = {},
 ): Promise<FsBrowseResult["entries"]> {
   const inside = insideRepository(listing.path);
-  const read: FsBrowseResult["entries"] = [];
-  for (let i = 0; i < listing.entries.length; i += AT_ONCE) {
+  const deadline = Date.now() + ms;
+  const look = <T>(read: () => Promise<T>): Promise<T | typeof NO_ANSWER> => {
     signal?.throwIfAborted();
-    const some = listing.entries.slice(i, i + AT_ONCE);
-    const found = await Promise.all(
-      some.map((entry) => (leaveClosed(entry.fullPath) ? CLOSED : readEntry(entry.fullPath))),
+    return turn(read, deadline);
+  };
+  const read: FsBrowseResult["entries"] = [];
+  const add = async (entry: FsBrowseResult["entries"][number], real: string) => {
+    const found = leaveClosed(real) ? NO_ANSWER : await look(() => readEntry(entry.fullPath));
+    read.push(
+      found === NO_ANSWER
+        ? { ...entry, repository: null, git: inside }
+        : { ...entry, ...found, git: inside || found.git },
     );
-    read.push(...some.map((entry, n) => ({ ...entry, ...found[n]!, git: inside || found[n]!.git })));
+  };
+  for (const entry of listing.entries) await add(entry, entry.fullPath);
+  for (const link of listing.links) {
+    const real = await look(() => folderBehind(link.fullPath));
+    if (real !== null && real !== NO_ANSWER) await add(link, real);
   }
-  return read;
+  return read.sort(byName);
 }

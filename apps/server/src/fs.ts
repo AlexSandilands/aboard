@@ -30,18 +30,17 @@ function listDrives(): FsBrowseResult {
   return result;
 }
 
-function isDirectory(dir: string, entry: Dirent): boolean {
-  if (entry.isDirectory()) return true;
-  if (!entry.isSymbolicLink()) return false;
-  try {
-    return statSync(join(dir, entry.name)).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 const listsDrives = (raw: string, platform: NodeJS.Platform): boolean =>
   platform === "win32" && (raw === "/" || raw === "\\");
+
+export interface FolderListing extends FsBrowseResult {
+  /** The symbolic links in it, which may lead to a folder, a file or nothing. */
+  links: FsBrowseResult["entries"];
+}
+
+/** The order folders are listed in. */
+export const byName = (a: { name: string }, b: { name: string }): number =>
+  a.name.toLowerCase().localeCompare(b.name.toLowerCase());
 
 /** The folder `browseDirectory` reads for `rawPath`; null for the list of drives. */
 export function browsedFolder(
@@ -56,15 +55,15 @@ export function browsedFolder(
 /**
  * Lists the sub-directories of `rawPath` for the folder picker (the `fs.browse` operation, which a machine runs for
  * Cortex): hidden (dot) directories are skipped, `~` and a relative path start from `home`, and on Windows "/" lists
- * the drive roots.
+ * the drive roots. The symbolic links in it are listed apart, not followed: one may lead to a drive that doesn't answer.
  */
 export function browseDirectory(
   rawPath: string | undefined,
   platform: NodeJS.Platform = process.platform,
   home: string = homedir(),
-): FsBrowseResult {
+): FolderListing {
   const path = browsedFolder(rawPath, platform, home);
-  if (path === null) return listDrives();
+  if (path === null) return { ...listDrives(), links: [] };
   let stats;
   try {
     stats = statSync(path);
@@ -79,12 +78,13 @@ export function browseDirectory(
   } catch (error) {
     throw new AppError("VALIDATION", `Cannot read folder: ${path}`, { reason: (error as NodeJS.ErrnoException).code });
   }
-  const entries = dirents
-    .filter((d) => !d.name.startsWith(".") && isDirectory(path, d))
-    .map((d) => ({ name: d.name, fullPath: join(path, d.name) }))
-    .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  const listed = (wanted: (d: Dirent) => boolean) =>
+    dirents
+      .filter((d) => !d.name.startsWith(".") && wanted(d))
+      .map((d) => ({ name: d.name, fullPath: join(path, d.name) }))
+      .sort(byName);
 
   const parent = dirname(path);
   const parentPath = parent !== path ? parent : platform === "win32" ? DRIVES_PATH : null;
-  return { path, parentPath, entries };
+  return { path, parentPath, entries: listed((d) => d.isDirectory()), links: listed((d) => d.isSymbolicLink()) };
 }

@@ -15,7 +15,7 @@ import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts
 import { defaultRunGit, stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 import { checkoutRepository, shortenHome } from "./projectFolders.ts";
-import { didntOpen, folderGate, macAsksAbout, type FolderGate } from "./folderReads.ts";
+import { didntOpen, folderGate, asksBeyond, type FolderGate } from "./folderReads.ts";
 import { insideRepository, withRepositories } from "./folderRepositories.ts";
 
 // The machine's side of the board's folder and icon pickers (docs/features/fleet.md#projects-on-a-machine): Cortex has
@@ -76,14 +76,15 @@ export function folderOperations(deps: {
             didntOpen(folder, waitsFor, (path) => shortenHome(path, cwd), platform),
           );
         }
-        const listing = browseDirectory(args.path, platform, cwd);
+        const { links, ...listing } = browseDirectory(args.path, platform, cwd);
+        const leaveClosed = (path: string) => asksBeyond(listing.path, path, cwd, platform);
         // A folder git can't read is still one to pick.
         const repository = await checkoutRepository(listing.path, stoppableGit(deps.runGit, signal)).catch(() => null);
         return {
           ...listing,
           repository,
           git: insideRepository(listing.path),
-          entries: await withRepositories(listing, signal, (path) => macAsksAbout(path, cwd, platform)),
+          entries: await withRepositories({ ...listing, links }, { signal, leaveClosed }),
         };
       },
     }),

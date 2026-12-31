@@ -31,6 +31,8 @@ import {
 import { createWorktree, removeWorktree } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import { RunAbandonedError } from "../../sail/types.ts";
+import type { FolderGate } from "./folderReads.ts";
+import { openProjectFolder } from "./projectFolders.ts";
 import { isPlainFolder } from "../../services/projects.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
@@ -168,6 +170,8 @@ export function createRunnerInteractive(deps: {
   mcpUrl?: () => string;
   /** The token that endpoint asks for, when the runner's server has one. */
   mcpToken?: () => string | null;
+  /** Opens a project's folder before a session starts in it; the runner's own unless a test sets it. */
+  folderGate?: FolderGate;
   now?: () => number;
 }): RunnerInteractive {
   const now = deps.now ?? Date.now;
@@ -387,6 +391,7 @@ export function createRunnerInteractive(deps: {
         const project = s.projects.get(task.projectId);
         const root = project.workspaceRoot;
         if (!root) throw new AppError("VALIDATION", `${project.title} has no repository on this machine`);
+        await openProjectFolder(root, { gate: deps.folderGate });
         let cwd = root;
         let branch: string | null = null;
         // A folder in no git repository (a project keyed by its folder here) has no worktrees: the session works in

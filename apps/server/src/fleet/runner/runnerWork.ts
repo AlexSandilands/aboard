@@ -26,7 +26,7 @@ import {
   type ProvidersStatus,
   type TaskLink,
   type TaskSummary,
-  t3NotAnswering,
+  t3Trouble,
 } from "@repo/contracts";
 import { z } from "zod";
 import { effectiveRunner, needsHeadless, readRunnerOptions, withNote } from "../../sail/runnerOptions.ts";
@@ -42,10 +42,10 @@ import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { track } from "../../integrations/loopMonitor.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";
-import { didntOpen, folderGate, type FolderGate } from "./folderReads.ts";
+import type { FolderGate } from "./folderReads.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
-import { shortenHome } from "./projectFolders.ts";
+import { openProjectFolder } from "./projectFolders.ts";
 import { MACHINE_SETTING_KEYS, SESSION_UPDATE, THREAD_UPDATE } from "../shared/work.ts";
 import type { LeasedJob, StartLease } from "./startLease.ts";
 
@@ -79,9 +79,11 @@ export function t3StateBlocker(status: MachineT3Status): string | null {
       return "its T3 Code connection can only read, so it can't start threads";
     case "not-connected":
       return "its T3 Code isn't connected";
-    case "not-running":
-      if (t3NotAnswering(status)) return "T3 Code is running there but isn't answering";
+    case "not-running": {
+      const trouble = t3Trouble(status);
+      if (trouble) return `T3 Code is running there but ${trouble.says}`;
       return status.detail ? `T3 Code isn't answering there (${status.detail})` : "T3 Code isn't running there";
+    }
     case "error":
       return `its T3 Code refused the connection${status.detail ? ` (${status.detail})` : ""}`;
   }
@@ -267,7 +269,7 @@ export function createRunnerWork(deps: {
   operations: readonly MachineOperation[];
   /** Where a machine-wide operation runs: the user's home folder. */
   home?: () => string;
-  /** Opens a project's folder before an operation reads it; the runner's own unless a test sets it. */
+  /** Opens a project's folder before any work in it; the runner's own unless a test sets it. */
   folderGate?: FolderGate;
   /** Links what a run of a carried task started on Cortex too, in case the update that carries it is lost. */
   linker?: CarriedLinker;
@@ -294,6 +296,9 @@ export function createRunnerWork(deps: {
   const log = deps.log ?? console;
   const operations = new Map(deps.operations.map((op) => [op.spec.id, op]));
   const machineName = () => deps.services().settings.get().machineName;
+
+  const openFolder = (folder: string) =>
+    openProjectFolder(folder, { gate: deps.folderGate, home: (deps.home ?? homedir)() });
 
   /** The folder an operation runs in: home, or this machine's checkout of one of the board's projects. */
   const operationCwd = (target: MachineOperationRequest["target"]): string => {
@@ -356,16 +361,7 @@ export function createRunnerWork(deps: {
       const lease = leaseOf(job, signal);
       const stillAllowed = lease ? () => lease.check() : undefined;
       await stillAllowed?.();
-      // macOS may ask again about a project's folder after an update, and an operation's synchronous reads of it would
-      // hold the whole runner until somebody answers.
-      const waitsFor = request.target.scope === "project" ? await (deps.folderGate ?? folderGate)(cwd) : null;
-      if (waitsFor !== null) {
-        const home = (deps.home ?? homedir)();
-        throw new AppError(
-          "CONFLICT",
-          didntOpen(cwd, waitsFor, (path) => shortenHome(path, home)),
-        );
-      }
+      if (request.target.scope === "project") await openFolder(cwd);
       signal.throwIfAborted();
       try {
         const run = () =>
@@ -448,9 +444,11 @@ export function createRunnerWork(deps: {
     });
 
   const projectHandlers = (project: Project): Record<MachineProjectJobKind, JobHandler<MachineProjectJobRequest>> => {
-    const folder = (): string => {
-      if (project.workspaceRoot) return project.workspaceRoot;
-      throw new Error(`${project.title} has no repository on this machine to run that in`);
+    const folder = async (signal: AbortSignal): Promise<string> => {
+      if (!project.workspaceRoot) throw new Error(`${project.title} has no repository on this machine to run that in`);
+      await openFolder(project.workspaceRoot);
+      signal.throwIfAborted();
+      return project.workspaceRoot;
     };
     return {
       "project-run": async (job, update, signal) => {
@@ -472,6 +470,8 @@ export function createRunnerWork(deps: {
           overtaken(job);
         };
         const checkoutPath = project.workspaceRoot;
+        if (checkoutPath) await folder(signal);
+        stoppedSince();
         // The server's run, kept here so this machine counts it, can tell how it ended and cleans up its worktree.
         // No copy of the task here, so no task on the row: it names the task by id instead (`adoptedForTask`), for the
         // give-up, the code state and the cleanup to find its worktree.
@@ -568,14 +568,14 @@ export function createRunnerWork(deps: {
       },
       "project-shell": async (job, _update, signal) => {
         const { request } = ShellParams.parse(job.params);
-        const cwd = folder();
+        const cwd = await folder(signal);
         // A task's command starts only under its start lease (ADR 0048).
         await leaseOf(job, signal)?.check();
         return deps.runShell({ ...request, env: envIn(request.env, cwd), cwd, signal });
       },
       "project-script": async (job, _update, signal) => {
         const { request } = ScriptParams.parse(job.params);
-        const cwd = folder();
+        const cwd = await folder(signal);
         // A task's script starts only under its start lease, asked again once its file is written (ADR 0048).
         const lease = leaseOf(job, signal);
         await lease?.check();
