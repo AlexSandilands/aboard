@@ -9,6 +9,7 @@ import {
   type CommandName,
   type CommandReply,
   type CommandResult,
+  type CommandRight,
   type CommandRun,
   type CommandRunState,
   type Requester,
@@ -25,6 +26,7 @@ import { messageOf, type Logger } from "../integrations/util.ts";
 import { chooseBoard, findBoard, NAMELESS_TOOLS } from "../mcp/boardRouting.ts";
 import type { PassedOnCall } from "../mcp/shared.ts";
 import { asRequester } from "../services/requester.ts";
+import type { Services } from "../services/types.ts";
 import { actionOf } from "./actions/index.ts";
 import { projectNamed, projectsNamed } from "./projects.ts";
 import { refusedBoard } from "./refusedBoard.ts";
@@ -127,9 +129,13 @@ const failureOf = (error: unknown): string =>
 const issuesOf = (error: z.ZodError): string =>
   error.issues.map((i) => `${i.path.join(".") || "arguments"}: ${i.message}`).join("; ");
 
-/** Whether this command, asked for by `caller`, waits for the owner's yes. */
-export const needsYes = (command: Pick<Command, "right">, caller: Pick<CommandCaller, "agent">): boolean =>
-  command.right === "alwaysAsks" || (command.right === "agentAsks" && caller.agent);
+const STRICTNESS: readonly CommandRight[] = ["anyone", "agentAsks", "alwaysAsks"];
+const stricter = (a: CommandRight, b: CommandRight): CommandRight =>
+  STRICTNESS.indexOf(a) >= STRICTNESS.indexOf(b) ? a : b;
+
+/** Whether what takes this right, asked for by `caller`, waits for the owner's yes. */
+export const needsYes = (right: CommandRight, caller: Pick<CommandCaller, "agent">): boolean =>
+  right === "alwaysAsks" || (right === "agentAsks" && caller.agent);
 
 /**
  * The credential whose agents' commands are all `caller` sees; undefined for the owner, who sees every one. An agent
@@ -198,21 +204,22 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     if (next) expiry = setTimeout(expire, Date.parse(next.expiresAt!) - now().getTime() + 50).unref();
   }
 
-  /** The board of the projects an automation is for, named as people do. Null when none are named, or no board has them. */
-  const boardOfProjects = (projects: unknown): ReadableBoard | null => {
-    if (!Array.isArray(projects) || projects.length === 0) return null;
-    const having = boards
-      .readable()
-      .filter(
-        ({ archived, ctx }) => !archived && projects.every((p) => projectsNamed(ctx.services, String(p)).length > 0),
-      );
+  /** The one board in use that has what is `named`. Null when none has, and refused when several do. */
+  const boardWhere = (has: (services: Services) => boolean, named: readonly unknown[]): ReadableBoard | null => {
+    const having = boards.readable().filter(({ archived, ctx }) => !archived && has(ctx.services));
     if (having.length > 1) {
       throw new AppError(
         "CONFLICT",
-        `${having.map((b) => b.name).join(" and ")} each have ${projects.join(", ")}. Name the board with --board`,
+        `${having.map((b) => b.name).join(" and ")} each have ${named.join(", ")}. Name the board with --board`,
       );
     }
     return having[0] ?? null;
+  };
+
+  /** The board of the projects an automation is for, named as people do. Null when none are named, or no board has them. */
+  const boardOfProjects = (projects: unknown): ReadableBoard | null => {
+    if (!Array.isArray(projects) || projects.length === 0) return null;
+    return boardWhere((services) => projects.every((p) => projectsNamed(services, String(p)).length > 0), projects);
   };
 
   const boardOf = (command: Command, input: RunCommandInput, args: Record<string, unknown>): ReadableBoard => {
@@ -224,14 +231,32 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       if (!any) throw new AppError("CONFLICT", "No board here can be opened");
       return any;
     }
-    const theirs = input.board === undefined ? boardOfProjects(args.projects) : null;
+    const action = actionOf(command.name as CommandName);
+    const given = args as CommandArgs<CommandName>;
+    const theirs =
+      input.board === undefined
+        ? (boardOfProjects(args.projects) ??
+          (action.isOn
+            ? boardWhere(
+                (services) => action.isOn!(given, services),
+                Object.values(args).filter((v) => typeof v === "string"),
+              )
+            : null))
+        : null;
     const choice = theirs
       ? { board: theirs }
       : chooseBoard(
           boards,
           { name: command.name, args: { ...args, ...(input.board === undefined ? {} : { board: input.board }) } },
           // A draft or a suggestion that names no board is the default one's, where what it is about is read from.
-          { writes: command.changes, nameless: command.mcp !== null && NAMELESS_TOOLS.has(command.mcp.name) },
+          {
+            writes: command.changes,
+            nameless:
+              (command.mcp !== null && NAMELESS_TOOLS.has(command.mcp.name)) ||
+              (action.shared?.(given) ?? false) ||
+              // No board has it, which the action says best.
+              action.isOn !== undefined,
+          },
         );
     if ("refused" in choice) throw refusedBoard(choice.refused);
     const refused = command.changes ? (choice.board.ctx.server?.readOnly() ?? null) : null;
@@ -287,9 +312,23 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     files,
   });
 
+  /** Tells the owner what an agent did with their word, which no switch of theirs keeps quiet (ADR 0056). */
+  const tellOfYes = ({ id, by, question }: CommandRunRecord, { services }: CommandOn): void => {
+    if (!question) return;
+    const facts = question.facts.map(({ label, value }) => `${label}: ${value}`).join(". ");
+    services.notifications.notify({
+      kind: "yes_passed_on",
+      taskId: null,
+      title: `Done with your yes: ${question.yes}`,
+      // The bell cuts a long body short, so what to do about it comes first.
+      body: `Passed on by ${by.name}. If you didn't say so, change it back. ${question.title} ${facts}`.trim(),
+      dedupeKey: `yes_passed_on:${id}`,
+    });
+  };
+
   /** Runs one that is on the record, and puts down how it ended. */
   const execute = async (
-    record: CommandRunRecord,
+    record: CommandRunRecord & { passedOn?: boolean },
     args: CommandArgs<CommandName>,
     on: CommandOn,
     requester: Requester,
@@ -300,6 +339,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
         const data = await action.run(args, on);
         return { data, text: action.text(data, on) };
       });
+      if (record.passedOn) tellOfYes(record, on);
       end(record, "done", { result });
     } catch (error) {
       if (!(error instanceof AppError)) log.warn(`[commands] ${record.command} failed: ${failureOf(error)}`);
@@ -381,9 +421,20 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       return { run: null, result };
     }
 
-    const waits = needsYes(command, caller);
+    const right = stricter(command.right, action.right?.(args, on) ?? "anyone");
+    const asks = needsYes(right, caller);
+    // By the machine's credential as it is now (ADR 0056), and never for what waits for a yes whoever asks.
+    const passedOn =
+      asks &&
+      right === "agentAsks" &&
+      command.spokenYes === true &&
+      input.saidYes === true &&
+      caller.deviceId !== null &&
+      on.services.devices.passesOnYes(caller.deviceId);
+    const waits = asks && !passedOn;
     if (waits) refuseTooMany(caller);
-    const question = waits ? await action.ask!(args, on) : null;
+    const asked = asks ? await action.ask!(args, on) : null;
+    const question = asked && right === "alwaysAsks" ? { ...asked, always: true } : asked;
     const createdAt = now();
     const record: CommandRunRecord = {
       id: newId(),
@@ -398,8 +449,8 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       question,
       createdAt: createdAt.toISOString(),
       expiresAt: waits ? new Date(createdAt.getTime() + COMMAND_ASK_MS).toISOString() : null,
-      answeredAt: null,
-      answeredBy: null,
+      answeredAt: passedOn ? createdAt.toISOString() : null,
+      answeredBy: passedOn ? `you, passed on by ${caller.name}` : null,
       endedAt: null,
       error: null,
       result: null,
@@ -414,7 +465,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       changed(record.id, true);
       return replyOf(record);
     }
-    void execute(record, args, on, caller.requester);
+    void execute({ ...record, passedOn }, args, on, caller.requester);
     const answerWithin = input.wait === false ? Math.min(NOT_WAITING_MS, answerWithinMs) : answerWithinMs;
     return replyOf(await settled(record.id, "running", answerWithin));
   };

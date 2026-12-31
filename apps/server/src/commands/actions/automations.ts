@@ -25,7 +25,7 @@ import { action, type CommandOn } from "../types.ts";
 // Custom automations on a board in the cloud (docs/features/cortex.md#automations-agents-write). An agent writes them
 // and they stay off until the owner's yes: on the page, spoken to their connector, or to `automations approve`.
 
-function customOf({ services, over }: CommandOn, ref: string): CustomAutomation {
+export function customOf({ services, over }: CommandOn, ref: string): CustomAutomation {
   const id = customAutomationId(ref) ?? ref;
   const named = ref.toLowerCase();
   const found = services.customAutomations.list().find((c) => c.id === id || c.name.toLowerCase() === named);
@@ -34,8 +34,11 @@ function customOf({ services, over }: CommandOn, ref: string): CustomAutomation 
   throw new AppError("NOT_FOUND", `No custom automation "${ref}". ${lists}`);
 }
 
-/** A definition in full. What runs is set apart, as it is written, so it can be read and sent back unchanged. */
-function definitionText(definition: CustomDefinition): string[] {
+/** A definition with what runs set apart from it, as it is written. */
+export function definitionParts(definition: Pick<CustomDefinition, "name" | "trigger" | "filters" | "action">): {
+  json: string;
+  texts: Array<[label: string, text: string]>;
+} {
   const { name, trigger, filters, action: does } = definition;
   const texts: Array<[string, string]> = [];
   const apart = (label: string, text: string): string => {
@@ -52,10 +55,13 @@ function definitionText(definition: CustomDefinition): string[] {
       : does.kind === "shell"
         ? { ...does, command: apart("command", does.command) }
         : { ...does, body: apart("script", does.body) };
-  return [
-    JSON.stringify({ name, trigger, filters, action: written }, null, 2),
-    ...texts.flatMap(([label, text]) => [`--- ${label} ---`, text, `--- end of ${label} ---`]),
-  ];
+  return { json: JSON.stringify({ name, trigger, filters, action: written }, null, 2), texts };
+}
+
+/** A definition in full, which can be read and sent back unchanged. */
+function definitionText(definition: CustomDefinition): string[] {
+  const { json, texts } = definitionParts(definition);
+  return [json, ...texts.flatMap(([label, text]) => [`--- ${label} ---`, text, `--- end of ${label} ---`])];
 }
 
 const machineText = ({ noRepository, leftOut, machineName }: AutomationRequest["projects"][number]): string => {
@@ -75,7 +81,7 @@ const whereText = (request: AutomationRequest): string[] => {
   ];
 };
 
-const runsText = (definition: CustomDefinition): string => {
+export const runsText = (definition: Pick<CustomDefinition, "action">): string => {
   const { action: does } = definition;
   if (does.kind === "shell") return "It runs a command on the user's machine, as them.";
   if (does.kind === "script") return "It runs a script on the user's machine, as them.";

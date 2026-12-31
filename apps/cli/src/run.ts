@@ -36,7 +36,7 @@ export async function run(cli: Cli, argv: readonly string[]): Promise<ExitCode> 
       return EXIT.done;
     }
     if (parsed.kind === "group") {
-      cli.out(groupHelp(parsed.noun));
+      cli.out(groupHelp(parsed.words));
       return EXIT.done;
     }
     if (globals.help) {
@@ -79,6 +79,7 @@ async function start(cli: Cli, command: Command, args: Record<string, unknown>, 
     ...(globals.board === undefined ? {} : { board: globals.board }),
     ...(files.length > 0 ? { files } : {}),
     ...(globals.wait ? {} : { wait: false }),
+    ...(globals.saidYes ? { saidYes: true } : {}),
   });
   return follow(cli, client, target, reply, {
     ...globals,

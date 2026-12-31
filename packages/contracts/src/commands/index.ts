@@ -7,6 +7,7 @@ import { COMMAND_GROUPS, type Command, type CommandTool } from "./define.ts";
 import { LOOK_COMMANDS } from "./look.ts";
 import { PLAN_COMMANDS } from "./plans.ts";
 import { REVIEW_COMMANDS } from "./reviews.ts";
+import { SAIL_COMMANDS } from "./sail.ts";
 import { SERVER_COMMANDS } from "./server.ts";
 import { START_COMMANDS } from "./start.ts";
 import { TASK_COMMANDS } from "./tasks.ts";
@@ -37,6 +38,7 @@ const LIST = [
   ...AUTOMATION_COMMANDS,
   ...BOARD_COMMANDS,
   ...BACKUP_COMMANDS,
+  ...SAIL_COMMANDS,
   ...SERVER_COMMANDS,
   ...APP_COMMANDS,
 ] as const;

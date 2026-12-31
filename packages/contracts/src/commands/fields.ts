@@ -32,6 +32,14 @@ export const projectFlags = {
   repository: { hidden: true },
 } as const satisfies Record<string, CommandFlag>;
 
+/** A project as people name it, in the argument `projectId`: Cortex finds it, and its board, before the action runs. */
+export const projectRefField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .describe("The project, by its name, repository or id. `projects list` has them.");
+
 /** What a tool's text says in place of linking the agent's own session or thread, for an agent calling Cortex itself. */
 export const NO_SELF_LINK_ON_CORTEX =
   "Don't link your own session or T3 thread here: this server can't tell which one is yours. Link it through the " +

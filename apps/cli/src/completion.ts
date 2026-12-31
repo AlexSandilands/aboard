@@ -51,9 +51,7 @@ function offersFor(cli: Cli, before: readonly string[], typing: string): readonl
     return (args.find((a) => a.key === place)?.choices ?? []).map((choice) => [choice, ""]);
   }
   const typed = found ? plain.slice(found.length) : plain;
-  const [noun] = typed;
-  if (typed.length === 1) return commandsUnder(noun!).map((c) => [c.name.split(" ")[1]!, c.summary]);
-  if (typed.length > 1) return [];
+  if (typed.length > 0) return nextWords(typed);
   const nouns = new Map<string, string>();
   for (const { name, summary, cli: offered } of COMMANDS) {
     const [first, second] = name.split(" ");
@@ -62,10 +60,20 @@ function offersFor(cli: Cli, before: readonly string[], typing: string): readonl
   return [...nouns].map(([word, summary]) => [
     word,
     summary ||
-      commandsUnder(word)
-        .map((c) => c.name.split(" ")[1])
+      nextWords([word])
+        .map(([next]) => next)
         .join(", "),
   ]);
+}
+
+/** The words that may follow these in a command's name, each once. */
+function nextWords(typed: readonly string[]): Offer[] {
+  const next = new Map<string, string>();
+  for (const { name, summary } of commandsUnder(typed)) {
+    const words = name.split(" ").slice(typed.length);
+    if (!next.has(words[0]!)) next.set(words[0]!, words.length > 1 ? `${words[0]}…` : summary);
+  }
+  return [...next];
 }
 
 function profiles(cli: Cli): Offer[] {

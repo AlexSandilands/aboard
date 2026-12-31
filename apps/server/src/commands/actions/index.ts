@@ -1,5 +1,6 @@
 import type { CommandName } from "@repo/contracts";
 import type { AnyAction } from "../types.ts";
+import { automationFileActions } from "./automationFiles.ts";
 import { automationActions } from "./automations.ts";
 import { backupActions } from "./backup.ts";
 import { boardActions } from "./boards.ts";
@@ -8,8 +9,11 @@ import { epicActions } from "./epics.ts";
 import { linkActions } from "./links.ts";
 import { lookActions } from "./look.ts";
 import { planActions } from "./plans.ts";
+import { recurringActions } from "./recurring.ts";
 import { reviewActions } from "./reviews.ts";
 import { sailActions } from "./sail.ts";
+import { sailRunActions } from "./sailRuns.ts";
+import { sailSetActions } from "./sailSet.ts";
 import { startActions } from "./start.ts";
 import { suggestionActions } from "./suggestions.ts";
 import { taskChangingActions } from "./taskChanges.ts";
@@ -30,10 +34,14 @@ export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName,
   ...linkActions,
   ...reviewActions,
   ...automationActions,
+  ...automationFileActions,
+  ...recurringActions,
   ...suggestionActions,
   ...boardActions,
   ...backupActions,
   ...sailActions,
+  ...sailRunActions,
+  ...sailSetActions,
   ...cortexActions,
 ]);
 

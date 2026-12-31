@@ -73,7 +73,7 @@ describe("the words typed", () => {
     expect(findCommand(["tasks", "create"])?.command.name).toBe("tasks create");
     expect(findCommand(["project", "new"])?.command.name).toBe("projects add");
     expect(findCommand(["profile", "rm"])?.command.name).toBe("profile remove");
-    expect(parse(["boards"])).toMatchObject({ kind: "group", noun: "boards" });
+    expect(parse(["boards"])).toMatchObject({ kind: "group", words: ["boards"] });
   });
 
   it.each([

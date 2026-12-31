@@ -138,6 +138,8 @@ export interface Globals {
   profile?: string;
   board?: string;
   agent?: string;
+  /** An agent passes on a yes the user gave in their conversation. */
+  saidYes: boolean;
 }
 
 export const GLOBAL_FLAGS = [
@@ -162,6 +164,13 @@ export const GLOBAL_FLAGS = [
     value: "name",
     about: "Run it as an agent, with an agent's rights. Agents are known without it.",
   },
+  {
+    flag: "said-yes",
+    short: null,
+    value: null,
+    about:
+      "For an agent: the user said yes to exactly this in your conversation. It counts for a change of settings, on a machine whose agents may pass on their yes.",
+  },
   { flag: "help", short: "h", value: null, about: "Explain the command." },
   { flag: "version", short: "v", value: null, about: "Print this command line's version." },
 ] as const;
@@ -176,8 +185,8 @@ export interface TextSource {
 
 export type Parsed =
   | { kind: "command"; command: Command; args: Record<string, unknown>; texts: TextSource[]; globals: Globals }
-  /** Only the first word of several commands: `boards`. */
-  | { kind: "group"; noun: string; globals: Globals }
+  /** Only the first words of several commands: `boards`. */
+  | { kind: "group"; words: string[]; globals: Globals }
   | { kind: "none"; globals: Globals };
 
 /** Other words for the first and the last word of a command, for whoever types what another command line taught them. */
@@ -198,6 +207,15 @@ const NOUNS: Record<string, string> = {
   session: "sessions",
   automation: "automations",
   suggestion: "suggestions",
+  setting: "settings",
+  config: "settings",
+  skill: "skills",
+  model: "models",
+  provider: "providers",
+  notification: "notifications",
+  label: "labels",
+  limit: "limits",
+  check: "checks",
   "sign-in": "login",
   "sign-out": "logout",
 };
@@ -220,31 +238,39 @@ const VERBS: Record<string, readonly string[]> = {
   now: ["run"],
   log: ["history"],
   switch: ["use"],
+  color: ["colour"],
+  colors: ["colour"],
 };
+
+/** The most words a command's name has: `projects checks show`. */
+const NAME_WORDS = 3;
+
+const nounsOf = (word: string): string[] => [word, NOUNS[word]].filter((noun) => noun !== undefined);
 
 /** The command that these words begin with, and how many of them name it. */
 export function findCommand(words: readonly string[]): { command: Command; length: number } | null {
-  const [first = "", second] = words;
-  const nouns = [first, NOUNS[first]].filter((noun) => noun !== undefined);
-  if (second !== undefined) {
-    for (const noun of nouns) {
-      for (const verb of [second, ...(VERBS[second] ?? [])]) {
-        const command = commandNamed(`${noun} ${verb}`);
-        if (command) return { command, length: 2 };
+  for (let length = Math.min(NAME_WORDS, words.length); length > 0; length -= 1) {
+    const last = words[length - 1]!;
+    const verbs = length === 1 ? nounsOf(last) : [last, ...(VERBS[last] ?? [])];
+    // Every word before the last says what it is about.
+    let starts = [""];
+    for (const word of words.slice(0, length - 1)) {
+      starts = starts.flatMap((start) => nounsOf(word).map((noun) => `${start}${noun} `));
+    }
+    for (const start of starts) {
+      for (const verb of verbs) {
+        const command = commandNamed(`${start}${verb}`);
+        if (command) return { command, length };
       }
     }
-  }
-  for (const noun of nouns) {
-    const command = commandNamed(noun);
-    if (command) return { command, length: 1 };
   }
   return null;
 }
 
-/** The commands that start with this word: `boards` has several. */
-export const commandsUnder = (noun: string): Command[] => {
-  const real = NOUNS[noun] ?? noun;
-  return COMMANDS.filter((c) => c.cli && c.name.startsWith(`${real} `));
+/** The commands that start with these words: `boards` has several, and so has `projects checks`. */
+export const commandsUnder = (words: readonly string[]): Command[] => {
+  const start = words.map((word) => NOUNS[word] ?? word).join(" ");
+  return COMMANDS.filter((c) => c.cli && c.name.startsWith(`${start} `));
 };
 
 /** How far apart two words are, in letters added, left out or changed. */
@@ -285,7 +311,7 @@ function unknownCommand(words: readonly string[]): Error {
 
 /** Reads the words after the program's name. */
 export function parse(argv: readonly string[]): Parsed {
-  const globals: Globals = { json: false, help: false, version: false, wait: true };
+  const globals: Globals = { json: false, help: false, version: false, wait: true, saidYes: false };
   const words: string[] = [];
   let found: { command: Command; length: number } | null = null;
   const values = new Map<string, string[]>();
@@ -298,9 +324,8 @@ export function parse(argv: readonly string[]): Parsed {
       words.push(token);
       // Its flags are known from here on. The next word may still make it another command's name.
       const next = argv[i + 1];
-      if (!found && !(words.length === 1 && next !== undefined && findCommand([token, next])?.length === 2)) {
-        found = findCommand(words);
-      }
+      const longer = next !== undefined && (findCommand([...words, next])?.length ?? 0) > words.length;
+      if (!found && !longer) found = findCommand(words);
       continue;
     }
     if (token === "--") {
@@ -354,9 +379,8 @@ export function parse(argv: readonly string[]): Parsed {
   }
 
   if (!found) {
-    const [noun] = words;
-    if (noun === undefined) return { kind: "none", globals };
-    if (words.length === 1 && commandsUnder(noun).length > 0) return { kind: "group", noun, globals };
+    if (words.length === 0) return { kind: "none", globals };
+    if (commandsUnder(words).length > 0) return { kind: "group", words, globals };
     throw unknownCommand(words);
   }
   const { command, length } = found;
@@ -367,6 +391,7 @@ export function parse(argv: readonly string[]): Parsed {
 
 function setSwitch(globals: Globals, flag: GlobalFlag, on: boolean): void {
   if (flag === "no-wait") globals.wait = !on;
+  else if (flag === "said-yes") globals.saidYes = on;
   else globals[flag as "json" | "help" | "version"] = on;
 }
 

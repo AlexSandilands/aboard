@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { CommandArgs, CommandName, CommandQuestion, Requester } from "@repo/contracts";
+import type { CommandArgs, CommandName, CommandQuestion, CommandRight, Requester } from "@repo/contracts";
 import type { PassedOnCall, ToolContext } from "../mcp/shared.ts";
+import type { Services } from "../services/types.ts";
 
 // What a command does on Cortex (docs/features/cli.md, ADR 0061). The list of commands is in contracts; each has its
 // action here, which returns data, and the text made from that. MCP tools and the CLI run the same one.
@@ -32,6 +33,15 @@ export interface CommandAction<N extends CommandName, D, S extends CommandArgs<N
    * what runs, whatever is renamed meanwhile. What else the yes is for goes with them, kept as JSON while it waits.
    */
   prepare?(args: CommandArgs<N>, on: CommandOn): S | Promise<S>;
+  /**
+   * What these arguments take, where that can be more than the command's entry says: one setting is weightier than
+   * another. Less than the entry says counts for nothing.
+   */
+  right?(args: S, on: CommandOn): CommandRight;
+  /** Whether it changes what every board shares, so that naming no board is no guess. */
+  shared?(args: CommandArgs<N>): boolean;
+  /** Whether a board has what the arguments name, where that is neither a task nor a project: a run, a rule. */
+  isOn?(args: CommandArgs<N>, services: Services): boolean;
   /** What the owner is asked. Every command that can wait for a yes has one. */
   ask?(args: S, on: CommandOn): CommandQuestion | Promise<CommandQuestion>;
   run(args: S, on: CommandOn): D | Promise<D>;
