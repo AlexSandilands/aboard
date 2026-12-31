@@ -1,10 +1,10 @@
 import type { DesktopBridge } from "@repo/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { pickTheme, themeSnapshot } from "~/hooks/useTheme";
-import { focusedField, holdsDrafts } from "~/lib/drafts";
+import { focusedField } from "~/lib/drafts";
 import { useAppearance, useCardLayout } from "~/state/ui";
 import { isFontFamilyAvailable, isMonospaceFamily } from "~/theme/fonts";
-import { answerAsk, type PageLook } from "./appearanceAsk.logic";
+import { answerAsk, unsavedWork, type PageLook } from "./appearanceAsk.logic";
 import { blockInput } from "./blockInput";
 import { createLeaving } from "./leaving.logic";
 
@@ -25,7 +25,6 @@ const page: Omit<PageLook, "unsaved"> = {
 
 /** Answers what the command line asks about this page's look and its unsaved work, through the desktop app (ADR 0062). */
 export function answerAppearanceAsks(bridge: DesktopBridge, queryClient: QueryClient): void {
-  // Some saves wait for the one before them, and any can still be refused.
-  const unsaved = () => holdsDrafts(focusedField()) || queryClient.isMutating() > 0;
+  const unsaved = () => unsavedWork(queryClient, focusedField());
   bridge.onAppearanceAsk?.((ask) => answerAsk(ask, { ...page, unsaved }));
 }

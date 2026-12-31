@@ -7,6 +7,7 @@ import {
   type AppTheme,
   type DesktopAppearanceAnswer,
 } from "@repo/contracts";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   CARD_PARTS,
   isLocked,
@@ -16,6 +17,7 @@ import {
   type CardLayout,
   type CardPart,
 } from "~/components/board/cardLayout.logic";
+import { holdsDrafts, type Field } from "~/lib/drafts";
 import {
   clampSetting,
   CONTRAST,
@@ -239,6 +241,13 @@ export interface PageLook {
   /** Takes input again: the other page didn't come. */
   stay: () => void;
 }
+
+/**
+ * Whether leaving the page could lose something: what an editor holds, or a save under way. Some of those wait for the one before
+ * them, and any can still be refused.
+ */
+export const unsavedWork = (queryClient: Pick<QueryClient, "isMutating">, focused: Field | null): boolean =>
+  holdsDrafts(focused) || queryClient.isMutating() > 0;
 
 /** Answers one ask of the command line's. A change that is refused saves nothing. */
 export function answerAsk(ask: unknown, page: PageLook): DesktopAppearanceAnswer {

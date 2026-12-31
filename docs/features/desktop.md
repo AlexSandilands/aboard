@@ -523,7 +523,8 @@ what it may never take is in [ADR 0062](../decisions/0062-the-desktop-app-takes-
   what is typed there away.
 - **What isn't saved** is known by `apps/web/src/lib/drafts.ts`. Every dialog counts while it is open, as do the theme editor and the editors in
   Settings. Any other field that keeps text until it is saved says so with `useHoldsDraft`, which a new one has to do too. What outlives
-  the field it was typed in, such as a new step that waits to be sent or was refused, is held by its store (`holdDraftsOf`). A save on its way counts too.
+  the field it was typed in, such as a new step that waits to be sent or was refused, is held by its store (`holdDraftsOf`). A save on its way counts too: a mutation
+  by itself, any other one with `holdDraftUntil`.
 - **`app update`** checks and waits up to 25 seconds for the answer. Once an update is ready it shows the window and asks in a native
   dialog, one at a time, and answers the command without waiting for it. Only a yes there installs, and only the version it named.
 - **The theme and the look** are in the page's `localStorage`, so the app asks its page over the bridge (`pageAsk.ts`, `onAppearanceAsk`), which

@@ -1,23 +1,15 @@
 import type { Machine } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { create } from "zustand";
 import { LazyDialog } from "~/components/layout/LazyDialog";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { holdDraftsOf } from "~/lib/drafts";
 import { loadable } from "~/lib/loadable.logic";
 import { followWhileHidden } from "~/state/hiddenPage";
 import { useBoardProject } from "~/state/queries";
 import { machineProjectsKey, useMachineProjects, useFleet } from "~/state/fleet";
-import {
-  pendingCloneOutcome,
-  pickOutcome,
-  setUpProblem,
-  withoutPlace,
-  type RunOnOption,
-  type RunOnPlace,
-} from "./runOn.logic";
+import { savePending, usePending, type PendingChoice, type RunOnTarget } from "./pendingRunOn.logic";
+import { pendingCloneOutcome, pickOutcome, setUpProblem, type RunOnOption } from "./runOn.logic";
 
 // Choosing a machine the project isn't set up on (docs/features/fleet.md#choosing-the-machine): the pick
 // opens Set up, and the choice is saved only once the folder is set. A clone takes a while, so a choice waiting for
@@ -27,30 +19,6 @@ import {
 const setUpScript = loadable(() => import("~/components/settings/fleet/SetUpCheckoutDialog"));
 
 const enc = encodeURIComponent;
-
-/** What the choice is saved on: one task's Run on, or the project's Runs on. */
-export type RunOnTarget = { kind: "task"; taskId: string; label: string } | { kind: "project"; name: string };
-
-interface PendingChoice {
-  /** When the clone was started: a view of the machine read after it says how the clone went. */
-  since: number;
-  machineId: string;
-  projectId: string;
-  target: RunOnTarget;
-}
-
-const usePending = create<{
-  pending: PendingChoice[];
-  add: (choice: Omit<PendingChoice, "since">) => void;
-  remove: (choice: PendingChoice) => void;
-  forget: (place: RunOnPlace) => void;
-}>((set) => ({
-  pending: [],
-  add: (choice) => set((s) => ({ pending: [...withoutPlace(s.pending, choice), { ...choice, since: Date.now() }] })),
-  remove: (choice) => set((s) => ({ pending: s.pending.filter((p) => p !== choice) })),
-  forget: (place) => set((s) => ({ pending: withoutPlace(s.pending, place) })),
-}));
-holdDraftsOf(usePending, ({ pending }) => pending.length > 0);
 
 function save(choice: Pick<PendingChoice, "machineId" | "projectId" | "target">): Promise<unknown> {
   return choice.target.kind === "task"
@@ -187,13 +155,13 @@ function PendingChoiceWatcher({ choice }: { choice: PendingChoice }) {
     const outcome = pendingCloneOutcome(view, seen.current || fetchedAt > choice.since);
     if (outcome === "wait") return;
     done.current = true;
-    remove(choice);
     const where = choice.target.kind === "task" ? choice.target.label : choice.target.name;
     if (outcome === "save") {
-      void save(choice).catch(failed(`Couldn't move ${where} to ${machineName}`));
+      void savePending(choice, save).catch(failed(`Couldn't move ${where} to ${machineName}`));
       return;
     }
     // Failed (the machine's card says why) or cancelled: the choice stays as it was.
+    remove(choice);
     toastManager.add({
       type: "error",
       title: choice.target.kind === "task" ? `${where} stays where it was` : `${where}'s Runs on stays as it was`,

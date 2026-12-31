@@ -12,7 +12,7 @@ export function holdDraft(): () => void {
   return () => void held.delete(draft);
 }
 
-type Field = { value: string; defaultValue: string };
+export type Field = { value: string; defaultValue: string };
 
 /**
  * Whether leaving the page could lose something. `focused` is the field somebody is in: one that saves as it is left and
@@ -56,4 +56,9 @@ export function holdDraftsOf<S>(
   };
   look(store.getState());
   store.subscribe(look);
+}
+
+/** For a save that is no mutation of TanStack Query's, which count by themselves: holds until it has gone through or failed. */
+export function holdDraftUntil<T>(save: Promise<T>): Promise<T> {
+  return save.finally(holdDraft());
 }

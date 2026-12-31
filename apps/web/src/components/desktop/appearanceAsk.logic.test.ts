@@ -1,7 +1,10 @@
-import { APP_RESULTS } from "@repo/contracts";
+import { APP_RESULTS, type AppSettings, type UpdateSettingsInput } from "@repo/contracts";
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CARD_LAYOUT, isOff } from "~/components/board/cardLayout.logic";
-import { holdDraft, holdsDrafts } from "~/lib/drafts";
+import { holdDraft } from "~/lib/drafts";
+import { queryDefaults } from "~/state/queryDefaults";
+import { settingsWriteOptions } from "~/state/settingsWrites";
 import { DEFAULT_APPEARANCE_PREFS } from "~/theme/appearance.logic";
 import { addRow, removeAdded, useAddingStore } from "~/components/task/adding.logic";
 import { TIDE_THEME } from "~/theme/aboardPalettes";
@@ -13,6 +16,7 @@ import {
   lookState,
   pickTheme,
   themeState,
+  unsavedWork,
   type Look,
   type PageLook,
 } from "./appearanceAsk.logic";
@@ -143,6 +147,7 @@ describe("answering the command line", () => {
     let selection = NOW;
     let look: Look = { prefs: DEFAULT_APPEARANCE_PREFS, card: DEFAULT_CARD_LAYOUT };
     let saves = 0;
+    const queryClient = new QueryClient({ defaultOptions: queryDefaults });
     /** What somebody types gets nowhere while the page is on its way out. */
     let takesInput = true;
     const leaving = createLeaving(() => {
@@ -155,10 +160,15 @@ describe("answering the command line", () => {
       look: () => look,
       saveLook: (next) => void (saves++, (look = next)),
       fonts: { available: () => false, monospace: () => false },
-      unsaved: () => holdsDrafts(null),
+      unsaved: () => unsavedWork(queryClient, null),
       ...leaving,
     };
-    return { ask: (ask: unknown) => answerAsk(ask, page), saves: () => saves, takesInput: () => takesInput };
+    return {
+      queryClient,
+      ask: (ask: unknown) => answerAsk(ask, page),
+      saves: () => saves,
+      takesInput: () => takesInput,
+    };
   }
 
   it("saves a change and answers with how things are then", () => {
@@ -219,6 +229,41 @@ describe("answering the command line", () => {
     await settle();
     expect(unsaved()).toMatchObject({ data: { unsaved: true } });
     answers[2]!.save();
+    await settle();
+    expect(unsaved()).toMatchObject({ data: { unsaved: false } });
+  });
+
+  it("counts a save under way and one that waits for it, with no editor open, until each went through or failed", async () => {
+    const { ask, queryClient } = setup();
+    const unsaved = () => ask({ command: "leave" });
+    const settle = () => new Promise((resolve) => setTimeout(resolve));
+    const sent: { save: () => void; refuse: () => void }[] = [];
+    const options = settingsWriteOptions(
+      queryClient,
+      () =>
+        new Promise<AppSettings>((resolve, reject) =>
+          sent.push({ save: () => resolve({} as AppSettings), refuse: () => reject(new Error("no")) }),
+        ),
+      () => {},
+    );
+    const write = (input: UpdateSettingsInput) =>
+      void queryClient
+        .getMutationCache()
+        .build(queryClient, options)
+        .execute(input)
+        .catch(() => {});
+    expect(unsaved()).toMatchObject({ data: { unsaved: false } });
+    write({});
+    write({});
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(unsaved()).toMatchObject({ data: { unsaved: true } });
+    sent[0]!.save();
+    await settle();
+    // The second is sent only now.
+    expect(sent).toHaveLength(2);
+    expect(unsaved()).toMatchObject({ data: { unsaved: true } });
+    sent[1]!.refuse();
     await settle();
     expect(unsaved()).toMatchObject({ data: { unsaved: false } });
   });
