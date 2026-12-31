@@ -1,6 +1,8 @@
 import type { PlanInput, PlanPhase, StepStatus } from "./schemas.ts";
 
-const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+// Closing #s stand apart from the title: "Port to C#" ends in one of its own.
+const HEADING = /^(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/;
+const FENCE = /^\s*(```|~~~)/;
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[( |x|X|~|-|!)\]\s+)?(.+)$/;
 
 const CHECK_STATUS: Record<string, StepStatus> = {
@@ -13,6 +15,13 @@ const CHECK_STATUS: Record<string, StepStatus> = {
 };
 
 const MARKS: Record<StepStatus, string> = { todo: " ", done: "x", in_progress: "~", skipped: "-", blocked: "!" };
+
+/** Notes with a code block they leave open closed, so that it doesn't take in the steps after them. */
+function closedNotes(notes: string): string[] {
+  const lines = notes.trim().split("\n");
+  const fences = lines.flatMap((line) => FENCE.exec(line)?.[1] ?? []);
+  return fences.length % 2 === 1 ? [...lines, fences.at(-1)!] : lines;
+}
 
 const oneLine = (title: string): string => title.trim().replace(/\s*\n\s*/g, " ");
 
@@ -30,12 +39,7 @@ export function planToMarkdown(
         "",
         ...steps.flatMap((step) => [
           `- [${MARKS[step.status]}] ${oneLine(step.title)}`,
-          ...(step.notes?.trim()
-            ? step.notes
-                .trim()
-                .split("\n")
-                .map((line) => `  ${line}`.trimEnd())
-            : []),
+          ...(step.notes?.trim() ? closedNotes(step.notes).map((line) => `  ${line}`.trimEnd()) : []),
         ]),
       ].join("\n"),
     )
@@ -87,7 +91,7 @@ export function parsePlanMarkdown(markdown: string): PlanInput | null {
   };
 
   for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
+    if (FENCE.test(line)) inFence = !inFence;
 
     const heading = inFence ? null : HEADING.exec(line);
     if (heading) {

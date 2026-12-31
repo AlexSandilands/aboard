@@ -46,10 +46,11 @@ export const lines = (...all: ReadonlyArray<string | null | undefined | false>):
 
 /** The commands of the tools whose names no sentence has by chance. */
 const TOOLS = new Map(COMMANDS.flatMap((c) => (c.cli && c.mcp?.name.includes("_") ? [[c.mcp.name, c.name]] : [])));
-const TOOL = new RegExp(`\\b(?:${[...TOOLS.keys()].join("|")})\\b`, "g");
+const TOOL = new RegExp(`\\b(${[...TOOLS.keys()].join("|")})\\b(?:\\("#?([^"]+)"[^)]*\\))?`, "g");
 
 /** What a service says is wrong, whose words are an agent's, with commands in place of the tools it names. */
-export const inCommands = (message: string): string => message.replaceAll(TOOL, (tool) => `\`${TOOLS.get(tool)}\``);
+export const inCommands = (message: string): string =>
+  message.replaceAll(TOOL, (_call, tool: string, task?: string) => `\`${TOOLS.get(tool)}${task ? ` ${task}` : ""}\``);
 
 /** A command as its reader runs it: over MCP that is its tool, where it has one. */
 export function commandWord({ over }: Pick<CommandOn, "over">, name: CommandName): string {

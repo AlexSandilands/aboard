@@ -523,6 +523,23 @@ Some context here.
     });
     expect(planToMarkdown([])).toBe("");
   });
+
+  it("keeps the steps after notes that leave a code block open, and a title's own #", () => {
+    const steps = [
+      { title: "One", status: "todo" as const, notes: "```sh\nls" },
+      { title: "Two", status: "todo" as const, notes: null },
+    ];
+    expect(parsePlanMarkdown(planToMarkdown([{ title: "Port to C#", steps }]))?.phases).toEqual([
+      {
+        title: "Port to C#",
+        steps: [
+          { ...steps[0], notes: "```sh\nls\n```" },
+          { title: "Two", status: "todo" },
+        ],
+      },
+    ]);
+    expect(parsePlanMarkdown("## Closed ##\n- a")?.phases[0]?.title).toBe("Closed");
+  });
 });
 
 describe("TaskStatusInput", () => {
