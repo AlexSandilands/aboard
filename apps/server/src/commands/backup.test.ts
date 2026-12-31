@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BoardHost } from "../boards/host.ts";
 import { backupServer, endBackups, REPO } from "../test/backups.ts";
 import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
-import type { CommandCaller } from "./types.ts";
+import { actionOf } from "./actions/index.ts";
+import type { CommandCaller, CommandOn } from "./types.ts";
 
 afterEach(endBackups);
 
@@ -54,7 +55,7 @@ describe("the backup commands", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
     expect(asked.run?.question).toMatchObject({
       title: "Put 1 task on “Home” back from a backup?",
-      facts: expect.arrayContaining([{ label: "Task", value: `#${task.number} Paint the door` }]),
+      facts: expect.arrayContaining([{ label: `Task #${task.number}`, value: "Paint the door" }]),
     });
     const restored = await run(host, {
       command: "backup restore",
@@ -132,13 +133,13 @@ describe("the backup commands", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const one = await backupServer();
     one.github.createRepository(REPO);
     await one.connect();
-    const names = Array.from({ length: 9 }, (_, i) => `Board ${i}`);
+    const names = Array.from({ length: 17 }, (_, i) => `Board ${i}`);
     for (const name of names) await one.s.add(name);
     await run(one.s.host, { command: "backup run" });
     const two = await backupServer({ github: one.github });
     await two.connect();
     const all = await two.s.host.commands.run({ command: "backup bring-back", args: { boards: names } }, TERMINAL);
-    expect(all.run!.question!.facts.at(-1)).toEqual({ label: "1 more", value: "Board 8" });
+    expect(all.run!.question!.facts.map((f) => f.label)).toEqual(names);
   });
 
   it("ask about a board as the backup named has it, and not as the latest has", async () => {
@@ -191,6 +192,139 @@ describe("the backup commands", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
   });
 
+  /** Answers with yes, and gives how it ended. */
+  const yes = async (host: BoardHost, id: string) => {
+    host.commands.answer(id, true, { kind: "owner", id: null, name: "Phone" });
+    return vi.waitFor(async () => {
+      const { run: now } = await host.commands.look(id, TERMINAL);
+      expect(now?.state).toMatch(/done|failed/);
+      return now!;
+    }, PROCESS_WAIT);
+  };
+
+  it("refuse after the yes what it wasn't given for: other boards since, or none to restore onto", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    await b.connect();
+    const { host } = b.s;
+    const home = await b.s.add("Home");
+    const services = () => host.contexts().find((ctx) => ctx.server?.boardId === home.id)!.services;
+    const project = services().projects.create({ title: "House" });
+    const task = services().tasks.create({ projectId: project.id, title: "Paint" });
+    await run(host, { command: "backup run" });
+    services().tasks.update(task.id, { title: "Changed" }, "user");
+    const remove = async (id: string) => {
+      await host.archive(id);
+      await host.delete(id, host.all().find((x) => x.id === id)!.name);
+    };
+
+    // With two boards, Cortex's settings stay: with one left they would go back too.
+    const main = host.defaultId();
+    const beside = (await restore(host, { board: "Home" })).run!;
+    expect(beside.question!.body).not.toContain("settings and automations");
+    await remove(main);
+    expect(await yes(host, beside.id)).toMatchObject({
+      state: "failed",
+      error: expect.stringMatching(/settings and automations would go back .* Ask for it again/),
+    });
+    expect(services().tasks.detail(task.id).title).toBe("Changed");
+
+    const alone = (await restore(host, { board: "Home" })).run!;
+    expect(alone.question!.body).toContain("Cortex's settings and automations go back with it.");
+    const some = (await restore(host, { board: "Home", tasks: [String(task.number)] })).run!;
+    const other = await b.s.add("Other");
+    expect((await yes(host, alone.id)).error).toContain("Another board was added");
+    expect(services().tasks.detail(task.id).title).toBe("Changed");
+    // Tasks take no settings with them.
+    expect((await yes(host, some.id)).state).toBe("done");
+    expect(services().tasks.detail(task.id).title).toBe("Paint");
+
+    // It was to replace a board, and would add one.
+    const gone = (await restore(host, { board: "Home" })).run!;
+    await remove(home.id);
+    expect((await yes(host, gone.id)).error).toContain("The board was deleted since this was asked for");
+    expect((await b.s.list()).map((x) => x.id)).toEqual([other.id]);
+  });
+
+  it("bring back the boards the question showed, not what was backed up since", async () => {
+    const one = await backupServer();
+    one.github.createRepository(REPO);
+    one.github.createRepository("kay/other-backup");
+    await one.connect();
+    const home = await one.s.add("Home");
+    const { services } = one.s.host.contexts().find((ctx) => ctx.server?.boardId === home.id)!;
+    const project = services.projects.create({ title: "House" });
+    services.tasks.create({ projectId: project.id, title: "Paint" });
+    await run(one.s.host, { command: "backup run" });
+
+    const two = await backupServer({ github: one.github });
+    await two.connect();
+    const { host } = two.s;
+    const ask = async () =>
+      (await host.commands.run({ command: "backup bring-back", args: { boards: ["Home"] } }, TERMINAL)).run!;
+    const asked = await ask();
+    expect(asked.question!.facts).toEqual([{ label: "Home", value: expect.stringMatching(/^1 task, saved /) }]);
+    services.tasks.create({ projectId: project.id, title: "Sweep" });
+    await run(one.s.host, { command: "backup run" });
+    await two.run();
+    expect((await yes(host, asked.id)).state).toBe("done");
+    const back = host.readable().find((x) => x.name === "Home")!;
+    expect(back.ctx.services.board.snapshot().tasks.map((t) => t.title)).toEqual(["Paint"]);
+
+    // Another repository is connected while they wait: neither is for that one.
+    await host.archive(back.id);
+    await host.delete(back.id, "Home");
+    const waiting = [await ask(), (await restore(host, { board: "Home" })).run!];
+    await two.connect("kay/other-backup");
+    for (const { id } of waiting) {
+      expect((await yes(host, id)).error).toMatch(/Another repository was connected|has no folder home/);
+    }
+    expect((await two.s.list()).map((x) => x.name)).not.toContain("Home");
+  });
+
+  it("give hints that lead on: to the next page, and to the backup that was looked at", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    await b.connect();
+    const { host } = b.s;
+    const home = await b.s.add("Home");
+    const { services } = host.contexts().find((ctx) => ctx.server?.boardId === home.id)!;
+    const project = services.projects.create({ title: "House" });
+    const task = services.tasks.create({ projectId: project.id, title: "First" });
+    for (const title of ["First", "Second", "Third"]) {
+      services.tasks.update(task.id, { title }, "user");
+      await run(host, { command: "backup run" });
+    }
+    type History = { commits: Array<{ commit: string; shortCommit: string }> };
+    const { commits } = (await run(host, { command: "backup history", args: { board: "Home" } })).result!
+      .data as History;
+    const oldest = commits.at(-1)!;
+    const typed = (text: string) => {
+      const [, command, flag, value] = /`(backup \w+) home --(\w+) (\w+)/.exec(text)!;
+      return { command: command!, args: { board: "home", [flag!]: value } };
+    };
+
+    const diff = await run(host, { command: "backup diff", args: { board: "Home", commit: oldest.shortCommit } });
+    const hint = typed(diff.result!.text);
+    expect(hint).toEqual({
+      command: "backup restore",
+      args: { board: "home", commit: oldest.commit.slice(0, 7) },
+    });
+    await run(host, { ...hint, args: { ...hint.args, tasks: [String(task.number)] } });
+    expect(services.tasks.detail(task.id).title).toBe("First");
+    const same = { board: "Home", commit: oldest.shortCommit, tasks: [String(task.number)] };
+    await expect(restore(host, same)).rejects.toThrow(`backup diff home --commit ${oldest.shortCommit}`);
+
+    // As a history of more than a page says it.
+    const text = actionOf("backup history").text({ folder: "home", commits: commits.slice(0, 2), more: true }, {
+      over: "cli",
+    } as CommandOn);
+    const next = await run(host, typed(text));
+    expect((next.result!.data as History).commits).toEqual(commits.slice(2));
+    const short = { command: "backup history", args: { board: "home", before: commits[1]!.shortCommit } };
+    expect((await run(host, short)).result!.data).toEqual(next.result!.data);
+  });
+
   it("show that the record keeps only part of a long list", async () => {
     const b = await backupServer();
     b.github.createRepository(REPO);
@@ -204,6 +338,11 @@ describe("the backup commands", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const args = { board: "main", tasks: all.map((t) => String(t.number)) };
     const asked = await host.commands.run({ command: "backup restore", args }, TERMINAL);
     expect((asked.run!.args.tasks as string[]).slice(50)).toEqual(["… and 3 more"]);
+    // The question is about each of them.
+    const { facts } = asked.run!.question!;
+    expect(facts.filter((f) => f.label.startsWith("Task "))).toEqual(
+      all.map((t) => ({ label: `Task #${t.number}`, value: t.title })),
+    );
     // What runs after the yes is whole.
     host.commands.answer(asked.run!.id, true, { kind: "owner", id: null, name: "Phone" });
     await vi.waitFor(() => expect(services.tasks.detail(all.at(-1)!.id).title).toBe("T52"), PROCESS_WAIT);

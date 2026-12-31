@@ -6,10 +6,12 @@ import {
   type BackupHistory,
   type Backups,
   type BackupTaskNumber,
+  type CommandArgs,
   type RestoreBoardResult,
   type RestoreTasksResult,
 } from "@repo/contracts";
 import type { CortexBackup } from "../../cortexBackup/index.ts";
+import type { Agreed, SavedBoards } from "../../cortexBackup/restore.ts";
 import { AppError } from "../../errors.ts";
 import { currentRequester } from "../../services/requester.ts";
 import { ago, columns, facts, lines, plural } from "../text.ts";
@@ -17,7 +19,7 @@ import { action, type CommandOn } from "../types.ts";
 import { serverOf } from "./server.ts";
 
 const WHERE = "Settings → Backups";
-/** A question names this many tasks or boards. */
+/** What refuses a command names this many tasks or boards. A question names them all: the yes is for each. */
 const NAMED = 8;
 
 function backupOf(on: CommandOn): CortexBackup {
@@ -132,6 +134,10 @@ function statusText({ repository, bucket, status, unread, boards, waiting }: Bac
   );
 }
 
+/** What a yes to a restore is for: the whole commit, and where it goes (`Agreed`). */
+type RestoreAsked = CommandArgs<"backup restore"> & { commit: string; agreed: Agreed };
+type BringBackAsked = CommandArgs<"backup bring-back"> & { agreed: Pick<SavedBoards, "repository" | "commit"> };
+
 export const backupActions = [
   action("backup status", {
     run: (_args, on): Backups => backupOf(on).view(),
@@ -189,7 +195,7 @@ export const backupActions = [
         commits.length === 0
           ? "No backups."
           : columns(commits.map((c) => [c.shortCommit, ago(c.committedAt), c.committedAt, c.subject])),
-        more && `More: \`backup history ${folder} --before ${commits.at(-1)?.shortCommit}\``,
+        more && `More: \`backup history ${folder} --before ${commits.at(-1)?.commit}\``,
       ),
   }),
 
@@ -210,12 +216,13 @@ export const backupActions = [
               t.title,
             ]),
           ),
-        tasks.some((t) => !t.movedAway) && `Put some back: \`backup restore ${folder} --task <number>\``,
+        tasks.some((t) => !t.movedAway) &&
+          `Put some back: \`backup restore ${folder} --commit ${commit.slice(0, 7)} --task <number>\``,
       ),
   }),
 
   action("backup restore", {
-    async prepare(args, on) {
+    async prepare(args, on): Promise<RestoreAsked> {
       const { folder, name, boardId, archived } = await saved(on, args.board);
       // What would be refused after the yes is refused now.
       if (boardId && archived) {
@@ -227,16 +234,20 @@ export const backupActions = [
           `--replace-starter is for a whole board that isn't on Cortex${boardId ? `, and ${name} is` : ""}`,
         );
       }
-      const commit = await commitOf(on, folder, args.commit);
+      const agreed = await repositoryOf(on).agreeOn(folder);
+      const source = { folder, commit: await commitOf(on, folder, args.commit) };
+      let commit: string;
       if (args.tasks) {
-        const { tasks } = await repositoryOf(on).diff({ folder, commit });
+        const diff = await repositoryOf(on).diff(source);
+        ({ commit } = diff);
+        const { tasks } = diff;
         const numbers = args.tasks.map(backupTaskNumber);
         const known = new Map(tasks.map((t) => [t.number, t]));
         const same = numbers.filter((n) => !known.has(n));
         if (same.length > 0) {
           throw new AppError(
             "VALIDATION",
-            `${named(same.map(label))}: not in this backup, or the board has it as it was. \`backup diff ${folder}\` lists what can be put back`,
+            `${named(same.map(label))}: not in this backup, or the board has it as it was. \`backup diff ${folder}${args.commit ? ` --commit ${args.commit}` : ""}\` lists what can be put back`,
           );
         }
         const moved = numbers.flatMap((n) => {
@@ -246,50 +257,53 @@ export const backupActions = [
         if (moved.length > 0) {
           throw new AppError("CONFLICT", `${named(moved)}: moved to another board, so it can't be put back here`);
         }
-      } else if (!boardId) {
+      } else {
         // Read as it was then, so that a backup that doesn't have the board is refused too.
-        const then = await repositoryOf(on).inBackup({ folder, commit });
+        const then = await repositoryOf(on).inBackup(source);
+        ({ commit } = then);
         if (args.replaceStarter) refuseNoStarter(on, [then]);
       }
-      return { ...args, board: folder, commit };
+      return { ...args, board: folder, commit, agreed };
     },
-    async ask({ board: folder, commit, tasks, replaceStarter = false }, on) {
+    async ask({ board: folder, commit, tasks, replaceStarter = false, agreed }, on) {
       const board = await saved(on, folder);
-      const at = await madeAt(on, folder, commit!);
+      const at = await madeAt(on, folder, commit);
       const which = [
         { label: "Board", value: board.name },
-        { label: "Backup", value: `${commit!.slice(0, 7)}${at ? `, made ${ago(at)}` : ""}` },
+        { label: "Backup", value: `${commit.slice(0, 7)}${at ? `, made ${ago(at)}` : ""}` },
       ];
       if (tasks) {
-        const { tasks: differing } = await repositoryOf(on).diff({ folder, commit: commit! });
+        const { tasks: differing } = await repositoryOf(on).diff({ folder, commit });
         const wanted = new Set(tasks.map(backupTaskNumber));
-        const names = differing.filter((t) => wanted.has(t.number)).map((t) => `${label(t.number)} ${t.title}`);
         return {
           title: `Put ${plural(tasks.length, "task")} on “${board.name}” back from a backup?`,
           body: "They become what the backup has. What changed in them since is lost.",
-          facts: [...which, { label: tasks.length === 1 ? "Task" : "Tasks", value: named(names) }],
+          facts: [
+            ...which,
+            ...differing
+              .filter((t) => wanted.has(t.number))
+              .map((t) => ({ label: `Task ${label(t.number)}`, value: t.title })),
+          ],
           yes: tasks.length === 1 ? "Restore task" : "Restore tasks",
         };
       }
-      if (!board.boardId) {
+      if (agreed.onto === null) {
         return {
           title: `Add the board “${board.name}” from the backup?`,
           body: `It isn't on Cortex, so it is added as a board of its own, as it was then. ${comingText(on, 1, replaceStarter)}`,
           facts: [
             ...which,
-            { label: "Tasks", value: String((await repositoryOf(on).inBackup({ folder, commit: commit! })).tasks) },
+            { label: "Tasks", value: String((await repositoryOf(on).inBackup({ folder, commit })).tasks) },
           ],
           yes: "Add board",
         };
       }
-      const { counts, tasks: differing } = await repositoryOf(on).diff({ folder, commit: commit! });
+      const { counts, tasks: differing } = await repositoryOf(on).diff({ folder, commit });
       const moved = differing.filter((t) => t.movedAway).length;
-      // What every board shares goes back only with the only one (ADR 0050).
-      const alone = serverOf(on).boards.list().length === 1;
       return {
         title: `Put the whole board “${board.name}” back as it was?`,
         body: `Everything on it becomes what the backup has, and what was made or changed since is gone from it. ${
-          alone ? "Cortex's settings and automations go back with it. " : ""
+          agreed.shared ? "Cortex's settings and automations go back with it. " : ""
         }Cortex keeps a copy of the board as it is now.`,
         facts: [
           ...which,
@@ -303,13 +317,13 @@ export const backupActions = [
       };
     },
     async run(
-      { board: folder, commit, tasks, replaceStarter = false },
+      { board: folder, commit, tasks, replaceStarter = false, agreed },
       on,
     ): Promise<{ tasks: RestoreTasksResult["results"] } | RestoreBoardResult> {
       const backup = repositoryOf(on);
-      const source = { folder, ...(commit ? { commit } : {}) };
-      if (!tasks) return backup.restoreBoard({ ...source, replaceStarter }, requesterNow(on));
-      const { results } = await backup.restoreTasks({ ...source, numbers: tasks.map(backupTaskNumber) }, on.actor());
+      if (!tasks) return backup.restoreBoard({ folder, commit, replaceStarter }, requesterNow(on), agreed);
+      const numbers = tasks.map(backupTaskNumber);
+      const { results } = await backup.restoreTasks({ folder, commit, numbers }, on.actor(), agreed);
       if (results.every((r) => !r.ok)) {
         throw new AppError("CONFLICT", results.map((r) => `${label(r.number)}: ${r.error}`).join("; "));
       }
@@ -331,7 +345,7 @@ export const backupActions = [
   }),
 
   action("backup bring-back", {
-    async prepare(args, on) {
+    async prepare(args, on): Promise<BringBackAsked> {
       const boards = await Promise.all(args.boards.map((name) => saved(on, name)));
       const here = boards.filter((b) => b.boardId ?? b.broughtBackAs);
       if (here.length > 0) {
@@ -340,28 +354,25 @@ export const backupActions = [
           `${named(here.map((b) => b.name))}: on Cortex already. \`backup restore\` puts a board here back as it was`,
         );
       }
-      if (args.replaceStarter) refuseNoStarter(on, boards);
-      return { ...args, boards: [...new Set(boards.map((b) => b.folder))] };
+      const folders = [...new Set(boards.map((b) => b.folder))];
+      const { repository, commit, boards: then } = await repositoryOf(on).savedBoards(folders);
+      if (args.replaceStarter) refuseNoStarter(on, then);
+      return { ...args, boards: folders, agreed: { repository, commit } };
     },
-    async ask({ boards: folders, replaceStarter = false }, on) {
-      const boards = await Promise.all(folders.map((folder) => saved(on, folder)));
+    async ask({ boards: folders, replaceStarter = false, agreed }, on) {
+      const { boards } = await repositoryOf(on).savedBoards(folders, agreed.commit);
       return {
         title: `Bring back ${boards.length === 1 ? `the board “${boards[0]!.name}”` : `${boards.length} boards`}?`,
         body: `Cortex adds ${boards.length === 1 ? "it as it was" : "them as they were"} last saved. ${comingText(on, boards.length, replaceStarter)}`,
-        facts: [
-          ...boards.slice(0, NAMED).map((b) => ({
-            label: b.name,
-            value: `${plural(b.tasks, "task")}${b.savedAt ? `, saved ${ago(b.savedAt)}` : ""}`,
-          })),
-          ...(boards.length > NAMED
-            ? [{ label: `${boards.length - NAMED} more`, value: named(boards.slice(NAMED).map((b) => b.name)) }]
-            : []),
-        ],
+        facts: boards.map((b) => ({
+          label: b.name,
+          value: `${plural(b.tasks, "task")}${b.savedAt ? `, saved ${ago(b.savedAt)}` : ""}`,
+        })),
         yes: boards.length === 1 ? "Bring board back" : "Bring boards back",
       };
     },
-    run: ({ boards, replaceStarter = false }, on) =>
-      repositoryOf(on).bringBack({ folders: boards, replaceStarter }, requesterNow(on)),
+    run: ({ boards, replaceStarter = false, agreed }, on) =>
+      repositoryOf(on).bringBack({ folders: boards, replaceStarter }, requesterNow(on), agreed),
     text: ({ boards }) => `Brought back ${boards.map((b) => `${b.name} (${b.id})`).join(", ")}.`,
   }),
 ];

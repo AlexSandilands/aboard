@@ -38,6 +38,26 @@ import { patchBackupState, readBackupState } from "./state.ts";
 
 const NO_EXTRAS: MigrationExtras = { tables: {}, settings: [] };
 
+/**
+ * What a yes given earlier was for (ADR 0061). It is looked at again right before the change: whatever would be done
+ * instead by then is refused, as the owner wasn't asked about it.
+ */
+export interface Agreed {
+  /** The repository the backup is in, as `owner/name`. */
+  repository: string;
+  /** The id of the board here that it goes onto; null when it is added as one of its own. */
+  onto: string | null;
+  /** Whether what every board shares goes back with it, which it does only with the one board there is (ADR 0050). */
+  shared: boolean;
+}
+
+/** Boards as one commit has them. */
+export interface SavedBoards {
+  repository: string;
+  commit: string;
+  boards: Array<Pick<BackedUpBoard, "folder" | "name" | "tasks" | "archived" | "savedAt">>;
+}
+
 export interface Restoring {
   /** The boards in the repository, as of the clone's last pull. */
   boards(): Promise<BackedUpBoard[]>;
@@ -47,12 +67,20 @@ export interface Restoring {
   inBackup(source: BackupSource): Promise<{ commit: string; tasks: number; archived: boolean }>;
   /** How a backup differs from the board it is of. */
   diff(source: BackupSource): Promise<BackupDiff>;
+  /** What restoring the board in a folder would change now, for a yes that comes later. */
+  agreeOn(folder: string): Promise<Agreed>;
+  /** Boards as they were last saved, or as `commit` has them: what `bringBack` adds. */
+  savedBoards(folders: readonly string[], commit?: string): Promise<SavedBoards>;
   /** Puts tasks from a backup back on their board, each on its own; one failing doesn't stop the rest. */
-  restoreTasks(input: RestoreTasksInput, actor: string): Promise<RestoreTasksResult>;
+  restoreTasks(input: RestoreTasksInput, actor: string, agreed?: Agreed): Promise<RestoreTasksResult>;
   /** Puts a board back as it was, in place of the one here, or beside the others when it isn't here. */
-  restoreBoard(input: RestoreBoardInput, by: Requester): Promise<RestoreBoardResult>;
-  /** Adds boards as they were last saved: all of them, or none. */
-  bringBack(input: BringBackInput, by: Requester): Promise<BringBackResult>;
+  restoreBoard(input: RestoreBoardInput, by: Requester, agreed?: Agreed): Promise<RestoreBoardResult>;
+  /** Adds boards as they were last saved, or as the commit `agreed` has them: all of them, or none. */
+  bringBack(
+    input: BringBackInput,
+    by: Requester,
+    agreed?: Pick<SavedBoards, "repository" | "commit">,
+  ): Promise<BringBackResult>;
 }
 
 /** A board's dump as a commit has it, with the folder it was read from. */
@@ -135,9 +163,44 @@ export function createRestoring(
     return board;
   };
 
-  const known = async (folder: string): Promise<void> => {
-    await deps.ready();
+  const known = async (folder: string): Promise<string> => {
+    const repository = await deps.ready();
     if (!ownerOf(folder)) throw new AppError("NOT_FOUND", `The backup has no folder ${folder}`);
+    return repository;
+  };
+
+  const inFolderNow = (folder: string): Omit<Agreed, "repository"> => {
+    const board = boardOf(folder);
+    return { onto: board?.id ?? null, shared: board !== null && host.scope(board.id).onlyBoard() };
+  };
+  const otherNow = (what: string) =>
+    new AppError("CONFLICT", `${what} since this was asked for, so nothing was changed. Ask for it again`);
+  const refuseOtherRepository = (agreed: Pick<Agreed, "repository"> | undefined): void => {
+    if (agreed && agreed.repository !== readBackupState(store)?.repository) {
+      throw otherNow("Another repository was connected for backups");
+    }
+  };
+  /** Refuses what the yes wasn't for. Call it with nothing to wait for between it and the change. */
+  const refuseOther = (agreed: Agreed | undefined, folder: string, whole: boolean): void => {
+    if (!agreed) return;
+    refuseOtherRepository(agreed);
+    const { onto, shared } = inFolderNow(folder);
+    if (onto !== agreed.onto) {
+      throw otherNow(
+        onto === null
+          ? "The board was deleted"
+          : agreed.onto === null
+            ? "The board was added to Cortex"
+            : "The board was replaced by another",
+      );
+    }
+    if (whole && shared !== agreed.shared) {
+      throw otherNow(
+        shared
+          ? "The other boards were deleted, so Cortex's settings and automations would go back with this one,"
+          : "Another board was added, so Cortex's settings and automations would stay as they are,",
+      );
+    }
   };
 
   /** Reads a board as a commit has it, under the name its folder had then. One of before the board had it is refused. */
@@ -243,9 +306,29 @@ export function createRestoring(
         return { commit, ...board.ctx.services.backup.diff(dump) };
       }),
 
-    restoreTasks: (input, actor) =>
+    agreeOn: async (folder) => ({ repository: await known(folder), ...inFolderNow(folder) }),
+
+    async savedBoards(folders, commit = "HEAD") {
+      const repository = await deps.ready();
+      return clone.withTree(commit, async (tree, sha) => {
+        const there = machineFolders(tree);
+        const boards = await Promise.all(
+          folders.map(async (folder) => {
+            if (!there.some((f) => f.folder === folder)) {
+              throw new AppError("NOT_FOUND", `The backup has no folder ${folder}`);
+            }
+            const { name, tasks, archived } = shownOf(folder, manifestIn(join(tree, folder)), []);
+            return { folder, name, tasks, archived, savedAt: await clone.savedAt(sha, folder) };
+          }),
+        );
+        return { repository, commit: sha, boards };
+      });
+    },
+
+    restoreTasks: (input, actor, agreed) =>
       withSaved(input, ({ dump, path }) => {
         host.refuseWhileLeaving("Tasks can't be restored");
+        refuseOther(agreed, input.folder, false);
         const { services, integrations } = liveBoard(input.folder).ctx;
         const results = input.numbers.map((number): RestoreTasksResult["results"][number] => {
           try {
@@ -266,14 +349,16 @@ export function createRestoring(
         return { results };
       }),
 
-    restoreBoard: ({ replaceStarter, ...source }, by) =>
+    restoreBoard: ({ replaceStarter, ...source }, by, agreed) =>
       withSaved(source, async (saved) => {
-        host.refuseWhileLeaving("A board can't be restored");
         const { folder } = source;
+        const repository = await deps.ready();
+        host.refuseWhileLeaving("A board can't be restored");
+        refuseOther(agreed, folder, true);
         if (!boardOf(folder)) {
           const colors = store.boards.all().map((b) => b.color);
           const board = toBring(saved, folder, colors);
-          const [added] = await add(await deps.ready(), [{ folder, board }], { by, replaceStarter });
+          const [added] = await add(repository, [{ folder, board }], { by, replaceStarter });
           return { board: added!, added: true, safetyCopy: null };
         }
         const board = liveBoard(folder);
@@ -284,18 +369,21 @@ export function createRestoring(
         return { board: { id: board.id, name: board.name }, added: false, safetyCopy };
       }),
 
-    async bringBack({ folders, replaceStarter }, by) {
+    async bringBack({ folders, replaceStarter }, by, agreed) {
       const repository = await deps.ready();
-      return clone.withTree("HEAD", async (tree) => {
+      // First, as another repository has no such commit.
+      refuseOtherRepository(agreed);
+      return clone.withTree(agreed?.commit ?? "HEAD", async (tree) => {
+        refuseOtherRepository(agreed);
         const there = machineFolders(tree);
+        const boardsHere = here();
         const colors = store.boards.all().map((board) => board.color);
         const brought = readBackupState(store)?.broughtBack ?? {};
         const boards = [...new Set(folders)].map((folder) => {
-          if (!there.some((f) => f.folder === folder)) {
-            throw new AppError("NOT_FOUND", `The backup has no folder ${folder}`);
-          }
+          const from = there.find((f) => f.folder === folder);
+          if (!from) throw new AppError("NOT_FOUND", `The backup has no folder ${folder}`);
           const made = store.boards.get(brought[broughtKey(repository, folder)] ?? "");
-          const same = boardOf(folder)?.name ?? made?.name;
+          const same = boardsHere.get(from.instanceId ?? "")?.name ?? made?.name;
           if (same) throw new AppError("CONFLICT", `"${same}" is on Cortex already`);
           return { folder, board: toBring(readSaved(join(tree, folder)), folder, colors) };
         });

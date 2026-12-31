@@ -82,7 +82,7 @@ export const cortexActions = [
         yes: "Update Cortex",
       };
     },
-    run: ({ version }, on) => startCortexUpdate(serverOf(on), version!),
+    run: ({ version }, on) => startCortexUpdate(serverOf(on), version),
     text: (update) =>
       lines(
         progressText(update) ?? "The update has started.",
