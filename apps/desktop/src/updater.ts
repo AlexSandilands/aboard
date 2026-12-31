@@ -102,6 +102,11 @@ export class Updater {
     });
   }
 
+  /** Settles once the check under way, if any, has its answer. A download it starts goes on after that. */
+  async checked(): Promise<void> {
+    await this.checking;
+  }
+
   setAutoCheck(enabled: boolean): void {
     this.apply({ type: "auto-check", enabled });
   }

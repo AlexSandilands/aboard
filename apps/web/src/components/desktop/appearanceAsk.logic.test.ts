@@ -1,0 +1,128 @@
+import { APP_RESULTS } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { DEFAULT_CARD_LAYOUT, isOff } from "~/components/board/cardLayout.logic";
+import { DEFAULT_APPEARANCE_PREFS } from "~/theme/appearance.logic";
+import { TIDE_THEME } from "~/theme/aboardPalettes";
+import type { ThemeDefinition } from "~/theme/palettes";
+import type { ThemeSelection } from "~/theme/themeState.logic";
+import { changeLook, lookState, pickTheme, themeState, type Look } from "./appearanceAsk.logic";
+
+const NOW: ThemeSelection = { mode: "dark", themeId: "bridge", halves: { light: "ocean" } };
+const { variants: _, ...oneSided } = TIDE_THEME;
+const custom = (id: string, label: string): ThemeDefinition => ({ ...oneSided, id, label, appearance: "dark" });
+const MINE = custom("mine", "Mine");
+
+describe("picking a theme", () => {
+  it("takes a name in any case or an id, for light and dark, and leaves the mode alone", () => {
+    const tide = { mode: "dark", themeId: "tide", halves: {} };
+    expect(pickTheme({ name: "TIDE" }, NOW, [])).toEqual({ ok: true, value: tide });
+    expect(pickTheme({ name: "tide", system: true }, NOW, [])).toEqual({
+      ok: true,
+      value: { ...tide, mode: "system" },
+    });
+    // T3 Code is the board's own colours, saved as no theme.
+    for (const name of ["t3 code", "t3-code"]) {
+      expect(pickTheme({ name }, NOW, [])).toMatchObject({ value: { themeId: null } });
+    }
+  });
+
+  it("changes only the mode when no theme is named", () => {
+    expect(pickTheme({ light: true }, NOW, [])).toEqual({ ok: true, value: { ...NOW, mode: "light" } });
+    expect(pickTheme({ light: true, dark: true }, NOW, [])).toMatchObject({ ok: false });
+  });
+
+  it("gives a theme with one side that side, and refuses it for the other", () => {
+    expect(pickTheme({ name: "mine" }, NOW, [MINE])).toMatchObject({
+      value: { themeId: "bridge", halves: { light: "ocean", dark: "mine" } },
+    });
+    expect(pickTheme({ name: "mine", light: true }, NOW, [MINE])).toEqual({
+      ok: false,
+      error: "Mine has no light colours.",
+    });
+  });
+
+  it("names the themes for one it doesn't know, and the ids when two share a name", () => {
+    expect(pickTheme({ name: "sepia" }, NOW, [MINE])).toMatchObject({ error: expect.stringMatching(/Tide.*Mine\.$/) });
+    const twins = [MINE, custom("mine-2", "mine")];
+    expect(pickTheme({ name: "MINE" }, NOW, twins)).toMatchObject({ error: expect.stringContaining("mine, mine-2") });
+    expect(pickTheme({ name: "mine-2" }, NOW, twins)).toMatchObject({ value: { halves: { dark: "mine-2" } } });
+  });
+
+  it("says what is on for each side, and lists all there are", () => {
+    const state = themeState(NOW, "dark", [MINE]);
+    expect(APP_RESULTS["app theme"].parse(state)).toEqual(state);
+    expect(state).toMatchObject({ mode: "dark", light: { name: "Ocean" }, dark: { id: "bridge" } });
+    expect(state.themes.at(-1)).toEqual({ id: "mine", name: "Mine", sides: ["dark"], own: true });
+    expect(themeState({ ...NOW, themeId: null, halves: {} }, "dark", []).dark).toEqual({
+      id: "t3-code",
+      name: "T3 Code",
+    });
+  });
+});
+
+describe("changing the look", () => {
+  const LOOK: Look = { prefs: DEFAULT_APPEARANCE_PREFS, card: DEFAULT_CARD_LAYOUT };
+  const fonts = {
+    available: (f: string) => ["Inter", "Fira Code"].includes(f),
+    monospace: (f: string) => f === "Fira Code",
+  };
+  const change = (args: Parameters<typeof changeLook>[0]) => changeLook(args, LOOK, fonts);
+
+  it("saves what Settings would save, on its slider's steps", () => {
+    expect(
+      change({
+        contrast: 113,
+        glass: 40,
+        animations: 0,
+        smoothMotion: "off",
+        zoom: "off",
+        font: "Inter",
+        fontSize: 15,
+      }),
+    ).toMatchObject({
+      value: {
+        prefs: {
+          contrast: 115,
+          glassOpacity: 40,
+          panelAnimationMs: 0,
+          boardMotion: "reflow",
+          windowZoom: false,
+          fontSans: "Inter",
+          fontSize: 15,
+        },
+      },
+    });
+  });
+
+  it("refuses what Settings wouldn't let you pick", () => {
+    expect(change({ contrast: 400 })).toEqual({ ok: false, error: "Contrast goes from 50 to 200%, in steps of 5." });
+    expect(change({ fontSize: 4 })).toEqual({ ok: false, error: "Interface size goes from 12 to 20 px." });
+    expect(change({ font: "Intre" })).toMatchObject({ error: expect.stringContaining("no font called Intre") });
+    expect(change({ monoFont: "Inter" })).toMatchObject({ error: expect.stringContaining("isn't a monospace") });
+    expect(change({ monoFont: "Fira Code" })).toMatchObject({ ok: true });
+  });
+
+  it("puts the standard font back", () => {
+    const inter = { ...LOOK, prefs: { ...LOOK.prefs, fontSans: "Inter" } };
+    expect(changeLook({ font: "default" }, inter, fonts)).toMatchObject({ value: { prefs: { fontSans: "" } } });
+  });
+
+  it("takes parts off the card and puts them back, but for those always on it", () => {
+    const off = change({ cardHide: ["labels", "Due date"] });
+    if (!off.ok) throw new Error(off.error);
+    expect(off.value.card.hidden).toEqual(["labels", "due"]);
+    const on = changeLook({ cardShow: ["LABELS"] }, off.value, fonts);
+    expect(on.ok && isOff(on.value.card, "labels")).toBe(false);
+    expect(change({ cardHide: ["number"] })).toEqual({ ok: false, error: "Number is always on the card." });
+    expect(change({ cardHide: ["labels"], cardShow: ["labels"] })).toMatchObject({ ok: false });
+    expect(change({ cardShow: ["price"] })).toMatchObject({ error: expect.stringContaining("labels") });
+  });
+
+  it("lists each setting under its flag, with what it takes", () => {
+    const state = lookState(LOOK);
+    expect(APP_RESULTS["app look"].parse(state)).toEqual(state);
+    expect(state.settings.every((s) => s.value === s.standard)).toBe(true);
+    expect(state.settings.find((s) => s.key === "font")).toMatchObject({ value: "default" });
+    expect(state.card.find((p) => p.id === "number")).toMatchObject({ on: true, always: true });
+  });
+});

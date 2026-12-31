@@ -6,6 +6,7 @@ import { ToastProvider } from "./components/ui/toast.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { initTheme } from "./hooks/useTheme.ts";
 import { captureTokenFromHash } from "./lib/api.ts";
+import { desktopBridge } from "./lib/desktopBridge.ts";
 import { onBoard, tellDesktopBoard } from "./lib/boardAddress.ts";
 import { preloadWhenIdle } from "./lib/idlePreload.ts";
 import { trackLastInput } from "./lib/lastInput.ts";
@@ -26,6 +27,7 @@ syncDocumentWindowControlsOverlayClass();
 trackLastInput();
 initTheme();
 initAppearance();
+answerCommandLine();
 refetchOnFocus(window);
 
 restoreProjectScope();
@@ -49,6 +51,14 @@ function restoreProjectScope() {
   const params = new URLSearchParams(window.location.search);
   params.set("project", project);
   router.history.replace(`${onBoard(pathname)}?${params}${window.location.hash}`);
+}
+
+/** In the desktop app only, whose command line can change how it looks: a script of its own, which no browser loads. */
+function answerCommandLine() {
+  const bridge = desktopBridge();
+  if (bridge?.onAppearanceAsk) {
+    void import("./components/desktop/appearanceAsk.ts").then((m) => m.answerAppearanceAsks(bridge));
+  }
 }
 
 const queryClient = new QueryClient({ defaultOptions: queryDefaults });

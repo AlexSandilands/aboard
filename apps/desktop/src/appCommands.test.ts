@@ -1,0 +1,260 @@
+import { BRAND, type DesktopBoards, type DesktopListedBoard, type DesktopUpdateState } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { createAppCommands, installQuestion, type AppCommandsDeps } from "./appCommands.ts";
+import { readPrefs, type DesktopPrefs } from "./desktopPrefs.ts";
+import type { ShellPage } from "./shellPage.logic.ts";
+
+const URL = "https://board.example.com";
+const board = (id: string, name: string, over: Partial<DesktopListedBoard> = {}): DesktopListedBoard => ({
+  id,
+  name,
+  color: 200,
+  archived: false,
+  isDefault: false,
+  ...over,
+});
+const UPDATE: DesktopUpdateState = {
+  mode: "self-update",
+  disabledReason: null,
+  currentVersion: "1.0.0",
+  autoCheck: true,
+  status: "idle",
+  version: null,
+  percent: null,
+  checkedAt: null,
+  error: null,
+  noticeVia: null,
+  insiders: false,
+  insidersFrom: "setting",
+};
+
+interface Setup {
+  boards?: Partial<DesktopBoards>;
+  page?: ShellPage;
+  update?: Partial<DesktopUpdateState>;
+  /** What a check finds. */
+  finds?: Partial<DesktopUpdateState>;
+  deps?: Partial<AppCommandsDeps>;
+}
+
+function setup({ boards: over, page, update, finds, deps }: Setup = {}) {
+  const did: string[] = [];
+  // A folder without prefs gives the standard ones.
+  let prefs: DesktopPrefs = readPrefs("/nonexistent");
+  let state = { ...UPDATE, ...update };
+  let shellPage = page ?? null;
+  let boards: DesktopBoards = {
+    shown: { board: null },
+    cortexUrl: URL,
+    list: {
+      status: "ok",
+      boards: [board("home0001", "Home", { isDefault: true }), board("work0001", "My work")],
+      error: null,
+    },
+    signIn: { status: "idle", error: null },
+    ...over,
+  };
+  let answerDialog: (yes: boolean) => void = () => {};
+  const run = createAppCommands({
+    prefs: () => prefs,
+    boards: () => boards,
+    refreshBoards: async () => void did.push("refresh"),
+    shellPage: () => shellPage,
+    windowOpen: () => true,
+    showWindow: () => void did.push("window"),
+    showBoard: async (choice) => {
+      did.push(`show ${choice.board}`);
+      boards = { ...boards, shown: choice };
+      shellPage = null;
+    },
+    setTrayIcon: (trayIcon) => (prefs = { ...prefs, trayIcon }),
+    setShowReleaseNotes: (showReleaseNotes) => (prefs = { ...prefs, showReleaseNotes }),
+    setInsiders: (insiders) => (state = { ...state, insiders }),
+    setAutoCheckUpdates: (autoCheck) => (state = { ...state, autoCheck }),
+    updates: {
+      state: () => state,
+      check: () => {
+        did.push("check");
+        state = { ...state, ...finds };
+      },
+      checked: async () => {},
+      install: () => void did.push("install"),
+    },
+    askUser: ({ message }) => {
+      did.push(`ask ${message}`);
+      return new Promise((resolve) => (answerDialog = resolve));
+    },
+    askPage: async (ask) => ({ ok: true, data: ask }),
+    checkMs: 20,
+    ...deps,
+  });
+  return {
+    run,
+    did,
+    answer: (yes: boolean) => answerDialog(yes),
+    found: (next: typeof finds) => (state = { ...state, ...next }),
+  };
+}
+
+describe("app status", () => {
+  it("says what the tray shows", async () => {
+    const { run, did } = setup();
+    expect(await run({ command: "app status", args: {} })).toEqual({
+      ok: true,
+      data: {
+        version: BRAND.version,
+        server: URL,
+        boards: [
+          { id: "home0001", name: "Home", shown: true },
+          { id: "work0001", name: "My work", shown: false },
+        ],
+        notShown: null,
+        windowOpen: true,
+        trayIcon: "colour",
+        releaseNotes: true,
+        update: UPDATE,
+      },
+    });
+    expect(did).toEqual([]);
+  });
+
+  it("shows no board as on screen while the app's own page is, and says why", async () => {
+    const { run } = setup({ page: { kind: "unreachable", cortexUrl: URL, error: "no route", canChoose: true } });
+    expect(await run({ command: "app status", args: {} })).toMatchObject({
+      data: {
+        boards: [{ shown: false }, { shown: false }],
+        notShown: `The server at ${URL} can't be reached: no route`,
+      },
+    });
+  });
+});
+
+describe("app show", () => {
+  it("finds a board by its name in any case or its id, and shows the window", async () => {
+    const { run, did } = setup();
+    expect(await run({ command: "app show", args: { board: "my WORK" } })).toEqual({
+      ok: true,
+      data: { board: { id: "work0001", name: "My work", shown: true } },
+    });
+    expect(did).toEqual(["refresh", "window", "show work0001"]);
+    await run({ command: "app show", args: { board: "home0001" } });
+    // The default board opens at the server's start page.
+    expect(did.at(-1)).toBe("show null");
+  });
+
+  it("doesn't load the board on screen again", async () => {
+    const { run, did } = setup();
+    expect(await run({ command: "app show", args: { board: "Home" } })).toMatchObject({ ok: true });
+    expect(did).toEqual(["refresh", "window"]);
+  });
+
+  it("names the boards there are, and opens nothing, for one it doesn't know", async () => {
+    const { run, did } = setup();
+    expect(await run({ command: "app show", args: { board: "Garden" } })).toEqual({
+      ok: false,
+      code: "NOT_FOUND",
+      error: "The app has no board called Garden. It has: Home, My work.",
+    });
+    expect(did).toEqual(["refresh"]);
+  });
+
+  it("asks for the id when two have the name", async () => {
+    const list = { status: "ok" as const, boards: [board("a0000001", "Work"), board("b0000001", "work")], error: null };
+    expect(await setup({ boards: { list } }).run({ command: "app show", args: { board: "work" } })).toMatchObject({
+      code: "AMBIGUOUS",
+      error: expect.stringContaining("a0000001, b0000001"),
+    });
+  });
+
+  it("says why there are no boards when the app isn't signed in", async () => {
+    const { run } = setup({
+      boards: { list: { status: "signed-out", boards: [], error: null } },
+      page: { kind: "sign-in", cortexUrl: URL, status: "idle", error: null, canChoose: true },
+    });
+    expect(await run({ command: "app show", args: { board: "Home" } })).toMatchObject({
+      code: "NO_BOARDS",
+      error: expect.stringContaining("isn't signed in"),
+    });
+  });
+});
+
+describe("the app's switches", () => {
+  it("says what they are, and changes them", async () => {
+    const { run } = setup();
+    expect(await run({ command: "app tray", args: {} })).toMatchObject({ data: { icon: "colour" } });
+    expect(await run({ command: "app tray", args: { icon: "white" } })).toMatchObject({ data: { icon: "white" } });
+    expect(await run({ command: "app release-notes", args: { show: "off" } })).toMatchObject({ data: { on: false } });
+    expect(await run({ command: "app release-notes", args: {} })).toMatchObject({ data: { on: false } });
+    expect(await run({ command: "app insiders", args: { get: "on" } })).toMatchObject({ data: { on: true } });
+  });
+
+  it("leaves Insiders to the package that decides it", async () => {
+    const { run } = setup({ update: { insidersFrom: "package", mode: "notice-only" } });
+    expect(await run({ command: "app insiders", args: { get: "on" } })).toMatchObject({ code: "PACKAGE_DECIDES" });
+    expect(await run({ command: "app insiders", args: { get: "off" } })).toMatchObject({ data: { on: false } });
+  });
+});
+
+describe("app update", () => {
+  const request = { command: "app update", args: {} } as const;
+  const READY = { status: "ready", version: "1.1.0" } as const;
+
+  it("asks the user in the app, and installs only once they say yes", async () => {
+    const { run, did, answer } = setup({ update: READY });
+    expect(await run(request)).toMatchObject({ ok: true, data: { asks: true, update: READY } });
+    const asked = ["check", "window", `ask ${installQuestion("1.1.0").message}`];
+    expect(did).toEqual(asked);
+    // Asking again brings the window up, not a second dialog.
+    await run(request);
+    expect(did).toEqual([...asked, "check", "window"]);
+    answer(true);
+    await new Promise(setImmediate);
+    expect(did.at(-1)).toBe("install");
+  });
+
+  it("installs nothing when they say no, or once another version took its place", async () => {
+    const no = setup({ update: READY });
+    await no.run(request);
+    no.answer(false);
+    const other = setup({ update: READY });
+    await other.run(request);
+    other.found({ version: "1.2.0" });
+    other.answer(true);
+    await new Promise(setImmediate);
+    expect([...no.did, ...other.did]).not.toContain("install");
+  });
+
+  it("looks for one first, and says what it found", async () => {
+    const { run, did } = setup({ finds: { status: "downloading", version: "1.1.0", percent: 0 } });
+    expect(await run(request)).toMatchObject({ data: { asks: false, update: { status: "downloading" } } });
+    expect(did).toEqual(["check"]);
+  });
+
+  it("doesn't wait for a check that takes too long", async () => {
+    const updates = {
+      state: () => UPDATE,
+      check: () => {},
+      checked: () => new Promise<void>(() => {}),
+      install: () => {},
+    };
+    expect(await setup({ deps: { updates } }).run(request)).toMatchObject({ data: { asks: false } });
+  });
+
+  it("only sets the switch with --auto", async () => {
+    const { run, did } = setup({ update: READY });
+    expect(await run({ command: "app update", args: { auto: "off" } })).toMatchObject({
+      data: { asks: false, update: { autoCheck: false } },
+    });
+    expect(did).toEqual([]);
+  });
+
+  it("says that a build has no updates", async () => {
+    const { run } = setup({ update: { mode: "disabled", disabledReason: "dev shells" } });
+    expect(await run(request)).toMatchObject({ code: "UPDATES_OFF", error: expect.stringContaining("dev shells") });
+  });
+});
+
+it("passes the look on to the page", async () => {
+  const ask = { command: "app theme", args: { dark: true } } as const;
+  expect(await setup().run(ask)).toEqual({ ok: true, data: ask });
+});

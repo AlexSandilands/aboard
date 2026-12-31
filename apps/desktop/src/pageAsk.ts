@@ -1,0 +1,69 @@
+import { randomUUID } from "node:crypto";
+import {
+  APP_RESULTS,
+  DesktopPageAnswer,
+  type AppAnswer,
+  type DesktopAppearanceAsk,
+  type DesktopPageAsk,
+} from "@repo/contracts";
+import { refuse } from "./controlSocket.ts";
+
+/** A page answers at once when it has loaded; one that is loading gets a moment. */
+export const PAGE_ANSWER_MS = 5_000;
+
+export interface PageAskDeps {
+  /** Sends to the page on screen. False when that is no page of the server's, which has no look to change. */
+  send: (asked: DesktopPageAsk) => boolean;
+  waitMs?: number;
+}
+
+/** Asks the page on screen about the look, which only it knows (ADR 0062), and matches its answers to what was asked. */
+export function createPageAsk({ send, waitMs = PAGE_ANSWER_MS }: PageAskDeps) {
+  const waiting = new Map<string, (answer: DesktopPageAnswer["answer"]) => void>();
+
+  function ask(asked: DesktopAppearanceAsk): Promise<AppAnswer> {
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      const done = (answer: AppAnswer) => {
+        clearTimeout(timer);
+        waiting.delete(id);
+        resolve(answer);
+      };
+      const timer = setTimeout(
+        () =>
+          done(
+            refuse(
+              "NO_ANSWER",
+              "The board in the app's window didn't answer, so nothing changed. It may still be loading, or its server is older than this command.",
+            ),
+          ),
+        waitMs,
+      );
+      waiting.set(id, (answer) => {
+        if (!answer.ok) return done(refuse("REFUSED", answer.error));
+        const data = APP_RESULTS[asked.command].safeParse(answer.data);
+        done(
+          data.success
+            ? { ok: true, data: data.data }
+            : refuse("NOT_UNDERSTOOD", "The app didn't understand its page's answer. Update the app and the server."),
+        );
+      });
+      if (!send({ id, ask: asked, until: Date.now() + waitMs })) {
+        done(
+          refuse(
+            "NO_PAGE",
+            "The app shows no board now, and its look is kept with the board's page. Open its window to see why, then try again.",
+          ),
+        );
+      }
+    });
+  }
+
+  /** An answer over the bridge. One nobody waits for any more is dropped. */
+  function answered(value: unknown): void {
+    const parsed = DesktopPageAnswer.safeParse(value);
+    if (parsed.success) waiting.get(parsed.data.id)?.(parsed.data.answer);
+  }
+
+  return { ask, answered };
+}

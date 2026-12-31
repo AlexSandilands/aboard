@@ -7,6 +7,8 @@ import {
   BRAND_REPOSITORY,
   HOSTING_GUIDE_URL,
   KEEP_CONNECTED_COMMAND,
+  appHome,
+  appPlaceIn,
   boardFileName,
   OLD_BOARDS_FIRST_RUN_PATH,
   JOIN_CODES_PATH,
@@ -44,6 +46,8 @@ import {
   session,
   shell,
 } from "electron";
+import { createAppCommands } from "./appCommands.ts";
+import { openControlSocket, type ControlSocket } from "./controlSocket.ts";
 import { TRAY_ICON_STYLES, readPrefs, writePrefs, type DesktopPrefs, type TrayIconStyle } from "./desktopPrefs.ts";
 import { askCortex, checkCortexAddress, cortexSignedIn, readBoards, type ServerFetch } from "./boardServers.ts";
 import {
@@ -64,6 +68,8 @@ import { contextMenuItems } from "./contextMenu.logic.ts";
 import { signInThroughBrowser, type BrowserSignIn } from "./cortexSignIn.ts";
 import { appIcon, menuIcon, trayIcon } from "./icon.ts";
 import {
+  APPEARANCE_ANSWER_CHANNEL,
+  APPEARANCE_ASK_CHANNEL,
   BOARD_SHOWN_CHANNEL,
   BOARDS_CHANNEL,
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
@@ -95,6 +101,7 @@ import {
   SET_SHOW_RELEASE_NOTES_CHANNEL,
   SET_THEME_CHANNEL,
   UPDATE_STATE_CHANNEL,
+  WHATS_NEW_CHANNEL,
 } from "./ipc.ts";
 import { cortexBusy, createServiceWatch, holdRunner } from "./keepConnected.logic.ts";
 import { createKeepConnected, type KeepConnectedDeps } from "./keepConnected.ts";
@@ -116,6 +123,7 @@ import {
   type DesktopSetup,
 } from "./localServer.logic.ts";
 import { forgetMovedServer, movedServer, serviceCortexUrl, serviceHolds, serviceRuns } from "./service.ts";
+import { createPageAsk } from "./pageAsk.ts";
 import { createOwnRunner, triesJoiningAgain, type JoinTry } from "./ownRunner.ts";
 import {
   allowSubFrameNavigation,
@@ -1387,6 +1395,10 @@ function dismissWhatsNew(stopShowing: boolean): void {
   if (next) savePrefs(next, "release notes choice");
 }
 
+function setShowReleaseNotes(enabled: boolean): void {
+  savePrefs({ ...prefs, showReleaseNotes: enabled }, "release notes choice");
+}
+
 function openReleaseNotes(): void {
   const url = updater.releaseNotesUrl();
   if (url) void shell.openExternal(url);
@@ -1620,6 +1632,55 @@ function createTray(): Tray {
   t.setContextMenu(buildTrayMenu());
   t.on("click", showWindow);
   return t;
+}
+
+const pageAsk = createPageAsk({
+  send: (asked) => {
+    if (!window || shellPage !== null) return false;
+    window.webContents.send(APPEARANCE_ASK_CHANNEL, asked);
+    return true;
+  },
+});
+
+/** What the command line on this computer may ask of the app (docs/features/desktop.md#commands-from-a-terminal). */
+const answerCommand = createAppCommands({
+  prefs: () => prefs,
+  boards: boardsState,
+  refreshBoards,
+  shellPage: () => shellPage,
+  windowOpen: () => window?.isVisible() ?? false,
+  showWindow,
+  showBoard,
+  setTrayIcon: setTrayIconStyle,
+  setShowReleaseNotes: (enabled) => {
+    setShowReleaseNotes(enabled);
+    window?.webContents.send(WHATS_NEW_CHANNEL, currentWhatsNew());
+  },
+  setInsiders,
+  setAutoCheckUpdates,
+  updates: {
+    state: () => updater.state,
+    check: () => updater.check(),
+    checked: () => updater.checked(),
+    install: installUpdate,
+  },
+  askUser: askInDialog,
+  askPage: pageAsk.ask,
+});
+
+/** A development shell and a sandbox's have a folder of their own, so a command meant for the installed app misses them. */
+const controlPlace = appPlaceIn(
+  sandbox ? `${sandbox.home}/app` : app.isPackaged ? appHome(homedir()) : `${appHome(homedir())}-dev`,
+);
+let control: ControlSocket | null = null;
+
+async function openControl(): Promise<void> {
+  try {
+    control = await openControlSocket({ place: controlPlace, answer: answerCommand });
+  } catch (error) {
+    // The app does without: nothing but the commands needs it.
+    console.error(`[${BRAND.id}] no commands from a terminal:`, error);
+  }
 }
 
 const startProblem = (error: unknown): string =>
@@ -1862,6 +1923,7 @@ const SERVICE_CHECK_MS = 5000;
 
 async function start(): Promise<void> {
   tray = createTray();
+  void openControl();
   pickSpellCheckLanguages();
   // Before the server, not alongside it: a tray click or second launch opens a window as soon as it may.
   await clearCacheAfterVersionChange();
@@ -1930,7 +1992,7 @@ if (app.requestSingleInstanceLock()) {
   });
   ipcMain.on(SET_SHOW_RELEASE_NOTES_CHANNEL, (event, enabled: unknown) => {
     if (typeof enabled === "boolean" && fromBoard(event)) {
-      savePrefs({ ...prefs, showReleaseNotes: enabled }, "release notes choice");
+      setShowReleaseNotes(enabled);
     }
   });
   ipcMain.on(SET_BACKGROUND_CHANNEL, (event, value: unknown) => {
@@ -1992,6 +2054,9 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.on(CANCEL_KEEP_CONNECTED_CHANNEL, (event) => {
     if (fromBoard(event)) keepConnected.cancel();
   });
+  ipcMain.on(APPEARANCE_ANSWER_CHANNEL, (event, value: unknown) => {
+    if (fromBoard(event)) pageAsk.answered(value);
+  });
   nativeTheme.on("updated", () => {
     // Hidden windows catch up on "show" (see createWindow).
     if (window?.isVisible()) syncTitleBar(window, nativeTheme.shouldUseDarkColors, pageBackground);
@@ -2003,6 +2068,8 @@ if (app.requestSingleInstanceLock()) {
     keepConnected.cancel();
     recovery.stop();
     updater.stop();
+    void control?.close();
+    control = null;
     const quitAfter = (work: Promise<unknown>) => {
       event.preventDefault();
       // `systemctl stop` signals Chromium's own processes too. While this waits it starts the GPU process again, from a

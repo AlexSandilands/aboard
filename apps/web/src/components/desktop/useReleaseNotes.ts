@@ -43,6 +43,11 @@ export function useReleaseNotes(openPending = false): ReleaseNotes | null {
       if (parsed.success) useWhatsNewStore.setState({ whatsNew: parsed.data });
     };
     void load();
+    // The command line can switch it too. The page keeps this one listener for as long as it is open.
+    desktopBridge()?.onWhatsNew?.((value) => {
+      const parsed = DesktopWhatsNew.safeParse(value);
+      if (parsed.success) useWhatsNewStore.setState({ whatsNew: parsed.data });
+    });
   }, [bridge]);
   // Whichever caller asked first, only the host opens the dialog.
   useEffect(() => {
