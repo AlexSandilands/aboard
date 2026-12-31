@@ -1,4 +1,4 @@
-import { open, stat } from "node:fs/promises";
+import { access, constants, open, stat } from "node:fs/promises";
 import { searchCodexLog } from "../usage/codexUsage.ts";
 import { objectAt, parseLine } from "../usage/usageFiles.ts";
 
@@ -113,8 +113,8 @@ export function createCodexTurnReader(codexHome: string, now: () => number = Dat
   const reads = new Map<string, Read>();
   /** When the whole tree was last searched for a thread's log, and whether that says it has none. */
   const searched = new Map<string, { at: number; none: boolean }>();
-  /** A log's first line never changes, so what it said is kept. */
-  const families = new Map<string, ThreadFamily>();
+  /** A log's first line never changes, so what it said is kept for as long as that log can be read. */
+  const families = new Map<string, { path: string; family: ThreadFamily }>();
 
   const fileOf = async (threadId: string): Promise<{ path: string } | "no log" | null> => {
     const last = searched.get(threadId);
@@ -204,13 +204,21 @@ export function createCodexTurnReader(codexHome: string, now: () => number = Dat
     },
     async family(threadId) {
       const known = families.get(threadId);
-      if (known) return known;
       try {
-        const file = reads.get(threadId) ?? (await fileOf(threadId));
+        const last = known ?? reads.get(threadId);
+        const readable =
+          last &&
+          (await access(last.path, constants.R_OK).then(
+            () => true,
+            () => false,
+          ));
+        if (known && readable) return known.family;
+        families.delete(threadId);
+        const file = readable ? last : await fileOf(threadId);
         if (!file || file === "no log") return file;
         const line = await firstLineOf(file.path);
         const family = line === null ? null : familyOf(threadId, line);
-        if (family) families.set(threadId, family);
+        if (family) families.set(threadId, { path: file.path, family });
         return family;
       } catch {
         return null;

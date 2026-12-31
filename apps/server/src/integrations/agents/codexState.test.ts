@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLOCK_SLACK_MS, createCodexTurnReader, DEEP_SEARCH_MS, FIRST_LINE_BYTES, TAIL_BYTES } from "./codexState.ts";
 
@@ -169,6 +169,36 @@ describe("the family of a Codex thread", () => {
         chmodSync(month, 0o700);
       }
       expect(await family()).toBe("no log");
+    },
+  );
+
+  it("is forgotten once its log is compressed, and read again where the log was moved to", async () => {
+    let now = Date.now();
+    const reader = createCodexTurnReader(home, () => now);
+    writeFileSync(log, line("session_meta", own));
+    expect(await reader.family(THREAD)).toEqual(alone);
+    renameSync(log, `${log}.zst`);
+    expect(await reader.family(THREAD)).toBeNull();
+    now += DEEP_SEARCH_MS;
+    expect(await reader.family(THREAD)).toBeNull();
+    mkdirSync(join(home, "archived_sessions"));
+    renameSync(`${log}.zst`, join(home, "archived_sessions", basename(log)));
+    now += DEEP_SEARCH_MS;
+    expect(await reader.family(THREAD)).toEqual(alone);
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "is forgotten while its log can't be read",
+    async () => {
+      let now = Date.now();
+      const reader = createCodexTurnReader(home, () => now);
+      writeFileSync(log, line("session_meta", own));
+      expect(await reader.family(THREAD)).toEqual(alone);
+      chmodSync(log, 0);
+      expect(await reader.family(THREAD)).toBeNull();
+      chmodSync(log, 0o600);
+      now += DEEP_SEARCH_MS;
+      expect(await reader.family(THREAD)).toEqual(alone);
     },
   );
 

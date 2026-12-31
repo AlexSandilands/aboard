@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentHarness, AgentSessionRef, AgentSessionSnapshot, SailRun, TaskLink } from "@repo/contracts";
@@ -769,6 +769,26 @@ describe("Codex session status", () => {
         writeFileSync(join(codexHome, "archived_sessions", `rollout-2026-03-04T10-00-00-${B}.jsonl.zst`), "");
       };
       expect(await statusOfA({ [B]: null }, { before: compressed })).toBe("running");
+    });
+
+    it("is no longer idle once the log of a thread it knew, or of one above it, can't be read", async () => {
+      const works: Record<string, string[]>[] = [
+        { [B]: [threadMeta(B), started] },
+        { [B]: [threadMeta(B), started, ended], [C]: [spawnedMeta(C, B), started] },
+      ];
+      for (const beside of works) {
+        const home = tempHome();
+        const held = [A, ...Object.keys(beside)].map((id) => home.codexThreadLock(id));
+        home.codexLog(A, [threadMeta(A), started, ended]);
+        for (const [id, lines] of Object.entries(beside)) home.codexLog(id, lines);
+        const { probe } = fakeProbe([], null, held);
+        const reader = createSessionStatusReader({ dirs: home.dirs, probe });
+        const poll = async () => (await reader.read([codex(A)])).get(sessionKey(codex(A)))?.status;
+        expect(await poll()).toBe("idle");
+        const log = join(home.dirs.codexHome, "sessions", "2026", "03", "04", `rollout-2026-03-04T10-00-00-${B}.jsonl`);
+        renameSync(log, `${log}.zst`);
+        expect(await poll()).toBe("running");
+      }
     });
 
     it("isn't idle beside one that works when its own first line doesn't say who it is", async () => {
