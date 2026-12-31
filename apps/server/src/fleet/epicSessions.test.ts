@@ -202,13 +202,14 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
   });
 
   it.each([
-    ["removed", "unheld"],
-    ["replaced", "unheld"],
-    ["removed", "held"],
-    ["replaced", "held"],
+    ["removed", "unheld", "idle"],
+    ["replaced", "unheld", "idle"],
+    ["removed", "held", "idle"],
+    ["replaced", "held", "running"],
+    ["removed", "unheld", "running"],
   ] as const)(
-    "still holds its task when its machine is %s while its T3 thread works, on a task that is %s",
-    async (how, whose) => {
+    "still holds its task when its machine is %s while its T3 thread works, on a task that is %s, beside a finished chat whose session says %s",
+    async (how, whose, says) => {
       const { board, runner, machine, planned, engine, linkSession, read } = await setup();
       const { links, holds, tasks, fleet } = board.services;
       const thread = (id: string, taskId: string) =>
@@ -216,13 +217,13 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
       const [working, over] = [planned(), planned()];
       const works = thread("works", working.id);
       const done = thread("done", over.id);
-      // The chat's own session, at its prompt since.
-      const prompt = linkSession(over.id);
+      // The chat's own session, which says no more than its thread does.
+      const own = linkSession(over.id);
       vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
-        sessions: [{ sessionId: SESSION, snapshot: { status: "idle", inApp: true } }],
+        sessions: [{ sessionId: SESSION, snapshot: { status: says, inApp: true } }],
         threads: [
           { threadId: "works", snapshot: { title: "Planning", status: "working" } },
-          { threadId: "done", snapshot: { title: "Planned", status: "done" } },
+          { threadId: "done", snapshot: { title: "Planned", status: "done", harness: "claude-code" } },
         ],
       });
       if (whose === "held") for (const t of [working, over]) holds.place(t.id, machine.id, "user");
@@ -235,7 +236,10 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
       else holds.forgetInstall(fleet.get(machine.id));
       // Shown as idle, as nothing reads it again, but the task waits: the thread was never told to stop.
       expect(links.get(works.id)).toMatchObject({ snapshot: { status: "idle" }, syncedAt: null });
-      expect(links.get(prompt.id)).toMatchObject({ snapshot: { status: "idle" } });
+      expect(links.get(own.id)).toMatchObject({ snapshot: { status: says } });
+      expect(liveAgent(board.services, working.id)).toContain(
+        how === "removed" ? "(unlink it if it is done)" : "settle, archive or unlink",
+      );
       expect(liveAgent(board.services, working.id)).toContain("may still be at work");
       expect(liveAgent(board.services, over.id)).toBeNull();
       expect(tasks.summary(over.id).links.find((l) => l.id === done.id)).toMatchObject({
@@ -246,30 +250,40 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
     },
   );
 
-  it("holds a task taken back until its machine says it stopped, also when that is removed first", async () => {
+  it("holds a task taken back while its thread worked until the machine is read again, whatever it reports", async () => {
+    const { board, runner, machine, planned, engine, read } = await setup();
+    const { links, holds } = board.services;
+    const task = planned();
+    const link = links.add(task.id, { t3Thread: { environmentId: "env", threadId: "t", machine: engine } }, "claude");
+    holds.place(task.id, machine.id, "user");
+    later();
+    links.setSnapshot(link.id, { title: "Planning", status: "waiting" });
+    holds.unplace(task.id, "user", { forced: true });
+    // It stopped nothing and says nothing of it, as for a thread that waits on its subagents.
+    holds.gaveUp(task.id, machine.id, { id: "r", stopped: [], left: [], pushed: [], branches: [], kept: [] });
+    expect(holds.stillToTell(task.id)).toEqual([]);
+    expect(liveAgent(board.services, task.id)).toContain("may still be at work");
+    const says = vi.spyOn(runner.integrations, "linkStatus");
+    const threadIs = (status: "waiting" | "done") =>
+      says.mockResolvedValue({ sessions: [], threads: [{ threadId: "t", snapshot: { title: "Planning", status } }] });
+    threadIs("waiting");
+    await read();
+    expect(liveAgent(board.services, task.id)).toContain("is still waiting on its own work");
+    threadIs("done");
+    await read();
+    expect(liveAgent(board.services, task.id)).toBeNull();
+  });
+
+  it("holds a task taken back from a machine that is removed before it answers", async () => {
     const { board, machine, planned, engine } = await setup();
     const { links, holds } = board.services;
-    const loseWhileWorking = (id: string) => {
-      const task = planned();
-      const link = links.add(task.id, { t3Thread: { environmentId: "env", threadId: id, machine: engine } }, "claude");
-      holds.place(task.id, machine.id, "user");
-      later();
-      links.setSnapshot(link.id, { title: "Planning", status: "working" });
-      holds.unplace(task.id, "user", { forced: true });
-      expect(liveAgent(board.services, task.id)).toContain("may still be at work");
-      return task.id;
-    };
-    const report = { id: "r", stopped: ["Planning"], left: [], pushed: [], branches: [], kept: [] };
-    const [stopped, stuck, unanswered] = ["stopped", "stuck", "unanswered"].map(loseWhileWorking) as [
-      string,
-      string,
-      string,
-    ];
-    holds.gaveUp(stopped, machine.id, report);
-    expect(liveAgent(board.services, stopped)).toBeNull();
-    holds.gaveUp(stuck, machine.id, { ...report, stopped: [], left: ["Planning (it wouldn't end)"] });
-    expect(liveAgent(board.services, stuck)).toContain("may still be at work");
+    const task = planned();
+    const link = links.add(task.id, { t3Thread: { environmentId: "env", threadId: "t", machine: engine } }, "claude");
+    holds.place(task.id, machine.id, "user");
+    later();
+    links.setSnapshot(link.id, { title: "Planning", status: "working" });
+    holds.unplace(task.id, "user", { forced: true });
     await board.integrations.fleet.remove(machine.id);
-    expect(liveAgent(board.services, unanswered)).toContain("may still be at work");
+    expect(liveAgent(board.services, task.id)).toContain("may still be at work");
   });
 });

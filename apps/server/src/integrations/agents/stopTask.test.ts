@@ -214,13 +214,18 @@ describe("stopping a running task", () => {
   });
 
   it("names a thread it couldn't reach only when it was working", async () => {
-    const thread = (status: string) => ({
+    const thread = (status: string, title = status, syncedAt: string | null = "2026-01-05T10:00:00.000Z") => ({
       kind: "t3_thread",
-      ref: { threadId: status, environmentId: "mine" },
-      snapshot: { title: status, status },
+      ref: { threadId: title, environmentId: "mine" },
+      snapshot: { title, status },
+      syncedAt,
     });
     const down = { interrupt: () => Promise.reject(new Error("T3 Code isn't running")) };
-    const { stopper } = setup([thread("working"), thread("done")], down);
-    expect((await stopper.stop("other", "x")).left).toEqual(['the T3 Code thread "working" (T3 Code isn\'t running)']);
+    // Cortex marked the last one idle itself as the task left: it was at work.
+    const { stopper } = setup([thread("working"), thread("done"), thread("idle", "cut off", null)], down);
+    expect((await stopper.stop("other", "x")).left).toEqual([
+      'the T3 Code thread "working" (T3 Code isn\'t running)',
+      'the T3 Code thread "cut off" (T3 Code isn\'t running)',
+    ]);
   });
 });

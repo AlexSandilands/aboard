@@ -62,7 +62,12 @@ export function liveAgentOf(services: Services, taskId: string, except?: string)
   const task = services.tasks.summary(taskId);
   const silent = leftUnanswered(services, task);
   if (silent) return silent;
-  const live = liveAgentLinks(task, handoffs).map((l) => ({ ...wordsFor(l), machine: l.ref.machine ?? null }));
+  const live = liveAgentLinks(task, handoffs).map((l) => {
+    const machine = l.ref.machine ?? null;
+    // Nothing reads it on a machine that was removed or replaced, so settling or closing it there changes nothing here.
+    const gone = machine !== null && services.fleet.byInstance(machine.id) === null;
+    return { ...wordsFor(l), machine, ...(gone ? { settle: "unlink it if it is done" } : {}) };
+  });
   // One that is known to work says more than one the board can't tell of.
   return live.find((l) => l.working) ?? live[0] ?? null;
 }

@@ -1751,7 +1751,8 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
     launched it was still going (the idle of a thread just started) never ends it.
   - A thread on a machine the task was moved or taken from counts until that machine has answered its give-up
     (`holds.stillToTell`), though Cortex shows it idle as the task leaves: only that machine can stop it. One that was
-    at work when its machine was removed or replaced, which can't answer, counts until it is settled or unlinked.
+    at work then counts until it is read quiet there, and one on a machine that was removed or replaced, which nothing
+    reads again, until it is unlinked.
 
   The check leaves such a task out, so a link that was already silent usually shows as the task not starting rather
   than a skip; the action, when it gets there, skips it naming the thread, session or run, and gives its key back
