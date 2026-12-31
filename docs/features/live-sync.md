@@ -75,8 +75,9 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   snapshot from before would land as fresh.
 - **A burst of `fleet.changed`** (`gatherReads`): with many machines the event comes many times a second, and a request
   cancelled for the next one costs the server its whole work all the same. So the first event refetches at once, nothing on
-  its way is cancelled, and all that come during that read, or in the second after it, lead to one more. After a slow answer the rest
-  before the next read is longer (four times what the read took, 10 seconds at most).
+  its way is cancelled, and all that come while a query is read, or in the second after it, lead to one more read of it. After a slow
+  answer the rest before the next read is longer (four times what the read took, 10 seconds at most). Each query goes at its
+  own pace: the machines' providers are asked of the machines, and one that doesn't answer holds back nothing else.
 - **Who can manage Cortex** (`followDeviceReads`): what `devices.changed` refetches (the session, the devices and the
   boards) is read once more too, when that event or a reconnect came during its first read. The first `ready` also reads
   it again, as no event tells of a change between the page's first read and that connection. A device could else miss the

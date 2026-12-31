@@ -165,6 +165,54 @@ describe("gatherReads", () => {
     page.clear();
   });
 
+  it("reads each query at its own pace, whatever another one waits for", async () => {
+    const page = client();
+    // What each machine's providers can do is asked of the machines, one of which doesn't answer.
+    const slow = cards(page, [...queryKeys.machineProviders, "providers"], 1);
+    const fast = cards(page, queryKeys.fleet, 1);
+    await slow.answer();
+    await fast.answer();
+    slow.queryFn.mockClear();
+    fast.queryFn.mockClear();
+    const gather = gatherReads(page);
+    const event = [queryKeys.fleet, queryKeys.machineProviders];
+    gather(event);
+    await vi.advanceTimersByTimeAsync(0);
+    await fast.answer();
+    await vi.advanceTimersByTimeAsync(100);
+    gather(event);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fast.queryFn).toHaveBeenCalledTimes(2);
+    expect(slow.queryFn).toHaveBeenCalledTimes(1);
+    await slow.answer();
+    await fast.answer();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fast.queryFn).toHaveBeenCalledTimes(2);
+    expect(slow.queryFn).toHaveBeenCalledTimes(2);
+    slow.stop();
+    fast.stop();
+    page.clear();
+  });
+
+  it("reads a query once that two of the keys name", async () => {
+    const page = client();
+    const { queryFn, answer, stop } = cards(page, queryKeys.plannedPicks, 1);
+    await answer();
+    queryFn.mockClear();
+    const gather = gatherReads(page);
+    gather([queryKeys.machinePickAll]);
+    await vi.advanceTimersByTimeAsync(0);
+    await answer();
+    gather([queryKeys.plannedPicks]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    await answer();
+    stop();
+    page.clear();
+  });
+
   it("goes on when a read never ends", async () => {
     const page = client();
     const stuck = cards(page, queryKeys.fleet, 1);
