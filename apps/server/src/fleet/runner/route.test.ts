@@ -171,4 +171,31 @@ describe("an agent's call at a machine's one address", () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform === "win32")("nor through a link in one of its own worktrees", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), `${BRAND.id}-route-`)));
+    try {
+      const worktree = join(home, "side", "worktrees", "app", "1-edit");
+      mkdirSync(worktree, { recursive: true });
+      mkdirSync(join(home, "app"));
+      // Read synchronously, the link would lead into the first store's project whatever the drive does.
+      symlinkSync(join(home, "app"), join(worktree, "nas"));
+      const drive = silentFolders(join(worktree, "nas"));
+      const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+      const stores = [
+        store(null, [], [{ id: "p-1", workspaceRoot: join(home, "app") }]),
+        {
+          ...store("side1234", [], []),
+          config: { dbPath: join(home, "side", "data.sqlite"), worktreesDir: join(home, "side", "worktrees") },
+        },
+      ];
+      const to = () => routeAmongStores(names({ paths: [join(worktree, "nas")] }), stores, looks);
+      // As written, in the second store's worktree.
+      expect(await to()).toEqual({ to: "store", boardId: "side1234" });
+      await drive.release();
+      expect(await to()).toEqual({ to: "store", boardId: null });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 });

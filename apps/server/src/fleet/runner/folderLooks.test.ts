@@ -6,7 +6,7 @@ import { BRAND } from "@repo/contracts";
 import { afterAll, describe, expect, it } from "vitest";
 import { canonicalPath, folderKey } from "../../sail/worktrees.ts";
 import { silentFolders } from "../../test/silentFolders.ts";
-import { createFolderLooks, realPathOf } from "./folderLooks.ts";
+import { createFolderLooks, ownFolder, realPathOf } from "./folderLooks.ts";
 import { createFolderGate, createTurns, NO_ANSWER } from "./folderReads.ts";
 
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), `${BRAND.id}-looks-`)));
@@ -141,5 +141,35 @@ describe("looking folders up", () => {
     expect(await looks.read(at("nas"), () => new Promise<never>(() => {}), Date.now() + 20)).toBe(NO_ANSWER);
     expect(looks.silent(at("nas"))).toBe(true);
     expect(await looks.read(at("app"), async () => 1, Date.now() + 5_000)).toBe(NO_ANSWER);
+  });
+});
+
+describe("what is in one of the runner's own folders", () => {
+  mkdirSync(at("own", "1-edit", "src"), { recursive: true });
+  // A checkout there may hold a link to anywhere.
+  symlinkSync(at("app"), at("own", "1-edit", "out"), "junction");
+
+  it("is read at once where no link leads out of it, and goes by a look where one may", async () => {
+    const drive = silentFolders(at("own", "1-edit", "out"));
+    const own = ownFolder(at("own"), createFolderLooks({ files: drive.files, turn: createTurns() }));
+    const plain = [at("own", "1-edit"), at("own", "1-edit", "src"), at("own", "2-gone", "src")];
+    const linked = [
+      at("own", "1-edit", "out"),
+      at("own", "1-edit", "out", "deeper"),
+      `${at("own", "1-edit", "out")}/..`,
+    ];
+    expect(plain.map(own.plain)).toEqual([true, true, true]);
+    expect([...linked, at("app")].map(own.plain)).toEqual([false, false, false, false]);
+    // One that can't be looked at at all is no reason to throw.
+    expect(() => own.plain(at("own", "x".repeat(5_000)))).not.toThrow();
+
+    await own.look([...plain, ...linked]);
+    expect(drive.asked).not.toContain(at("own", "1-edit"));
+    expect(plain.map(own.unsure)).toEqual([false, false, false]);
+    // Where it leads can't be told yet.
+    expect([own.unsure(linked[0]!), own.real(linked[0]!)]).toEqual([true, linked[0]]);
+    await drive.release();
+    await own.look(linked);
+    expect([own.unsure(linked[0]!), own.real(linked[0]!)]).toEqual([false, at("app")]);
   });
 });

@@ -52,6 +52,15 @@ describe("the drive a folder is on", () => {
     expect(await drive("/home/me/loop")).toBe("/home/me/loop");
   });
 
+  it("isn't looked for when what is mounted isn't known, as a link may be on a drive that is silent", async () => {
+    const asked: string[] = [];
+    const link = (path: string) => (asked.push(path), Promise.resolve("elsewhere"));
+    expect(await driveOf("/mnt/work/app", { home: "/home/me", platform: "linux", mounts: () => [], link })).toBe(
+      "/mnt/work/app",
+    );
+    expect(asked).toEqual([]);
+  });
+
   it("is a letter or a server on Windows, but for the home folder's drive, and says nothing on a Mac", async () => {
     const { drive } = on("win32", "C:\\Users\\me");
     expect(await drive("Z:\\work\\app")).toBe("z:\\");

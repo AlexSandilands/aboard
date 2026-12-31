@@ -73,6 +73,41 @@ describe("opening a folder the user chose", () => {
     expect(await opens("/nas/b").then(() => opened)).toContain("/nas/b");
   });
 
+  it("counts the search for a folder's drive as opening it, as that may never answer either", async () => {
+    const searched: string[] = [];
+    const opened: string[] = [];
+    const releases: Array<() => void> = [];
+    const opens = createFolderGate({
+      ms: 50,
+      home: "/Users/me",
+      platform: "linux",
+      drive: (folder) => {
+        searched.push(folder);
+        return folder.startsWith("/stuck/")
+          ? new Promise((done) => releases.push(() => done(folder)))
+          : Promise.resolve(folder);
+      },
+      open: (folder) => (opened.push(folder), Promise.resolve()),
+    });
+    const ask = () => Promise.all(["/stuck/a", "/stuck/a", "/stuck/b", "/stuck/c"].map((folder) => opens(folder)));
+    expect(await ask()).toEqual(["/stuck/a", "/stuck/a", "/stuck/b", "/stuck/a"]);
+    expect(await ask()).toEqual(["/stuck/a", "/stuck/a", "/stuck/b", "/stuck/a"]);
+    // Two are out, however often they are asked for, so two of Node's four file threads are left.
+    expect(searched).toEqual(["/stuck/a", "/stuck/b"]);
+    expect(opened).toEqual([]);
+    for (const release of releases.splice(0)) release();
+    expect(await opens("/fine")).toBeNull();
+    expect(opened).toContain("/stuck/a");
+  });
+
+  it("doesn't take a folder for open that found another opening on its drive", async () => {
+    const { opens, opened } = gateOn(() => "nas", "linux", "/nas/a");
+    const first = opens("/nas/a");
+    expect(await Promise.all([opens("/nas/b"), opens("/nas/b")])).toEqual(["/nas/b", "/nas/b"]);
+    expect(await first).toBe("/nas/a");
+    expect(opened).toEqual(["/nas/a"]);
+  });
+
   // Paths as a Mac has them, which Windows' own `resolve` would put on a drive.
   it.skipIf(process.platform === "win32")(
     "waits for one of macOS's pop-ups at a time, so the folders it doesn't ask about still open",
@@ -112,6 +147,10 @@ describe("opening a folder the user chose", () => {
   it("leaves a folder that isn't there to the check that says so", async () => {
     expect(await createFolderGate()(join(home, "nowhere"))).toBeNull();
     expect(await createFolderGate()(home)).toBeNull();
+    // What else is asked of it is asked all the same.
+    let asked = 0;
+    expect(await createFolderGate()(join(home, "nowhere"), () => Promise.resolve(asked++))).toBeNull();
+    expect(asked).toBe(1);
   });
 });
 

@@ -186,6 +186,10 @@ export function createTaskStopper(deps: {
     for (const link of here) {
       const name = `the ${AGENT_HARNESSES[link.ref.harness].label} session in ${link.ref.cwd}`;
       try {
+        if (worktrees.unsure(link.ref.cwd)) {
+          if (isRunningSession(link.snapshot?.status)) out.left.push(`${name} (its folder doesn't answer)`);
+          continue;
+        }
         if (!isInside(worktrees.real(link.ref.cwd), worktrees.root)) {
           if (isRunningSession(link.snapshot?.status))
             out.left.push(`${name} (it isn't in a worktree made for the task)`);

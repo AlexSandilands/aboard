@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { canonicalPath, isInside, keyOfReal } from "../../sail/worktrees.ts";
@@ -153,28 +154,61 @@ export const folderLooks = createFolderLooks();
 
 export interface OwnFolder {
   root: string;
-  /** Whether the path is written as in the folder. */
-  written: (path: string) => boolean;
+  /** Whether the path is in the folder with no link on the way: on the runner's own disk, so it can be read as it is. */
+  plain: (path: string) => boolean;
   /** Looks up the paths that need it, before `real` is asked about them. */
   look: (paths: Iterable<string>) => Promise<void>;
   /** Where the path really is, as `canonicalPath` says it; as last seen or as written for one that didn't answer. */
   real: (path: string) => string;
+  /** Whether it can't be told if the path is in the folder: written as in it, but through a link that never answered. */
+  unsure: (path: string) => boolean;
 }
 
 /**
- * Tells what is in `dir`, one of the runner's own folders, from what is in a project's. A path written as in `dir` is on
- * the runner's own disk and read as it is; any other may be on a drive that doesn't answer, so it goes by a look.
+ * Tells what is in `dir`, one of the runner's own folders, from what is in a project's. Any path may be on a drive that
+ * doesn't answer, also one written as in `dir`, as a checkout there may hold a link to such a drive: so all go by a look
+ * but those that no link leads out of `dir`, which are asked of the runner's own disk only.
  */
 export function ownFolder(dir: string, looks: FolderLooks = folderLooks): OwnFolder {
   const root = canonicalPath(dir);
-  const written = (path: string) => isInside(path, dir) || isInside(path, root);
+  /** The part of the path below the folder; null for one that isn't written as in it. */
+  const below = (path: string): string | null => {
+    const base = [dir, root].find((one) => isInside(path, one));
+    return base === undefined ? null : relative(resolve(base), resolve(path));
+  };
+  const plain = (path: string): boolean => {
+    const rest = below(path);
+    // After a link, `..` leads elsewhere than it reads.
+    if (rest === null || path.split(/[\\/]/).includes("..")) return false;
+    let at = root;
+    for (const part of rest.split(sep).filter(Boolean)) {
+      at = join(at, part);
+      try {
+        // Asks the folder the part is in, which no link led to: never what a link leads to.
+        const found = lstatSync(at, { throwIfNoEntry: false });
+        if (!found) return true;
+        if (found.isSymbolicLink()) return false;
+      } catch {
+        // Not to be looked at (no permission, too long a name).
+        return false;
+      }
+    }
+    return true;
+  };
   return {
     root,
-    written,
-    look: async (paths: Iterable<string>): Promise<void> => {
-      const elsewhere = [...paths].filter((path) => !written(path));
+    plain,
+    look: async (paths) => {
+      const elsewhere = [...paths].filter((path) => !plain(path));
       if (elsewhere.length > 0) await looks.look(elsewhere);
     },
-    real: (path: string): string => (written(path) ? canonicalPath(path) : looks.place(path).real),
+    real: (path) => {
+      if (plain(path)) return canonicalPath(path);
+      const seen = looks.last(path);
+      if (seen) return seen.real;
+      const rest = below(path);
+      return rest === null ? looks.place(path).real : join(root, rest);
+    },
+    unsure: (path) => below(path) !== null && !plain(path) && looks.last(path) === null,
   };
 }

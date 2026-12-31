@@ -1860,14 +1860,20 @@ as last seen:
   task's work here and fails, so Cortex asks again rather than taking the folder for empty.
 - Two folders may be opening at once, and one that is silent keeps its place. So the folders of one network drive share a place
   (`driveOf` in `folderDrives.ts`), told by its server or mount without asking the drive: on Linux from the system's list of mounts,
-  on Windows by the drive letter or server, on macOS by the volume. Two silent drives at once still hold back work in every project.
+  on Windows by the drive letter or server, on macOS by the volume. Finding the drive follows links, which may not answer either, so it is part of
+  the opening: it has a place and the same time limit. Two silent drives at once still hold back work in every project. On macOS one is
+  enough for the folders macOS asks about: only one of the two may wait for a pop-up (below), and a silent volume can't be told from one
+  that waits for an answer, so a silent `/Volumes/NAS` holds back `/Volumes/External` and `~/Documents` too. Folders macOS
+  doesn't ask about go on.
 - Looking a folder up takes time, so what allows a job is checked again after it: a job Cortex sent twice starts once, a
   stop that came meanwhile ends it, and of two projects that ask for one folder at once the second is refused.
 
 The same goes for the runner's own hourly clean-up (`sail/cleanup.ts`), which starts no git in a checkout that doesn't answer and
 keeps the worktrees made from it, as removing one starts git in its checkout (`repositoryOfWorktree`); a task's clean-up is refused
 then, and asked again. It goes too for the folders of a task's sessions when it is stopped, given up, asked about or cleaned up after (`ownFolder`): one in the
-project's own folder is looked up, and only one written as in the runner's worktrees folder is read as it is. The worktree of a T3
+project's own folder is looked up, and only one in the runner's worktrees folder with no link on the way to it is read as it is
+(`plain`), as a checkout may hold a link to such a drive. Written as in the worktrees folder but behind a link that doesn't answer,
+a session's folder has a give-up and a clean-up fail and be asked again, and a stop leave the session and say so. The worktree of a T3
 Code thread, and any other that git lists for the task's branch, is opened before git starts in it: a give-up fails while it doesn't
 open, before it pushes anything, and a question about the task's code says that what it holds is unknown.
 

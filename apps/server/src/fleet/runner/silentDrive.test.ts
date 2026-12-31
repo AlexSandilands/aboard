@@ -500,6 +500,58 @@ describe("a worktree git lists on a drive that doesn't answer", () => {
   });
 });
 
+describe.skipIf(process.platform === "win32")("a session behind a link in one of the runner's worktrees", () => {
+  const linked = async () => {
+    const m = machine();
+    const app = m.folder("app");
+    const worktree = join(m.home, "worktrees", "app", "1-edit");
+    mkdirSync(worktree, { recursive: true });
+    // Read synchronously, the link would lead into the project's own folder whatever the drive does.
+    const nas = join(worktree, "nas");
+    symlinkSync(app, nas);
+    const project = await m.copies.setCheckout(cloned("app"), app);
+    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
+    m.app.services.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: randomUUID(),
+          cwd: nas,
+          machine: { id: m.app.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    const carried = { task: m.app.services.tasks.summary(task.id), project: cloned("app") };
+    m.listWorktrees([app, "main"]);
+    m.silence(nas);
+    m.gitIn.length = 0;
+    return { m, nas, task, carried };
+  };
+
+  it("leaves what is there unknown while the drive doesn't answer, and starts no git there", async () => {
+    const { m, nas, carried } = await linked();
+    expect(await m.host.release.codeState({ carried, worktrees: [] })).toMatchObject({ unreadDirty: [nas] });
+    expect(m.gitIn).not.toContain(nas);
+    await m.answers();
+    // It leads to the project's own folder, which isn't the task's.
+    expect(await m.host.release.codeState({ carried, worktrees: [] })).not.toHaveProperty("unreadDirty");
+  });
+
+  it("has a give-up and a clean-up fail, and asked again", async () => {
+    const { m, nas, task, carried } = await linked();
+    const clean = () => m.host.release.clean({ carried, mergedHeads: [], worktrees: [nas], onlyMerged: false });
+    await expect(m.host.release.giveUp(task.id, carried, 2)).rejects.toThrow("didn't open");
+    await expect(clean()).rejects.toThrow("didn't open");
+    expect(m.gitIn).not.toContain(nas);
+    await m.answers();
+    expect((await m.host.release.giveUp(task.id, carried, 2)).kept).toEqual([]);
+    expect(await clean()).toEqual({ kept: [] });
+    expect(m.gitIn).not.toContain(nas);
+  });
+});
+
 describe("cleaning up after a task whose checkout doesn't answer", () => {
   it("is refused until it does, as removing a worktree starts git there", async () => {
     const m = machine();

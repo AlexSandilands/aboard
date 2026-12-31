@@ -32,7 +32,7 @@ import type { ThreadLink } from "../../integrations/t3/t3.ts";
 import { taskBranches, type WorktreeFolders } from "../../integrations/git/taskBranches.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { FolderGate } from "./folderReads.ts";
-import { ownFolder, type FolderLooks } from "./folderLooks.ts";
+import { folderLooks, ownFolder, type FolderLooks } from "./folderLooks.ts";
 import type { MachineJobs } from "./jobs.ts";
 import { pushLeftovers } from "./leftovers.ts";
 import { FolderSilentError, openProjectFolder } from "./projectFolders.ts";
@@ -94,6 +94,7 @@ export function createRunnerRelease(deps: {
   log?: Logger;
 }): RunnerRelease {
   const log = deps.log ?? console;
+  const looks = deps.looks ?? folderLooks;
   /**
    * Give-ups going, by task and the loss's fence count: a board that asks again (its answer was lost) waits for the same
    * one. `latest`, by task: the last one asked for, which the next loss of the task waits for before its own stop.
@@ -109,26 +110,36 @@ export function createRunnerRelease(deps: {
       run.worktreePath ? [run.worktreePath] : [],
     );
 
-  /** Looks up the folders `worktreesOf` judges next, which are a project's for a session in its checkout. */
-  const lookUpWorktrees = (s: Services, task: TaskSummary, more: readonly string[] = []): Promise<void> =>
-    ownFolder(deps.worktreesDir, deps.looks).look([
+  /**
+   * Looks up the folders `worktreesOf` judges next, which are a project's for a session in its checkout. One that a link
+   * leads to and that would be judged the task's must answer itself, as git is started there next: throws while it doesn't.
+   */
+  const lookUpWorktrees = async (s: Services, task: TaskSummary, more: readonly string[] = []): Promise<void> => {
+    const own = ownFolder(deps.worktreesDir, looks);
+    const paths = new Set([
       ...more,
       ...runWorktrees(s, task),
       ...task.links.flatMap((link) =>
         link.kind === "agent_session" && link.ref.machine?.id === deps.instanceId ? [link.ref.cwd] : [],
       ),
     ]);
+    await own.look(paths);
+    for (const path of paths) {
+      if (own.plain(path) || !isInside(own.real(path), own.root)) continue;
+      await openProjectFolder(path, { gate: deps.folderGate, read: () => looks.lookOpened(path) });
+    }
+  };
 
   const open = (folder: string): Promise<void> => openProjectFolder(folder, { gate: deps.folderGate });
 
-  /** How the task's worktrees and its sessions' folders are read: all but this machine's own may not answer. */
+  /** How the task's worktrees and its sessions' folders are read: all but those on this machine's own disk may not answer. */
   const worktreeFolders = (): WorktreeFolders => {
-    const own = ownFolder(deps.worktreesDir, deps.looks);
+    const own = ownFolder(deps.worktreesDir, looks);
     return {
       look: own.look,
       real: own.real,
       async opens(path) {
-        if (own.written(path)) return true;
+        if (own.plain(path)) return true;
         try {
           await open(path);
           return true;
@@ -150,7 +161,7 @@ export function createRunnerRelease(deps: {
     includeRunning = false,
     more: readonly string[] = [],
   ): string[] => {
-    const own = ownFolder(deps.worktreesDir, deps.looks);
+    const own = ownFolder(deps.worktreesDir, looks);
     const paths = new Set<string>([...more, ...runWorktrees(s, task)]);
     for (const link of task.links) {
       // Only a session that ran here: one on another machine names a folder there, whatever is at that path here. A
@@ -359,7 +370,10 @@ export function createRunnerRelease(deps: {
       const root = here ? s.projects.get(here.projectId).workspaceRoot : null;
       const task = here ?? request.carried.task;
       const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;
-      await lookUpWorktrees(s, task, request.worktrees);
+      // One that doesn't answer is said to be unknown below, rather than failing the whole answer.
+      await lookUpWorktrees(s, task, request.worktrees).catch((error: unknown) => {
+        if (!(error instanceof FolderSilentError)) throw error;
+      });
       const worktrees = new Set(worktreesOf(s, task, true, request.worktrees));
       // A thread's worktree: Cortex's task names its threads, and this machine records no run for them.
       for (const link of task.links) {

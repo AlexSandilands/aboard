@@ -45,6 +45,7 @@ const mountOf = (path: string, mounts: readonly Mount[]): Mount | null => {
 /** As many links as Linux itself follows. */
 const MAX_LINKS = 40;
 
+/** None when the list can't be read. */
 const readMounts = (): Mount[] => {
   try {
     // The kernel's own list: reading it asks no drive.
@@ -56,7 +57,8 @@ const readMounts = (): Mount[] => {
 
 /**
  * What to wait for beside `folder`: the network drive it is on, else the folder itself. Links are followed one part at a
- * time, only while they are on a local disk. On Windows a drive letter or a server, but for the home folder's own drive.
+ * time, only while they are on a local disk, and not at all when what is mounted isn't known. Even so a link may never
+ * answer (a disk over the network that Linux shows as its own), so whoever asks bounds the wait. On Windows a drive letter or a server, but for the home folder's own drive.
  */
 export async function driveOf(
   folder: string,
@@ -75,6 +77,7 @@ export async function driveOf(
   }
   if (platform !== "linux") return folder;
   const all = mounts();
+  if (all.length === 0) return folder;
   let path = posix.resolve(folder);
   for (let links = 0; links < MAX_LINKS; links++) {
     const parts = path.split("/").filter(Boolean);
