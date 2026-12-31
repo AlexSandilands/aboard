@@ -462,7 +462,8 @@ function typed(
       );
     }
     if (arg.type === "list") {
-      args[arg.key] = given;
+      // Alone it clears the list: with others it is one of them.
+      args[arg.key] = arg.nullable && given.length === 1 && given[0]!.toLowerCase() === NONE ? null : given;
       continue;
     }
     const value = once(arg, given);

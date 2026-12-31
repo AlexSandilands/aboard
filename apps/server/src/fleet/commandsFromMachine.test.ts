@@ -238,6 +238,19 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     expect(services.settings.get().autoReview).toBe(true);
     expect(passedOn()).toMatchObject([{ body: expect.stringContaining("auto-review: off → on") }]);
 
+    // One too long for the bell is told in short there, and is read in full to change it back.
+    const tickets = (name: string) =>
+      JSON.stringify([
+        { id: "t", name, autoLink: false, importTools: [], importInstructions: `Read ${"very ".repeat(60)}closely` },
+      ]);
+    expect((await set("ticket-systems", tickets("Old one"))).state).toBe("done");
+    const long = await set("ticket-systems", tickets("New one"));
+    expect(long).toMatchObject({ state: "done", error: null });
+    expect(passedOn()[0]!.body).toMatch(/ticket-systems: .*Old one.* → .*New one/);
+    expect(passedOn()[0]!.body).toContain(`history ${long.id}`);
+    const kept = await cli(runner, COMMANDS_PATH, { command: "history", args: { id: long.id }, agent: "claude-code" });
+    expect(kept.body.result?.text).toMatch(/ticket-systems, before:[^]*Old one[^]*ticket-systems, after:[^]*New one/);
+
     // Without the word it waits, as it does for what always takes a yes on the board.
     expect((await set("review-max-rounds", "2", false)).state).toBe("waiting");
     expect(await set("agent-t3-threads", "on")).toMatchObject({ state: "waiting", question: { always: true } });
@@ -259,7 +272,7 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     }
     services.devices.setPassesOnYes(services.devices.list().find((d) => d.kind === "runner")!.id, false);
     expect((await set("auto-review", "off")).state).toBe("waiting");
-    expect(passedOn()).toHaveLength(1);
+    expect(passedOn()).toHaveLength(3);
   });
 
   // Each command with its words for the yes that is passed on, then for the owner's own key.

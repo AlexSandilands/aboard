@@ -72,9 +72,33 @@ export function placeOf(services: Services, typed: string): Place {
 
 const typedPlace = ({ name, path }: Place): string => [typedSetting(name), ...path].join(".");
 
+/**
+ * How deep the board merges a change into a setting, by what is on the way there: what a change leaves out stays, and
+ * what it says is stored as the owner's own.
+ */
+const MERGED: ReadonlySet<string> = new Set([
+  "handoffMenus",
+  "modelTiers",
+  "notifications",
+  "notifications.switches",
+  "operationModels",
+  "setupGuide",
+  "setupGuide.quiet",
+]);
+const merges = ({ name, path }: Place): boolean => MERGED.has([name, ...path].join("."));
+
+/** `value` for the setting at `on`, with only what leads to `path` where the rest needn't be said. */
+const onlyAt = (value: unknown, on: Place, path: readonly string[]): unknown => {
+  const [key, ...rest] = path;
+  if (key === undefined || !merges(on) || !isRecord(value)) return value;
+  return { [key]: onlyAt(value[key], { name: on.name, path: [...on.path, key] }, rest) };
+};
+
 /** The change that puts `value` there; null when the setting doesn't take it. */
 function patchFor(settings: AppSettings, { name, path }: Place, value: unknown): UpdateSettingsInput | null {
-  const parsed = UpdateSettingsInput.safeParse({ [name]: put(settings[name], path, value) });
+  const parsed = UpdateSettingsInput.safeParse({
+    [name]: onlyAt(put(settings[name], path, value), { name, path: [] }, path),
+  });
   if (!parsed.success) return null;
   const taken = at(parsed.data[name as keyof UpdateSettingsInput], path);
   // A name the setting doesn't know is dropped by the schema rather than refused.
@@ -86,7 +110,8 @@ const whoMay = (name: SettingName): string =>
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-type Asked = CommandArgs<"settings set"> & { place: Place; to: unknown; was: unknown };
+/** `typed` is what was asked for, and `to` what the setting is once that is done, which can be more of it. */
+type Asked = CommandArgs<"settings set"> & { place: Place; typed: unknown; to: unknown; was: unknown };
 
 /** What the setting is now, and what it is to be, as it is stored: one a change left as it was isn't a change. */
 const changeOf = ({ place, to, was }: Asked) => ({ label: typedPlace(place), before: was ?? null, after: to });
@@ -157,17 +182,31 @@ export const settingsActions = [
       if (!settingChanges(place.name)) {
         throw new AppError("VALIDATION", `${typedPlace(place)} can only be read`);
       }
+      const isSkill = SKILLS.has(place.name);
+      // Its parts are put into prompts as they are, so a skill is only ever one that is there, by its name.
+      if (isSkill && place.path.length > 0) {
+        const whole = typedSetting(place.name);
+        throw new AppError("VALIDATION", `${whole} is changed as a whole: \`settings set ${whole} <skill>\``);
+      }
       const settings = services.settings.get();
-      const typed =
-        SKILLS.has(place.name) && place.path.length === 0
-          ? skillNamed(on, args.value)
-          : typedValue({ safeParse: (value) => ({ success: patchFor(settings, place, value) !== null }) }, args.value);
+      const typed = isSkill
+        ? skillNamed(on, args.value)
+        : typedValue({ safeParse: (value) => ({ success: patchFor(settings, place, value) !== null }) }, args.value);
       const patch = typed === undefined ? null : patchFor(settings, place, typed);
       if (!patch) throw new AppError("VALIDATION", takes(on, place));
-      const to = at(patch[place.name as keyof UpdateSettingsInput], place.path);
       const was = at(settings[place.name], place.path) ?? null;
-      if (same(was, to)) throw new AppError("CONFLICT", `${typedPlace(place)} is ${inShort(to)} already`);
-      return { ...args, place, to, was };
+      const to = at(services.settings.preview(patch)[place.name], place.path) ?? null;
+      if (same(was, to)) {
+        throw new AppError(
+          "CONFLICT",
+          lines(
+            `${typedPlace(place)} is ${inShort(to)} already`,
+            merges(place) &&
+              `What a change leaves out of it stays: set one thing in it, as ${typedPlace(place)}.<name>`,
+          ),
+        );
+      }
+      return { ...args, place, typed, to, was };
     },
     right: ({ place }) => settingRight(place.name),
     ask: (args) => ({
@@ -177,7 +216,7 @@ export const settingsActions = [
       yes: "Change setting",
     }),
     run: (args, { services, ctx }) => {
-      const { place, to, was } = args;
+      const { place, typed, was } = args;
       const settings = services.settings.get();
       if (!same(at(settings[place.name], place.path), was)) {
         throw new AppError(
@@ -186,7 +225,7 @@ export const settingsActions = [
         );
       }
       // Made again from the settings as they are now: a yes to one thing in a setting leaves the rest of it alone.
-      const now = services.settings.update(patchFor(settings, place, to)!);
+      const now = services.settings.update(patchFor(settings, place, typed)!);
       if (place.name === "checkForUpdates" && now.checkForUpdates) void ctx.server?.updates()?.refresh();
       return { name: typedPlace(place), before: was, after: at(now[place.name], place.path) ?? null };
     },

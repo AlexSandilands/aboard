@@ -109,22 +109,18 @@ export const sailRunActions = [
         }
         return { runs: [shown(services, runNamed(services, run))], one: true, next: null };
       }
-      // The number the page searches for is a task's own, so its runs are found by it.
-      const summary = task === undefined ? null : services.tasks.summary(services.tasks.resolveId(task));
-      if (summary && search !== undefined) {
-        throw new AppError("VALIDATION", "Search all runs, or list a task's, not both");
-      }
       const page = services.sail.history({
         automation:
           automation === undefined ? SAIL_ALL_RUNS : automationIn(services.sail.automations(), automation).key,
         projectId,
+        taskId: task === undefined ? undefined : services.tasks.resolveId(task),
         outcome,
-        q: summary ? taskLabel(summary) : search,
+        q: search,
         cursor: after,
         limit,
       });
       return {
-        runs: page.runs.filter((r) => !summary || r.taskId === summary.id).map((r) => shown(services, r)),
+        runs: page.runs.map((r) => shown(services, r)),
         one: false,
         next: page.nextCursor,
       };

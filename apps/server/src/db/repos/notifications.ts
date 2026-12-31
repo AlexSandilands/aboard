@@ -139,13 +139,26 @@ export function createNotificationsRepo(sql: Sql) {
     markRead(id: string, at: string): boolean {
       return sql.run("UPDATE notifications SET read_at = ? WHERE id = ? AND read_at IS NULL", at, id).changes > 0;
     },
-    markAllRead(at: string): number {
-      return Number(sql.run("UPDATE notifications SET read_at = ? WHERE read_at IS NULL", at).changes);
-    },
-    /** Marks a task's unread notifications read; returns how many changed. */
-    markTaskRead(taskId: string, at: string): number {
+    /** Marks all but those of the `but` kinds read; returns how many changed. */
+    markAllRead(at: string, but: readonly NotificationKind[]): number {
       return Number(
-        sql.run("UPDATE notifications SET read_at = ? WHERE task_id = ? AND read_at IS NULL", at, taskId).changes,
+        sql.run(
+          "UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND kind NOT IN (SELECT value FROM json_each(?))",
+          at,
+          jsonList(but),
+        ).changes,
+      );
+    },
+    /** Marks a task's unread notifications read, but for those of the `but` kinds; returns how many changed. */
+    markTaskRead(taskId: string, at: string, but: readonly NotificationKind[] = []): number {
+      return Number(
+        sql.run(
+          `UPDATE notifications SET read_at = ? WHERE task_id = ? AND read_at IS NULL
+           AND kind NOT IN (SELECT value FROM json_each(?))`,
+          at,
+          taskId,
+          jsonList(but),
+        ).changes,
       );
     },
     /** Moves the unread notifications whose dedupe key starts with `prefix` from one task to another. */

@@ -67,8 +67,9 @@ The owner said they don't want to click for what they just told the agent to do.
 - **The switch itself is no setting of the board**, so no command changes it. It stays with the owner, in a signed-in browser that
   can manage Cortex. If it ever gets a command, that one always waits for the click.
 - **There is no version to tie the yes to.** Instead the change is made from the value there was when it was asked, and the
-  notification says what it was before and what it is now, so it can be changed back. It comes once for each change, and no switch
-  turns it off. `history` says who passed the yes on.
+  notification says what it was before and what it is now, so it can be changed back. A long value is cut there, and
+  `history <id>`, which it names, has both in full. It comes once for each change, no switch turns it off, and no agent can mark it
+  read. `history` says who passed the yes on.
 
 ## What this can't prove
 

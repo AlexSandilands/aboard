@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
   ACTIVE_COMMAND_LIMITS,
+  BRAND,
   COMMAND_ASK_MS,
   commandEnded,
   commandNamed,
@@ -32,6 +33,7 @@ import { projectNamed, projectsNamed } from "./projects.ts";
 import { refusedBoard } from "./refusedBoard.ts";
 import { inCommands } from "./text.ts";
 import type { CommandCaller, CommandOn } from "./types.ts";
+import { inShort } from "./values.ts";
 
 // The one way in for commands (docs/features/cli.md, ADR 0061): who may run what, the owner's yes and the record are
 // here and nowhere else. `POST /api/commands` and a machine's ask both come through `run`.
@@ -49,6 +51,8 @@ const MAX_KEPT_RESULT = 200_000;
 /** What the record keeps of a text or a list among the arguments. */
 const MAX_KEPT_TEXT = 300;
 const MAX_KEPT_ITEMS = 50;
+/** What a notification has of a long value, before and after. */
+const MAX_TOLD = 200;
 
 export interface Commands {
   /** Runs one, or has it wait for the owner's yes. Throws what is wrong with it. */
@@ -66,6 +70,8 @@ export interface Commands {
     filter: { limit: number; prefix?: string; state?: CommandRunState | null; asked?: boolean },
     caller: CommandCaller,
   ): CommandRun[];
+  /** One with the texts its question was about, which the lists leave out. NOT_FOUND for one this caller may not see. */
+  inFull(id: string, caller: CommandCaller): CommandRun;
   close(): void;
 }
 
@@ -107,7 +113,7 @@ const shown = (r: CommandRunRecord): CommandRun => ({
   board: r.board,
   by: r.by,
   state: r.state,
-  // Its texts can be long, and are for whoever is to answer.
+  // Its texts can be long: they are for whoever is to answer, and for `history <id>`.
   question: r.state === "waiting" || !r.question ? r.question : { ...r.question, texts: undefined },
   createdAt: r.createdAt,
   expiresAt: r.expiresAt,
@@ -316,13 +322,18 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
   /** Tells the owner what an agent did with their word, which no switch of theirs keeps quiet (ADR 0056). */
   const tellOfYes = ({ id, by, question }: CommandRunRecord, { services }: CommandOn): void => {
     if (!question) return;
-    const facts = question.facts.map(({ label, value }) => `${label}: ${value}`).join(". ");
+    const facts = question.facts.map(({ label, value }) => `${label}: ${value}`);
+    // Too long to be read here in full, so what it was is told in short, and where the whole of it is.
+    const texts = (question.texts ?? []).map(
+      ({ label, before, after }) =>
+        `${label}: ${inShort(before, MAX_TOLD)} → ${inShort(after, MAX_TOLD)} (in full: ${BRAND.id} history ${id})`,
+    );
     services.notifications.notify({
       kind: "yes_passed_on",
       taskId: null,
       title: `Done with your yes: ${question.yes}`,
       // The bell cuts a long body short, so what to do about it comes first.
-      body: `Passed on by ${by.name}. If you didn't say so, change it back. ${question.title} ${facts}`.trim(),
+      body: `Passed on by ${by.name}. If you didn't say so, change it back. ${question.title} ${[...facts, ...texts].join(". ")}`.trim(),
       dedupeKey: `yes_passed_on:${id}`,
     });
   };
@@ -544,6 +555,12 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     history(filter, caller) {
       expire();
       return runs.latest({ ...filter, only: seesOnly(caller) }).map(shown);
+    },
+
+    inFull(id, caller) {
+      const record = recordOf(id);
+      if (!maySee(record, caller)) throw notFound("Request", id);
+      return { ...shown(record), question: record.question };
     },
 
     close() {

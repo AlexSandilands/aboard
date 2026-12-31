@@ -295,7 +295,7 @@ export const taskChangingActions = [
           ...(args.operationModels !== undefined
             ? { operationModels: operationModelsValue(args.operationModels, settings) }
             : {}),
-          ...(args.labels !== undefined ? { labels: args.labels } : {}),
+          ...(args.labels !== undefined ? { labels: args.labels ?? [] } : {}),
           ...(suggestedModel !== undefined ? { suggestedModel } : {}),
           ...(args.sail !== undefined ? { sail: sailValue(args.sail) } : {}),
           ...checkValue(args),

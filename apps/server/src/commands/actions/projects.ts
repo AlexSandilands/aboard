@@ -38,13 +38,15 @@ type Values = { [K in Key]?: UpdateProjectInput[K] };
 const valueOf = (project: Project, key: Key): unknown =>
   key === "archived" ? project.archivedAt !== null : (project[key] ?? null);
 
+/** What a project follows the board in while it has none of its own. */
+const BOARDS: ReadonlySet<Key> = new Set<Key>(["reviewSkill", "planSkill", "reviewModel"]);
+
 function shown({ services }: CommandOn, key: Key, value: unknown): string {
   if (key === "icon") {
     const icon = value as Project["icon"];
     return icon === null ? "none" : icon.kind === "emoji" ? icon.emoji : `a ${icon.kind}`;
   }
-  if (value === null)
-    return key === "targetBranch" ? "the default branch" : key.startsWith("re") ? "the board's" : "none";
+  if (value === null) return key === "targetBranch" ? "the default branch" : BOARDS.has(key) ? "the board's" : "none";
   if (key !== "runOn") return shownValue(value);
   const list = machineListOf(value as string);
   const machines = services.fleet.list();
@@ -120,7 +122,7 @@ function checksText(
 
 export const projectActions = [
   action("projects set", {
-    prepare: (args, on): SetAsked => {
+    prepare: async (args, on): Promise<SetAsked> => {
       const { services, ctx } = on;
       const project = projectNamed(services, args.projectId);
       const runOn = machineArgs(ctx, args);
@@ -133,7 +135,9 @@ export const projectActions = [
       };
       const given: Values = {
         ...(args.name === undefined ? {} : { title: args.name }),
-        ...(args.newRepository === undefined ? {} : { repository: args.newRepository }),
+        ...(args.newRepository === undefined
+          ? {}
+          : { repository: services.projects.repositoryFor(project.id, args.newRepository) }),
         ...(runOn === undefined ? {} : { runOn }),
         ...(args.targetBranch === undefined ? {} : { targetBranch: args.targetBranch }),
         ...(args.reviewSkill === undefined
@@ -153,6 +157,10 @@ export const projectActions = [
         Object.entries(given).filter(([key, value]) => !same(value, valueOf(project, key as Key))),
       ) as Values;
       if (Object.keys(patch).length === 0) throw new AppError("CONFLICT", `${project.title} is set that way already`);
+      // Said now and not after a yes. One in another repository is looked for once the project has that repository.
+      if (patch.targetBranch && patch.repository === undefined) {
+        await ctx.integrations.checkTargetBranch(project.id, patch.targetBranch);
+      }
       const was = Object.fromEntries(Object.keys(patch).map((key) => [key, valueOf(project, key as Key)])) as Values;
       return { ...args, projectId: project.id, patch, was };
     },

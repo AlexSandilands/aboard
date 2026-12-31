@@ -4,6 +4,7 @@ import {
   BoardOperationId,
   type BoardOperationId as OperationName,
   CliEffort,
+  cliEffortFor,
   CliModel,
   type CommandArgs,
   describeChoice,
@@ -16,6 +17,7 @@ import {
   parseModelChoiceKey,
   runProfiles,
   type AppSettings,
+  type UpdateSettingsInput,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { ago, columns, lines, toType } from "../text.ts";
@@ -76,9 +78,15 @@ function choiceOf(settings: AppSettings, typed: string, effort: CliEffort | unde
     if (effort) throw new AppError("VALIDATION", "--effort goes with a provider's model. A tier has its own");
     return known;
   }
+  const withEffort = (choice: Extract<ModelChoice, { provider: AgentHarness }>): ModelChoice => {
+    if (effort && !cliEffortFor(choice.provider, effort)) {
+      throw new AppError("VALIDATION", `${AGENT_HARNESSES[choice.provider].label} has no effort ${effort}`);
+    }
+    return { ...choice, ...(effort ? { effort } : {}) };
+  };
   // As the board's settings write it, effort and all.
   const key = parseModelChoiceKey(typed);
-  if (key !== INHERIT && "provider" in key) return { ...key, ...(effort ? { effort } : {}) };
+  if (key !== INHERIT && "provider" in key) return withEffort(key);
   if (!typed.includes(":")) {
     const names = runProfiles(settings).map((p) => p.id);
     throw new AppError(
@@ -86,7 +94,7 @@ function choiceOf(settings: AppSettings, typed: string, effort: CliEffort | unde
       `There is no model ${typed}. Give ${names.join(", ")}, inherit, or a provider's as <provider>:<model>`,
     );
   }
-  return { ...modelOf(typed), ...(effort ? { effort } : {}) };
+  return withEffort(modelOf(typed));
 }
 
 /** A choice as a person reads it: "Deep tier (Opus, high effort)". */
@@ -138,6 +146,19 @@ function settingWith(setting: ModelTierSetting, args: CommandArgs<"models set">)
   if (args.prefer === null) delete next.provider;
   else if (args.prefer !== undefined) next.provider = providerNamed(args.prefer);
   return next;
+}
+
+/** The change of the settings that gives `subject` its model. */
+function patchFor(settings: AppSettings, subject: Subject, to: Asked["to"]): UpdateSettingsInput {
+  if ("op" in subject) return { operationModels: { [subject.op]: to as ModelChoice | null } };
+  const setting = to as ModelTierSetting;
+  const tier = ModelTier.safeParse(subject.profile);
+  if (tier.success) return { modelTiers: { [tier.data]: setting } };
+  return {
+    modelProfiles: settings.modelProfiles.map(({ id, name, labels, ...rest }) =>
+      id === subject.profile ? { id, name, labels, ...setting } : { id, name, labels, ...rest },
+    ),
+  };
 }
 
 type Asked = CommandArgs<"models set"> & {
@@ -253,6 +274,8 @@ export const modelActions = [
       if (textOf(settings, subject, was) === textOf(settings, subject, to)) {
         throw new AppError("CONFLICT", `${nameOf(settings, subject)} is ${textOf(settings, subject, was)} already`);
       }
+      // What the settings would refuse, such as an effort the provider doesn't have, is said now and not after a yes.
+      services.settings.preview(patchFor(settings, subject, to));
       return { ...args, subject, was, to };
     },
     ask: (args, on) => ({
@@ -271,21 +294,7 @@ export const modelActions = [
         throw new AppError("CONFLICT", "That model was changed since this was asked. Look again, and ask again");
       }
       const did = changeOf(on, { subject, was, to });
-      if ("op" in subject) {
-        services.settings.update({ operationModels: { [subject.op]: to as ModelChoice | null } });
-      } else {
-        const tier = ModelTier.safeParse(subject.profile);
-        const setting = to as ModelTierSetting;
-        services.settings.update(
-          tier.success
-            ? { modelTiers: { [tier.data]: setting } }
-            : {
-                modelProfiles: settings.modelProfiles.map(({ id, name, labels, ...rest }) =>
-                  id === subject.profile ? { id, name, labels, ...setting } : { id, name, labels, ...rest },
-                ),
-              },
-        );
-      }
+      services.settings.update(patchFor(settings, subject, to));
       return did;
     },
     text: ({ label, before, after }) => `${label}: ${before} → ${after}`,

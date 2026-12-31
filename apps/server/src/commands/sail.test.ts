@@ -50,6 +50,32 @@ describe("sail runs, retry and dismiss", () => {
     expect((await own("sail runs", { run: run.id, search: "x" })).error).toContain("not both");
   });
 
+  it("lists a task's runs, whatever else has its number in it, a page at a time", async () => {
+    const { services, own } = await commandLine();
+    failedRun(services);
+    for (let i = 2; i <= 10; i += 1) failedRun(services, `Task ${i}`);
+    const many = failedRun(services, "Many #1 of #11");
+    for (let i = 0; i < 3; i += 1) {
+      services.sail.record({
+        automation: REVIEW,
+        candidate: {
+          taskId: many.task.id,
+          projectId: many.project.id,
+          dedupeKey: `more-${i}`,
+          summary: `Again #1 ${i}`,
+        },
+        dryRun: false,
+      });
+    }
+    const of = async (args: Record<string, unknown>) =>
+      (await own("sail runs", args)).data as { runs: Array<{ task: { number: string } }>; next: string | null };
+    expect(await of({ task: "1", limit: 2 })).toMatchObject({ runs: [{}], next: null });
+    const first = await of({ task: "11", limit: 3 });
+    expect(first.runs).toHaveLength(3);
+    expect(await of({ task: "11", limit: 3, after: first.next })).toMatchObject({ runs: [{}], next: null });
+    expect((await of({ task: "11", search: "Again" })).runs).toHaveLength(3);
+  });
+
   it("goes on after a page", async () => {
     const { services, own } = await commandLine();
     for (const title of ["One", "Two", "Three"]) failedRun(services, title);
@@ -116,6 +142,7 @@ describe("sail set", () => {
     expect(await refusal({ mode: "inherit" })).toContain("already");
     expect(await refusal({ set: ["rounds"] })).toContain("name=value");
     expect(await refusal({ set: ["rounds=lots"] })).toContain("a number from 1 to 10");
+    expect(await refusal({ set: ["rounds=99"] })).toMatch(/^rounds takes a number from 1 to 10.*, not "99"$/);
     expect(await refusal({ set: ["laps=3"] })).toContain("It has: ");
     expect(await refusal({ automation: "Nope", mode: "on" })).toContain("`automations list` has them");
     expect(await refusal({ automation: "recurring", mode: "off" })).toContain("has no switch");

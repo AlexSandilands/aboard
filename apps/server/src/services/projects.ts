@@ -1002,8 +1002,7 @@ export function createProjectsService(
           if (next.workspaceKey && next.workspaceKey !== current.workspaceKey) next.repository = null;
         }
         if (input.repository !== undefined) {
-          next.repository = input.repository === null ? null : addressOf(input.repository);
-          assertRepositoryFree(next.repository, id);
+          next.repository = input.repository === null ? null : service.repositoryFor(id, input.repository);
           // Keyed by its repository from now on: the folder that was its key on a machine goes.
           if (next.repository) next.onMachine = null;
         }
@@ -1127,6 +1126,11 @@ export function createProjectsService(
       });
     },
 
+    repositoryFor(id, repository) {
+      const address = addressOf(repository);
+      assertRepositoryFree(address, id);
+      return address;
+    },
     setChecklist(id, input) {
       return core.write((fx) => {
         const current = get(id);

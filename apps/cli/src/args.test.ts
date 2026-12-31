@@ -54,6 +54,8 @@ describe("the words typed", () => {
   });
 
   it("switch what follows the board on, off, and back to following it", () => {
+    expect(read("tasks edit 42 --label none --tier none").args).toEqual({ task: "42", labels: null, tier: null });
+    expect(read("tasks edit 42 --label none --label ui").args).toEqual({ task: "42", labels: ["none", "ui"] });
     const review = (flag: string) => read(`tasks edit ${flag} 42`).args;
     expect(review("--auto-review")).toEqual({ task: "42", autoReview: true });
     expect(review("--auto-review=true")).toEqual({ task: "42", autoReview: true });

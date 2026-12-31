@@ -1,5 +1,6 @@
 import type { UpdateProjectInput } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppError } from "../errors.ts";
 import { stopServers } from "../test/boards.ts";
 import { commandLine } from "../test/commandLine.ts";
 
@@ -35,10 +36,29 @@ describe("projects set", () => {
     expect(state).toBe("done");
     expect(JSON.stringify(update.mock.calls satisfies Array<[string, UpdateProjectInput]>)).not.toContain("t0ken");
     expect(JSON.stringify((await own("history")).data)).not.toContain("t0ken");
-    update.mockRejectedValueOnce(new Error("no such branch"));
+    vi.spyOn(integrations, "checkTargetBranch").mockRejectedValueOnce(new AppError("VALIDATION", "no such branch"));
     expect((await own("projects set", { projectId: app.id, targetBranch: "develop" })).error).toContain(
       "no such branch",
     );
+  });
+
+  it("refuses at once a repository that is taken, no address, or a branch that isn't there", async () => {
+    const { server, agent, own } = await start();
+    const { integrations } = server.host.contexts()[0]!;
+    const change = (args: Record<string, unknown>) => agent("projects set", { projectId: "App", ...args });
+    expect((await change({ newRepository: "github.com/acme/Site" })).error).toContain(
+      "already uses this repository: Site",
+    );
+    expect((await change({ newRepository: "nowhere" })).state).toBe("error");
+    vi.spyOn(integrations, "checkTargetBranch").mockRejectedValue(
+      new AppError("VALIDATION", "There is no branch develop"),
+    );
+    expect((await change({ targetBranch: "develop" })).error).toContain("There is no branch develop");
+    expect((await own("requests list")).text).toBe("Nothing waits for a yes.");
+    // Without one it has none: the board has no repository to follow.
+    server.host.contexts()[0]!.services.projects.create({ title: "Loose" });
+    const given = await own("projects set", { projectId: "Loose", newRepository: "github.com/acme/loose" });
+    expect(given.text).toContain("Repository: none → github.com/acme/loose");
   });
 
   it("has an agent's wait, and refuses it when the project was changed since", async () => {

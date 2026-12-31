@@ -283,6 +283,8 @@ export interface ProjectsService {
    * The user's edit of the project's checklist (docs/features/fleet.md#a-projects-checklist). Not part of
    * `update`, so nothing an agent can call writes it: only the board's own REST route does.
    */
+  /** The address `update` would store for `repository`. Refuses what it would refuse: no address, or another project's. */
+  repositoryFor(id: string, repository: string): string;
   setChecklist(id: string, input: SetProjectChecklistInput): Project;
   /**
    * Adds what the agent proposed as drafts (proposeChecks), with where it came from: the stack it read, the machine
@@ -632,6 +634,8 @@ export interface SettingsService {
   get(): AppSettings;
   /** A time zone in it switches this process's clock and starts the schedules from now. A cloud server's only. */
   update(input: UpdateSettingsInput): AppSettings;
+  /** The settings as `update` would leave them, with nothing changed; it refuses what that would refuse. */
+  preview(input: UpdateSettingsInput): AppSettings;
   /** Sets the time zone only while there is none, so that two browsers can't overwrite each other. */
   fillTimeZone(zone: string): FillTimeZoneResult;
   /** When the time zone last moved the clock (an instant), or null: a schedule's slots before it aren't owed. */

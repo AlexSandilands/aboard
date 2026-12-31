@@ -153,6 +153,16 @@ export const sailSetActions = [
           `Say what to change: a switch (${Object.keys(MODES).join(", ")}) or a setting, with --set name=value`,
         );
       }
+      const refused = services.sail.refusedSetting(automation.key, config);
+      if (refused !== null) {
+        const field = automation.fields.find((f) => f.key === refused);
+        throw new AppError(
+          "VALIDATION",
+          field
+            ? `${field.key} takes ${fieldTakes(field)}, not "${shownValue(config[refused])}"`
+            : `${automation.title} doesn't take these settings`,
+        );
+      }
       if ((args.mode === undefined || args.mode === mode) && same(config, own)) {
         throw new AppError("CONFLICT", `${automation.title} is set that way ${placeText(services, place)} already`);
       }

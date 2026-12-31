@@ -119,7 +119,7 @@ export const AUTOMATION_COMMANDS = [
         "With no argument: lists the user's custom automations, whether each is on, and what waits for their yes. With " +
         "one: shows all of it as it is written (trigger, filters, the whole prompt, command or script, its tools), any " +
         "proposed change beside it, the projects and machines it runs on, and the version a yes is given to, or why none " +
-        "is taken: one that was switched off goes back on only in Settings → Automations, by the user. Read it before " +
+        "is taken: one that was switched off isn't switched back on by a yes to a draft: the user does it in Settings → Automations. Read it before " +
         "you change one, and before you ask the user about one.",
       agents: "unlisted",
       apps: true,

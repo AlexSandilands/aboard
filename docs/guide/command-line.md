@@ -59,7 +59,7 @@ A few to start with:
 | `aboard sail pause` | Stops Sail from starting anything new. `sail resume` lets it go on |
 | `aboard cortex version` | Which version the server runs, and whether there is a newer one. `cortex update` installs it |
 | `aboard logs` | The server's latest log lines |
-| `aboard history` | Which commands changed something, who ran them, and how they ended |
+| `aboard history` | Which commands changed something, who ran them, and how they ended. `history <id>` shows one in full, with what it changed before and after |
 
 ## Work with tasks
 

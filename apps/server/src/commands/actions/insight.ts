@@ -2,7 +2,9 @@ import {
   AGENT_HARNESSES,
   AgentHarness,
   cacheReadShare,
+  type InboxNotification,
   normalizeLabel,
+  type NotificationKind,
   type StatsBreakdown,
   type StatsPeriod,
   type StatsSeries,
@@ -21,6 +23,9 @@ const DEFAULT_WEEKS = 12;
 const NOTIFICATIONS_SHOWN = 20;
 /** Enough to find those that are unread among. */
 const NOTIFICATIONS_READ = 500;
+
+/** What tells the owner of something an agent did in their name: an agent doesn't put it out of their sight. */
+const OWNERS_TO_READ: readonly NotificationKind[] = ["yes_passed_on"];
 
 const count = (n: number): string =>
   n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : String(Math.round(n));
@@ -114,13 +119,22 @@ export const insightActions = [
   }),
 
   action("notifications read", {
-    run: ({ ids, task, all }, { services }) => {
+    run: ({ ids, task, all }, { services, caller }) => {
       const given = [ids !== undefined && ids.length > 0, task !== undefined, all === true].filter(Boolean).length;
       if (given !== 1)
         throw new AppError("VALIDATION", "Name some notifications, or a task with --task, or give --all");
       const { notifications } = services;
-      if (all) return { read: notifications.markAllRead() };
-      if (task !== undefined) return { read: notifications.markTaskRead(services.tasks.resolveId(task)) };
+      const kept = caller?.agent ? OWNERS_TO_READ : [];
+      const taskId = task === undefined ? null : services.tasks.resolveId(task);
+      const left = (some: readonly InboxNotification[]): number =>
+        some.filter((n) => n.readAt === null && kept.includes(n.kind)).length;
+      if (all || taskId !== null) {
+        const those = kept.flatMap((kind) => notifications.list({ kind, limit: NOTIFICATIONS_READ }).items);
+        return {
+          read: taskId === null ? notifications.markAllRead(kept) : notifications.markTaskRead(taskId, kept),
+          left: left(those.filter((n) => taskId === null || n.taskId === taskId)),
+        };
+      }
       const known = notifications.list({ limit: NOTIFICATIONS_READ }).items;
       // All of them found before any is marked.
       const found = ids!.map((typed) => {
@@ -133,11 +147,16 @@ export const insightActions = [
             : `${matches.length} notifications start with ${typed}. Give more of its id`,
         );
       });
-      const open = found.filter((n) => n.readAt === null);
+      const open = found.filter((n) => n.readAt === null && !kept.includes(n.kind));
       for (const { id } of open) notifications.markRead(id);
-      return { read: open.length };
+      return { read: open.length, left: left(found) };
     },
-    text: ({ read }) => (read === 0 ? "They were read already." : `Marked ${plural(read, "notification")} read.`),
+    text: ({ read, left }) =>
+      lines(
+        read > 0 ? `Marked ${plural(read, "notification")} read.` : left === 0 && "They were read already.",
+        left > 0 &&
+          `Left ${plural(left, "notification")} unread: what was done with your yes is for you to read, not for an agent to clear.`,
+      ),
   }),
 
   action("stats", {

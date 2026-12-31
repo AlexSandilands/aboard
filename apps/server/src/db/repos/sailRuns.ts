@@ -185,6 +185,10 @@ function filterClause(filter: SailRunFilter): { where: string; params: SQLInputV
     where.push("r.project_id = ?");
     params.push(filter.projectId);
   }
+  if (filter.taskId) {
+    where.push("r.task_id = ?");
+    params.push(filter.taskId);
+  }
   // Stored times are always toISOString(), so a filter time is normalized the same way and compares as text.
   if (filter.since) {
     where.push("r.created_at >= ?");

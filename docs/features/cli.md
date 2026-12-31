@@ -118,7 +118,12 @@ there, and until it has one a change always waits.
   `agent-t3-threads`, `providers`, `custom-handoffs`, `terminal`, `trash-retention-days`. So do those that take a device that
   [can manage Cortex](cortex.md#who-can-manage-cortex): `time-zone`, `machine-name`, `check-for-updates`, `setup-guide`.
 - **The question and the result show the value before and after.** What is asked is about both: a yes to a setting that was changed
-  since fails, and says to ask again.
+  since fails, and says to ask again. The value after is what the settings themselves would come to (`services.settings.preview`), and what
+  they would refuse is refused before anybody is asked.
+- **What a change leaves out of a setting stays**, for those the board merges a change into: `operation-models`, `model-tiers`,
+  `handoff-menus`, `notifications` and `setup-guide`. A dotted name sends only that one thing, so that a switch nobody set goes on
+  following its default. Any other setting is replaced whole.
+- **`review-skill` and `plan-skill`** take a skill's name, never a part of one: the parts are put into prompts as they are.
 - **A name has dashes**, and a dot for one thing inside a setting: `settings set notifications.switches.news off`. `none` clears
   what can be cleared, and a list comes as JSON or from a file.
 - **The T3 token** is never taken or shown, only whether there is one.
@@ -183,7 +188,8 @@ record names who passed the yes on.
 - **It counts from that machine only.** Cortex reads the switch at each call, by the credential the call came with. From an agent with a key of its
   own, or where the switch is off, the command waits as it would without, and the terminal says why.
 - **The switch itself** is changed on the board only, by the owner.
-- **The owner is notified each time** (`yes_passed_on`), with the value before and after.
+- **The owner is notified each time** (`yes_passed_on`), with the value before and after. A long one is cut there, and `history <id>` has
+  both in full, to change it back. An agent's `notifications read` leaves these unread.
 
 Pages read the waiting ones at `devices.changed`, the same event as a device's ask.
 
@@ -191,7 +197,7 @@ Pages read the waiting ones at `devices.changed`, the same event as a device's a
 
 Every command that changes something and came in here is a row in `command_runs`, in the
 [server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`) and no login in a URL, the board, who ran it, who
-answered, and how it ended. `history` reads it. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
+answered, and how it ended. `history` reads it, and `history <id>` shows one with the texts its question was about, before and after. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
 neither are MCP tools' calls, which are in the board's Logbook ([why](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#the-record)).
 
 ### Signing in

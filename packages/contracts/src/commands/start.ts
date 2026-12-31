@@ -114,12 +114,23 @@ export const START_COMMANDS = [
     group: "start",
     summary: "Show the commands that changed something: which, who ran it, when, and how it ended",
     keywords: ["record", "audit", "log", "who"],
+    examples: [
+      { run: "history", does: "The last 20" },
+      { run: "history abcd2345", does: "One in full, with what it changed before and after" },
+    ],
     input: {
+      id: requestId.optional().describe("One command, by its id: all that was asked, with the texts it was about."),
       limit: z.number().int().min(1).max(200).optional().describe("How many (default 20)."),
       command: z.string().max(60).optional().describe('Only commands that start with this, such as "backup".'),
       state: CommandRunState.optional().describe("Only those that ended this way."),
     },
-    flags: { limit: { short: "n", value: "count" }, command: { value: "words" }, state: { value: "state" } },
+    positionals: ["id"],
+    flags: {
+      id: { value: "id" },
+      limit: { short: "n", value: "count" },
+      command: { value: "words" },
+      state: { value: "state" },
+    },
   }),
   command({
     name: "help",

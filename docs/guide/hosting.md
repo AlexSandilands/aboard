@@ -506,8 +506,9 @@ Ask an agent for an automation and it saves one on the server, switched off. It 
 
 Through an assistant connected as your own connector you can also say yes out loud, after it has told you what the automation
 does. Its page then says so, with the date. An agent's change to an automation you already have waits in the same way, and
-the automation goes on as it was until you accept it. An automation you switched off goes back on only in **Settings →
-Automations**, where you pick its projects, not by a yes.
+the automation goes on as it was until you accept it. A yes to a draft doesn't switch an automation back on that you
+switched off. You do that in **Settings → Automations**, where you pick its projects, or with `aboard sail set <name> on`, which
+asks for a yes on the board.
 
 ## Approving tasks
 
