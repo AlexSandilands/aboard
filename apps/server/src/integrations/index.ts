@@ -1379,6 +1379,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           // or got it later included.
           if (event.type === "providers.changed" || event.type === "board.reset") boardAccess.changed();
           if (event.type === "machineProviders.changed") boardAccess.changed(event.machineId);
+          // A sign-in comes with the machine's status.
+          if (event.type === "machineProviders.changed" || event.type === "fleet.changed") boardAccess.forgetQuiet();
         });
         activityReports.start();
       }

@@ -452,6 +452,31 @@ describe("board access", () => {
     expect((await quiet("t3-code", true)).status).toBe(400);
   });
 
+  it("is quiet about what the user silenced only, until the provider is fine again", async () => {
+    const t = await pair();
+    await wereOn(t, "codex");
+    t.access.setQuiet(t.machine.id, "codex", true);
+    t.access.forgetQuiet();
+    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: true });
+    // Signed out as well is news.
+    const machines = t.board.services.fleet.list();
+    const logins = [{ name: "codex" as const, state: "logged-out" as const, detail: null }];
+    const signedOut = vi
+      .spyOn(t.board.services.fleet, "list")
+      .mockImplementation(() => machines.map((m) => ({ ...m, logins })));
+    expect(t.stateOf("codex")).toMatchObject({ attention: "login", quiet: false });
+    signedOut.mockRestore();
+    // The user adds the board there by hand, and later takes it out.
+    const url = t.stateOf("codex").command!.split(" ").at(-1)!;
+    t.engine.write("codex", [{ name: "cortex", url }]);
+    await t.read();
+    t.access.forgetQuiet();
+    expect(t.stateOf("codex")).toMatchObject({ state: "connected", quiet: false });
+    t.engine.write("codex", []);
+    await t.read();
+    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: false });
+  });
+
   it("says why T3 Code threads can't start on a machine, while T3 Code is on", async () => {
     const t = await pair(["codex"]);
     await wereOn(t, "codex", "t3-code");

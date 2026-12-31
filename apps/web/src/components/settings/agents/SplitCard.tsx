@@ -224,17 +224,20 @@ export function DetailHeader({
 
 /** One titled part of the detail: a muted heading over a card of rows, inset like the list beside it. */
 export function DetailSection({
+  id,
   title,
   info,
   children,
 }: {
+  /** Where links and search lead to it. */
+  id?: string;
   title: string;
   /** What the section is about, behind an info button beside its heading, so the heading needs no paragraph. */
   info?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className="space-y-2 px-3 sm:px-4">
+    <section id={id} className="scroll-mt-4 space-y-2 px-3 sm:px-4">
       <h3 className="flex items-center gap-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
         {title}
         {info ? (

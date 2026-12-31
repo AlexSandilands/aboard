@@ -336,7 +336,7 @@ function CliRow({
       ) : null}
       {/* Lacking board access has its own row, with Connect. */}
       {s.access?.attention === "cli" || s.access?.attention === "login" ? (
-        <div className="mt-1.5 -ms-2">
+        <div className="mt-1.5 -ms-2.5">
           <Remind standing={s} />
         </div>
       ) : null}

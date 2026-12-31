@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { machineAnchor, useConnectBoard, useQuietProvider } from "~/state/fleet";
 import { useCanManage } from "~/state/queries";
+import { boardAccessRowId } from "../providers.logic";
 import { CommandSnippet, SettingsLink, SettingsNote, SettingsRow, StatusDot } from "../shell/settingsLayout";
 import { useOpenSettings } from "../shell/settingsNavigation";
 import { MachineRows } from "./MachineRows";
@@ -47,17 +48,17 @@ export function BoardAccess({
   // Those that have the CLI.
   const there = rows.filter((row) => row.skills !== null);
   if (there.length === 0) return null;
-  const rowId = `agents.providers.${id}.mcp`;
   const only = rows.length === 1 ? there[0]!.standing : null;
   return (
     <DetailSection
+      id={`agents.providers.${id}.mcp`}
       title="Board access"
       info={`For ${label} sessions you start yourself, and T3 Code threads that run ${label}. Work started from the board or by Sail always has it.`}
     >
       {only ? (
         <>
           <SettingsRow
-            id={rowId}
+            id={boardAccessRowId(id, only.machine.id)}
             title="MCP server"
             description={`Lets ${label} read and update your tasks.`}
             status={<StatusText line={accessLine(only.access!)} />}
@@ -83,7 +84,7 @@ export function BoardAccess({
             return (
               <SettingsRow
                 key={s.machine.id}
-                {...(s === there[0]!.standing ? { id: rowId } : {})}
+                id={boardAccessRowId(id, s.machine.id)}
                 title={s.machine.name}
                 status={
                   <span className="flex flex-wrap items-center gap-x-4 gap-y-0.5">

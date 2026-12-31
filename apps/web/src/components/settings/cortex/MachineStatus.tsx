@@ -24,6 +24,7 @@ import { DetailSection } from "../agents/SplitCard";
 import { fixFor, fixStatus } from "../fleet/fixes.logic";
 import { t3Line } from "../fleet/fleet.logic";
 import { mayReplace, ReplaceMachineCallout } from "../fleet/ReplaceMachine";
+import { boardAccessRowId } from "../providers.logic";
 import { countFailingChecks } from "../projects/projectChecklist.logic";
 import { useOpenSettings } from "../shell/settingsNavigation";
 import { CommandSnippet, SettingsRow } from "../shell/settingsLayout";
@@ -88,9 +89,9 @@ export function MachineStatus({
     failingChecks,
   });
   const { state } = standing(machine, problems);
-  // The first agent there that lacks the board, at its board access.
+  // The first agent there that lacks the board, at this machine's row of its board access.
   const lacking = access?.providers.find((p) => p.attention === "board")?.provider;
-  const accessTarget = lacking ? (`agents.providers.${lacking}.mcp` as const) : "providers";
+  const accessTarget = lacking ? boardAccessRowId(lacking, machine.id) : "providers";
   const passed = passedChecks(view);
   const busy = action === "none" && (title.endsWith("…") || state === "connecting");
   const version = updateRow(machine, BRAND.version, problems);

@@ -59,6 +59,8 @@ export interface BoardAccesses {
   connected(machineId: string): void;
   /** The providers switched on changed, or what a machine has: only that machine when it is named. */
   changed(machineId?: string): void;
+  /** Something about the machines changed: ends Don't remind me for each provider that is fine again. */
+  forgetQuiet(): void;
   /** Settles once nothing is under way; for tests. */
   idle(): Promise<void>;
   stop(): void;
@@ -164,6 +166,7 @@ export function createBoardAccesses(deps: {
               : "not-connected";
     const off = state === "not-connected" || state === "failed" ? status?.mcp?.switchedOff : undefined;
     const free = status?.mcp?.freeName;
+    const attention = attentionOf(machine, provider, state);
     return {
       provider,
       state,
@@ -172,8 +175,9 @@ export function createBoardAccesses(deps: {
       error: off ? boardSwitchedOff(provider, off) : state === "failed" ? (row?.error ?? null) : null,
       command: report && !off ? mcpCommand(provider, free ?? CLOUD_MCP_NAME, report.mcpUrl) : null,
       nameUnchecked: free === undefined,
-      attention: attentionOf(machine, provider, state),
-      quiet: store().quiet(machine.instanceId, provider),
+      attention,
+      // Only for what it was said about: another trouble with it is news.
+      quiet: attention !== null && store().quiet(machine.instanceId, provider) === attention,
     };
   };
 
@@ -288,6 +292,24 @@ export function createBoardAccesses(deps: {
     }
   };
 
+  /** Don't remind me is over once the provider is fine there, so the next trouble with it shows. */
+  const forgetQuiet = (): void => {
+    if (!store().anyQuiet()) return;
+    for (const machine of machines()) {
+      if (!isConnected(machine.id)) continue;
+      for (const { provider, state, attention } of viewOf(machine).providers) {
+        const harness = AgentHarness.safeParse(provider).data;
+        if (
+          harness &&
+          state === "connected" &&
+          attention === null &&
+          providerActive(deps.services().settings.get(), provider)
+        )
+          store().setQuiet(machine.instanceId, harness, null);
+      }
+    }
+  };
+
   const recordOf = (machineId: string): MachineRecord => deps.services().fleet.get(machineId);
 
   return {
@@ -308,7 +330,7 @@ export function createBoardAccesses(deps: {
       }
       if (!isConnected(machineId)) throw new AppError("CONFLICT", `${machine.name} isn't connected`);
       if (held(machineId)) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
-      store().setQuiet(machine.instanceId, provider, false);
+      store().setQuiet(machine.instanceId, provider, null);
       await connectOn(machine, provider);
       return viewOf(machine);
     },
@@ -319,12 +341,13 @@ export function createBoardAccesses(deps: {
       if (!provider || !providerOffered(provider)) {
         throw new AppError("VALIDATION", `Nothing reminds of ${PROVIDERS[id].label}`);
       }
-      store().setQuiet(machine.instanceId, provider, quiet);
+      store().setQuiet(machine.instanceId, provider, quiet ? providerView(machine, provider).attention : null);
       changed();
       return viewOf(machine);
     },
 
     threadsBlocked,
+    forgetQuiet,
 
     connected(machineId) {
       const machine = machines().find((m) => m.id === machineId);
