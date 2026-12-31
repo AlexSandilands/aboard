@@ -1,6 +1,5 @@
 import { FunnelIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { prefersReducedMotion } from "~/components/board/cardMotion";
 import { useBoardFilters, useResetFilters } from "~/components/board/boardNavigation";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { Button } from "~/components/ui/button";
@@ -12,13 +11,9 @@ import { filterCount, termText } from "./filterTerms.logic";
 import { useFilterField, type FilterField } from "./useFilterField";
 import { preloadFilterPanels, useFilterPanels } from "./useFilterPanels";
 
-const OPEN_MS = 240;
-const CLOSE_MS = 180;
-const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
-
 /**
- * The top bar's filter button, at the end of the empty part of the bar. It grows into the filter field, over that part or
- * over the whole of a narrow bar, with the panel under it, and the field shrinks back into it. The header has to be
+ * The top bar's filter button, at the end of the empty part of the bar. It grows into the filter field, as wide as the
+ * panel under it or over the whole of a narrow bar, and the field shrinks back into it. The header has to be
  * `relative`, and above what is under it.
  */
 export function FilterControl() {
@@ -149,39 +144,35 @@ function OpenFilter({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
+  const slide = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const { panels, instead } = useFilterPanels();
   const suggesting = useSuggesting(panels, field, () => onClose({ refocus: true }));
   const gone = useEffectEvent(onGone);
+  // Closed and drawn are two states with CSS transitions between them, so one that is turned around goes on from where it is.
   useLayoutEffect(() => {
     if (open) input.current?.focus({ preventScroll: true });
     const from = button.current?.parentElement?.getBoundingClientRect();
-    const to = box.current?.getBoundingClientRect();
-    if (!from || !to || !frame.current || !content.current || prefersReducedMotion()) {
+    const icon = button.current?.querySelector("svg")?.getBoundingClientRect();
+    if (!box.current || !frame.current || !slide.current || !from || !icon) {
       if (!open) gone();
       return;
     }
-    const small = { marginLeft: `${from.left - to.left}px`, marginRight: `${to.right - from.right}px` };
-    const full = { marginLeft: "0px", marginRight: "0px" };
-    // The chips keep the lines they have in the whole field, and come into view as it grows.
-    content.current.style.width = `${to.width - 2}px`;
-    const frames = open ? [small, full] : [full, small];
-    const size = frame.current.animate(frames, { duration: open ? OPEN_MS : CLOSE_MS, easing: EASE, fill: "forwards" });
-    const fade = content.current.animate(open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], {
-      duration: open ? OPEN_MS : CLOSE_MS / 2,
-      fill: "forwards",
-    });
-    const inner = content.current;
-    size.onfinish = () => {
-      if (!open) return gone();
-      size.cancel();
-      inner.style.width = "";
-    };
+    const to = box.current.getBoundingClientRect();
+    box.current.style.setProperty("--filter-from-left", `${from.left - to.left}px`);
+    box.current.style.setProperty("--filter-from-right", `${to.right - from.right}px`);
+    box.current.style.setProperty("--filter-slide", `${icon.left - to.left - slide.current.offsetLeft}px`);
+    // Laid out where it starts from before anything may move: the way to the start would be a transition too.
+    box.current.getBoundingClientRect();
+    box.current.toggleAttribute("data-moves", true);
+    box.current.toggleAttribute("data-drawn", open);
+    if (open) return;
+    const moving = frame.current.getAnimations();
+    if (moving.length === 0) return gone();
+    let stale = false;
+    void Promise.allSettled(moving.map((animation) => animation.finished)).then(() => (stale ? undefined : gone()));
     return () => {
-      size.cancel();
-      fade.cancel();
-      inner.style.width = "";
+      stale = true;
     };
   }, [open, button]);
 
@@ -221,31 +212,42 @@ function OpenFilter({
         if (open && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget))
           onClose({ refocus: false });
       }}
-      className="absolute start-(--workspace-gutter-start) end-(--filter-field-end,var(--workspace-gutter-end)) top-[calc((var(--workspace-topbar-height)-2rem)/2)] z-10 [-webkit-app-region:no-drag] @min-[56rem]/topbar:inset-x-0"
+      className="absolute start-(--workspace-gutter-start) end-(--filter-field-end,var(--workspace-gutter-end)) top-[calc((var(--workspace-topbar-height)-2rem)/2)] z-10 [--filter-ms:240ms] [--filter-width:38.75rem] data-drawn:[--filter-ms:300ms] motion-reduce:**:transition-none! [-webkit-app-region:no-drag] @min-[56rem]/topbar:start-auto @min-[56rem]/topbar:end-0 @min-[56rem]/topbar:w-full @min-[56rem]/topbar:max-w-(--filter-width)"
     >
-      <div
-        ref={frame}
-        className={cn(
-          "flex justify-end overflow-hidden rounded-lg border bg-popover",
-          wrong ? "border-warning" : "border-ring",
-          open && (wrong ? "ring-2 ring-warning/25" : "ring-2 ring-ring/30"),
-        )}
-      >
-        <div ref={content} className="flex w-full shrink-0 items-start gap-2 py-1 ps-2 pe-1">
-          <FunnelIcon aria-hidden className="mt-0.75 size-4 shrink-0 text-primary" />
-          <FilterInput
-            field={field}
-            suggesting={suggesting}
-            inputRef={input}
-            onClose={() => onClose({ refocus: true })}
-            onDown={() => box.current?.querySelector<HTMLElement>("[data-filter-row]")?.focus()}
-          />
+      <div className="relative">
+        {/* Apart from the content, so the border and the glow move with the edge and the chips aren't laid out again. */}
+        <div
+          ref={frame}
+          className={cn(
+            "absolute inset-y-0 right-(--filter-from-right) left-(--filter-from-left) rounded-lg border bg-popover opacity-0 ring-3 transition-[left,right,opacity] delay-[0ms,0ms,160ms] duration-[var(--filter-ms),var(--filter-ms),80ms] ease-drawer",
+            "in-data-drawn:inset-x-0 in-data-drawn:opacity-100 in-data-drawn:delay-0",
+            wrong
+              ? "border-[color-mix(in_oklab,var(--warning)_75%,var(--color-input))] ring-warning/12"
+              : "border-[color-mix(in_oklab,var(--ring)_38%,var(--color-input))] ring-ring/10",
+          )}
+        />
+        <div className="flex items-start gap-2 overflow-clip border border-transparent py-1 ps-2 pe-1 transition-[clip-path] duration-(--filter-ms) ease-drawer [clip-path:inset(0_var(--filter-from-right)_0_var(--filter-from-left)_round_var(--radius-lg))] in-data-drawn:[clip-path:inset(0_0_0_0_round_var(--radius-lg))]">
+          <div
+            ref={slide}
+            className="flex min-w-0 flex-1 translate-x-(--filter-slide) items-start gap-2 duration-(--filter-ms) transition-none in-data-moves:transition-[translate] ease-drawer in-data-drawn:translate-x-0"
+          >
+            <FunnelIcon aria-hidden className="mt-0.75 size-4 shrink-0 text-primary" />
+            <div className="flex min-w-0 flex-1 opacity-0 transition-opacity duration-100 in-data-drawn:opacity-100 in-data-drawn:delay-50 in-data-drawn:duration-150">
+              <FilterInput
+                field={field}
+                suggesting={suggesting}
+                inputRef={input}
+                onClose={() => onClose({ refocus: true })}
+                onDown={() => box.current?.querySelector<HTMLElement>("[data-filter-row]")?.focus()}
+              />
+            </div>
+          </div>
           <Button
             variant="ghost-muted"
             size="icon-micro"
             aria-label="Close the filter field"
             onClick={() => onClose({ refocus: true })}
-            className="size-5.5"
+            className="size-5.5 opacity-0 transition-opacity duration-100 in-data-drawn:opacity-100 in-data-drawn:delay-150"
           >
             <XIcon />
           </Button>
@@ -263,7 +265,7 @@ function OpenFilter({
             if (!(target instanceof HTMLInputElement)) focusInput();
           }}
           className={cn(
-            "dropdown-glass pointer-events-auto ms-auto flex w-full max-w-[38.75rem] min-w-[26rem] flex-col rounded-lg text-popover-foreground shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] transition-[opacity,translate] duration-150 motion-reduce:transition-none dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] starting:-translate-y-1.5 starting:opacity-0",
+            "dropdown-glass pointer-events-auto ms-auto flex w-full max-w-(--filter-width) min-w-[26rem] flex-col rounded-lg text-popover-foreground shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] transition-[opacity,translate] duration-150 dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] starting:-translate-y-1.5 starting:opacity-0",
             "max-h-[calc(100dvh-var(--workspace-topbar-height)-1rem)]",
             suggesting.on ? "" : "h-[30.75rem]",
             open ? "delay-75" : "-translate-y-1.5 opacity-0",

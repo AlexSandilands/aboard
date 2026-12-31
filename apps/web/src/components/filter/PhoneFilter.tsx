@@ -74,10 +74,10 @@ function FullScreen({ field, typing, onClose }: { field: FilterField; typing: bo
       <div className="flex shrink-0 items-start gap-1 border-b border-border/65 py-1.5 ps-3 pe-1.5">
         <div
           className={cn(
-            "flex min-h-10 min-w-0 flex-1 items-start gap-2 rounded-lg border px-2.5 py-0.75 focus-within:ring-2",
+            "flex min-h-10 min-w-0 flex-1 items-start gap-2 rounded-lg border px-2.5 py-0.75 focus-within:ring-3",
             field.mistakes.length > 0
-              ? "border-warning focus-within:ring-warning/30"
-              : "border-input focus-within:ring-ring/40",
+              ? "border-[color-mix(in_oklab,var(--warning)_75%,var(--color-input))] focus-within:ring-warning/12"
+              : "border-input focus-within:border-[color-mix(in_oklab,var(--ring)_38%,var(--color-input))] focus-within:ring-ring/10",
           )}
         >
           <FunnelIcon aria-hidden className="mt-1.75 size-4.5 shrink-0 text-primary" />

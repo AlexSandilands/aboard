@@ -64,10 +64,12 @@ One funnel button in the top bar, left of List / Board (`FilterControl`). Closed
 an × that resets them, no name and no chips: the tooltip lists them as typed. The project scope doesn't count, as a reset
 leaves it.
 
-A click, or `/` (`filter.open`), grows the button into a field over the empty part of the bar, or over the whole bar where
-that is narrow (beside an open task), with a panel under it. Under the task window `/` does nothing. Every filter is a chip in it, the project scope among them. ×,
-Escape, Enter with nothing typed, and a press or a focus outside close it, and it shrinks back into the button. Without
-motion it is just there (`prefersReducedMotion`). The panel is an element of the top bar and not a portal: focus moves
+A click, or `/` (`filter.open`), grows the button into a field as wide as the panel under it (`--filter-width`), or over the whole bar where
+that is narrow (beside an open task). Under the task window `/` does nothing. Every filter is a chip in it, the project scope among them. ×,
+Escape, Enter with nothing typed, and a press or a focus outside close it, and it shrinks back into the button. Both ways are
+CSS transitions between a closed and a drawn state (`data-drawn`), so one turned around halfway goes on from where it is: an empty frame moves its edges, and
+the content over it is laid out once, clipped to it, while the funnel and the chips slide along. With reduced
+motion it is just there. The border and glow have only a little of the focus colour, as the open field always has the focus. The panel is an element of the top bar and not a portal: focus moves
 between field and panel all the time, and `data-slot="filter-popup"` is what keeps the board's own shortcuts away.
 
 - **The panel** (`FilterPanel`): kinds of filter and the saved views at the left, the choices of one kind at the right, each
