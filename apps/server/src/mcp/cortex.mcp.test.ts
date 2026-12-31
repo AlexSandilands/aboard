@@ -81,6 +81,66 @@ describe("MCP on a cloud server", () => {
     expect((await call("move_task", { task: "#1", status: "review" })).text).not.toContain("screenshot");
   });
 
+  describe("get_task_image", () => {
+    const stored = {
+      "bug.png": ["image/png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 0xff])],
+      "menu.jpg": ["image/jpeg", Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 9])],
+      "phone.webp": ["image/webp", Buffer.from("RIFF\0\0\0\0WEBPVP8 ", "latin1")],
+    } as const;
+    const attach = (taskId: string, filename: keyof typeof stored) => {
+      const [mime, bytes] = stored[filename];
+      return h.services.attachments.upload({ taskId, filename, mime, bytes });
+    };
+    const ask = async (task: string, image: string) =>
+      (await client.callTool({ name: "get_task_image", arguments: { task, image } })) as CallToolResult;
+    let taskId: string;
+
+    beforeEach(async () => {
+      await call("add_to_backlog", { repository, title: "First" });
+      await call("add_to_backlog", { repository, title: "Second" });
+      taskId = h.services.tasks.resolveId("#1");
+    });
+
+    it("returns the image get_task lists, byte for byte, with its type and name", async () => {
+      for (const filename of Object.keys(stored) as Array<keyof typeof stored>) {
+        const [mimeType, bytes] = stored[filename];
+        const { id } = attach(taskId, filename);
+        const { text } = await call("get_task", { task: "#1" });
+        expect(text).toContain('get_task_image(task: "#1", image: "<id>")');
+        expect(text).toMatch(new RegExp(`/api/attachments/${id} \\(${filename}, .*\\[id: ${id}\\]`));
+        const result = await ask("#1", id);
+        expect(result.isError).toBeFalsy();
+        expect(result.content).toEqual([
+          { type: "text", text: `${filename} on #1 (${bytes.length} B)` },
+          { type: "image", mimeType, data: bytes.toString("base64") },
+        ]);
+      }
+    });
+
+    it("answers another task's image like one that doesn't exist, with the ids the task has", async () => {
+      const mine = attach(taskId, "bug.png");
+      const theirs = attach(h.services.tasks.resolveId("#2"), "menu.jpg");
+      for (const id of [theirs.id, randomUUID()]) {
+        const refused = await ask("#1", id);
+        expect(refused.isError).toBe(true);
+        expect(refused.content).toEqual([
+          { type: "text", text: `NOT_FOUND: #1 has no image ${id}. Its images: ${mine.id} (bug.png).` },
+        ]);
+      }
+      h.services.attachments.discard([mine.id]);
+      expect((await call("get_task_image", { task: "#1", image: mine.id })).text).toContain("It has no images.");
+    });
+
+    it("says so when the image's file is gone", async () => {
+      const { id } = attach(taskId, "bug.png");
+      h.services.attachments.removeFilesOf(taskId);
+      expect(await call("get_task_image", { task: "#1", image: id })).toEqual({
+        isError: true,
+        text: "NOT_FOUND: The file of bug.png on #1 isn't on the server right now. If its board was just restored, it may still be on its way: try again later.",
+      });
+    });
+  });
+
   describe("an agent's own work", () => {
     const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
 

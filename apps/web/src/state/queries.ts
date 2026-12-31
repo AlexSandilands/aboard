@@ -85,14 +85,15 @@ import { catchUpWith, followedWhileHidden, isFollowedWhileHidden, onPageVisibili
 import { type Gap, MissedEvents } from "./missedEvents.logic";
 import { isOffline, useConnection } from "./connection";
 import {
-  CONNECT_TIMEOUT_MS,
-  FIRST_CONNECT_TIMEOUT_MS,
+  connectTimeout,
   type ManageState,
   OFFLINE_GRACE_MS,
   QUIET_MS,
   SILENCE_MS,
+  STEADY_MS,
   manageState,
   reconnectDelay,
+  reopenDelay,
 } from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
 import { patchServerCopy, serverCopyOf } from "./optimistic";
@@ -808,14 +809,20 @@ export function useBoardEvents() {
   useEffect(() => {
     let source: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    /** Attempts that failed since the last `ready`. */
     let failures = 0;
+    /** Streams in a row that opened and were soon lost again. */
+    let shortStreams = 0;
     let stopped = false;
     let connectedOnce = false;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     let attemptTimer: ReturnType<typeof setTimeout> | undefined;
-    /** The stream is broken, from when that was noticed until the next `ready`. */
-    let down = false;
+    /** When the stream was noticed to be broken, until the next `ready`. A new wait counts from its own start. */
+    let downSince: number | null = null;
+    const downFor = () => (downSince === null ? 0 : Date.now() - downSince);
+    /** When the stream that is open said `ready`. */
+    let readyAt: number | null = null;
     /** By the clock, not a timer: a hidden page's timers are slowed or stopped. */
     let lastHeard = Date.now();
     const quiet = () => Date.now() - lastHeard > QUIET_MS;
@@ -830,7 +837,9 @@ export function useBoardEvents() {
     };
     // Only time on screen counts: a phone cuts a hidden page's connection, which says nothing of the server.
     const lost = () => {
-      down = true;
+      downSince ??= Date.now();
+      if (readyAt !== null) shortStreams = Date.now() - readyAt < STEADY_MS ? shortStreams + 1 : 0;
+      readyAt = null;
       // From here the attempts have their own limits: this would cut one short.
       clearTimeout(silenceTimer);
       connection.send("lost");
@@ -856,7 +865,8 @@ export function useBoardEvents() {
     };
     const onReady = (message: MessageEvent) => {
       failures = 0;
-      down = false;
+      downSince = null;
+      readyAt = Date.now();
       clearTimeout(attemptTimer);
       stopGrace();
       // A hidden page never goes offline, however long it was away: when it last heard something says so.
@@ -936,7 +946,7 @@ export function useBoardEvents() {
     const onVisibility = () => {
       if (pageHidden()) return stopGrace();
       applyMissed();
-      if (!down && !quiet()) return;
+      if (downSince === null && !quiet()) return;
       // Give this attempt the whole wait.
       stopGrace();
       reopenNow();
@@ -948,25 +958,28 @@ export function useBoardEvents() {
       const read = queryClient.refetchQueries({ queryKey: queryKeys.board }, { cancelRefetch: false });
       await Promise.race([read, new Promise((resolve) => setTimeout(resolve, CATCH_UP_MS))]);
     };
-    // EventSource retries a dropped connection itself, but an error response (e.g. Vite's proxy while
-    // the dev server restarts) closes it for good, leaving the board silently stale. Reopen it then.
+    // The browser asks again by itself after a dropped connection, but only 3 seconds later, and never after an error
+    // response (e.g. Vite's proxy while the dev server restarts). So every retry is made here.
     const onError = () => {
+      const wasOpen = readyAt !== null;
       lost();
-      // The browser's own next try can get stuck like any other.
-      if (source?.readyState !== EventSource.CLOSED) return limitAttempt();
       clearTimeout(attemptTimer);
-      // An error response doesn't say which: a request does, and goes to sign in when the session is over. The board
-      // itself may be gone (deleted, archived): the boards list says so, and the page then shows it closed.
-      void api(SESSION_PATH).catch(() => {});
-      void refetchAfterStreamClosed(queryClient);
+      if (source?.readyState === EventSource.CLOSED) {
+        // An error response doesn't say which: a request does, and goes to sign in when the session is over. The board
+        // itself may be gone (deleted, archived): the boards list says so, and the page then shows it closed. A dropped
+        // connection needs neither: if it was one of these, the next attempt gets the error response.
+        void api(SESSION_PATH).catch(() => {});
+        void refetchAfterStreamClosed(queryClient);
+      }
+      source?.close();
       clearTimeout(retryTimer);
-      retryTimer = setTimeout(connect, reconnectDelay(failures));
-      failures += 1;
+      retryTimer = setTimeout(connect, wasOpen ? reopenDelay(shortStreams) : reconnectDelay(failures, downFor()));
+      if (!wasOpen) failures += 1;
     };
     // A request on a network that just changed can hang for minutes before the browser gives up on it.
-    const limitAttempt = (ms = CONNECT_TIMEOUT_MS) => {
+    const limitAttempt = () => {
       clearTimeout(attemptTimer);
-      attemptTimer = setTimeout(reopen, ms);
+      attemptTimer = setTimeout(reopen, connectTimeout(downSince === null ? null : Date.now() - downSince));
     };
     const reopen = () => {
       lost();
@@ -976,15 +989,16 @@ export function useBoardEvents() {
     /** Something changed that a new attempt may get through: don't wait out a retry's delay. */
     const reopenNow = () => {
       failures = 0;
+      downSince = Date.now();
       reopen();
-      if (source?.readyState === EventSource.CONNECTING) limitAttempt(FIRST_CONNECT_TIMEOUT_MS);
     };
     // The board can be on screen before the stream first opens. From then on losing the server counts, also when that was
     // already so: its grace starts now, as before there was no board to say it of.
     const onBoardRead = () => {
       if (connectedOnce) return;
       connection.send("shown");
-      if (!down) return;
+      if (downSince === null) return;
+      downSince = Date.now();
       stopGrace();
       lost();
     };
@@ -1009,7 +1023,7 @@ export function useBoardEvents() {
         if (stopped) return;
         lost();
         clearTimeout(retryTimer);
-        retryTimer = setTimeout(connect, reconnectDelay(failures));
+        retryTimer = setTimeout(connect, reconnectDelay(failures, downFor()));
         failures += 1;
       });
     };

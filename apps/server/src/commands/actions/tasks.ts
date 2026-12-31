@@ -16,6 +16,7 @@ import {
   childLogbook,
   codeBranchOf,
   machineScoped,
+  offersTaskImage,
   safeProject,
   taskResultText,
 } from "../../mcp/shared.ts";
@@ -70,6 +71,7 @@ function taskText({ task, logbook }: ShownTask, on: CommandOn): string {
           pickHint: true,
           working: true,
           autoReview: services.reviews.effectiveAutoReview(task.id),
+          imageTool: offersTaskImage(on),
         }
       : {}),
   });

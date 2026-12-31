@@ -1122,6 +1122,8 @@ export function renderTaskDetail(
     imagesUrl?: string;
     /** For a reader who can fetch none of them: only their names are listed. */
     imagesOnBoard?: boolean;
+    /** The caller has get_task_image: each image is listed with the id to pass it. */
+    imageTool?: boolean;
     /** The configured ticket systems, which name ticket links and find the keys a task hasn't linked. */
     ticketSystems?: readonly TicketSystem[];
     /** Fix PRs' "Trusted bot reviewers" for the task, parsed: the PR line doesn't call them authors without access. */
@@ -1255,14 +1257,17 @@ export function renderTaskDetail(
   if (opts.images?.length) {
     const how = opts.imagesOnBoard
       ? "open the task on the board to look at them"
-      : opts.imagesUrl
-        ? "download them to look at them"
-        : "open them as files";
+      : opts.imageTool
+        ? `look at one, only when you need it, with get_task_image(task: "${taskLabel(task)}", image: "<id>"), or download it`
+        : opts.imagesUrl
+          ? "download them to look at them"
+          : "open them as files";
     lines.push("", `Images (pasted into the text as ![..](attachment:id); ${how}):`);
     for (const image of opts.images) {
       const size = formatBytes(image.size);
       const where = opts.imagesUrl ? `${opts.imagesUrl}/${image.id}` : image.path;
-      lines.push(opts.imagesOnBoard ? `- ${image.filename} (${size})` : `- ${where} (${image.filename}, ${size})`);
+      const id = opts.imageTool ? `  [id: ${image.id}]` : "";
+      lines.push(opts.imagesOnBoard ? `- ${image.filename} (${size})` : `- ${where} (${image.filename}, ${size})${id}`);
     }
   }
 

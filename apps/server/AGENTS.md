@@ -103,7 +103,7 @@ not lose, `dataFolder.ts` for the lock a server has on its data folder, `release
 - A command is an entry in `packages/contracts/src/commands/` and an action in `commands/actions/`, reached only through
   `createCommands`, which holds it to its `right`. An action never does more than its entry says
   ([ADR 0061](../../docs/decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md)).
-- MCP results are plain text. Tool descriptions are written for agents; read
+- MCP results are plain text, never `structuredContent`; only `get_task_image` adds an image block after its text. Tool descriptions are written for agents; read
   [docs/features/mcp.md](../../docs/features/mcp.md) before adding or changing a tool, and update
   `skills/aboard/` when the workflow changes (then `pnpm skill:embed`, which the installed copies sync from).
 - `dev` runs through `tsx watch`, because some code uses syntax Node's type stripping can't run (parameter properties);

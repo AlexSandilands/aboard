@@ -25,6 +25,7 @@ const NO_COMMAND_YET: ReadonlySet<string> = new Set([
   "get_editable_prompt",
   "get_handoff_prompt",
   "get_session_transcript",
+  "get_task_image",
   "link",
   "list_boards",
   "list_editable_prompts",

@@ -127,6 +127,33 @@ describe("a server with one board", TIMEOUT, () => {
 describe("a server with several boards", TIMEOUT, () => {
   afterEach(cleanUp);
 
+  it("returns a task's image from its board, and no other board's", async () => {
+    const t = await twoBoards();
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const image = t.home.attachments.upload({
+      taskId: t.homeTask.id,
+      filename: "milk.png",
+      mime: "image/png",
+      bytes,
+    });
+    const ask = (task: string) =>
+      rpc<{ isError?: boolean; content: unknown[] }>(
+        t.s,
+        "tools/call",
+        { name: "get_task_image", arguments: { task, image: image.id } },
+        "/mcp",
+      );
+    expect((await ask(t.homeTask.id)).content).toEqual([
+      { type: "text", text: "milk.png on #1 (7 B)\n\nBoard: Personal" },
+      { type: "image", mimeType: "image/png", data: bytes.toString("base64") },
+    ]);
+    const refused = await ask(t.workTask.id);
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toEqual([
+      { type: "text", text: `NOT_FOUND: #1 has no image ${image.id}. It has no images.\n\nBoard: Main` },
+    ]);
+  });
+
   it("finds the board from the repository, the project or the task, and says which it was", async () => {
     const t = await twoBoards();
     const { s } = t;

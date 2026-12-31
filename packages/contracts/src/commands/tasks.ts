@@ -77,7 +77,7 @@ export const TASK_COMMANDS = [
           ? "it lists (the task's ticket and, if you're working on it, your own session or thread). Images the user pasted into the text (a screenshot of a bug) " +
             "are listed under 'Images' with their absolute file paths: open them with your file tools."
           : "it lists (the task's ticket). Images the user pasted into the text (a screenshot of a bug) " +
-            "are listed under 'Images' with their addresses on this server: fetch them to look at them."),
+            "are listed under 'Images' with their ids and addresses: look at one with get_task_image when you need it."),
     },
   }),
   command({

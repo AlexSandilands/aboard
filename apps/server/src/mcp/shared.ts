@@ -496,6 +496,13 @@ export const callerMachine = (tc: Pick<ToolContext, "passedOn">): CallerMachine 
 export const directOnCortex = (tc: Pick<ToolContext, "ctx" | "fromRun">): boolean =>
   tc.ctx.config.role === "cortex" && !tc.fromRun;
 
+/**
+ * Whether the caller is offered get_task_image: whoever get_task gives only an image's address, which an app's network
+ * may not reach. An agent on a machine gets each image as a file instead.
+ */
+export const offersTaskImage = (tc: Pick<ToolContext, "ctx" | "fromRun" | "passedOn">): boolean =>
+  directOnCortex(tc) && !tc.passedOn;
+
 /** What a tool's text says in place of linking the agent's own session or thread, for an agent calling Cortex itself. */
 export const NO_SELF_LINK_ON_CORTEX =
   "Don't link your own session or T3 thread here: this server can't tell which one is yours. Link it through the " +

@@ -119,6 +119,13 @@
   -webkit-app-region: no-drag;
 }
 
+/* How far the filter field is drawn out of its button (components/filter/FilterControl.tsx). */
+@property --filter-drawn {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 /* System font stacks only. */
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -168,6 +175,9 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--ring);
   --color-input: var(--contrast-input);
+  /* The filter field's border: it has the focus all the time, so only a little of the colour. */
+  --color-field-focus: color-mix(in oklab, var(--ring) 38%, var(--contrast-input));
+  --color-field-mistake: color-mix(in oklab, var(--warning) 75%, var(--contrast-input));
   --color-border: var(--contrast-border);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--contrast-accent-foreground);

@@ -113,6 +113,22 @@ describe("the tools the connector is offered", () => {
     expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["merge_task_pr", "approve_task"]));
   });
 
+  it("shows the app a task's image when it asks for one", async () => {
+    const h = cortex();
+    const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
+    const task = h.services.tasks.create({ projectId: project.id, title: "Fix the layout" });
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const image = h.services.attachments.upload({ taskId: task.id, filename: "bug.png", mime: "image/png", bytes });
+    const app = await mcpClient(h, (await connectApp(h)).access_token);
+    expect(app.client.getInstructions()).toContain("get_task_image");
+    expect((await app.call("get_task", { task: task.id })).text).toContain(`[id: ${image.id}]`);
+    const result = await app.client.callTool({
+      name: "get_task_image",
+      arguments: { task: task.id, image: image.id },
+    });
+    expect(result.content).toContainEqual({ type: "image", mimeType: "image/png", data: bytes.toString("base64") });
+  });
+
   it("names the app in the Logbook by its credential, whatever it says it is", async () => {
     const h = cortex();
     const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });

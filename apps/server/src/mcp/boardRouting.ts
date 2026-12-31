@@ -32,6 +32,7 @@ export const READ_TOOLS: ReadonlySet<string> = new Set([
   "list_projects",
   "list_machines",
   "list_tasks",
+  "get_task_image",
   "epic_overview",
   "get_handoff_prompt",
   "get_session_transcript",

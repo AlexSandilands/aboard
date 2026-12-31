@@ -844,7 +844,8 @@ the integration branch is made with [that login](#github).
 ([The board's skills](mcp.md#the-boards-skills)), which reach the machines at their next sync, as the prompts of custom
 automations are stored on the board.
 
-`get_task` lists a task's images by URL (`/api/attachments/<id>`) rather than by a path the agent can't open.
+`get_task` lists a task's images by URL (`/api/attachments/<id>`) rather than by a path the agent can't open, and
+`get_task_image` returns one ([attachments.md](attachments.md#how-it-works)).
 
 ### In the web app
 
