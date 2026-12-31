@@ -182,24 +182,35 @@ async function linkTo(target: string, link: string): Promise<void> {
   return (await stat(target)).isDirectory() ? symlink(target, link, "junction") : copyFile(target, link);
 }
 
-/** Where agy keeps its login, under `antigravity-cli`, when it can't use a system keyring (a headless machine, say). */
-const LOGIN_FILE = "antigravity-oauth-token";
+/**
+ * Where agy keeps its login, under `antigravity-cli`, when it uses files rather than a system keyring: one file, or on
+ * some installs `-unified` and an empty `-unified-session`, without which it doesn't take the token beside it
+ * (docs/features/sail.md#the-acp-driver).
+ */
+const LOGIN_FILES = [
+  "antigravity-oauth-token",
+  "antigravity-oauth-token-unified",
+  "antigravity-oauth-token-unified-session",
+];
 
 /**
- * Links the user's login into a run's own `antigravity-cli`, when agy keeps it in a file; with a keyring there is none,
- * and agy finds the login itself. A link, so the token isn't left in a second place (agy puts a file of its own there if
- * it refreshes it). The run can't read it: the policy resolves links, and neither end is in the run's folders.
+ * Links each login file the user has into a run's own `antigravity-cli`; with a keyring there may be none, and agy finds
+ * the login itself. Links, so the token isn't left in a second place (agy puts a file of its own there if it refreshes
+ * it: seen with the single file, assumed of the unified ones). The run can't read them: the policy resolves links, and
+ * neither end is in the run's folders.
  */
 async function linkLogin(userHome: string | undefined, cliDir: string): Promise<void> {
   if (!userHome) return;
-  const login = join(geminiHome(userHome), "antigravity-cli", LOGIN_FILE);
-  try {
-    await stat(login);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
+  for (const file of LOGIN_FILES) {
+    const login = join(geminiHome(userHome), "antigravity-cli", file);
+    try {
+      await stat(login);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    await linkTo(login, join(cliDir, file));
   }
-  await linkTo(login, join(cliDir, LOGIN_FILE));
 }
 
 /** A JSON file's object, or null when it is missing; throws, naming the file, when it isn't a JSON object. */

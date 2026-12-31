@@ -882,11 +882,21 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     });
   });
 
-  describe("the login agy keeps in a file", () => {
+  describe("the login agy keeps in files", () => {
     const LOGIN = "antigravity-oauth-token";
+    const UNIFIED = "antigravity-oauth-token-unified";
+    const SESSION = "antigravity-oauth-token-unified-session";
     const TOKEN = '{"refresh_token":"not-a-real-one"}';
+    /** The files of each way agy keeps its login; the session file is empty. */
+    const LAYOUTS = [[LOGIN], [UNIFIED, SESSION]];
     let home = "";
-    let login = "";
+
+    /** Makes `files` the only login files in the user's home. */
+    const signIn = (files: readonly string[]) => {
+      for (const file of [LOGIN, UNIFIED, SESSION]) rmSync(loginPath(file), { force: true });
+      for (const file of files) writeFileSync(loginPath(file), file === SESSION ? "" : TOKEN);
+    };
+    const loginPath = (file: string) => join(home, ".gemini", "antigravity-cli", file);
 
     beforeEach(() => {
       // A ~/.gemini with more in it than the login, none of which may reach the run.
@@ -898,8 +908,9 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       writeFileSync(join(gemini, "GEMINI.md"), "their rules");
       writeFileSync(join(gemini, "antigravity-cli", "settings.json"), '{"toolPermission":"turbo"}');
       writeFileSync(join(gemini, "config", "mcp_config.json"), "{}");
-      login = join(gemini, "antigravity-cli", LOGIN);
-      writeFileSync(login, TOKEN);
+      // Files beside the login, named like it.
+      writeFileSync(join(gemini, "antigravity-cli", `${LOGIN}.bak`), TOKEN);
+      writeFileSync(join(gemini, "antigravity-unified-session"), "");
     });
 
     const runAtHome = async (plan: FakeAcpPlan, extra: Partial<AgentArgsInput> = {}) => {
@@ -925,68 +936,83 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     };
     const noTools = { access: "none", untrusted: false } as const;
 
-    it("gives a read-only and a no-tools run the login, and nothing else of the user's", async () => {
+    it.each([
+      ["the one file", [LOGIN]],
+      ["the unified files", [UNIFIED, SESSION]],
+      ["both", [LOGIN, UNIFIED, SESSION]],
+      ["a unified file without its session", [UNIFIED]],
+      ["a session without its unified file", [SESSION]],
+    ])("gives a read-only and a no-tools run the login, and nothing else of the user's: %s", async (_name, files) => {
+      signIn(files);
       for (const extra of [{}, noTools]) {
         const { outcome, start } = await runAtHome({ turns: [[{ say: "ok" }]] }, extra);
         expect(outcome).toMatchObject({ ok: true, result: "ok" });
-        expect(start.geminiDir).toMatchObject({
+        const { entries, config, cli } = start.geminiDir;
+        expect({ entries, config, cli }).toEqual({
           entries: { "antigravity-cli": false, config: false },
-          cli: { "settings.json": false, [LOGIN]: FILES_LINKED },
+          config: { "hooks.json": false },
+          cli: { "settings.json": false, ...Object.fromEntries(files.map((file) => [file, FILES_LINKED])) },
         });
-        expect(Object.keys(start.geminiDir.entries)).toHaveLength(2);
-        expect(Object.keys(start.geminiDir.cli)).toHaveLength(2);
-        expect(start.geminiDir.config).toEqual({ "hooks.json": false });
       }
     });
 
-    it("starts without one where agy uses a keyring, or the file is a dead link", async () => {
-      rmSync(login);
+    it("starts without one where agy uses a keyring, or the files are dead links", async () => {
       const { outcome, start } = await runAtHome({ turns: [[{ say: "ok" }]] });
       expect(outcome).toMatchObject({ ok: true, result: "ok" });
       expect(start.geminiDir.cli).toEqual({ "settings.json": false });
       // A file link needs rights on Windows.
       if (!FILES_LINKED) return;
-      symlinkSync(join(home, "gone"), login);
+      for (const file of [LOGIN, UNIFIED, SESSION]) symlinkSync(join(home, "gone"), loginPath(file));
       const dead = await runAtHome({ turns: [[{ say: "ok" }]] });
       expect(dead.outcome).toMatchObject({ ok: true });
       expect(dead.start.geminiDir.cli).toEqual({ "settings.json": false });
     });
 
-    it("refuses to read the login through the run's folder and where it is, in the hook and when asked", async () => {
-      for (const path of [`${FAKE_GEMINI_DIR}/antigravity-cli/${LOGIN}`, login]) {
-        // Refused both as the link it starts as and as the file a refresh leaves in its place.
-        for (const refresh of [[], [{ refreshLogin: "fresh" }]]) {
-          const { log } = await runAtHome({
-            turns: [
-              [
-                ...refresh,
-                { hook: { name: "read_file", args: { Path: path } } },
-                { ask: { name: "read_file", kind: "read", path } },
-                { say: "never said" },
+    it.each([LOGIN, UNIFIED])(
+      "refuses to read %s in the run's folder and where it is, in the hook and when asked",
+      async (file) => {
+        signIn([file]);
+        for (const path of [`${FAKE_GEMINI_DIR}/antigravity-cli/${file}`, loginPath(file)]) {
+          // Refused both as the link it starts as and as the file a refresh leaves in its place.
+          for (const refresh of [[], [{ refreshLogin: { file, token: "fresh" } }]]) {
+            const { log } = await runAtHome({
+              turns: [
+                [
+                  ...refresh,
+                  { hook: { name: "read_file", args: { Path: path } } },
+                  { ask: { name: "read_file", kind: "read", path } },
+                  { say: "never said" },
+                ],
               ],
-            ],
-          });
-          expect(events(log, "hook").map((e) => (e.decision as { decision?: string } | null)?.decision)).toEqual([
-            "deny",
-          ]);
-          expect(events(log, "permission").map((e) => e.allowed)).toEqual([false]);
+            });
+            expect(events(log, "hook").map((e) => (e.decision as { decision?: string } | null)?.decision)).toEqual([
+              "deny",
+            ]);
+            expect(events(log, "permission").map((e) => e.allowed)).toEqual([false]);
+          }
         }
-      }
-    });
+      },
+    );
 
-    it("leaves the user's login as it was once the run's folder is gone, refreshed or not", async () => {
-      const before = statSync(login).mtimeMs;
-      for (const refresh of [[], [{ refreshLogin: "fresh" }]]) {
-        const { outcome, log, configDir } = await runAtHome({ turns: [[...refresh, { say: "ok" }]] });
-        expect(outcome).toMatchObject({ ok: true });
-        expect(events(log, "login")).toEqual(
-          refresh.length > 0 ? [{ event: "login", before: TOKEN, after: "fresh", linked: false }] : [],
-        );
-        expect(existsSync(configDir)).toBe(false);
-        expect(readFileSync(login, "utf8")).toBe(TOKEN);
-        expect(statSync(login).mtimeMs).toBe(before);
-      }
-    });
+    it.each(LAYOUTS)(
+      "leaves the user's %s as it was once the run's folder is gone, refreshed or not",
+      async (...files) => {
+        signIn(files);
+        const file = files[0]!;
+        const onDisk = () =>
+          files.map((name) => [readFileSync(loginPath(name), "utf8"), statSync(loginPath(name)).mtimeMs]);
+        const before = onDisk();
+        for (const refresh of [[], [{ refreshLogin: { file, token: "fresh" } }]]) {
+          const { outcome, log, configDir } = await runAtHome({ turns: [[...refresh, { say: "ok" }]] });
+          expect(outcome).toMatchObject({ ok: true });
+          expect(events(log, "login")).toEqual(
+            refresh.length > 0 ? [{ event: "login", before: TOKEN, after: "fresh", linked: false }] : [],
+          );
+          expect(existsSync(configDir)).toBe(false);
+          expect(onDisk()).toEqual(before);
+        }
+      },
+    );
   });
 
   describe("the lockdown hook's check", () => {

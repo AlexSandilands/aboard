@@ -2672,6 +2672,17 @@ ToolName, Arguments}`) in the hook and the permission request alike, and agy has
       original as it was. Once, a plain `agy acp` over SSH on the user's own folder also said `Authentication required`, its
       log showing `token refresh failed: context canceled` with an expired token; it wasn't seen again, and nothing
       works around it.
+    - Some installs keep that login in two files instead: `antigravity-oauth-token-unified` and an empty
+      `antigravity-oauth-token-unified-session` beside it. Seen on a Mac over SSH on agy 1.6.7 on 2027-01-01 (#625);
+      a Linux machine on 1.6.5 still had the one file, and whether the version, the platform or the way of signing in
+      decides isn't known. From a fresh folder, `session/new` said `Authentication required` with neither linked and
+      with only the first; with both, the session started.
+    - A login that works over SSH may not work for the runner. On that Mac, agy's log over SSH said
+      `Using file-based token storage because SSH session detected`. With the SSH variables removed, as the runner has
+      none, agy refused even with both files linked, and `agy models` on the user's own folder asked to sign in.
+      Presumably it then looks in the macOS keychain; that isn't confirmed. So check a machine's sign-in as the runner
+      would see it: `agy models` in a terminal on the machine itself, or over SSH with `SSH_CONNECTION`, `SSH_CLIENT`
+      and `SSH_TTY` unset.
     - Writes and commands can be refused. With the default settings, `write_file` and `edit_file` write inside the
       workspace without asking; deny rules in that folder's `settings.json` have no effect over ACP, and agy never
       calls the client's `fs/*` methods. With `{"toolPermission": "strict", "agentMode": ""}` in that folder's
@@ -2822,11 +2833,15 @@ they can reopen ([Edits](#acp-edits)).
   runs (an edit's differ: [Edits](#acp-edits)). The checkout is reached by absolute path. The profile writes `{"toolPermission": "strict", "agentMode": ""}`
   to `antigravity-cli/settings.json` (every file, shell and MCP call asks first) and a `PreToolUse` hook to
   `config/hooks.json` ([The permission policy](#the-permission-policy)).
-- **The login.** agy finds it in the system keyring by itself. Where it keeps it in a file instead
-  (`~/.gemini/antigravity-cli/antigravity-oauth-token`), the profile links that one file into a read-only or no-tools
-  run's `antigravity-cli/` (`linkLogin`; a copy on Windows). Without the file nothing is linked. The run can't read it: the policy
-  resolves links, and neither the run's folder nor the user's is one it may read. A refresh replaces the link with agy's
-  own file, which goes with the folder, so the user's is never written or removed.
+- **The login.** agy finds it in the system keyring by itself. Where it keeps it in files instead, under
+  `~/.gemini/antigravity-cli/`, the profile links each one that exists into a read-only or no-tools run's
+  `antigravity-cli/` (`linkLogin`; a copy on Windows): `antigravity-oauth-token`, `antigravity-oauth-token-unified` and
+  `antigravity-oauth-token-unified-session`. The last is empty, but agy doesn't take the unified login without it. Where
+  none exists nothing is linked. The run can't read them: the policy
+  resolves links, and neither the run's folder nor the user's is one it may read. A refresh replaces a link with agy's
+  own file, which goes with the folder, so the user's is never written or removed; that was seen with the single file
+  only, and is assumed of the unified ones. Files that work over SSH don't show
+  that the runner is signed in ([what was seen](#headless-drivers)).
 - **Folders a restart left behind.** A board that restarts mid-run never reaches the `finally` that removes them, so
   the names carry the id of the process that made them (`<pid>`), and at startup, before any run starts,
   `sweepStaleAcpDirs` (`acp/driver.ts`, called from `startServer`) removes the ones whose process is gone. That also
