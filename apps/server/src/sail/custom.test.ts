@@ -1627,12 +1627,17 @@ describe("custom automations: an agent with a check script", () => {
   });
 
   it("runs at most a few checks at once", async () => {
-    const { s, define, pass, project, scriptRuns } = await setup({ script: () => new Promise<ScriptResult>(() => {}) });
+    const { s, define, pass, settle, project, scriptRuns } = await setup({
+      script: () => new Promise<ScriptResult>(() => {}),
+    });
     s.sail.updateEngine({ maxConcurrent: 10 });
     for (let i = 0; i <= SAIL_BACKGROUND_MAX; i++) {
       define({ name: `Triage ${i}`, trigger: minutes, projectIds: [project.id], action: agent() });
     }
     await pass(SLOT);
+    // On a busy computer the first can take longer to be sent than `settle` waits for something new.
+    await vi.waitFor(() => expect(scriptRuns).toHaveLength(SAIL_BACKGROUND_MAX), SERVER_WAIT);
+    await settle();
     expect(scriptRuns).toHaveLength(SAIL_BACKGROUND_MAX);
   });
 

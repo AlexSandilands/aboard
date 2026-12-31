@@ -12,7 +12,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardsServer, stopServers, type BoardsServer } from "../../server/src/test/boards.ts";
 import { LOCAL_SIGN_IN } from "../../server/src/test/serverConfig.ts";
-import { DISK_TEST_TIMEOUT } from "../../server/src/test/timeouts.ts";
+import { DISK_TEST_TIMEOUT, SERVER_WAIT } from "../../server/src/test/timeouts.ts";
 import { removeHomes, testCli, type TestCli } from "./testCli.ts";
 
 // `boards export` and `boards import`, whose file goes beside the command (docs/features/cli.md#files).
@@ -45,7 +45,7 @@ async function answer(s: BoardsServer, yes = true) {
     const [first] = s.host.commands.waiting();
     expect(first).toBeDefined();
     return first!;
-  });
+  }, SERVER_WAIT);
   await s.json(commandAnswerPath(asked.id), { method: "POST", json: { yes } });
   return asked;
 }
@@ -180,7 +180,7 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     const t = terminal(s);
     t.cli.env[AGENT] = "11111111-1111-4111-8111-111111111111";
     const early = t.type("boards", "export", "--all", "-o", "early.boards");
-    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1));
+    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1), SERVER_WAIT);
     await s.add("Private");
     await answer(s);
     expect(await early).toMatchObject({ exit: 1, said: expect.stringContaining("changed since this was asked") });
@@ -274,7 +274,7 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     // An agent needs no yes to send one, so it can't fill the disk.
     expect([(await start()).status, (await start()).status, (await start()).status]).toEqual([201, 201, 409]);
     await answer(s);
-    await vi.waitFor(async () => expect(await s.list()).toHaveLength(2));
+    await vi.waitFor(async () => expect(await s.list()).toHaveLength(2), SERVER_WAIT);
   });
 
   it("keeps room for what the others are still sending, whoever they are", async () => {
@@ -298,7 +298,7 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     const t = terminal(s);
     await t.type("boards", "export", "--all", "-o", "all.boards");
     const adding = t.type("boards", "import", "all.boards");
-    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1));
+    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1), SERVER_WAIT);
     free = 10;
     await answer(s);
     expect(await adding).toMatchObject({ exit: 1, said: expect.stringContaining("too little disk space") });
