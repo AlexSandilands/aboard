@@ -233,7 +233,15 @@ export function createApp(ctx: AppContext): Hono {
       refusal: (change) => ctx.server?.serverMoves()?.devicesRefusal(change) ?? null,
       revoked: () => ctx.server?.serverMoves()?.revoked(),
     });
-    registerCommandRoutes(app, ctx);
+    const { server, services } = ctx;
+    if (server) {
+      registerCommandRoutes(app, {
+        commands: server.commands,
+        devices: services.devices,
+        serverMoves: server.serverMoves,
+        credentialRevoked: (id) => server.boards.credentialRevoked(id),
+      });
+    }
     registerFleetConnectRoute(app, ctx);
     registerFleetJoinRoutes(app, ctx);
   }

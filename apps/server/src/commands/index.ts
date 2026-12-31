@@ -24,6 +24,7 @@ import { chooseBoard } from "../mcp/boardRouting.ts";
 import type { PassedOnCall } from "../mcp/shared.ts";
 import { asRequester } from "../services/requester.ts";
 import { actionOf } from "./actions/index.ts";
+import { refusedBoard } from "./refusedBoard.ts";
 import type { CommandCaller, CommandOn } from "./types.ts";
 
 // The one way in for commands (docs/features/cli.md, ADR 0061): who may run what, the owner's yes and the record are
@@ -31,6 +32,8 @@ import type { CommandCaller, CommandOn } from "./types.ts";
 
 /** How long a call waits for a command to end before it answers that it is still running. */
 const ANSWER_WITHIN_MS = 20 * 1000;
+/** The same for a caller that doesn't wait: long enough for a quick one to give its result all the same. */
+const NOT_WAITING_MS = 1000;
 /** What one that ended gave is kept this long, for a terminal that lost its connection. */
 const KEEP_RESULT_MS = 24 * 60 * 60 * 1000;
 const KEEP_RUNS_MS = 365 * 24 * 60 * 60 * 1000;
@@ -127,15 +130,6 @@ const seesOnly = (caller: CommandCaller): { deviceId: string | null } | undefine
 const maySee = (record: CommandRunRecord, caller: CommandCaller): boolean => {
   const only = seesOnly(caller);
   return !only || (record.by.agent && record.deviceId === only.deviceId);
-};
-
-/** `chooseBoard` answers an agent's tool call: its code, and what it says to pass, are said as the CLI has them. */
-const refusedBoard = (refused: string): AppError => {
-  const [, code, text] = /^([A-Z_]+): ([\s\S]*)$/.exec(refused) ?? [null, "CONFLICT", refused];
-  return new AppError(
-    code as AppError["code"],
-    text.replaceAll(/\b(pass) board\b/gi, "$1 --board").replace("with its board as board", "with its board as --board"),
-  );
 };
 
 export function createCommands({ store, boards, now, log, answerWithinMs = ANSWER_WITHIN_MS }: CommandsDeps): Commands {
@@ -342,14 +336,19 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
         error: null,
         result: null,
       };
-      store.write(() => runs.add(record));
+      store.write(() => {
+        // Again, as others may have come while the question was made.
+        if (waits) refuseTooMany(caller);
+        runs.add(record);
+      });
       if (waits) {
         expire();
         changed(record.id, true);
         return replyOf(record);
       }
       void execute(record, args, on, caller.requester);
-      return replyOf(await settled(record.id, "running", answerWithinMs));
+      const answerWithin = input.wait === false ? Math.min(NOT_WAITING_MS, answerWithinMs) : answerWithinMs;
+      return replyOf(await settled(record.id, "running", answerWithin));
     },
 
     async look(id, caller, waitMs = 0) {

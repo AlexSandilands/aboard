@@ -15,7 +15,7 @@ function registerCommandTool(
   tc: ToolContext,
   command: Command<CommandName>,
   tool: CommandTool<never>,
-) {
+): void {
   const place = placeOf(tc);
   server.registerTool(
     tool.name,
@@ -46,8 +46,19 @@ function registerCommandTool(
   );
 }
 
-export function registerCommandTools(server: McpServer, tc: ToolContext): void {
-  for (const command of COMMANDS) {
-    if (command.mcp) registerCommandTool(server, tc, command, command.mcp as unknown as CommandTool<never>);
+/**
+ * Whom a tool is offered to, as its command says: agents at work in a repository (a machine's and a run's too), or the
+ * apps the owner talks to (ADR 0035). `commands` is another list in tests.
+ */
+export function registerCommandTools(
+  server: McpServer,
+  tc: ToolContext,
+  audience: "agents" | "apps",
+  commands: ReadonlyArray<Command<CommandName>> = COMMANDS,
+): void {
+  for (const command of commands) {
+    if (command.mcp?.[audience]) {
+      registerCommandTool(server, tc, command, command.mcp as unknown as CommandTool<never>);
+    }
   }
 }

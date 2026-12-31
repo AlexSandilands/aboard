@@ -27,7 +27,7 @@ Each command is an entry in `packages/contracts/src/commands/`, made with `comma
 | `right` | Who may run it at once ([Rights](#rights)) |
 | `changes` | Whether it changes something, so it is kept in [the record](#the-record) |
 | `board` | Whether it is about the server, one board, or the board its task is on |
-| `cli`, `mcp` | Where it is offered. `mcp` has the tool's name and text, and whether coding agents and connected apps get it |
+| `cli`, `mcp` | Where it is offered. `mcp` has the tool's name and text, and whether coding agents (`agents`) and connected apps (`apps`) get it |
 
 What comes from that: the arguments the command line takes, its help and completion, the check of what Cortex is sent, and
 the MCP tools (`registerCommandTools`). Each command that Cortex runs has one action in `apps/server/src/commands/actions/`:
@@ -36,7 +36,8 @@ the MCP tools (`registerCommandTools`). Each command that Cortex runs has one ac
   tool answers with the text.
 - `ask` writes the question for one that can wait for a yes.
 - `prepare` settles the arguments first, so that the question is about, and a yes runs, one exact thing: `backup restore`
-  without `--commit` becomes the commit that is the latest now. What is certain to be refused after a yes is refused here, such as
+  without `--commit` becomes the commit that is the latest now. What else the yes is for goes with the arguments (`Agreed` in
+  `cortexBackup/restore.ts`), and is looked at again right before the change. What is certain to be refused after a yes is refused here, such as
   archiving the only board that runs.
 
 Tests hold the list together: each Cortex command has an action, each that can wait has a question, and an MCP tool has a
@@ -52,10 +53,11 @@ command or is in `NO_COMMAND_YET`.
 | `DELETE /api/cli-key` | A computer ends its own key |
 
 Rights, the yes and the record are in `createCommands` (`apps/server/src/commands/index.ts`) and nowhere else. The command
-line decides nothing. It sends a command and follows the run it gets back, across a restart of Cortex too, as `cortex update`
+line decides nothing. The routes answer at every board's address, one that can't be opened too, so a command can say what is
+wrong with it and bring it back. It sends a command and follows the run it gets back, across a restart of Cortex too, as `cortex update`
 causes one.
 
-A command longer than 20 seconds answers with its run. What it gave is kept for a day, so `requests wait <id>` shows it
+A command longer than 20 seconds answers with its run, and one sent with `wait: false` (`--no-wait`) after a second. What it gave is kept for a day, so `requests wait <id>` shows it
 after a lost connection. A restart of Cortex ends what was running as failed.
 
 ### Rights
@@ -75,7 +77,10 @@ A command that waits is a row in **Needs attention** and in the bell, with its n
 pop-ups are on. It is there only on a device that [can manage Cortex](cortex.md#who-can-manage-cortex), on any board. A
 click opens the question: what happens, what it is about, the command as it was typed (`typedCommand`), and who asked.
 
-- **What was asked is what runs.** The arguments are kept as `prepare` settled them, and the yes runs those.
+- **What was asked is what runs.** The arguments are kept as `prepare` settled them, and the yes runs those. A restore
+  runs from the commit, the repository and onto the board it was asked for. When one of those is another by then, or Cortex's
+  settings would go back when the question didn't say so, it fails and says to ask again.
+- **It names everything it is for**: each board and each task, however many. Only the record cuts lists short.
 - **It lasts an hour**, then ends as expired. Who asked can take it back with `requests cancel`, or Ctrl-C while it waits.
 - **The key must still be good.** A yes to a computer that was signed out since runs nothing.
 - **At most 50 wait**, 10 for each device, so nothing can bury the owner in questions.
@@ -88,9 +93,10 @@ Pages read the waiting ones at `devices.changed`, the same event as a device's a
 
 ### The record
 
-Every command that changes something is a row in `command_runs`, in the
+Every command that changes something and came in here is a row in `command_runs`, in the
 [server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`), the board, who ran it, who
-answered, and how it ended. `history` reads it. Rows are kept for a year, 5000 at most. Reading commands aren't kept.
+answered, and how it ended. `history` reads it. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
+neither are MCP tools' calls, which are in the board's Logbook ([why](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#the-record)).
 
 ### Signing in
 
@@ -111,6 +117,7 @@ It then trades the secret, and the code the browser brought, at `/auth/cli/token
 - **The key opens** `/api/commands`, `/api/cli-key`, and `/api/session`, which says whose it is (`isCliPath`). It never can manage Cortex, so it can't
   say yes. It ends 90 days after its last use, or at once when it is signed out on
   [the Devices page](cortex.md#the-devices-page).
+- **No key is given while the server moves**, or once it has. The code stays good for when that passes.
 - **With `local` sign-in** no key is needed on that computer: `login` there only adds a profile.
 
 ### Profiles
@@ -118,7 +125,7 @@ It then trades the secret, and the code the browser brought, at `/auth/cli/token
 A server the computer is signed in to is a profile, in `~/.<id>-cli/profiles.json`: its name, address, device and where the key is.
 Commands go to the current one, which `profile use` changes. The key is in the system's keychain, through `secret-tool`
 on Linux and `security` on macOS. Without one that answers, and on Windows, it is in the profiles file, which only the user can
-read. `login` says which it was.
+read. `login` says which it was. Names are the same whatever their case, so none takes another's place by it.
 
 `logout` and `profile remove` end the key on Cortex too. When Cortex can't be reached they say which device to sign out
 on the board. Signing in again replaces the old key only once the new one is saved.
@@ -138,7 +145,8 @@ Else it says to sign in, and ends with 4. `doctor` shows what was chosen and tri
 
 ### Agents
 
-The command line knows an agent by the variable its host sets (`AGENT_HARNESSES`, and T3 Code's), or by `--agent <name>`. Its command goes
+The command line knows an agent by the variable its host sets (`AGENT_HARNESSES`, and T3 Code's), or by `--agent <name>`, which can give it
+another name and never take its being an agent away. Its command goes
 to the computer's runner, whose `/api/commands` passes it on over the machine's connection as the asks `runCommand` and
 `followCommand` ([its connection](fleet.md#a-machine-that-connects-by-itself)). Cortex applies an agent's rights to whatever comes that way, so what a caller there says about itself changes
 nothing. While the runner can't reach Cortex it answers 503 `UNAVAILABLE`, as a Cortex that is starting does. Without a runner the computer's key is used and the call names the agent, which has the same effect.
@@ -164,7 +172,7 @@ data, `{"request": …}` for a command that hasn't ended, or `{"error": {"code",
 | 130 | Stopped with Ctrl-C |
 
 At a terminal it waits for as long as it takes. Without one it waits a minute and ends with 3, as an agent's shell cuts off
-what takes longer. `--no-wait` doesn't wait at all. A Cortex that goes away meanwhile is asked again every 3 seconds, 40 times
+what takes longer. `--no-wait` doesn't wait for a yes, and for a command only a second, so that a quick one still says what came of it. A Cortex that goes away meanwhile is asked again every 3 seconds, 40 times
 at most. Then it ends with 4 and says how to go on.
 
 ### Getting it

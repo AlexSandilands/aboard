@@ -1,25 +1,19 @@
 import { nextHue, TASK_STATUSES, type ListedBoard, type TaskStatus } from "@repo/contracts";
 import { AppError, notFound } from "../../errors.ts";
 import { boardUrlOf } from "../../config.ts";
+import { findBoard } from "../../mcp/boardRouting.ts";
+import { refusedBoard } from "../refusedBoard.ts";
 import { ago, columns, facts, lines, plural } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
 import { serverOf } from "./server.ts";
 
-/** A board by its id, its name, or its name as an address has it. */
+/** A board by its id, its name, or its name as an address has it, whatever state it is in. */
 function boardNamed(on: CommandOn, named: string): ListedBoard {
   const { boards } = serverOf(on);
-  const all = boards.list();
-  const wanted = named.trim();
-  const byId = all.find((b) => b.id === wanted);
-  if (byId) return byId;
-  const byName = all.filter((b) => b.name.toLowerCase() === wanted.toLowerCase());
-  if (byName.length > 1) {
-    const ids = byName.map((b) => `${b.id} (${stateOf(b)})`).join(", ");
-    throw new AppError("CONFLICT", `Several boards are called ${named}. Name one by its id: ${ids}`);
-  }
-  const found = byName[0] ?? all.find((b) => b.id === boards.atAddress(wanted));
+  const found = findBoard(boards, named);
   if (!found) throw notFound("Board", named);
-  return found;
+  if ("refused" in found) throw refusedBoard(found.refused);
+  return boards.list().find((b) => b.id === found.id)!;
 }
 
 /** The address of its pages, for whoever opens them in a browser. */

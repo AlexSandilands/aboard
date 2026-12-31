@@ -31,8 +31,10 @@ this took until now.
 - **The server has one action for each** (`apps/server/src/commands/`). It returns data, and a text is made from the data.
   `--json` prints the data, the terminal the text, and an MCP tool answers with the text.
 - **The CLI has everything; MCP is a part of it.** A test fails for an MCP tool that no command stands behind.
-- **One way in**, `POST /api/commands`. Who may run what, the yes and the record are there and nowhere else. The CLI is a
-  thin client which decides nothing.
+- **One way in for the CLI**, `POST /api/commands`. Who may run what, the yes and the record are there and nowhere else. The
+  CLI is a thin client which decides nothing.
+- **An MCP tool runs the same action without that.** Only a command that never asks can be a tool, which a test holds, so
+  there is no yes to skip. MCP has its own checks of who calls and on which board.
 
 ### Three rights
 
@@ -50,7 +52,8 @@ giving access, approving, and what agents are told. **No flag skips it**, and no
 - **The board asks, the owner answers there**: in Needs attention, on a device that can manage Cortex (0051). An agent, a
   terminal or a connected app never can.
 - **What was asked is what runs.** The arguments are kept as they were checked, shown in the question, and the server runs
-  those. Nothing is sent again after the yes, so nothing can change in between.
+  those. Nothing is sent again after the yes, so nothing can change in between. Where what they do depends on something else
+  (the boards there are, the repository that is connected), that is kept too, and a yes to what has changed since is refused.
 - **It lasts an hour**, and a restart ends what was running. The terminal waits for the answer, or gives a number to look
   it up by.
 
@@ -76,8 +79,12 @@ giving access, approving, and what agents are told. **No flag skips it**, and no
 
 ### The record
 
-Every command that changes something is kept, in the server's database: which, with what, who, when, who said yes and how it
-ended. `history` reads it. Reading commands aren't kept.
+Every command that changes something and comes in through `POST /api/commands` or a machine's ask is kept, in the server's
+database: which, with what, who, when, who said yes and how it ended. `history` reads it. Reading commands aren't kept.
+
+**An MCP tool's call isn't**, though a command stands behind the tool. Agents mark steps thousands of times a month, and the
+board's Logbook has each of those changes already, with who made it. Kept here too, they would push out what `history` is
+for: what was done to the server.
 
 ## What this can't prove
 

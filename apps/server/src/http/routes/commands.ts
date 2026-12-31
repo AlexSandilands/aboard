@@ -3,6 +3,7 @@ import {
   CLI_KEY_PATH,
   COMMANDS_PATH,
   CommandAnswerInput,
+  MAX_AGENT_NAME,
   MAX_COMMAND_WAIT_S,
   RunCommandInput,
   type CommandReply,
@@ -14,10 +15,13 @@ import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
+import type { Commands } from "../../commands/index.ts";
 import type { CommandCaller } from "../../commands/types.ts";
 import { AppError } from "../../errors.ts";
 import { CortexUnreachableError } from "../../fleet/runner/cortexLink.ts";
 import { messageOf } from "../../integrations/util.ts";
+import type { ServerMoves } from "../../serverMoves/index.ts";
+import type { DevicesService } from "../../services/access/devices.ts";
 import { requesterOf } from "../../services/requester.ts";
 import { deviceOf, fromPage, isLocalOwner, ownerAsking } from "../caller.ts";
 import { forbidden } from "../guard.ts";
@@ -28,7 +32,7 @@ const MAX_BODY = 72 * 1024 * 1024;
 
 const LookQuery = z.object({
   wait: z.coerce.number().int().min(0).max(MAX_COMMAND_WAIT_S).optional(),
-  agent: z.string().max(60).optional(),
+  agent: z.string().trim().min(1).max(MAX_AGENT_NAME).optional(),
 });
 
 /**
@@ -50,16 +54,25 @@ function callerOf(c: Context, agent: string | undefined): CommandCaller | null {
   };
 }
 
+/** All of it the server's: these answer at the address of a board that can't be opened too. */
+export interface CommandRouteDeps {
+  commands: () => Commands;
+  devices: Pick<DevicesService, "revoke">;
+  serverMoves: () => Pick<ServerMoves, "devicesRefusal" | "revoked"> | null;
+  /** A credential was revoked: what is connected with it is cut off. */
+  credentialRevoked: (deviceId: string) => void;
+}
+
 const NOT_A_TERMINAL = "Commands are the command line's. A page does what it does at its own addresses";
 
 /**
  * The commands (docs/features/cli.md, ADR 0061), the same at every board's address. What each caller may do is
  * `commands/index.ts`'s to say. The yes takes the owner at a device that can manage Cortex (managePaths.ts).
  */
-export function registerCommandRoutes(app: Hono, { config, server, services }: AppContext): void {
-  if (!server || config.role !== "cortex") return;
-  const commands = () => server.commands();
-
+export function registerCommandRoutes(
+  app: Hono,
+  { commands, devices, serverMoves, credentialRevoked }: CommandRouteDeps,
+): void {
   app.post(
     COMMANDS_PATH,
     bodyLimit({
@@ -95,11 +108,11 @@ export function registerCommandRoutes(app: Hono, { config, server, services }: A
     handle((c) => {
       const device = deviceOf(c);
       if (device?.kind !== "cli") return forbidden(c, "Only a computer's command line ends its key here");
-      const refused = server.serverMoves()?.devicesRefusal("revoke") ?? null;
+      const refused = serverMoves()?.devicesRefusal("revoke") ?? null;
       if (refused) throw new AppError("CONFLICT", refused);
-      services.devices.revoke(device.id);
-      server.boards.credentialRevoked(device.id);
-      server.serverMoves()?.revoked();
+      devices.revoke(device.id);
+      credentialRevoked(device.id);
+      serverMoves()?.revoked();
       return noContent(c);
     }),
   );

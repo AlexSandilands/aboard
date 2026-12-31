@@ -1,5 +1,8 @@
-import { rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { renameSync, rmSync } from "node:fs";
 import {
+  ACTIVE_COMMAND_LIMITS,
+  BRAND_REPOSITORY,
   CLI_KEY_PATH,
   commandAnswerPath,
   commandRunPath,
@@ -9,11 +12,15 @@ import {
   type CommandReply,
   type CommandRun,
   type DeviceKind,
+  releaseNotesUrl,
+  SERVER_CHECKSUMS,
   type SessionInfo,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CortexUpdateHere } from "../server.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
+import { DISK_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -296,5 +303,200 @@ describe("a command from a computer's command line", () => {
       const { body } = await cli(COMMANDS_PATH, { command });
       expect({ command, error: body.error, text: body.result?.text }).toEqual({ command, text: expect.any(String) });
     }
+  });
+});
+
+/** How a request ended, once it did. */
+const ended = (s: BoardsServer, who: ReturnType<typeof as>, id: string) =>
+  vi.waitFor(async () => {
+    const { body } = await who(commandRunPath(id));
+    expect(body.run?.state).toMatch(/done|failed/);
+    return body;
+  }, SERVER_WAIT);
+
+describe("what a command does", { timeout: DISK_TEST_TIMEOUT }, () => {
+  it("changes Sail's limit for every machine and for one, and lets that one follow again", async () => {
+    const s = await start();
+    const { fleet, sail } = servicesOf(s);
+    const machine = fleet.add({
+      instanceId: randomUUID(),
+      name: "Engine",
+      routes: [{ kind: "socket", deviceId: "engine" }],
+    });
+    const cli = as(s, keyOf(s).token);
+    const limits = async (args: Record<string, unknown>) =>
+      (await cli(COMMANDS_PATH, { command: "sail limits", args })).body.result?.data;
+    expect(await limits({ max: "4" })).toEqual({ each: 4, machines: [{ name: "Engine", max: 4, own: false }] });
+    expect(await limits({ max: "2", machine: "engine" })).toEqual({
+      each: 4,
+      machines: [{ name: "Engine", max: 2, own: true }],
+    });
+    expect(sail.machineLimits(machine.id)).toMatchObject({ own: true, limits: { maxConcurrent: 2 } });
+    expect(await limits({ max: "default", machine: "Engine" })).toMatchObject({ machines: [{ max: 4, own: false }] });
+
+    const agent = as(s, keyOf(s, "agent", "client").token);
+    const { run } = (await agent(COMMANDS_PATH, { command: "sail limits", args: { max: "1", machine: "engine" } }))
+      .body;
+    expect(run!.question).toMatchObject({
+      title: "Let 1 agent run at once on Engine?",
+      facts: [
+        { label: "Now", value: "4" },
+        { label: "Then", value: "1" },
+      ],
+    });
+    expect(sail.machineLimits(machine.id).own).toBe(false);
+    await answer(s, run!.id, true);
+    expect((await ended(s, agent, run!.id)).result?.data).toMatchObject({ machines: [{ max: 1, own: true }] });
+  });
+
+  it("makes an archived board run again, once an agent has a yes", async () => {
+    const s = await start();
+    const cli = as(s, keyOf(s).token);
+    const agent = as(s, keyOf(s, "agent", "client").token);
+    await s.add("Old");
+    await cli(COMMANDS_PATH, { command: "boards archive", args: { board: "Old" } });
+    const { run } = (await agent(COMMANDS_PATH, { command: "boards restore", args: { board: "Old" } })).body;
+    expect(run).toMatchObject({ state: "waiting", question: { yes: "Restore board" } });
+    expect(await names(s)).toContain("Old archived");
+    await answer(s, run!.id, true);
+    expect((await ended(s, agent, run!.id)).result?.text).toContain("Old runs again.");
+    expect(await names(s)).toContain("Old open");
+    const again = await cli(COMMANDS_PATH, { command: "boards restore", args: { board: "Old" } });
+    expect(again.body.error?.message).toContain("open already");
+  });
+
+  it("updates Cortex to the version the yes was for", async () => {
+    const release = {
+      tag_name: "v1.6.0",
+      published_at: "2026-11-01T10:00:00Z",
+      html_url: releaseNotesUrl(BRAND_REPOSITORY!, "1.6.0"),
+      assets: [{ name: SERVER_CHECKSUMS }],
+    };
+    const apply = vi.fn<(version: string) => Promise<void>>(() => Promise.resolve());
+    const update = {
+      install: { nameOf: (version: string) => version, fetch: () => Promise.resolve() },
+      shortOfRoom: () => [],
+      outcome: () => null,
+      told: () => {},
+      keep: () => {},
+      apply,
+    } as unknown as CortexUpdateHere;
+    const s = await boardsServer(
+      {
+        signIn: LOCAL_SIGN_IN,
+        startedBy: "docker",
+        pollers: true,
+        image: { version: "1.4.0", level: 1, volume: true },
+      },
+      { updateFetch: () => Promise.resolve(Response.json([release])), appVersion: "1.5.0" },
+      { runner: () => null, update },
+    );
+    await s.json("/api/settings", { method: "PATCH", json: { checkForUpdates: false } });
+    await s.json("/api/settings", { method: "PATCH", json: { checkForUpdates: true } });
+    const agent = as(s, keyOf(s, "agent", "client").token);
+    const other = await agent(COMMANDS_PATH, { command: "cortex update", args: { version: "1.5.5" } });
+    expect(other.body.error?.message).toContain("v1.5.5 isn't on offer");
+    const { run } = (await agent(COMMANDS_PATH, { command: "cortex update" })).body;
+    expect(run!.question!.title).toBe("Update Cortex to v1.6.0?");
+    expect(apply).not.toHaveBeenCalled();
+    await answer(s, run!.id, true);
+    expect((await ended(s, agent, run!.id)).run?.state).toBe("done");
+    await vi.waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith("1.6.0"), SERVER_WAIT);
+  });
+
+  it("asks which board when a name is also another one's address", async () => {
+    const s = await start();
+    const cli = as(s, keyOf(s).token);
+    await s.add("Home!");
+    const read = async (args: Record<string, unknown>, command = "boards show") =>
+      (await cli(COMMANDS_PATH, { command, args })).body;
+    expect((await read({ board: "home" })).result?.data).toMatchObject({ name: "Home!" });
+    const home = await s.add("Home");
+    for (const command of ["boards show", "boards archive"]) {
+      const { error } = await read({ board: "home" }, command);
+      expect(error).toMatchObject({ code: "CONFLICT", message: expect.stringContaining(home.id) });
+    }
+    expect((await read({ board: home.id })).result?.data).toMatchObject({ name: "Home" });
+    expect(await names(s)).toEqual(expect.arrayContaining(["Home! open", "Home open"]));
+  });
+
+  it("lets no more wait than there may be, however many are asked at once", async () => {
+    const s = await start();
+    const agent = as(s, keyOf(s, "agent", "client").token);
+    await agent(COMMANDS_PATH, { command: "sail pause" });
+    const { waitingPerDevice } = ACTIVE_COMMAND_LIMITS;
+    const all = await Promise.all(
+      Array.from({ length: waitingPerDevice + 5 }, () => agent(COMMANDS_PATH, { command: "sail resume" })),
+    );
+    expect(all.filter(({ body }) => body.run?.state === "waiting")).toHaveLength(waitingPerDevice);
+    expect(all.filter(({ body }) => body.error?.message.includes("Too many commands wait"))).toHaveLength(5);
+    expect(s.host.commands.waiting()).toHaveLength(waitingPerDevice);
+  });
+
+  it("answers a caller that doesn't wait while the command still runs", async () => {
+    const s = await start();
+    const cli = as(s, keyOf(s).token);
+    const create = s.host.create.bind(s.host);
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+    const slowly = vi.spyOn(s.host, "create").mockImplementation(async (input) => (await held, create(input)));
+    const asked = Date.now();
+    const slow = await cli(COMMANDS_PATH, { command: "boards create", args: { name: "Slow" }, wait: false });
+    expect(slow.body).toMatchObject({ run: { state: "running" }, result: null });
+    expect(Date.now() - asked).toBeLessThan(10_000);
+    go();
+    expect((await ended(s, cli, slow.body.run!.id)).result?.text).toContain("Made the board Slow");
+    // A quick one still gives what came of it.
+    slowly.mockRestore();
+    const quick = await cli(COMMANDS_PATH, { command: "sail pause", wait: false });
+    expect(quick.body.run?.state).toBe("done");
+  });
+});
+
+describe("a server whose first board can't be opened", { timeout: DISK_TEST_TIMEOUT }, () => {
+  it("runs the commands that say why and get it back, takes the yes, and ends a key", async () => {
+    const first = await start();
+    const { token } = keyOf(first);
+    const other = keyOf(first, "agent", "client").token;
+    await first.add("Side");
+    const { dbPath } = first.config;
+    await first.stop();
+    renameSync(dbPath, `${dbPath}.away`);
+    const s = await boardsServer(first.config, { log: { warn: () => {}, info: () => {} } });
+    const cli = as(s, token);
+    const main = (await s.list()).find((b) => b.state === "failed")!;
+    const there = `/b/${main.id}`;
+    for (const at of ["", there]) {
+      for (const command of ["whoami", "status", "boards list", "logs", "history"]) {
+        const { body } = await cli(`${at}${COMMANDS_PATH}`, { command });
+        expect({ at, command, error: body.error, text: body.result?.text }).toEqual({
+          at,
+          command,
+          text: expect.any(String),
+        });
+      }
+    }
+    expect((await cli(COMMANDS_PATH, { command: "status" })).body.result?.text).toContain("Main can't be opened");
+
+    const agent = as(s, other);
+    const { run } = (await agent(COMMANDS_PATH, { command: "boards restore", args: { board: "main" } })).body;
+    // The page of the board that is broken shows what waits, and answers it.
+    expect((await s.json<SessionInfo>(`${there}${SESSION_PATH}`)).commandAsks).toMatchObject([{ id: run!.id }]);
+    renameSync(`${dbPath}.away`, dbPath);
+    await s.json(`${there}${commandAnswerPath(run!.id)}`, { method: "POST", json: { yes: true } });
+    expect((await ended(s, agent, run!.id)).result?.text).toContain("Main runs again.");
+    expect(await names(s)).toEqual(["Main open", "Side open"]);
+  });
+
+  it("ends a computer's key at the broken board's address", async () => {
+    const first = await start();
+    const { token } = keyOf(first);
+    const side = await first.add("Side");
+    await first.stop();
+    rmSync(side.folder, { recursive: true });
+    const s = await boardsServer(first.config, { log: { warn: () => {}, info: () => {} } });
+    const cli = as(s, token);
+    expect((await cli(`/b/${side.id}${CLI_KEY_PATH}`, undefined, "DELETE")).status).toBe(204);
+    expect((await cli(COMMANDS_PATH, { command: "whoami" })).status).toBe(401);
   });
 });

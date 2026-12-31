@@ -198,6 +198,12 @@ export function registerCliSignIn(
     const address = clientAddressOf(c);
     const input = CliKeyInput.safeParse(await c.req.json().catch(() => null));
     if (!input.success) return c.json({ error: "That isn't a sign-in" }, 400);
+    // Before the code is used, which stays good for when this passes. Whoever asks hasn't shown who they are yet, so the
+    // reason, with its address, is only on the pages.
+    if (refusal?.()) {
+      const why = "Cortex lets no new device in now, as it is moving or has moved. The board says where";
+      return c.json({ state: "refused", why } satisfies CliKeyReply);
+    }
     const { secret, code } = input.data;
     let computer: string;
     if (code !== undefined) {

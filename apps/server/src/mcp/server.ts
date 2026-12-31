@@ -176,7 +176,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   if (runner) guardRunnerTools(server, tc, onMachine);
   // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0035).
   if (connector) offerConnectorTools(server);
-  registerBoardTools(server, tc);
+  registerBoardTools(server, tc, connector ? "apps" : "agents");
   return server;
 }
 
@@ -184,12 +184,12 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
  * Registers every tool of the board's own MCP server on `server`. A run's board slice (runTools.ts) registers the same
  * ones through a filter, so a run's tool reads and behaves as on `/mcp`.
  */
-export function registerBoardTools(server: McpServer, tc: ToolContext): void {
+export function registerBoardTools(server: McpServer, tc: ToolContext, audience: "agents" | "apps" = "agents"): void {
   registerReadTools(server, tc);
   registerTaskTools(server, tc);
   registerMachineTools(server, tc);
   registerPlanTools(server, tc);
-  registerCommandTools(server, tc);
+  registerCommandTools(server, tc, audience);
   registerLinkTools(server, tc);
   registerMergeTools(server, tc);
   registerReviewTools(server, tc);

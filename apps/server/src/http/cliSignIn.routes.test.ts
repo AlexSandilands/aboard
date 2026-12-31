@@ -97,6 +97,30 @@ describe("signing a command line in", () => {
     expect(await cli.key(code)).toMatchObject({ state: "refused" });
   });
 
+  it("adds no device once the server is moving, and leaves the code for when it isn't", async () => {
+    const s = await hosted();
+    const [here, there] = [commandLine(s), commandLine(s, "far")];
+    const browser = await signedIn(s);
+    const code = codeIn(await form(browser, CLI_SIGN_IN_PATH, { ...here.fields, decision: "allow" }));
+    const { code: typed } = await there.ask();
+    await form(browser, CLI_SIGN_IN_CODE_PATH, { code: typed, decision: "allow" });
+    const devices = () => s.host.store.devices.list().filter((d) => d.kind === "cli");
+
+    const moving = vi
+      .spyOn(s.host.serverMoves!, "devicesRefusal")
+      .mockReturnValue("The server is moving to https://new.example");
+    for (const reply of [await here.key(code), await there.key()]) {
+      expect(reply).toMatchObject({ state: "refused", why: expect.stringContaining("moving") });
+      // Whoever asks is nobody yet.
+      expect(JSON.stringify(reply)).not.toContain("new.example");
+    }
+    expect(devices()).toEqual([]);
+    moving.mockRestore();
+    expect(await here.key(code)).toMatchObject({ state: "signed-in" });
+    expect(await there.key()).toMatchObject({ state: "signed-in" });
+    expect(devices()).toHaveLength(2);
+  });
+
   it("gives nothing for a code without its secret, nor after a minute", async () => {
     const s = await hosted();
     const cli = commandLine(s);

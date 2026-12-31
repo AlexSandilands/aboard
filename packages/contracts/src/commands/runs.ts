@@ -26,6 +26,9 @@ export const MAX_COMMAND_WAIT_S = 25;
 export const CommandRunState = z.enum(["waiting", "running", "done", "failed", "refused", "expired", "cancelled"]);
 export type CommandRunState = z.infer<typeof CommandRunState>;
 
+/** The longest name an agent may go by. */
+export const MAX_AGENT_NAME = 60;
+
 export const RunCommandInput = z.object({
   /** Its name in the list: `boards archive`. */
   command: z.string().min(1).max(60),
@@ -33,7 +36,9 @@ export const RunCommandInput = z.object({
   /** The board it is for, by name or id, when that isn't the default one or its task's. */
   board: z.string().trim().min(1).max(200).optional(),
   /** The agent that asks, as the CLI knows it from its host: then an agent's rights apply, whatever key came along. */
-  agent: z.string().trim().min(1).max(60).optional(),
+  agent: z.string().trim().min(1).max(MAX_AGENT_NAME).optional(),
+  /** False to be answered as soon as it is clear that it takes long, and not to wait for how it ends. */
+  wait: z.boolean().optional(),
   /** The files its arguments name on the caller's computer. */
   files: z.array(CarriedFile).max(10).optional(),
 });
@@ -102,7 +107,7 @@ export type CommandAnswerInput = z.infer<typeof CommandAnswerInput>;
  * What a runner passes on for an agent on its machine (`runCommand`, `followCommand`), and what it gets back: a refusal
  * with its code, which an ask that fails has none of. An agent's rights apply, whatever it says it is.
  */
-export const MachineCommandParams = RunCommandInput.extend({ agent: z.string().trim().min(1).max(60) });
+export const MachineCommandParams = RunCommandInput.extend({ agent: z.string().trim().min(1).max(MAX_AGENT_NAME) });
 export const FollowCommandParams = z.object({
   id: z.string().min(1).max(40),
   waitS: z.number().int().min(0).max(MAX_COMMAND_WAIT_S),

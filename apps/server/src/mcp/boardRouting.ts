@@ -130,7 +130,7 @@ const refuse = (code: "CONFLICT" | "NOT_FOUND" | "VALIDATION", why: string, boar
  * The board `ref` names by its id, by its name in any case, or as the address of its pages has it; null for none.
  * Another board's address can read like a board's name ("Home!" is at `/b/home/`): then it is refused rather than guessed.
  */
-const boardNamed = (boards: Boards, ref: string): BoardSummary | Refused | null => {
+export const findBoard = (boards: Boards, ref: string): BoardSummary | Refused | null => {
   const all = boards.all();
   const typed = ref.trim();
   const name = typed.toLowerCase();
@@ -189,7 +189,7 @@ export function chooseBoard(
 
   const [wanted] = strings(args.board);
   if (wanted?.trim()) {
-    const named = boardNamed(boards, wanted);
+    const named = findBoard(boards, wanted);
     if (!named) return refuse("NOT_FOUND", `There is no board "${wanted.trim()}" here.`, boards, "Pass one of them.");
     if ("refused" in named) return named;
     const board = readable.find((b) => b.id === named.id);
@@ -437,7 +437,7 @@ export async function routeCall(ctx: AppContext, request: Request, env: unknown)
   if (!open || !hasBoards(ctx)) {
     if (parsed === "batch" || !wanted?.trim() || routed.has(request)) return null;
     // This address is one board's, or the server has only one: another one's name must not end up here.
-    const named = boardNamed(server.boards, wanted);
+    const named = findBoard(server.boards, wanted);
     if (named && "refused" in named) return answer(parsed.id, named.refused);
     if (named?.id === server.boardId) return null;
     return answer(

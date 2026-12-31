@@ -71,6 +71,7 @@ async function start(cli: Cli, command: Command, args: Record<string, unknown>, 
     args,
     ...(globals.board === undefined ? {} : { board: globals.board }),
     ...(files.length > 0 ? { files } : {}),
+    ...(globals.wait ? {} : { wait: false }),
   });
   return follow(cli, client, target, reply, globals);
 }
