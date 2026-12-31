@@ -35,7 +35,7 @@ stored on the board and written into the text as a pill; agents get its file pat
 - **Deleting a task** deletes its folder. Deleting a project leaves its folders until the next start, when
   folders of tasks that no longer exist are swept.
 - **Agents:** `get_task` lists the task's images under **Images** with absolute paths, so Claude Code can open
-  a screenshot as a file. Nothing else shows them to agents. Called on [Cortex](cortex.md) itself, whose files an agent
+  a screenshot as a file. Only `get_task_image` (below) also shows them to agents. Called on [Cortex](cortex.md) itself, whose files an agent
   can't open, it lists their URLs and ids; an agent on a machine gets the machine's paths (below).
 - **One image over MCP:** `get_task_image(task, image)` returns one of the task's images as MCP image content, after a
   line with its name. It is for whoever gets only URLs: [connected apps](mcp.md#the-connector), whose network may block

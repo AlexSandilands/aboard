@@ -136,7 +136,7 @@ describe("MCP on a cloud server", () => {
       h.services.attachments.removeFilesOf(taskId);
       expect(await call("get_task_image", { task: "#1", image: id })).toEqual({
         isError: true,
-        text: "NOT_FOUND: The file of bug.png on #1 isn't on the server any more.",
+        text: "NOT_FOUND: The file of bug.png on #1 isn't on the server right now. If its board was just restored, it may still be on its way: try again later.",
       });
     });
   });

@@ -103,6 +103,7 @@ number from before the move is answered with where the task is now and its uuid.
    **Missing links**, add them now: the task's ticket and, if you're working on it, your own thread or session
    (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
    text, shown there as `![..](attachment:id)`), open each file path with your file tools: they are often the bug.
+   Where it lists addresses and ids instead (Cortex itself), look at one with `get_task_image(task, image)`.
 3. **Fix small things as you go.** When you find a problem while working on a task, and it is small or related
    (the same bug elsewhere, a broken test, a wrong doc), fix it now without asking. Mention it in the notes of the
    step you're on (`update_step` with `appendNotes`; a local reviewer reads them before there is a pull request)

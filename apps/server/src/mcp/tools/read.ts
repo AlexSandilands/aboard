@@ -451,7 +451,11 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           }
           await ctx.integrations.bringImage(image.id);
           if (services.attachments.lacksFile(image.id)) {
-            throw new AppError("NOT_FOUND", `The file of ${image.filename} on ${label} isn't on the server any more.`);
+            // Gone, or still in the bucket this server was brought back from: a failed fetch is only logged.
+            throw new AppError(
+              "NOT_FOUND",
+              `The file of ${image.filename} on ${label} isn't on the server right now. If its board was just restored, it may still be on its way: try again later.`,
+            );
           }
           const { bytes } = services.attachments.read(image.id);
           return {
