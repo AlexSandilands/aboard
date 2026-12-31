@@ -149,7 +149,8 @@ function OpenFilter({
   const { panels, instead } = useFilterPanels();
   const suggesting = useSuggesting(panels, field, () => onClose({ refocus: true }));
   const gone = useEffectEvent(onGone);
-  // Closed and drawn are two states with CSS transitions between them, so one that is turned around goes on from where it is.
+  // One number (`--filter-drawn`, 0 to 1) has the only transition that moves anything, so the edge, the clip and the chips
+  // can't get out of step, and one that is turned around goes on from where it is.
   useLayoutEffect(() => {
     if (open) input.current?.focus({ preventScroll: true });
     const from = button.current?.parentElement?.getBoundingClientRect();
@@ -162,9 +163,6 @@ function OpenFilter({
     box.current.style.setProperty("--filter-from-left", `${from.left - to.left}px`);
     box.current.style.setProperty("--filter-from-right", `${to.right - from.right}px`);
     box.current.style.setProperty("--filter-slide", `${icon.left - to.left - slide.current.offsetLeft}px`);
-    // Laid out where it starts from before anything may move: the way to the start would be a transition too.
-    box.current.getBoundingClientRect();
-    box.current.toggleAttribute("data-moves", true);
     box.current.toggleAttribute("data-drawn", open);
     if (open) return;
     const moving = frame.current.getAnimations();
@@ -212,24 +210,23 @@ function OpenFilter({
         if (open && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget))
           onClose({ refocus: false });
       }}
-      className="absolute start-(--workspace-gutter-start) end-(--filter-field-end,var(--workspace-gutter-end)) top-[calc((var(--workspace-topbar-height)-2rem)/2)] z-10 [--filter-ms:240ms] [--filter-width:38.75rem] data-drawn:[--filter-ms:300ms] motion-reduce:**:transition-none! [-webkit-app-region:no-drag] @min-[56rem]/topbar:start-auto @min-[56rem]/topbar:end-0 @min-[56rem]/topbar:w-full @min-[56rem]/topbar:max-w-(--filter-width)"
+      className="absolute start-(--workspace-gutter-start) end-(--filter-field-end,var(--workspace-gutter-end)) top-[calc((var(--workspace-topbar-height)-2rem)/2)] z-10 [--filter-width:38.75rem] motion-reduce:**:transition-none! [-webkit-app-region:no-drag] @min-[56rem]/topbar:start-auto @min-[56rem]/topbar:end-0 @min-[56rem]/topbar:w-full @min-[56rem]/topbar:max-w-(--filter-width)"
     >
-      <div className="relative">
+      <div
+        ref={frame}
+        className="relative transition-[--filter-drawn] duration-240 ease-drawer in-data-drawn:duration-300 in-data-drawn:[--filter-drawn:1]"
+      >
         {/* Apart from the content, so the border and the glow move with the edge and the chips aren't laid out again. */}
         <div
-          ref={frame}
           className={cn(
-            "absolute inset-y-0 right-(--filter-from-right) left-(--filter-from-left) rounded-lg border bg-popover opacity-0 ring-3 transition-[left,right,opacity] delay-[0ms,0ms,160ms] duration-[var(--filter-ms),var(--filter-ms),80ms] ease-drawer",
-            "in-data-drawn:inset-x-0 in-data-drawn:opacity-100 in-data-drawn:delay-0",
-            wrong
-              ? "border-[color-mix(in_oklab,var(--warning)_75%,var(--color-input))] ring-warning/12"
-              : "border-[color-mix(in_oklab,var(--ring)_38%,var(--color-input))] ring-ring/10",
+            "absolute inset-y-0 right-[calc((1-var(--filter-drawn))*var(--filter-from-right))] left-[calc((1-var(--filter-drawn))*var(--filter-from-left))] rounded-lg border bg-popover opacity-[calc(var(--filter-drawn)*30)] ring-3",
+            wrong ? "border-field-mistake ring-warning/12" : "border-field-focus ring-ring/10",
           )}
         />
-        <div className="flex items-start gap-2 overflow-clip border border-transparent py-1 ps-2 pe-1 transition-[clip-path] duration-(--filter-ms) ease-drawer [clip-path:inset(0_var(--filter-from-right)_0_var(--filter-from-left)_round_var(--radius-lg))] in-data-drawn:[clip-path:inset(0_0_0_0_round_var(--radius-lg))]">
+        <div className="flex items-start gap-2 overflow-clip border border-transparent py-1 ps-2 pe-1 [clip-path:inset(0_calc((1-var(--filter-drawn))*var(--filter-from-right))_0_calc((1-var(--filter-drawn))*var(--filter-from-left))_round_var(--radius-lg))]">
           <div
             ref={slide}
-            className="flex min-w-0 flex-1 translate-x-(--filter-slide) items-start gap-2 duration-(--filter-ms) transition-none in-data-moves:transition-[translate] ease-drawer in-data-drawn:translate-x-0"
+            className="flex min-w-0 flex-1 translate-x-[calc((1-var(--filter-drawn))*var(--filter-slide))] items-start gap-2"
           >
             <FunnelIcon aria-hidden className="mt-0.75 size-4 shrink-0 text-primary" />
             <div className="flex min-w-0 flex-1 opacity-0 transition-opacity duration-100 in-data-drawn:opacity-100 in-data-drawn:delay-50 in-data-drawn:duration-150">

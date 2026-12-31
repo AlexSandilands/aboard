@@ -66,9 +66,9 @@ leaves it.
 
 A click, or `/` (`filter.open`), grows the button into a field as wide as the panel under it (`--filter-width`), or over the whole bar where
 that is narrow (beside an open task). Under the task window `/` does nothing. Every filter is a chip in it, the project scope among them. ×,
-Escape, Enter with nothing typed, and a press or a focus outside close it, and it shrinks back into the button. Both ways are
-CSS transitions between a closed and a drawn state (`data-drawn`), so one turned around halfway goes on from where it is: an empty frame moves its edges, and
-the content over it is laid out once, clipped to it, while the funnel and the chips slide along. With reduced
+Escape, Enter with nothing typed, and a press or a focus outside close it, and it shrinks back into the button. In the desktop app the bar is no drag region meanwhile, as a press on one never reaches the page. Both ways are
+one CSS transition of a number, `--filter-drawn` (0 to 1, on with `data-drawn`), so one turned around halfway goes on from where it is. An empty frame's edges, the
+clip of the content over it, laid out once, and the slide of the funnel and the chips are all worked out from it: transitions of their own run on different clocks (the page's and the compositor's) and come apart at full speed. With reduced
 motion it is just there. The border and glow have only a little of the focus colour, as the open field always has the focus. The panel is an element of the top bar and not a portal: focus moves
 between field and panel all the time, and `data-slot="filter-popup"` is what keeps the board's own shortcuts away.
 

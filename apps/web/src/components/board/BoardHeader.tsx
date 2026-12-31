@@ -33,9 +33,10 @@ export const BoardHeader = memo(function BoardHeader() {
   return (
     <header
       className={cn(
-        "@container/topbar drag-region relative flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)",
-        // The filter panel hangs over the board's own sticky headings.
-        filtering && "z-40",
+        "@container/topbar relative flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)",
+        // The filter panel hangs over the board's own sticky headings. A press on a drag region never reaches the page,
+        // and one beside the field has to close it.
+        filtering ? "z-40" : "drag-region",
         atRightEdge &&
           "wco:pe-(--workspace-native-controls-inset) wco:[--filter-field-end:var(--workspace-native-controls-inset)]",
       )}
