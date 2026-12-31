@@ -1,4 +1,5 @@
 import {
+  combinedKey,
   prReviewDedupeKey,
   reviewHandoffKey,
   type PrReviewRunOutput,
@@ -102,6 +103,13 @@ function reviewed({
   };
   return run({ dedupeKey: prReviewDedupeKey(link, head, slot), output: { ...output } });
 }
+
+/** The finished hand-off of these reviews of commit A. */
+const handedOn = (...reviews: SailRun[]) =>
+  run({
+    dedupeKey: reviewHandoffKey("l1", A, combinedKey(reviews.map((r) => r.output as PrReviewRunOutput))),
+    output: { kind: "review_handoff" },
+  });
 
 const attempted = (head: string, patch: Partial<SailRun>, slot?: string) =>
   run({ dedupeKey: prReviewDedupeKey("l1", head, slot), ...patch });
@@ -378,6 +386,8 @@ describe("reviewsSummary", () => {
     const t = task({ reviews, review });
     const rounds = reviewRounds(t, []);
     expect(reviewsSummary(rounds, t, null, null)).toMatchObject(open);
+    // With the board reviewer's flag up, which is about the same findings.
+    expect(of({ review: { ...review, byBoard: true } }, flag("review_unattended"))).toMatchObject(open);
     // The round itself did come back clean.
     expect(roundState(rounds[0]!, t).word).toBe("Clean");
   });
@@ -392,7 +402,7 @@ describe("several reviewers", () => {
     expect(roundState(round!, task())).toMatchObject({ word: "1 of 2 reviewed", tone: "info", mark: "waiting" });
     expect(roundDetail(round!)).toBe("1 of 2 reviewers · no issues · commit a90b3f1");
     // Handed on without the other, which was no longer waited for.
-    const handoff = run({ dedupeKey: reviewHandoffKey("l1", A, "k"), output: { kind: "review_handoff" } });
+    const handoff = handedOn(first);
     expect(roundState(prRounds([first, handoff])[0]!, task()).word).toBe("Clean");
     const both = [first, reviewed({ head: A, round: 1, slot: "second", with: two })];
     expect(roundState(prRounds(both)[0]!, task()).word).toBe("Clean");
@@ -455,6 +465,33 @@ describe("a pull request that goes into another branch since", () => {
     // The next review of the commit is a round more.
     const again = prRounds([good, attempted(A, { status: "running" })], into("develop"))[0]!;
     expect(again).toMatchObject({ round: 2, maxRounds: 3 });
+  });
+
+  it("isn't clean until every reviewer has read it against the new one", () => {
+    const of = (slot: string, reviewId: number, more: Partial<PrReviewRunOutput> = {}, major = 0) =>
+      reviewed({ head: A, round: 1, slot, major, with: { reviewers: 2, reviewId, ...more } });
+    const old = [of("default", 1), of("second", 2, {}, 1)];
+    const before = [...old, handedOn(...old)];
+    const [none] = prRounds(before, into("develop"));
+    expect(roundState(none!, task())).toMatchObject({ word: "To review again", tone: "info" });
+
+    const fresh = of("default", 3, { baseRef: "develop", round: 2 });
+    const [one] = prRounds([...before, fresh], into("develop"));
+    // Nor does the major point on the old diff count.
+    expect(roundState(one!, task())).toMatchObject({ word: "1 of 2 reviewed", mark: "waiting" });
+    expect(roundDetail(one!)).toBe("1 of 2 reviewers · no issues · commit a90b3f1");
+    expect(one!.reviewers.map((r) => reviewerState(r, true).word).sort()).toEqual(["Clean", "To review again"]);
+    expect(one!.reviewers.map((r) => reviewerNote(r, one!))).toContain(
+      "round 1 of 3, read against main, to review again",
+    );
+
+    const both = [...before, fresh, of("second", 4, { baseRef: "develop", round: 2 })];
+    expect(roundState(prRounds(both, into("develop"))[0]!, task()).word).toBe("Clean");
+    // Back on the first branch, what was said of it stands again.
+    expect(roundState(prRounds(both, into("main"))[0]!, task()).word).toBe("1 major");
+    // And once there is a newer commit, this one is history, as it was reviewed.
+    const pushed = prRounds([...before, reviewed({ head: B, round: 2 })], into("develop"));
+    expect(pushed.map((r) => r.reviewers.map((x) => x.outdated))).toEqual([["main"], [null, null]]);
   });
 });
 

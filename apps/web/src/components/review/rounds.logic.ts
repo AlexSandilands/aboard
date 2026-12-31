@@ -1,4 +1,5 @@
 import {
+  combinedKey,
   FINDING_SEVERITIES,
   isNamedTarget,
   isRetried,
@@ -74,6 +75,8 @@ export interface ReviewerAttempt {
   run: SailRun;
   /** Its verdict, without what the user signed off since; null while it has none. */
   output: PrReviewRunOutput | null;
+  /** The branch `output` was read against, when the pull request goes into another now: it has to review that again. */
+  outdated: string | null;
   /** Its other runs at this commit, newest first: ones that were retried, or that waited. */
   others: SailRun[];
   /** Which of its own rounds this is, as each reviewer has its own limit; null when it used none. */
@@ -118,18 +121,21 @@ function attempt(
 ): ReviewerAttempt {
   // A try that stopped short without a verdict (GitHub was down, the branch moved) doesn't take back an earlier one,
   // unless the pull request goes into another branch since: that verdict was on another diff.
-  const stoppedShort = runs[0]!.status === "skipped" && !isUsedUp(runs[0]!);
+  // The other way round, one on an earlier branch stands again once the pull request goes back there.
+  const given = prReviewOutput(runs[0]!);
+  const passedOver = given ? !reviewHoldsFor(given, base) : runs[0]!.status === "skipped" && !isUsedUp(runs[0]!);
   const standing = (r: SailRun) => {
     const verdict = prReviewOutput(r);
     return verdict !== null && reviewHoldsFor(verdict, base);
   };
-  const run = (stoppedShort ? runs.find(standing) : undefined) ?? runs[0]!;
+  const run = (passedOver ? runs.find(standing) : undefined) ?? runs[0]!;
   const output = prReviewOutput(run);
   const { round, maxRounds } = output ?? nextRound(run, runs.map(prReviewOutput).find((o) => o !== null) ?? before);
   return {
     slotId,
     run,
     output: output && withSignOffs(output, signedOff),
+    outdated: output && !reviewHoldsFor(output, base) ? (output.baseRef ?? "another branch") : null,
     others: runs.filter((r) => r !== run),
     round,
     maxRounds,
@@ -148,11 +154,11 @@ const shared = (values: Array<number | null>): number | null =>
 
 type RoundsTask = Pick<TaskDetail, "reviews" | "signOffs" | "links"> & TargetFields;
 
-/** Where the pull request goes now, as the server judges its reviews by; undefined once its link is removed. */
+/** Where the pull request goes now, as the server judges its reviews by; undefined when the board can't tell. */
 function baseOf(task: RoundsTask, linkId: string): ReviewedBase | undefined {
   const link = task.links.find((l) => l.id === linkId);
-  if (link?.kind !== "pr") return undefined;
-  return { ref: link.snapshot?.baseRef, mustSay: isNamedTarget(taskTarget(task)) };
+  if (link?.kind !== "pr" || !link.snapshot?.baseRef) return undefined;
+  return { ref: link.snapshot.baseRef, mustSay: isNamedTarget(taskTarget(task)) };
 }
 
 /** The commit a reviewer's verdict was kept from; null for one it gave on this commit. */
@@ -170,11 +176,14 @@ function prRounds(runs: readonly SailRun[], task: RoundsTask): PrRound[] {
     group.all.push(run);
     if (key.slotId !== null) group.slots.set(key.slotId, [...(group.slots.get(key.slotId) ?? []), run]);
   }
+  // The first of each link, as the groups are newest first.
+  const newest = new Map([...groups].reverse().map(([id, { linkId }]) => [linkId, id]));
   const rounds: PrRound[] = [];
   // Each reviewer's last round of each pull request, reading oldest first: a review with no verdict doesn't say its own.
   const last = new Map<string, Rounds>();
   for (const [id, { linkId, headOid, slots, all }] of [...groups].reverse()) {
-    const base = baseOf(task, linkId);
+    // An older commit's reviews are history, wherever the pull request goes now.
+    const base = newest.get(linkId) === id ? baseOf(task, linkId) : undefined;
     const signedOff = signedOffOn(task.signOffs, linkId);
     // Runs are newest first, and the reviewers were started in their own order.
     const reviewers = [...slots]
@@ -189,7 +198,7 @@ function prRounds(runs: readonly SailRun[], task: RoundsTask): PrRound[] {
       kind: "pr",
       id,
       at: all[0]!.createdAt,
-      newest: false,
+      newest: newest.get(linkId) === id,
       linkId,
       headOid,
       round: shared(counted.map((r) => r.round)),
@@ -199,8 +208,7 @@ function prRounds(runs: readonly SailRun[], task: RoundsTask): PrRound[] {
       handoffs: all.filter((run) => reviewRunKey(run)?.slotId === null),
     });
   }
-  rounds.reverse();
-  return rounds.map((round, i) => ({ ...round, newest: !rounds.slice(0, i).some((r) => r.linkId === round.linkId) }));
+  return rounds.reverse();
 }
 
 /** Every round of review the task has had, newest first. `runs` are all its runs, newest first. */
@@ -243,8 +251,8 @@ const askedOf = (run: SailRun): number => prReviewOutput(run)?.requests ?? 0;
 /** The issues of all of a round's reviews. */
 function roundCounts(round: PrRound): SeverityCounts {
   const total: SeverityCounts = { blocking: 0, major: 0, minor: 0, nit: 0 };
-  for (const { run, output } of round.reviewers) {
-    if (!output) continue;
+  for (const { run, output, outdated } of round.reviewers) {
+    if (!output || outdated) continue;
     const counts = issueCounts(output, askedOf(run));
     for (const severity of FINDING_SEVERITIES) total[severity] += counts[severity];
   }
@@ -287,13 +295,14 @@ function stoppedState(run: SailRun, current: boolean): RoundState {
 }
 
 /** How one reviewer did. `current`: what it found still stands, so it is coloured. */
-export function reviewerState({ run, output }: ReviewerAttempt, current: boolean): RoundState {
+export function reviewerState({ run, output, outdated }: ReviewerAttempt, current: boolean): RoundState {
   if (isActive(run)) {
     return run.status === "queued"
       ? { word: "Queued", tone: "info", mark: "waiting" }
       : { word: "Reviewing", tone: "info", mark: "going" };
   }
   if (!output) return stoppedState(run, current);
+  if (outdated) return { word: "To review again", tone: "muted", mark: "waiting" };
   if (output.actionable > 0) return { word: "Issues", tone: current ? "warning" : "muted", mark: "issues" };
   return { word: "Clean", tone: "success", mark: "clean" };
 }
@@ -305,17 +314,28 @@ export const isCurrent = (round: ReviewRound, task: Pick<TaskDetail, "status">):
 /** A hand-off that didn't get through, which nobody has retried since. */
 export const handOffFailed = (run: SailRun): boolean => run.status === "failed" && !isRetried(run.dedupeKey);
 
+/** The verdicts of a round that count for the branch the pull request goes into. */
+const standingVerdicts = (round: PrRound): ReviewerAttempt[] => round.reviewers.filter((r) => r.output && !r.outdated);
+
 /**
- * How many reviewers the commit gets, when some haven't started: Sail keeps no run for one that waits for room, so only
- * the others' verdicts say. Null when none is missing, or their reviews were handed on without it.
+ * How many reviewers the commit gets and how many have started, when some haven't: Sail keeps no run for one that waits
+ * for room, so only the others' verdicts say. One whose verdict is on another base branch has yet to start again. Null
+ * when none is missing, or exactly these verdicts were handed on without it.
  */
-function awaited({ reviewers, handoffs }: PrRound): number | null {
-  if (handoffs.some((run) => run.status === "succeeded")) return null;
-  const newest = reviewers
-    .filter((r) => r.output)
-    .reduce<ReviewerAttempt | null>((a, b) => (a && a.run.createdAt >= b.run.createdAt ? a : b), null);
+function awaited(round: PrRound): { started: number; expected: number } | null {
+  const standing = standingVerdicts(round);
+  const key = combinedKey(standing.map((r) => r.output!));
+  const handedOn = (run: SailRun) => {
+    const of = parseTaskPrRunKey(unretiredKey(run.dedupeKey));
+    return run.status === "succeeded" && of?.kind === "handoff" && of.key === key;
+  };
+  if (standing.length > 0 && round.handoffs.some(handedOn)) return null;
+  const newest = (
+    standing.length > 0 ? standing : round.reviewers.filter((r) => r.output)
+  ).reduce<ReviewerAttempt | null>((a, b) => (a && a.run.createdAt >= b.run.createdAt ? a : b), null);
   const expected = newest?.output?.reviewers ?? 1;
-  return expected > reviewers.length ? expected : null;
+  const started = round.reviewers.filter((r) => !r.outdated).length;
+  return expected > started ? { started, expected } : null;
 }
 
 function prState(round: PrRound, task: StateTask): RoundState {
@@ -341,20 +361,22 @@ function prState(round: PrRound, task: StateTask): RoundState {
   if (asks && current && signOffAsks(task).some((a) => a.linkId === round.linkId)) {
     return { word: "Waiting for you", tone: "warning", mark: "issues" };
   }
-  const stopped = states.find((s) => s.mark === "waiting");
+  const stopped = states.find((s, i) => s.mark === "waiting" && !reviewers[i]!.outdated);
   if (stopped) return stopped;
-  if (verdicts.some((o) => o.actionable > 0)) {
+  const standing = standingVerdicts(round).map((r) => r.output!);
+  if (standing.some((o) => o.actionable > 0)) {
     const counts = roundCounts(round);
-    const worst = verdicts.some((o) => pointsToFix(o) > 0) && FINDING_SEVERITIES.find((s) => counts[s] > 0);
+    const worst = standing.some((o) => pointsToFix(o) > 0) && FINDING_SEVERITIES.find((s) => counts[s] > 0);
     const word = worst ? `${counts[worst]} ${worst}` : "Points for you";
     return { word, tone: current ? "warning" : "muted", mark: "issues" };
   }
   const skipped = states.find((s) => s.mark === "skipped");
   if (skipped) return skipped;
   if (reviewers.length === 0) return { word: "Handed on", tone: "muted", mark: "skipped" };
-  const expected = awaited(round);
-  if (expected !== null) {
-    return { word: `${reviewers.length} of ${expected} reviewed`, tone: current ? "info" : "muted", mark: "waiting" };
+  const missing = awaited(round);
+  if (missing) {
+    const word = standing.length > 0 ? `${missing.started} of ${missing.expected} reviewed` : "To review again";
+    return { word, tone: current ? "info" : "muted", mark: "waiting" };
   }
   return { word: "Clean", tone: "success", mark: "clean" };
 }
@@ -402,7 +424,9 @@ export function reviewsSummary(
   if (!round) return null;
   const state = roundState(round, task);
   // A finding of an earlier local round that has to be fixed (one reopened, say): the newest round is clean, not the task.
-  if (!reason && state.mark === "clean" && task.review?.state === "changes_requested") {
+  // The board reviewer's flag is about all of those findings, whatever the newest round says.
+  const byFindings = reason ? reason.kind === "review_unattended" : state.mark === "clean";
+  if (byFindings && task.review?.state === "changes_requested") {
     return { kind: "local", state: { word: reviewBadgeLabel(task.review), tone: "warning", mark: "issues" } };
   }
   return { kind: round.kind, state };
@@ -494,12 +518,13 @@ export function roundDetail(round: ReviewRound): string {
   }
   if (round.carried) return carriedText(round.carried);
   const going = round.reviewers.filter((r) => isActive(r.run)).length;
-  const fyi = round.reviewers.reduce((sum, r) => sum + (r.output?.fyi ?? 0), 0);
-  const found = round.reviewers.some((r) => r.output) ? (countsText(roundCounts(round), fyi) ?? "no issues") : null;
-  const expected = awaited(round);
+  const standing = standingVerdicts(round);
+  const fyi = standing.reduce((sum, r) => sum + (r.output?.fyi ?? 0), 0);
+  const found = standing.length > 0 ? (countsText(roundCounts(round), fyi) ?? "no issues") : null;
+  const missing = awaited(round);
   return [
-    expected !== null
-      ? `${round.reviewers.length} of ${expected} reviewers`
+    missing
+      ? `${missing.started} of ${missing.expected} reviewers`
       : round.reviewers.length > 0
         ? plural(round.reviewers.length, "reviewer")
         : null,
@@ -528,13 +553,17 @@ export function verdictText({ run, output }: ReviewerAttempt): string | null {
     .join(" · ");
 }
 
-/** What a reviewer's row says that its round's heading can't say for all of them: its own round, and a verdict it kept. */
+/**
+ * What a reviewer's row says that its round's heading can't say for all of them: its own round, a verdict it kept, and
+ * one on another base branch.
+ */
 export function reviewerNote(reviewer: ReviewerAttempt, round: PrRound): string | null {
   const from = round.carried ? null : keptFrom(reviewer);
   const same = reviewer.round === round.round && reviewer.maxRounds === round.maxRounds;
   const own =
     reviewer.round === null || same ? null : `round ${reviewer.round}${ofLimit(reviewer.round, reviewer.maxRounds)}`;
-  return [own, from ? `kept from ${shortSha(from)}` : null].filter(Boolean).join(", ") || null;
+  const old = reviewer.outdated && `read against ${reviewer.outdated}, to review again`;
+  return [own, from ? `kept from ${shortSha(from)}` : null, old].filter(Boolean).join(", ") || null;
 }
 
 /** When the round was last heard of: its last run or review to finish, else when that started. */

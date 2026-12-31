@@ -194,15 +194,17 @@ aren't obvious:
   from the same commit, else on the reviewer's row (`reviewerNote`).
 - Each reviewer has its own rounds and limit. The heading has them when all are on the same, else each row has its own.
 - Sail keeps no run for a reviewer that waits for room, so a round isn't Clean until the reviewers its verdicts count
-  have started: "1 of 2 reviewed" (`awaited`). A finished hand-off means none is still to come.
-- A later try that was skipped leaves the earlier verdict standing, but not when the pull request goes into another branch
-  since (`reviewHoldsFor`, as the server has it).
+  have started: "1 of 2 reviewed" (`awaited`). A finished hand-off of exactly those verdicts means none is still to come.
+- A verdict on the newest commit counts only for the branch the pull request goes into now (`reviewHoldsFor`, as the server
+  has it). After a move to another branch the row says "read against main, to review again", its points aren't counted and
+  the old hand-off settles nothing. A later try that was skipped leaves a verdict that counts standing.
 - The pull request's number is in the heading only when the task has more than one.
 - Each of the task's runs is in exactly one place: here, or under [Runs](board-layout.md#the-sail-section) in the Sail section
   (`splitRuns`). With Reviews hidden in Customize sections, all of them are under Runs. A Preview
   run reviewed nothing, so it is always under Runs, and so is a failed read of other people's pull requests.
 - Folded, the section is about the newest round, or the one behind the flag its line shows (`summaryRound`).
-  A clean one gives way to a local finding of any round that has to be fixed (`reviewsSummary`).
+  A clean one gives way to a local finding of any round that has to be fixed, and so does any with the board reviewer's
+  flag, which is about all of them (`reviewsSummary`).
 - It reads the task's latest 200 runs (`TASK_RUNS_LIMIT`) and says so when there may be more. Until they have loaded it
   doesn't say "Not reviewed yet", and when they can't be loaded it says that.
 
