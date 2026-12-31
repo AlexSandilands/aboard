@@ -14,7 +14,7 @@ import { useBoardContext } from "./BoardContext";
 import type { OverCell } from "./dnd.logic";
 import { EpicActions } from "./EpicActions";
 import { AgentWorkingText, useEpicWorking } from "./EpicWorking";
-import { WorkingMark } from "~/components/sessions/SessionParts";
+import { WorkingMark } from "~/components/sessions/WorkingTile";
 import { EpicRollupBar } from "./EpicRollupBar";
 import { opensFromHeader, type HeaderClickTarget } from "./epicHeader.logic";
 import {
@@ -59,7 +59,7 @@ export const EpicBand = memo(function EpicBand({
   const toggleEpicCollapsed = useBoardView((s) => s.toggleEpicCollapsed);
   const { epic } = band;
   const header = useRef<HTMLElement>(null);
-  const working = useEpicWorking(header, epic, collapsed ? Object.values(band.cells).flat() : NO_TASKS);
+  const { working, mark } = useEpicWorking(header, epic, collapsed ? Object.values(band.cells).flat() : NO_TASKS);
   const rollup = epic.rollup ?? {
     total: 0,
     done: 0,
@@ -166,7 +166,7 @@ export const EpicBand = memo(function EpicBand({
                 <EpicBranchBadge epic={epic} compact />
                 <EpicActions epic={epic} />
                 <SailEpicButton epic={epic} />
-                {working ? <WorkingMark /> : null}
+                {mark ? <WorkingMark by="agent" /> : null}
               </div>
             </>
           ) : (
@@ -191,7 +191,7 @@ export const EpicBand = memo(function EpicBand({
               <EpicBranchBadge epic={epic} compact={compact} />
               <EpicActions epic={epic} />
               <SailEpicButton epic={epic} />
-              {working ? <WorkingMark /> : null}
+              {mark ? <WorkingMark by="agent" /> : null}
             </>
           )}
         </header>

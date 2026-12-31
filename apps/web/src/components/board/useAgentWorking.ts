@@ -2,7 +2,7 @@ import type { Machine, TaskSummary } from "@repo/contracts";
 import { machineOffline } from "~/components/task/runOn.logic";
 import { useFleetSelect } from "~/state/fleet";
 import { useBoardSelect } from "~/state/queries";
-import { isAgentWorking, type OfflineMachine } from "./agentWorking.logic";
+import { type AtWork, isAgentWorking, isSailWorking, type OfflineMachine, workingLink } from "./agentWorking.logic";
 
 const NONE: ReadonlyArray<OfflineMachine> = [];
 
@@ -19,4 +19,11 @@ export const useOfflineMachines = (): ReadonlyArray<OfflineMachine> => useFleetS
 export function useAgentWorking(tasks: ReadonlyArray<TaskSummary>): boolean {
   const offline = useOfflineMachines();
   return useBoardSelect((board) => tasks.some((task) => isAgentWorking(task, board.sail.active, offline))) ?? false;
+}
+
+/** What is at work on a task, for the mark its card shows. */
+export function useAtWork(task: TaskSummary): AtWork {
+  const offline = useOfflineMachines();
+  const sail = useBoardSelect((board) => isSailWorking(task, board.sail.active, offline)) ?? false;
+  return { link: workingLink(task, offline), sail };
 }

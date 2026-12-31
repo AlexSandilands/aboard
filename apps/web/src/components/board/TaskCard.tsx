@@ -31,13 +31,14 @@ import { blockedLabel } from "./dependencies.logic";
 import { Elapsed } from "./Elapsed";
 import { CardAutomation } from "./CardAutomation";
 import { showsCardAutomation } from "./cardAutomation.logic";
-import { isOff } from "./cardLayout.logic";
+import { compactShrink, isOff } from "./cardLayout.logic";
+import { CardRun } from "./CardRun";
 import { CardLines, type CardPartNodes } from "./CardLines";
 import { pickOnClick } from "./pickPress";
 import { PICKED_CARD, PICKED_OPEN_CARD, PickMark } from "./PickBox";
 import { CardActivity, CardPrActions, CardPrs, chipClassName, linkHandlers, PrStatusChip } from "./CardLinks";
 import { activityLinks, prsWithAction } from "./cardLinks.logic";
-import { WorkingMark } from "~/components/sessions/SessionParts";
+import { WorkingMark } from "~/components/sessions/WorkingTile";
 import { useStatusLook } from "~/components/sessions/useStatusLook";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
 import { DescriptionExcerpt } from "~/components/filter/DescriptionExcerpt";
@@ -47,8 +48,8 @@ import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ReviewBadge } from "~/components/review/ReviewBadge";
 import { useFollowupCodeBranch, usePrefetchTaskDetail, useTaskHasRun } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
-import { keptParts, needsCompactWorkingMark, needsWorkingMark } from "./agentWorking.logic";
-import { useAgentWorking } from "./useAgentWorking";
+import { keptParts, workingMark } from "./agentWorking.logic";
+import { useAgentWorking, useAtWork } from "./useAgentWorking";
 import { hasProgressLine, TaskProgressLine } from "./TaskProgress";
 
 export const cardSurfaceClassName = "relative w-full select-none rounded-xl border border-border/60 text-left";
@@ -106,13 +107,14 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
   const archived = task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived";
   const button = archivable && !task.archivedAt;
   const badgeLook = useStatusLook(isOff(layout, "thread") ? null : activity);
-  const workingMark = needsWorkingMark(useAgentWorking([task]), badgeLook);
+  const atWork = useAtWork(task);
+  const mark = workingMark(atWork, badgeLook, isOff(layout, "sail"));
 
   const parts: CardPartNodes = {
     number: (
       <span className="flex items-center gap-1.5">
         <MachineNumber task={task} placement={placement} />
-        {workingMark ? <WorkingMark /> : null}
+        {mark ? <WorkingMark by={mark} /> : null}
       </span>
     ),
     ticket: ticketKey && (
@@ -129,7 +131,7 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
     resolution: resolutionLabel(task) && <ResolutionChip task={task} />,
     branch: onBranch && <OnBranchChip task={task} />,
     review: task.review && !task.resolution && <ReviewBadge summary={task.review} />,
-    sail: sail && <SailBadge task={task} />,
+    sail: sail && <SailBadge task={task} working={atWork.sail} />,
     archived: task.archivedAt && (
       <Badge variant="secondary" size="sm" className="min-w-0 shrink" title={archived}>
         <span className="truncate">{archived}</span>
@@ -176,34 +178,62 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
       layout={layout}
       title={task.title}
       parts={parts}
-      kept={keptParts(badgeLook)}
+      kept={keptParts(atWork, badgeLook)}
       note={<DescriptionExcerpt taskId={task.id} className="line-clamp-2 [overflow-wrap:anywhere]" />}
     />
   );
 }
 
-/** A card on one line: number, project, title and the cues that matter at a glance (a PR, blocked, needs attention). */
+/**
+ * A card on one line: number, project, title and the cues that matter at a glance (a PR, blocked, needs attention). A full line
+ * leaves cues off whole, as on a full card (`compactShrink`), so the title keeps some of its text.
+ */
 function CompactCardLine({ task, showProject = false }: Omit<TaskCardContentProps, "compact">) {
   const { named: project, placement } = useCardPlace(task, showProject);
   const attention = topAttention(task.attention);
   const blocked = blockedLabel(task);
   const pr = task.links.find((link) => link.kind === "pr");
-  const workingMark = needsCompactWorkingMark(useAgentWorking([task]), useTaskHasRun(task.id));
+  const atWork = useAtWork(task);
   return (
-    <div className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
+    <div className="card-line h-7 px-2 text-xs">
       <MachineNumber task={task} placement={placement} />
-      {workingMark ? <WorkingMark /> : null}
+      {atWork.link ? <WorkingMark by={atWork.link} /> : null}
       {project ? (
-        <span title={project.title} className="flex shrink-0 items-center">
-          <ProjectFavicon title={project.title} icon={project.icon} className="size-3.5" />
-          <span className="sr-only">{project.title}</span>
-        </span>
+        <CardRun style={{ flexShrink: compactShrink("project") }}>
+          <span title={project.title}>
+            <ProjectFavicon title={project.title} icon={project.icon} className="size-3.5" />
+            <span className="sr-only">{project.title}</span>
+          </span>
+        </CardRun>
       ) : null}
-      <span className="min-w-0 flex-1 truncate font-medium text-foreground/90">{task.title}</span>
-      <SailBadge task={task} />
-      {pr ? <PrStatusChip link={pr} /> : null}
-      <ScreenshotsMark task={task} />
-      {blocked ? <BlockedMark label={blocked} /> : null}
+      <span
+        className="min-w-0 grow basis-14 truncate font-medium text-foreground/90"
+        style={{ flexShrink: compactShrink("title") }}
+      >
+        {task.title}
+      </span>
+      <SailBadge task={task} working={atWork.sail} wordShrink={compactShrink("sailWord")} />
+      {pr ? (
+        <CardRun style={{ flexShrink: compactShrink("pr") }}>
+          <span>
+            <PrStatusChip link={pr} />
+          </span>
+        </CardRun>
+      ) : null}
+      {screenshotsLabel(task) ? (
+        <CardRun style={{ flexShrink: compactShrink("screenshots") }}>
+          <span>
+            <ScreenshotsMark task={task} />
+          </span>
+        </CardRun>
+      ) : null}
+      {blocked ? (
+        <CardRun style={{ flexShrink: compactShrink("blocked") }}>
+          <span>
+            <BlockedMark label={blocked} />
+          </span>
+        </CardRun>
+      ) : null}
       {attention ? <AttentionMark attention={attention} /> : null}
     </div>
   );
