@@ -676,6 +676,24 @@ describe("what a command does", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(s.host.commands.waiting()).toHaveLength(waitingPerDevice);
   });
 
+  it("says that a restart cut off one that ran", async () => {
+    const first = await start();
+    const { token } = keyOf(first);
+    vi.spyOn(first.host, "create").mockReturnValue(new Promise(() => {}));
+    const asked = await as(first, token)(COMMANDS_PATH, {
+      command: "boards create",
+      args: { name: "Slow" },
+      wait: false,
+    });
+    expect(asked.body.run?.state).toBe("running");
+    await first.stop();
+    const s = await boardsServer(first.config, { log: { warn: () => {}, info: () => {} } });
+    expect((await ended(s, as(s, token), asked.body.run!.id)).run).toMatchObject({
+      state: "failed",
+      error: "Cortex restarted while this ran",
+    });
+  });
+
   it("answers a caller that doesn't wait while the command still runs", async () => {
     const s = await start();
     const cli = as(s, keyOf(s).token);

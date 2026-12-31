@@ -214,8 +214,9 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       });
     });
     changed(record.id, record.state === "waiting");
+    if (record.state !== "waiting") return;
     const [board] = boards.readable();
-    if (record.state === "waiting" && board) {
+    if (board) {
       letGo(record.command, record.settled as CommandArgs<CommandName>, onFor(board, callerOf(record), []));
     }
   };
