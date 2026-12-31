@@ -1,6 +1,7 @@
 import { BRAND } from "@repo/contracts";
 import { SidebarStageBackdrop } from "~/components/SidebarStageBackdrop";
 import { useSidebar } from "~/components/ui/sidebar";
+import { cn } from "~/lib/utils";
 import { SidebarSizeButton } from "./SidebarSizeButton";
 
 /**
@@ -19,7 +20,10 @@ export function SidebarBrandRow() {
     >
       {/* On under a phone's status bar and notch, which the sidebar keeps its contents clear of. */}
       <SidebarStageBackdrop className="top-[calc(-1*env(safe-area-inset-top))] left-[calc(-1*env(safe-area-inset-left))] h-[calc(env(safe-area-inset-top)+var(--workspace-topbar-height)+44px)]" />
-      <SidebarSizeButton className="relative z-10 text-[var(--stage-ink)]" />
+      {/* Below a Mac's traffic lights the art has faded out, so the button there has the sidebar's own ink. */}
+      <SidebarSizeButton
+        className={cn("relative z-10 text-[var(--stage-ink)]", rail && "wco-start:text-sidebar-foreground")}
+      />
       {rail ? null : (
         <span className="relative z-10 min-w-0 flex-1 truncate text-sm font-medium tracking-tight text-[var(--stage-ink)]">
           {BRAND.name}
