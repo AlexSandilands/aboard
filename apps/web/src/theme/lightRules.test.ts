@@ -131,8 +131,9 @@ function shortfalls(colors: ThemeColors): string[] {
   }
   for (const surface of [...SURFACES.map((role) => rgb(colors[role])), laneOf(colors), ...picked]) {
     check("grey mark", mixThemeRgbColors(surface, rgb(colors.mutedForeground), MARK_FLOOR), surface, 3);
-    // The arc and the comet of an agent at work (.working-ring and .working-comet in index.css).
-    check("working mark", rgb(colors.messageAction), surface, 3);
+    // The ring and the icon of an agent or Sail at work, on their tile's tint (.working-tile in index.css).
+    for (const mark of [rgb(colors.messageAction), rgb(sharedLightStatusColors().info.text)])
+      check("working mark", mark, mixThemeRgbColors(surface, mark, 0.12), 3);
   }
   // The edge of a pressed segment (toggle.tsx), against the track around it and its fill: the card, or On's and Preview's
   // tint (ModeSwitch.tsx).

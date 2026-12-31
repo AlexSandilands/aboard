@@ -5,6 +5,8 @@ import { HandoffMenu } from "~/components/handoff/HandoffActions";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
+import { WorkingTile } from "~/components/sessions/WorkingTile";
+import { isLinkWorking } from "./agentWorking.logic";
 import { useBoardContext } from "./BoardContext";
 import {
   activityLinks,
@@ -15,6 +17,7 @@ import {
   isWaiting,
 } from "./cardLinks.logic";
 import { chipClassName, SessionChip, ThreadButton } from "./CardLinks";
+import { useOfflineMachines } from "./useAgentWorking";
 
 /**
  * The links line of an epic's band header and Done card: the epic's threads and sessions (to jump back to the one
@@ -50,6 +53,7 @@ export function EpicActions({ epic }: { epic: TaskSummary }) {
  */
 function EpicLinks({ epic }: { epic: TaskSummary }) {
   const { t3, settings } = useBoardContext();
+  const offline = useOfflineMachines();
   const links = activityLinks(epic.links);
   const total = links.length;
   const row = useRef<HTMLDivElement>(null);
@@ -70,6 +74,7 @@ function EpicLinks({ epic }: { epic: TaskSummary }) {
   const fitting = fittingChips(total, widthRem);
   const hidden = links.slice(fitting);
   const hiddenWaiting = hidden.some(isWaiting);
+  const hiddenWorking = hidden.some((link) => isLinkWorking(link, offline));
   const chipStyle = "w-full justify-center";
   return (
     <div
@@ -95,11 +100,16 @@ function EpicLinks({ epic }: { epic: TaskSummary }) {
       {hidden.length ? (
         <Popover>
           <PopoverTrigger
-            aria-label={`${hidden.length} ${fitting ? "more " : ""}${hidden.length === 1 ? "session" : "sessions"}${hiddenWaiting ? ", waiting for you" : ""}`}
-            className={cn(chipClassName, "cursor-pointer justify-center tabular-nums data-popup-open:bg-accent")}
+            aria-label={`${hidden.length} ${fitting ? "more " : ""}${hidden.length === 1 ? "session" : "sessions"}${hiddenWaiting ? ", waiting for you" : ""}${hiddenWorking ? ", working" : ""}`}
+            className={cn(
+              chipClassName,
+              "cursor-pointer justify-center tabular-nums data-popup-open:bg-accent",
+              // The tile and the dot fill the chip.
+              hiddenWorking && "gap-0.5 px-0",
+            )}
             style={{ width: `${EPIC_CHIP_REM}rem` }}
           >
-            +{hidden.length}
+            {hiddenWorking ? <WorkingTile>+{hidden.length}</WorkingTile> : <>+{hidden.length}</>}
             {hiddenWaiting ? <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" /> : null}
           </PopoverTrigger>
           <PopoverPopup align="end" width="md" padding="none">
