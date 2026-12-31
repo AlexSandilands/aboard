@@ -183,9 +183,9 @@ polling until the server restarted.
     the holder's name doesn't matter (agy's process is `antigravity` there). `lsof` says who has a file open, not who
     locks it; both CLIs keep theirs open only while they hold the lock. The board never tries the lock itself, as the CLI
     could be refused its own session in that moment. `lsof` exits with 1 whenever one of the files isn't open, so that is
-    an answer, and so is what it says of a file that isn't there. A call that takes over 5 seconds, or ends any other
-    way, leaves these sessions `unknown`, never `not_running`, and no other is started while a hung one is still there.
-    The reason is in the runner's log, once until it changes or a read works again.
+    an answer. Files that aren't there are left out first: asked only about such, `lsof` fails. A call that takes over 5
+    seconds, or ends any other way, leaves these sessions `unknown`, never `not_running`, and no other is started while a
+    hung one is still there. The reason is in the runner's log, once until it changes or a read works again.
   - The lock files' folders are looked up without holding the runner (`integrations/agents/lockReads.ts`), for 5 seconds at
     most and one at a time, as a CLI's home may be on a drive that doesn't answer. Only a folder or file that isn't there
     means nobody has it open: one that can't be read leaves its sessions `unknown`.

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentSessionRef, AgentSessionSnapshot, SailRun, TaskLink } from "@repo/contracts";
+import type { AgentHarness, AgentSessionRef, AgentSessionSnapshot, SailRun, TaskLink } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import {
@@ -131,10 +131,10 @@ function fakeProbe(
 const heldBy = (files: readonly string[] | null, pid = 1000): LockHolders | null =>
   files ? new Map(files.map((file) => [file, [pid]])) : null;
 
-const named =
-  (name: string): ProcessProbe["about"] =>
+const ranBy =
+  (cli: AgentHarness | null): ProcessProbe["about"] =>
   async (pids) =>
-    new Map(pids.map((pid) => [pid, { underT3: false, startedAt: null, name }]));
+    new Map(pids.map((pid) => [pid, { underT3: false, startedAt: null, cli }]));
 
 const claude = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "claude-code", sessionId, cwd });
 const copilot = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "copilot-cli", sessionId, cwd });
@@ -505,7 +505,7 @@ describe("Codex session status", () => {
               {
                 underT3: false,
                 startedAt: startedAt ? Date.parse(startedAt) : null,
-                name: "codex",
+                cli: "codex" as const,
               },
             ]),
           ),
@@ -648,7 +648,7 @@ describe("Codex session status", () => {
         [inTerminal, [1000]],
       ]);
     const about = vi.fn<ProcessProbe["about"]>(
-      async (pids) => new Map(pids.map((pid) => [pid, { underT3: pid === 2000, startedAt: null, name: "codex" }])),
+      async (pids) => new Map(pids.map((pid) => [pid, { underT3: pid === 2000, startedAt: null, cli: "codex" }])),
     );
     const probe = { ...fakeProbe([]).probe, lockHolders, about };
     const out = await createSessionStatusReader({ dirs: home.dirs, probe }).read([codex(A), codex(B)]);
@@ -725,7 +725,7 @@ describe.runIf(process.platform === "linux")("the real Linux probe", () => {
       expect(await systemProcessProbe.cwd(child.pid!)).toBe(home.root);
       expect(await systemProcessProbe.args(child.pid!)).toEqual(["sleep", "30"]);
       const about = (await systemProcessProbe.about([child.pid!])).get(child.pid!);
-      expect(about).toMatchObject({ underT3: false, name: "sleep" });
+      expect(about).toMatchObject({ underT3: false, cli: null });
       expect(Math.abs(about!.startedAt! - Date.now())).toBeLessThan(60_000);
     } finally {
       child.kill("SIGKILL");
@@ -1164,7 +1164,7 @@ describe("the background poll", () => {
           lockHolders: async () => heldBy([lock]),
           cwd: async () => cwd,
           args: async () => ["codex", "resume", C],
-          about: named("codex"),
+          about: ranBy("codex"),
         });
       // An app server that has the thread open runs elsewhere, and where nothing says it stays.
       for (const cwd of [home.root, null]) {
@@ -1182,22 +1182,20 @@ describe("the background poll", () => {
     it("leaves another program that has the lock file open in the session's folder", async () => {
       const home = tempHome();
       const locks = [home.codexThreadLock(C), home.antigravityConversation(B)];
-      const endWith = async (name: string, ref: AgentSessionRef) => {
+      const endWith = async (cli: AgentHarness | null, ref: AgentSessionRef) => {
         const { probe, ended } = probeOf([1000], {
           lockHolders: async () => heldBy(locks),
           cwd: async () => home.root,
-          args: async () => [name],
-          about: named(name),
+          args: async () => ["codex"],
+          about: ranBy(cli),
         });
         const { integration, add } = pollWith(home, { probe });
         return [await endOf(integration, add(ref)), ended.length];
       };
-      for (const ref of [codex(C, home.root), antigravity(B, home.root)])
-        expect(await endWith("python3", ref)).toEqual(["in_app", 0]);
-      expect(await endWith("codex", codex(C, home.root))).toEqual(["stopped", 1]);
-      // agy's process on Linux and on macOS.
-      for (const name of ["agy", "antigravity"])
-        expect(await endWith(name, antigravity(B, home.root))).toEqual(["stopped", 1]);
+      for (const ref of [codex(C, home.root), antigravity(B, home.root)]) {
+        expect(await endWith(null, ref)).toEqual(["in_app", 0]);
+        expect(await endWith(ref.harness, ref)).toEqual(["stopped", 1]);
+      }
     });
 
     it("leaves Codex's own service, even one that runs in the session's folder", async () => {
@@ -1209,7 +1207,7 @@ describe("the background poll", () => {
           lockHolders: async () => heldBy([lock]),
           cwd: async () => home.root,
           args: async () => args,
-          about: named("codex"),
+          about: ranBy("codex"),
         });
         const { integration, add } = pollWith(home, { probe });
         expect(await endOf(integration, add(codex(C, home.root)))).toBe("in_app");
@@ -1228,7 +1226,7 @@ describe("the background poll", () => {
           lockHolders: async () => heldBy([lock]),
           cwd: async () => home.root,
           args: async () => ["codex"],
-          about: named("codex"),
+          about: ranBy("codex"),
           ...own,
         });
         const { integration, add } = pollWith(home, { probe });

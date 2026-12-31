@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import type { AgentHarness } from "@repo/contracts";
 import type { LockHolders, ProcessAbout, ProcessProbe } from "./agentSessions.ts";
 import { readLocks, unlessMissing, type ReadLocks } from "./lockReads.ts";
 
@@ -91,6 +92,16 @@ export function parsePs(stdout: string): Map<number, PsRow> {
 /** T3 Code's server is `t3` on macOS, and its desktop app `T3 Code (<channel>)`; `t3code` as on Linux, to be safe. */
 const isT3 = (name: string): boolean => name === "t3" || name.startsWith("T3 Code") || name.startsWith("t3code");
 
+/**
+ * Each CLI's program, by its whole name: a stop goes by it, and `codex-monitor` isn't Codex. Homebrew's `agy` starts
+ * `antigravity`.
+ */
+const CLIS: ReadonlyMap<string, AgentHarness> = new Map([
+  ["codex", "codex"],
+  ["agy", "antigravity"],
+  ["antigravity", "antigravity"],
+]);
+
 function underT3(pid: number, rows: ReadonlyMap<number, PsRow>): boolean {
   const seen = new Set<number>();
   for (let row = rows.get(pid); row && !seen.has(row.ppid); row = rows.get(row.ppid)) {
@@ -121,10 +132,14 @@ export function createMacProbe(
       // lsof names a file by its real path, whichever way it was asked for.
       const asked = new Map<string, string>();
       for (const dir of new Set(files.map(({ path }) => dirname(path)))) {
-        const real = await read(() => unlessMissing(realpath(dir)));
-        // Not there, so nobody has a file in it open. Of a file that isn't there lsof says so itself.
-        if (real === null) continue;
-        for (const { path } of files) if (dirname(path) === dir) asked.set(join(real, basename(path)), path);
+        await read(async () => {
+          const real = await unlessMissing(realpath(dir));
+          if (real === null) return;
+          for (const { path } of files) {
+            // Nobody has a file open that isn't there, and lsof fails when it is asked only about such.
+            if (dirname(path) === dir && (await unlessMissing(stat(path)))) asked.set(join(real, basename(path)), path);
+          }
+        });
       }
       const holders = new Map<string, number[]>();
       if (asked.size === 0) return holders;
@@ -149,7 +164,7 @@ export function createMacProbe(
         about.set(pid, {
           underT3: underT3(pid, rows),
           startedAt: rows.get(pid)?.startedAt ?? null,
-          name: rows.get(pid)?.name ?? null,
+          cli: CLIS.get(rows.get(pid)?.name ?? "") ?? null,
         });
       return about;
     },

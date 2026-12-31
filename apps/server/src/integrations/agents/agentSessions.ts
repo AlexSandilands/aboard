@@ -136,15 +136,9 @@ export interface ProcessAbout {
   underT3: boolean;
   /** When it started; null where the board can't tell (Windows), or it is gone. */
   startedAt: number | null;
-  /** Its program's name; null where the board can't tell (Windows), or it is gone. */
-  name: string | null;
+  /** Which CLI's own process it is, by its name; null for any other program, and where the board can't tell (Windows). */
+  cli: AgentHarness | null;
 }
-
-/** What the names of each CLI's own processes start with: agy's is `antigravity` on macOS. */
-const CLI_PROCESSES: Partial<Record<AgentHarness, readonly string[]>> = {
-  codex: [AGENT_HARNESSES.codex.cli],
-  antigravity: [AGENT_HARNESSES.antigravity.cli, "antigravity"],
-};
 
 /**
  * Whether these are the arguments of a `codex app-server`, which runs many threads. On macOS, where they are split at
@@ -473,12 +467,11 @@ export function createSessionStatusReader(deps: {
       // but Codex's own service keeps the folder of whichever CLI started it, which may be this one: its arguments tell.
       const about = await deps.probe.about(held);
       const own: number[] = [];
-      const names = CLI_PROCESSES[ref.harness];
       for (const pid of held) {
         const holder = about.get(pid);
         if (holder?.underT3) continue;
         // macOS says who has the file open, which may be any program that looks at it.
-        if (names && !names.some((name) => holder?.name?.startsWith(name))) continue;
+        if (ref.harness !== "copilot-cli" && holder?.cli !== ref.harness) continue;
         if (ref.harness === "codex") {
           const args = await deps.probe.args(pid);
           if (!args || isCodexAppServer(args)) continue;
@@ -648,6 +641,12 @@ const procName = (pid: number): string | null => {
   }
 };
 
+/** By how the name starts, as `lockHoldersOf` goes by it. */
+function procCli(pid: number): AgentHarness | null {
+  const name = procName(pid);
+  return (["codex", "antigravity"] as const).find((harness) => name?.startsWith(AGENT_HARNESSES[harness].cli)) ?? null;
+}
+
 /** The parent's pid from `/proc/<pid>/stat`, whose second field (the name, in parentheses) may hold spaces. */
 export function parentPidOf(stat: string): number | null {
   const match = /\)\s+\S+\s+(\d+)/.exec(stat.slice(stat.lastIndexOf(")")));
@@ -726,7 +725,7 @@ const linuxProbe: Pick<ProcessProbe, "lockHolders" | "about" | "cwd" | "args"> =
         {
           underT3: procDescendsFrom(pid, T3_PROCESS),
           startedAt: procStartedAt(pid),
-          name: procName(pid),
+          cli: procCli(pid),
         },
       ]),
     ),

@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, syml
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSessionStatusReader, type LockFile } from "./agentSessions.ts";
+import { createSessionStatusReader, systemProcessProbe, type LockFile } from "./agentSessions.ts";
 import { createLockReads } from "./lockReads.ts";
 import { createMacProbe, createToolRunner, parseLsof, parsePs, type RunTool, type ToolResult } from "./macProcesses.ts";
 
@@ -86,23 +86,25 @@ describe("the macOS probe", () => {
     // It exits with 1 here, as one of the files isn't open.
     expect(await createMacProbe(run).lockHolders(files)).toEqual(new Map([[join(root, "link", "one.lock"), [7]]]));
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0]![1].slice(-4)).toEqual([
+    expect(run.mock.calls[0]![1].slice(-3)).toEqual([
       "--",
       join(root, "real", "one.lock"),
       join(root, "real", "two.lock"),
-      join(root, "real", "gone.lock"),
     ]);
   });
 
-  it("doesn't start lsof when the folder doesn't exist", async () => {
+  it("doesn't start lsof when none of the files exist, nor their folder", async () => {
     const run = vi.fn<RunTool>();
-    expect(await createMacProbe(run).lockHolders([lockFile(join(tempFolder(), "gone", "a.lock"))])).toEqual(new Map());
+    const root = tempFolder();
+    const files = [join(root, "a.lock"), join(root, "gone", "a.lock")].map(lockFile);
+    expect(await createMacProbe(run).lockHolders(files)).toEqual(new Map());
     expect(run).not.toHaveBeenCalled();
   });
 
   it("says nothing of the files when their folder can't be resolved, or doesn't answer in time", async () => {
     const run = vi.fn<RunTool>(async () => said("", 1));
     const files = [lockFile(join(tempFolder(), "a.lock"))];
+    writeFileSync(files[0]!.path, "");
     const denied = () => Promise.reject(Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }));
     await expect(createMacProbe(run, denied).lockHolders(files)).rejects.toThrow("EACCES");
     const reads = createLockReads(50);
@@ -140,9 +142,23 @@ describe("the macOS probe", () => {
       [4, false],
     ]);
     expect(about.get(6857)?.startedAt).toBe(Date.parse("2026-12-31T19:10:56Z"));
-    expect(about.get(6857)?.name).toBe("codex");
-    expect(about.get(4)).toMatchObject({ startedAt: null, name: null });
+    expect(about.get(4)).toMatchObject({ startedAt: null, cli: null });
     await expect(createMacProbe(async () => said("", 1)).about([1])).rejects.toThrow("ps exited with 1");
+  });
+
+  it("tells each CLI's process by its whole name", async () => {
+    const names = ["/x/codex", "antigravity", "/x/agy", "/x/codex-monitor", "agy-inspect", "antigravity-helper", "cat"];
+    const table = names.map((name, i) => `${i + 10} 1 Thu Dec 31 18:24:12 2026     ${name}\n`).join("");
+    const about = await createMacProbe(async () => said(table)).about(names.map((_, i) => i + 10));
+    expect([...about.values()].map(({ cli }) => cli)).toEqual([
+      "codex",
+      "antigravity",
+      "antigravity",
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it("reads the folder a process runs in, or says it is gone", async () => {
@@ -240,6 +256,17 @@ describe.skipIf(process.platform === "win32")("running a tool", () => {
 });
 
 describe.runIf(process.platform === "darwin")("the real tools", () => {
+  it("says a session whose lock file is gone isn't running, when it is ended", async () => {
+    const root = tempFolder();
+    const codexHome = join(root, ".codex");
+    mkdirSync(join(codexHome, "thread-writer-locks"), { recursive: true });
+    const reader = createSessionStatusReader({
+      dirs: { claudeDir: root, copilotDir: root, antigravityDir: root, antigravityAppDir: root, codexHome },
+      probe: systemProcessProbe,
+    });
+    expect(await reader.processes({ harness: "codex", sessionId: A, cwd: root })).toEqual({ pids: [], inApp: false });
+  });
+
   it("find this process by a file it has open, its folder and its start", async () => {
     const probe = createMacProbe(createToolRunner());
     const root = tempFolder();
