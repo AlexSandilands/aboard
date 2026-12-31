@@ -1,4 +1,12 @@
-import type { BoardSnapshot, MoveTaskInput, TaskDetail, TaskPrReviewers, TaskSummary } from "@repo/contracts";
+import type {
+  BoardSnapshot,
+  MoveTaskInput,
+  TaskDetail,
+  TaskPrReviewers,
+  TaskStatus,
+  TaskSummary,
+  UpdateTaskInput,
+} from "@repo/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import {
@@ -57,6 +65,19 @@ export type MoveVars = MoveTaskInput & { id: string };
 /** Where each move puts its task, by the variables it was made with: worked out here at first, then the server's own. */
 const placements = new WeakMap<MoveVars, Placement>();
 
+/**
+ * After a change that can have the board pick a task's machine was saved. Shown at once, it may have had the task's card
+ * ask where it would go before the server had it (usePlannedPick).
+ */
+export function readPicksAfter(
+  client: QueryClient,
+  { status, projectId, manual }: Pick<UpdateTaskInput, "projectId" | "manual"> & { status?: TaskStatus },
+): void {
+  if (status === "planned" || projectId !== undefined || manual !== undefined) {
+    gatheredReads(client)([queryKeys.plannedPicks]);
+  }
+}
+
 /** Moves a task to a status, a place among its cards or both. */
 export function moveTaskWrite(client: QueryClient): Write<MoveVars, TaskSummary> {
   return {
@@ -80,10 +101,7 @@ export function moveTaskWrite(client: QueryClient): Write<MoveVars, TaskSummary>
       return shownInTasks(new Map([[vars.id, (task) => ({ ...task, ...placements.get(vars) })]]), find);
     },
     order: ({ id }) => taskOrder(id),
-    // Its card may have asked where it would go before the server had it in Planned (usePlannedPick).
-    saved: (task) => {
-      if (task.status === "planned") gatheredReads(client)([queryKeys.plannedPicks]);
-    },
+    saved: ({ status }) => readPicksAfter(client, { status }),
   };
 }
 

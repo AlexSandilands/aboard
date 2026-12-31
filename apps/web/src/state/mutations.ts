@@ -65,7 +65,14 @@ import {
 import { scopeSettingPath, scopeWrite, whereWrite } from "./scopeWrites";
 import { useAtOnce } from "./useAtOnce";
 import { settingsWriteOptions } from "./settingsWrites";
-import { knownTask, labelEditWrite, moveTaskWrite, prReviewersEditWrite, taskOrder } from "./taskWrites";
+import {
+  knownTask,
+  labelEditWrite,
+  moveTaskWrite,
+  prReviewersEditWrite,
+  readPicksAfter,
+  taskOrder,
+} from "./taskWrites";
 
 /*
  * Mutation hooks. The server pushes every change back over /events, so those that start, send or delete something don't
@@ -239,6 +246,7 @@ const taskEditWrite = (client: QueryClient, opts?: MutationOpts) => ({
     return shownInTasks(taskEdit(input, find, new Date().toISOString()), find);
   },
   order: ({ id }: { id: string }) => taskOrder(id),
+  saved: (_task: TaskDetail, { projectId, manual }: UpdateTaskInput) => readPicksAfter(client, { projectId, manual }),
 });
 
 export const useUpdateTask = (opts?: MutationOpts) =>
