@@ -92,6 +92,7 @@ export function createTurns() {
  * beside the folder it lists. A folder that never answers so holds one file thread, whoever came upon it.
  */
 export const inTurn = createTurns();
+export type InTurn = typeof inTurn;
 
 /** How long a folder may take to open: short of the 15 seconds Cortex waits for the whole answer. */
 const OPEN_MS = 5_000;

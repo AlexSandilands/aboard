@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MachineT3Status, Project } from "@repo/contracts";
 import type { T3ShellProject } from "../../integrations/t3/t3.ts";
+import { createTurns, type InTurn } from "./folderReads.ts";
 import { createRunnerT3Projects, matchT3Project } from "./t3Projects.ts";
 
 const REPO = "github.com/acme/app";
@@ -87,6 +88,23 @@ describe("matchT3Project", () => {
       remoteOf: remotes({ "/home/u/x": REPO }),
     });
     expect(match).toBeNull();
+  });
+
+  it("reads no project's folder that can't be looked up in time, and still matches by path", async () => {
+    const remoteOf = vi.fn<(folder: string) => Promise<string | null>>(async () => REPO);
+    const turns = createTurns();
+    const input = {
+      home: "/home/u",
+      remote: REPO,
+      storedId: null,
+      remoteOf,
+      ms: 50,
+      turn: (() => turns(() => new Promise<never>(() => {}), Date.now() + 50)) as InTurn,
+    };
+    const projects = [t3("gone", "/mnt/nas/app"), t3("app", "/home/u/code/app")];
+    expect((await matchT3Project({ ...input, checkout: "/home/u/code/app", projects }))?.project.id).toBe("app");
+    expect(await matchT3Project({ ...input, checkout: "/home/u/other", projects })).toBeNull();
+    expect(remoteOf).not.toHaveBeenCalled();
   });
 
   it.skipIf(process.platform === "win32")(

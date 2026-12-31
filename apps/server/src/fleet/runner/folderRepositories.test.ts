@@ -6,8 +6,8 @@ import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { browseDirectory } from "../../fs.ts";
 import { testEnv } from "../../test/gitEnv.ts";
-import { createTurns } from "./folderReads.ts";
-import { originIn, withRepositories, type InTurn } from "./folderRepositories.ts";
+import { createTurns, type InTurn } from "./folderReads.ts";
+import { originIn, withRepositories } from "./folderRepositories.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -87,6 +87,18 @@ describe("the folders of a listing", () => {
     // Listing it again starts no other read beside the stuck one.
     expect(await look()).toEqual([false, false, false]);
     expect(reads).toBe(2);
+  });
+
+  it("aren't asked about one by one once the time is over, however many there are", async () => {
+    const root = folders(...Array.from({ length: 500 }, (_, i) => `f${i}`));
+    const turns = createTurns();
+    let asked = 0;
+    const turn: InTurn = (ask, deadline) => {
+      asked++;
+      return turns(() => (asked === 3 ? new Promise<never>(() => {}) : ask()), deadline);
+    };
+    expect(await withRepositories(browseDirectory(root), { turn, ms: 200 })).toHaveLength(500);
+    expect(asked).toBe(3);
   });
 
   it.skipIf(process.platform === "win32")("have the links to folders among them, looked in last", async () => {

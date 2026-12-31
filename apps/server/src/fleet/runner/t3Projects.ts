@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import {
   normalizeWorkspaceKey,
   type CopiedProject,
@@ -12,7 +12,7 @@ import type { RunGit } from "../../integrations/backup/backup.ts";
 import type { T3Integration, T3ShellProject } from "../../integrations/t3/t3.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
-import { asksBeyond } from "./folderReads.ts";
+import { asksBeyond, inTurn, NO_ANSWER, type InTurn } from "./folderReads.ts";
 import { shortenHome } from "./projectFolders.ts";
 
 // A project's checkout on this runner as a project in this machine's own T3 Code
@@ -24,16 +24,24 @@ export interface T3ProjectMatch {
   via: "folder" | "repository";
 }
 
-const realFolder = (path: string): string => {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return path;
-  }
-};
+/** How long the folders of T3 Code's projects are looked up. */
+const LOOK_UP_MS = 2_000;
 
-/** A folder's key with its symlinks resolved where it exists, so `~/code` and the folder it links to are the same. */
-const folderKey = (path: string): string => normalizeWorkspaceKey(realFolder(path));
+/**
+ * Where each folder really is, its symlinks resolved, so `~/code` and the folder it links to are the same; as given for
+ * one that isn't there. Looked up one at a time beside the runner's other reads, so a drive that doesn't answer holds
+ * nothing else: what isn't found in time is left out.
+ */
+async function realFolders(paths: readonly string[], turn: InTurn, ms: number): Promise<Map<string, string>> {
+  const deadline = Date.now() + ms;
+  const real = new Map<string, string>();
+  for (const path of new Set(paths)) {
+    const found = await turn(() => realpath(path).catch(() => path), deadline);
+    if (found === NO_ANSWER) break;
+    real.set(path, found);
+  }
+  return real;
+}
 
 /** The repository a folder's `origin` names, as configured (as the checkout was checked); null for none. */
 export async function originOf(folder: string, runGit: RunGit): Promise<string | null> {
@@ -54,8 +62,13 @@ export async function matchT3Project(input: {
   /** The home folder and system, for what macOS asks about; this computer's unless a test sets it. */
   home: string;
   platform?: NodeJS.Platform;
+  turn?: InTurn;
+  ms?: number;
 }): Promise<T3ProjectMatch | null> {
-  const key = folderKey(input.checkout);
+  const { checkout, turn = inTurn, ms = LOOK_UP_MS } = input;
+  const real = await realFolders([checkout, ...input.projects.map((p) => p.workspaceRoot)], turn, ms);
+  const folderKey = (path: string) => normalizeWorkspaceKey(real.get(path) ?? path);
+  const key = folderKey(checkout);
   const via = (project: T3ShellProject): T3ProjectMatch["via"] =>
     folderKey(project.workspaceRoot) === key ? "folder" : "repository";
   const atFolder = input.projects.find((p) => folderKey(p.workspaceRoot) === key);
@@ -63,16 +76,12 @@ export async function matchT3Project(input: {
   const stored = input.storedId ? input.projects.find((p) => p.id === input.storedId) : undefined;
   if (stored) return { project: stored, via: via(stored) };
   if (!input.remote) return null;
-  // Nobody chose T3 Code's other folders here, so none that macOS would ask about is read.
-  const readable = input.projects.filter(
-    (p) =>
-      !asksBeyond(
-        realFolder(input.checkout),
-        realFolder(p.workspaceRoot),
-        input.home,
-        input.platform ?? process.platform,
-      ),
-  );
+  // Nobody chose T3 Code's other folders here, so none that macOS would ask about is read, nor one that didn't answer.
+  const readable = input.projects.filter((p) => {
+    const folder = real.get(p.workspaceRoot);
+    if (folder === undefined) return false;
+    return !asksBeyond(real.get(checkout) ?? checkout, folder, input.home, input.platform ?? process.platform);
+  });
   const remotes = await Promise.all(readable.map((p) => input.remoteOf(p.workspaceRoot).catch(() => null)));
   const same = readable.find((_, i) => remotes[i] === input.remote);
   return same ? { project: same, via: "repository" } : null;

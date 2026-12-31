@@ -3,7 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { originAddressOf, type FsBrowseResult } from "@repo/contracts";
 import { byName, type FolderListing } from "../../fs.ts";
-import { inTurn, NO_ANSWER } from "./folderReads.ts";
+import { inTurn, NO_ANSWER, type InTurn } from "./folderReads.ts";
 
 // Which of the folders in a listing are git repositories, for a picker that shows them all. Read from their files: a home
 // folder can have hundreds, and a git process for each would take longer than whoever waits for the list.
@@ -66,9 +66,6 @@ export function insideRepository(folder: string): boolean {
   }
 }
 
-/** What is read of the folders in a listing goes through this, one at a time; the runner's own unless a test sets it. */
-export type InTurn = <T>(read: () => Promise<T>, deadline: number) => Promise<T | typeof NO_ANSWER>;
-
 /** Where a symbolic link leads, when that is a folder. */
 async function folderBehind(link: string): Promise<string | null> {
   if (!(await statOf(link))?.isDirectory()) return null;
@@ -93,9 +90,14 @@ export async function withRepositories(
 ): Promise<FsBrowseResult["entries"]> {
   const inside = insideRepository(listing.path);
   const deadline = Date.now() + ms;
-  const look = <T>(read: () => Promise<T>): Promise<T | typeof NO_ANSWER> => {
+  // Once one isn't answered in time nothing more is asked: each would wait on the stuck one again.
+  let over = false;
+  const look = async <T>(read: () => Promise<T>): Promise<T | typeof NO_ANSWER> => {
     signal?.throwIfAborted();
-    return turn(read, deadline);
+    if (over || Date.now() > deadline) return NO_ANSWER;
+    const found = await turn(read, deadline);
+    over = found === NO_ANSWER;
+    return found;
   };
   const read: FsBrowseResult["entries"] = [];
   const add = async (entry: FsBrowseResult["entries"][number], real: string) => {
