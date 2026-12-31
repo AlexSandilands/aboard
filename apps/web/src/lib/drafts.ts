@@ -39,3 +39,21 @@ export function HoldsDraft(): null {
   useHoldsDraft(true);
   return null;
 }
+
+/** For work that outlives the control it was typed in, such as a new step on its way to the server: whether `store` has any. */
+export function holdDraftsOf<S>(
+  store: { getState: () => S; subscribe: (listener: (state: S) => void) => unknown },
+  holds: (state: S) => boolean,
+): void {
+  let letGo: (() => void) | null = null;
+  const look = (state: S) => {
+    if (holds(state)) {
+      letGo ??= holdDraft();
+    } else {
+      letGo?.();
+      letGo = null;
+    }
+  };
+  look(store.getState());
+  store.subscribe(look);
+}

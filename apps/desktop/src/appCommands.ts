@@ -29,9 +29,13 @@ export interface AppCommandsDeps {
   refreshBoards: () => Promise<void>;
   /** The app's own page in place of a board, if one is on screen. */
   shellPage: () => ShellPage | null;
+  /** The board whose page has loaded and is on screen: not one that was only asked for, or failed. */
+  onScreen: () => DesktopBoardChoice | null;
+  /** Whether somebody is choosing where the server runs, on the app's own pages. */
+  choosingServer: () => boolean;
   windowOpen: () => boolean;
   showWindow: () => void;
-  /** Loads the board's page at once, in place of what is on screen, and says how that went. */
+  /** Loads the board's page at once, in place of what is on screen, and says how that went. What is there stays until it is. */
   openBoard: (choice: DesktopBoardChoice) => Promise<PageLoad>;
   setTrayIcon: (icon: TrayIconStyle) => void;
   setShowReleaseNotes: (on: boolean) => void;
@@ -40,7 +44,7 @@ export interface AppCommandsDeps {
   updates: { state: () => DesktopUpdateState; check: () => void; checked: () => Promise<void>; install: () => void };
   /** The app's own dialog, which only the user can answer. */
   askUser: (question: ThisComputerQuestion) => Promise<boolean>;
-  /** Asks the page on screen about the look, or whether it can go (pageAsk.ts). */
+  /** Asks the page on screen about the look, or whether it can go, and tells it that it stays after all (pageAsk.ts). */
   askPage: (ask: DesktopPageAsk["ask"]) => Promise<AppAnswer>;
   /** Which side the window is on, once the page's last word on it is applied. */
   isDark: () => boolean;
@@ -65,8 +69,8 @@ const because = (error: string | null): string => {
   return first ? `: ${first.replace(/\.$/, "")}.` : ".";
 };
 
-/** Why the window shows a page of the app's own and no board, in a sentence. */
-export function notShownText(page: ShellPage | null): string | null {
+/** Why the window shows a page of the app's own and no board, in a sentence. `server` is the one the app has, if any. */
+export function notShownText(page: ShellPage | null, server: string | null): string | null {
   switch (page?.kind) {
     case undefined:
       return null;
@@ -77,7 +81,9 @@ export function notShownText(page: ShellPage | null): string | null {
     case "first-run":
     case "cortex-address":
     case "old-boards-export":
-      return "The app hasn't been told where the server runs yet. Choose it in its window.";
+      return server === null
+        ? "The app hasn't been told where the server runs yet. Choose it in its window."
+        : "Somebody is choosing where the server runs in the app's window.";
     case "cortex-starting":
       return "This computer's server is starting.";
     case "cortex-stopped":
@@ -114,6 +120,8 @@ export const installQuestion = (version: string): ThisComputerQuestion => ({
 export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) => Promise<AppAnswer> {
   /** One question about an update at a time, however often it is asked for. */
   let asking = false;
+  /** The board on its way to the window. Another command that names it waits for the same load. */
+  let opening: { board: DesktopListedBoard; done: Promise<void> } | null = null;
 
   /** Settles once the user has answered, which no command waits for. */
   async function askToInstall(version: string): Promise<void> {
@@ -131,11 +139,12 @@ export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) 
     }
   }
 
-  const listed = (board: DesktopListedBoard) => ({
-    id: board.id,
-    name: board.name,
-    shown: deps.shellPage() === null && isShown(deps.boards().shown, board),
-  });
+  const onScreen = (board: DesktopListedBoard): boolean => {
+    const shown = deps.onScreen();
+    return shown !== null && isShown(shown, board);
+  };
+  const listed = (board: DesktopListedBoard) => ({ id: board.id, name: board.name, shown: onScreen(board) });
+  const notShown = () => notShownText(deps.shellPage(), deps.boards().cortexUrl);
 
   function status(): AppResult<"app status"> {
     const { cortexUrl, list } = deps.boards();
@@ -144,7 +153,7 @@ export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) 
       version: BRAND.version,
       server: cortexUrl,
       boards: list.boards.map(listed),
-      notShown: notShownText(deps.shellPage()),
+      notShown: notShown(),
       windowOpen: deps.windowOpen(),
       trayIcon: prefs.trayIcon,
       releaseNotes: prefs.showReleaseNotes,
@@ -154,26 +163,60 @@ export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) 
 
   async function show({ board: named }: AppRequestArgs<"app show">): Promise<AppResult<"app show">> {
     await deps.refreshBoards();
-    const { list, shown } = deps.boards();
+    const { list } = deps.boards();
     if (list.status !== "ok") {
-      const why = notShownText(deps.shellPage()) ?? list.error ?? "The app can't read the server's boards now.";
+      const why = notShown() ?? list.error ?? "The app can't read the server's boards now.";
       throw new Refused("NO_BOARDS", why);
     }
     const board = boardNamed(list.boards, named);
-    // One that is on screen stays as it is: loading it again would close what is open there.
-    if (deps.shellPage() === null && isShown(shown, board)) {
+    if (opening) {
+      if (opening.board.id !== board.id) {
+        throw new Refused("BUSY", `The app is opening ${opening.board.name} now. Try again in a moment.`);
+      }
+      await opening.done;
+    } else if (onScreen(board)) {
+      // It stays as it is: loading it again would close what is open there.
       deps.showWindow();
     } else {
-      if (deps.shellPage() === null) await refuseWithUnsaved();
-      deps.showWindow();
-      // Nothing between the page's answer and the load: something could be typed meanwhile.
-      const load = await deps.openBoard({ board: board.isDefault ? null : board.id });
-      refuseUnlessLoaded(load, board);
+      opening = { board, done: open(board) };
+      try {
+        await opening.done;
+      } finally {
+        opening = null;
+      }
     }
     return { board: { id: board.id, name: board.name, shown: true } };
   }
 
-  /** Another page takes with it what somebody types in this one, and nobody may be there to ask. */
+  async function open(board: DesktopListedBoard): Promise<void> {
+    refuseWhileChoosing();
+    try {
+      if (deps.shellPage() === null) await refuseWithUnsaved();
+      // It can have been opened from the tray meanwhile.
+      refuseWhileChoosing();
+      deps.showWindow();
+      const load = await deps.openBoard({ board: board.isDefault ? null : board.id });
+      refuseUnlessLoaded(load, board);
+    } catch (error) {
+      // The page may still be there, and has taken no input since it said that it could go.
+      void deps.askPage({ command: "stay" });
+      throw error;
+    }
+  }
+
+  /** The address typed there goes with its page, and a choice under way would put its own server on screen. */
+  function refuseWhileChoosing(): void {
+    if (!deps.choosingServer()) return;
+    throw new Refused(
+      "CHOOSING",
+      "Somebody is choosing where the server runs in the app's window. Finish that there or go back, then try again.",
+    );
+  }
+
+  /**
+   * Another page takes with it what somebody types in this one, and nobody may be there to ask. A page that says it can go takes no
+   * input from then on, so nothing is typed while a slow server answers.
+   */
   async function refuseWithUnsaved(): Promise<void> {
     const answer = await deps.askPage({ command: "leave" });
     // No window yet, so nothing to lose.
@@ -182,7 +225,7 @@ export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) 
     if ((answer.data as DesktopLeave).unsaved) {
       throw new Refused(
         "UNSAVED",
-        "Something is open in the app's window that may not be saved, and another board would close it. Save or close it there, then try again.",
+        "Something in the app's window may not be saved yet, and another board would close it. Save or close it there, then try again.",
       );
     }
   }
@@ -191,13 +234,16 @@ export function createAppCommands(deps: AppCommandsDeps): (request: AppRequest) 
     if (load.outcome === "loading") {
       throw new Refused("STILL_LOADING", `${board.name} is still loading. Look at the app's window.`);
     }
+    if (load.outcome === "stopped") {
+      throw new Refused("TOO_SLOW", `${board.name} took too long to load, so the app stays on the page it had.`);
+    }
     // The app's own page says better what is wrong, such as that the server can't be reached.
-    const why = notShownText(deps.shellPage());
+    const why = notShown();
     if (why) throw new Refused("NO_BOARDS", why);
     if (load.outcome === "failed") {
       throw new Refused("NOT_LOADED", `${board.name} couldn't be loaded${because(load.error)}`);
     }
-    if (load.outcome === "replaced" || !isShown(deps.boards().shown, board)) {
+    if (load.outcome === "replaced" || !onScreen(board)) {
       throw new Refused("REPLACED", `The app's window went to another page before ${board.name} was there.`);
     }
   }

@@ -36,7 +36,8 @@ export function createPageAsk({ send, waitMs = PAGE_ANSWER_MS }: PageAskDeps) {
       );
       const hear = (answer: DesktopPageAnswer["answer"]) => {
         if (!answer.ok) return done(refuse("REFUSED", answer.error));
-        const data = (request.command === "leave" ? DesktopLeave : APP_RESULTS[request.command]).safeParse(answer.data);
+        const schema = "args" in request ? APP_RESULTS[request.command] : DesktopLeave;
+        const data = schema.safeParse(answer.data);
         done(
           data.success
             ? { ok: true, data: data.data }

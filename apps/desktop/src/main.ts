@@ -257,6 +257,10 @@ let pageBackground: string | null = null;
 let shown: DesktopBoardChoice = prefs.shown;
 /** The app's own page on screen in place of the board (`shellPage.logic.ts`); null while a board is. */
 let shellPage: ShellPage | null = null;
+/** The board whose page is in the window, once it is: `shown` is already the next one while that loads. */
+let onPage: DesktopBoardChoice | null = null;
+/** Whether the window's page has finished loading. */
+let pageLoaded = false;
 /** Why this computer's server isn't running: it didn't start, or stopped. Null while it runs or is starting. */
 let localProblem: string | null = null;
 const emptyList = (status: DesktopBoardList["status"], error: string | null = null): DesktopBoardList => ({
@@ -653,12 +657,21 @@ function createWindow(show: boolean): BrowserWindow {
     event.preventDefault();
     if (event.isMainFrame) openExternally(event.url);
   });
-  win.webContents.on("did-navigate", (_event, url) => {
+  win.webContents.on("did-navigate", (_event, url, status) => {
     recovery.onLoaded();
+    pageLoaded = false;
     // What the last page said of a name is no longer sure: another board may have it by now.
     boardOnPage = null;
+    // Every page of Cortex's answers 200, so this is whatever stands in front of it, and its page has no way back.
+    if (status >= 400 && isCortexPage(url, cortexPages())) {
+      showShellPage({ kind: "unreachable", cortexUrl: prefs.cortexUrl!, error: `HTTP ${status}`, canChoose });
+      return;
+    }
     onNavigated(url);
   });
+  // The second also comes for a page that was cut short, which is as loaded as it gets.
+  win.webContents.on("did-finish-load", () => (pageLoaded = true));
+  win.webContents.on("did-stop-loading", () => (pageLoaded = true));
   // The preload is there by now, so an ask that went to the page before this one isn't lost.
   win.webContents.on("dom-ready", () => pageAsk.loaded());
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
@@ -847,21 +860,36 @@ async function showBoard(choice: DesktopBoardChoice): Promise<void> {
   await loadShown();
 }
 
+/** The board `openBoard` is loading. */
+let opening: DesktopBoardChoice | null = null;
+
 /**
  * `showBoard` for the command line, which has just read the boards and asked the page whether it can go. So it loads at
- * once, without asking the server first as `loadShown` does, and waits for how it went.
+ * once, without asking the server first as `loadShown` does, and waits for how it went. The page on screen stays the one that is
+ * shown until the board's takes its place, since a load that takes too long is called off.
  */
 async function openBoard(choice: DesktopBoardChoice): Promise<PageLoad> {
   const pages = cortexPages();
   if (!window || !pages) return { outcome: "failed", error: "the app is still starting" };
   // A slower load that was asked for before this one doesn't come in its place.
-  loads++;
-  if (!sameChoice(choice, shown)) forgetBoardSignals();
-  remember(choice);
-  shellPage = null;
-  publishBoards();
-  return loadPage(window.webContents, boardPageUrl(pages, choice.board));
+  const load = ++loads;
+  opening = choice;
+  try {
+    const ended = await loadPage(window.webContents, boardPageUrl(pages, choice.board));
+    // The app's own page took its place: Retry and signing in there open the board that was asked for.
+    if (ended.outcome !== "loaded" && ended.outcome !== "stopped" && shellPage && load === loads) {
+      remember(choice);
+      publishBoards();
+    }
+    return ended;
+  } finally {
+    if (opening === choice) opening = null;
+  }
 }
+
+/** Whether the window is where the owner chooses the server, or shows a page of a choice under way. */
+const choosingServer = (): boolean =>
+  choosing || ["first-run", "cortex-address", "old-boards-export"].includes(shellPage?.kind ?? "");
 
 /**
  * Loads the board on screen, or the app's page that says why it can't: Cortex unreachable or not signed in to, or this
@@ -875,8 +903,7 @@ async function loadShown(): Promise<void> {
   // The first run until a choice is made, staying on its address step if that is on screen, or on the page of a choice
   // under way (This computer shows Starting the server before it is saved).
   if (chosenSetup() === null) {
-    const onFirstRun = choosing || ["first-run", "cortex-address", "old-boards-export"].includes(shellPage?.kind ?? "");
-    if (!onFirstRun) showShellPage(firstRunPage());
+    if (!choosingServer()) showShellPage(firstRunPage());
     return;
   }
   // This computer's Cortex shows once it answers; until then, that it is starting or why it didn't.
@@ -921,10 +948,11 @@ function onNavigated(url: string): void {
   if (!isCortexPage(url, cortexPages())) return;
   shellPage = null;
   // A page whose address has a board's name says itself which that is, in a moment.
-  onScreen(choiceOfUrl(url, boardOnPage) ?? shown);
+  onScreen(choiceOfUrl(url, boardOnPage) ?? opening ?? shown);
 }
 
 function onScreen(choice: DesktopBoardChoice): void {
+  onPage = choice;
   if (!sameChoice(choice, shown)) {
     forgetBoardSignals();
     remember(choice);
@@ -935,6 +963,7 @@ function onScreen(choice: DesktopBoardChoice): void {
 function showShellPage(page: ShellPage): void {
   startLog.stoppedAt(page.kind);
   shellPage = page;
+  onPage = null;
   forgetBoardSignals();
   void window?.loadURL(shellPageUrl(page, productName));
   publishBoards();
@@ -1667,6 +1696,8 @@ const answerCommand = createAppCommands({
   boards: boardsState,
   refreshBoards,
   shellPage: () => shellPage,
+  onScreen: () => (pageLoaded ? onPage : null),
+  choosingServer,
   windowOpen: () => window?.isVisible() ?? false,
   showWindow,
   openBoard,

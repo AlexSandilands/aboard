@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CARD_LAYOUT, isOff } from "~/components/board/cardLayout.logic";
 import { holdDraft, holdsDrafts } from "~/lib/drafts";
 import { DEFAULT_APPEARANCE_PREFS } from "~/theme/appearance.logic";
+import { addRow, removeAdded, useAddingStore } from "~/components/task/adding.logic";
 import { TIDE_THEME } from "~/theme/aboardPalettes";
 import type { ThemeDefinition } from "~/theme/palettes";
 import type { ThemeSelection } from "~/theme/themeState.logic";
@@ -15,6 +16,7 @@ import {
   type Look,
   type PageLook,
 } from "./appearanceAsk.logic";
+import { createLeaving } from "./leaving.logic";
 
 const NOW: ThemeSelection = { mode: "dark", themeId: "bridge", halves: { light: "ocean" } };
 const { variants: _, ...oneSided } = TIDE_THEME;
@@ -141,6 +143,12 @@ describe("answering the command line", () => {
     let selection = NOW;
     let look: Look = { prefs: DEFAULT_APPEARANCE_PREFS, card: DEFAULT_CARD_LAYOUT };
     let saves = 0;
+    /** What somebody types gets nowhere while the page is on its way out. */
+    let takesInput = true;
+    const leaving = createLeaving(() => {
+      takesInput = false;
+      return () => void (takesInput = true);
+    });
     const page: PageLook = {
       theme: () => ({ selection, shown: "dark", custom: [] }),
       saveTheme: (next) => void (saves++, (selection = next)),
@@ -148,8 +156,9 @@ describe("answering the command line", () => {
       saveLook: (next) => void (saves++, (look = next)),
       fonts: { available: () => false, monospace: () => false },
       unsaved: () => holdsDrafts(null),
+      ...leaving,
     };
-    return { ask: (ask: unknown) => answerAsk(ask, page), saves: () => saves };
+    return { ask: (ask: unknown) => answerAsk(ask, page), saves: () => saves, takesInput: () => takesInput };
   }
 
   it("saves a change and answers with how things are then", () => {
@@ -171,6 +180,47 @@ describe("answering the command line", () => {
     expect(ask({ command: "leave" })).toEqual({ ok: true, data: { unsaved: true } });
     letGo();
     expect(ask({ command: "leave" })).toEqual({ ok: true, data: { unsaved: false } });
+  });
+
+  it("takes no input once it said it can go, so nothing is typed while the next page loads, until it hears it stays", () => {
+    const { ask, takesInput } = setup();
+    const letGo = holdDraft();
+    ask({ command: "leave" });
+    expect(takesInput()).toBe(true);
+    letGo();
+    ask({ command: "leave" });
+    expect(takesInput()).toBe(false);
+    expect(ask({ command: "stay" })).toMatchObject({ ok: true });
+    expect(takesInput()).toBe(true);
+    // One that never left has nothing to give back.
+    expect(ask({ command: "stay" })).toMatchObject({ ok: true });
+  });
+
+  it("counts what was added to a plan and isn't saved, with no editor open for it", async () => {
+    const { ask } = setup();
+    const unsaved = () => ask({ command: "leave" });
+    const settle = () => new Promise((resolve) => setTimeout(resolve));
+    const answers: { save: () => void; refuse: () => void }[] = [];
+    const save = () =>
+      new Promise<void>((resolve, reject) => answers.push({ save: resolve, refuse: () => reject(new Error("no")) }));
+    addRow("phase", "one", save);
+    addRow("phase", "two", save);
+    await settle();
+    answers[0]!.save();
+    await settle();
+    // The second waited for the first, and is on its way now.
+    expect(unsaved()).toMatchObject({ data: { unsaved: true } });
+    answers[1]!.refuse();
+    await settle();
+    expect(unsaved()).toMatchObject({ data: { unsaved: true } });
+    removeAdded("phase", useAddingStore.getState().rows["phase"]![0]!.key);
+    expect(unsaved()).toMatchObject({ data: { unsaved: false } });
+    addRow("phase", "three", save);
+    await settle();
+    expect(unsaved()).toMatchObject({ data: { unsaved: true } });
+    answers[2]!.save();
+    await settle();
+    expect(unsaved()).toMatchObject({ data: { unsaved: false } });
   });
 
   it("saves nothing when only asked, when refused, or for what it doesn't know", () => {

@@ -2,6 +2,7 @@ import {
   APP_RESULTS,
   BRAND,
   type AppAnswer,
+  type DesktopBoardChoice,
   type DesktopBoards,
   type DesktopListedBoard,
   type DesktopUpdateState,
@@ -42,19 +43,24 @@ interface Setup {
   update?: Partial<DesktopUpdateState>;
   /** What a check finds. */
   finds?: Partial<DesktopUpdateState>;
-  /** How loading a board's page goes, and what the window shows then. */
-  load?: { ends: PageLoad; page?: ShellPage; shown?: string };
+  /** How each load of a board's page goes, and what the window shows then. After the last, they load. */
+  loads?: { ends: PageLoad; page?: ShellPage; shown?: string; until?: Promise<void> }[];
+  /** A choice of the server is under way. */
+  choosing?: boolean;
   /** What the page says when it is asked whether it can go. */
   leave?: AppAnswer;
   deps?: Partial<AppCommandsDeps>;
 }
 
-function setup({ boards: over, page, update, finds, load, leave, deps }: Setup = {}) {
+type Load = NonNullable<Setup["loads"]>[number];
+
+function setup({ boards: over, page, update, finds, loads = [], choosing = false, leave, deps }: Setup = {}) {
   const did: string[] = [];
   // A folder without prefs gives the standard ones.
   let prefs: DesktopPrefs = readPrefs("/nonexistent");
   let state = { ...UPDATE, ...update };
   let shellPage = page ?? null;
+  let onScreen: DesktopBoardChoice | null = page ? null : { board: null };
   let boards: DesktopBoards = {
     shown: { board: null },
     cortexUrl: URL,
@@ -72,13 +78,21 @@ function setup({ boards: over, page, update, finds, load, leave, deps }: Setup =
     boards: () => boards,
     refreshBoards: async () => void did.push("refresh"),
     shellPage: () => shellPage,
+    onScreen: () => onScreen,
+    choosingServer: () => choosing || shellPage?.kind === "cortex-address",
     windowOpen: () => true,
     showWindow: () => void did.push("window"),
     openBoard: async (choice) => {
       did.push(`open ${choice.board}`);
-      boards = { ...boards, shown: load?.shown ? { board: load.shown } : choice };
+      const load = loads.shift();
+      await load?.until;
+      const ends = load?.ends ?? { outcome: "loaded" };
+      // Nothing came, so what was there still is.
+      if (ends.outcome === "stopped") return ends;
       shellPage = load?.page ?? null;
-      return load?.ends ?? { outcome: "loaded" };
+      onScreen = ends.outcome === "loaded" ? (load?.shown ? { board: load.shown } : choice) : null;
+      if (onScreen) boards = { ...boards, shown: onScreen };
+      return ends;
     },
     setTrayIcon: (trayIcon) => (prefs = { ...prefs, trayIcon }),
     setShowReleaseNotes: (showReleaseNotes) => (prefs = { ...prefs, showReleaseNotes }),
@@ -98,6 +112,7 @@ function setup({ boards: over, page, update, finds, load, leave, deps }: Setup =
       return new Promise((resolve) => (answerDialog = resolve));
     },
     askPage: async (ask) => {
+      if (ask.command === "stay") did.push("stay");
       if (ask.command !== "leave") return { ok: true, data: ask };
       did.push("leave?");
       return leave ?? { ok: true, data: { unsaved: false } };
@@ -188,10 +203,11 @@ describe("app show", () => {
       code: "UNSAVED",
       error: expect.stringContaining("may not be saved"),
     });
-    expect(dirty.did).toEqual(["refresh", "leave?"]);
+    expect(dirty.did).toEqual(["refresh", "leave?", "stay"]);
     const silent = setup({ leave: { ok: false, code: "NO_ANSWER", error: "The board didn't answer." } });
     expect(await silent.run({ command: "app show", args: { board: "My work" } })).toMatchObject({ code: "NO_ANSWER" });
-    expect(silent.did).toEqual(["refresh", "leave?"]);
+    // It may have answered a moment too late, and take no input since.
+    expect(silent.did).toEqual(["refresh", "leave?", "stay"]);
   });
 
   it("asks no page when the app's own is on screen, or there is no window yet", async () => {
@@ -203,7 +219,7 @@ describe("app show", () => {
   });
 
   it("fails when the board's page doesn't load, though the server listed the board", async () => {
-    const show = (load: Setup["load"]) => setup({ load }).run({ command: "app show", args: { board: "My work" } });
+    const show = (load: Load) => setup({ loads: [load] }).run({ command: "app show", args: { board: "My work" } });
     const page: ShellPage = { kind: "unreachable", cortexUrl: URL, error: "ERR_CONNECTION_RESET", canChoose: true };
     expect(await show({ ends: { outcome: "failed", error: "ERR_CONNECTION_RESET" }, page })).toEqual({
       ok: false,
@@ -217,8 +233,69 @@ describe("app show", () => {
     expect(await show({ ends: { outcome: "loading" } })).toMatchObject({ code: "STILL_LOADING" });
   });
 
+  it("tries again for the same board or another after one that failed, and doesn't call it shown", async () => {
+    const page: ShellPage = { kind: "unreachable", cortexUrl: URL, error: "HTTP 502", canChoose: true };
+    const failed: Load = { ends: { outcome: "failed", error: "HTTP 502" }, page };
+    const { run, did } = setup({ loads: [failed, failed] });
+    const show = (named: string) => run({ command: "app show", args: { board: named } });
+    expect(await show("My work")).toMatchObject({ ok: false, error: expect.stringContaining("HTTP 502") });
+    expect(await run({ command: "app status", args: {} })).toMatchObject({
+      data: { boards: [{ shown: false }, { shown: false }], notShown: expect.stringContaining("HTTP 502") },
+    });
+    expect(await show("My work")).toMatchObject({ ok: false, code: "NO_BOARDS" });
+    expect(await show("My work")).toMatchObject({ ok: true });
+    expect(did.filter((d) => d.startsWith("open"))).toEqual(["open work0001", "open work0001", "open work0001"]);
+    // There is no page to ask while the app's own is on screen.
+    expect(did.filter((d) => d === "leave?")).toHaveLength(1);
+    expect(await show("Home")).toMatchObject({ ok: true });
+  });
+
+  it("waits for a board that is on its way when it is asked for again, and refuses another meanwhile", async () => {
+    let arrive = () => {};
+    const until = new Promise<void>((resolve) => (arrive = resolve));
+    const { run, did } = setup({ loads: [{ ends: { outcome: "loaded" }, until }] });
+    const show = (named: string) => run({ command: "app show", args: { board: named } });
+    const first = show("My work");
+    await new Promise(setImmediate);
+    let answered = false;
+    const second = show("work0001").finally(() => (answered = true));
+    expect(await show("Home")).toMatchObject({ ok: false, code: "BUSY", error: expect.stringContaining("My work") });
+    expect(await run({ command: "app status", args: {} })).toMatchObject({
+      data: { boards: [{ shown: true }, { shown: false }] },
+    });
+    expect(answered).toBe(false);
+    arrive();
+    expect(await first).toMatchObject({ ok: true });
+    expect(await second).toMatchObject({ ok: true });
+    expect(did.filter((d) => d.startsWith("open") || d === "leave?")).toEqual(["leave?", "open work0001"]);
+  });
+
+  it("gives the page back when the board doesn't come in time", async () => {
+    const { run, did } = setup({ loads: [{ ends: { outcome: "stopped" } }] });
+    expect(await run({ command: "app show", args: { board: "My work" } })).toMatchObject({ code: "TOO_SLOW" });
+    expect(did).toEqual(["refresh", "leave?", "window", "open work0001", "stay"]);
+    expect(await run({ command: "app status", args: {} })).toMatchObject({
+      data: { boards: [{ shown: true }, { shown: false }] },
+    });
+  });
+
+  it("leaves the app alone while somebody chooses where the server runs", async () => {
+    const page: ShellPage = { kind: "cortex-address", address: "https://ot", error: null, checking: false };
+    const form = setup({ page });
+    expect(await form.run({ command: "app show", args: { board: "My work" } })).toMatchObject({
+      ok: false,
+      code: "CHOOSING",
+    });
+    expect(form.did).toEqual(["refresh"]);
+    expect(await form.run({ command: "app status", args: {} })).toMatchObject({
+      data: { server: URL, notShown: expect.stringContaining("choosing where the server runs") },
+    });
+    const starting = setup({ page: { kind: "cortex-starting" }, choosing: true });
+    expect(await starting.run({ command: "app show", args: { board: "Home" } })).toMatchObject({ code: "CHOOSING" });
+  });
+
   it("fails when another page took the place of the board", async () => {
-    const show = (load: Setup["load"]) => setup({ load }).run({ command: "app show", args: { board: "My work" } });
+    const show = (load: Load) => setup({ loads: [load] }).run({ command: "app show", args: { board: "My work" } });
     expect(await show({ ends: { outcome: "replaced" } })).toMatchObject({ ok: false, code: "REPLACED" });
     expect(await show({ ends: { outcome: "loaded" }, shown: "home0001" })).toMatchObject({ code: "REPLACED" });
   });

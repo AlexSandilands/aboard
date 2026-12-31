@@ -513,9 +513,17 @@ what it may never take is in [ADR 0062](../decisions/0062-the-desktop-app-takes-
 - **`app show`** reads the boards again first, with the app's own session, so it needs the app to be signed in. It doesn't load a board that is on
   screen already, which would close what is open there. For another board it asks the page whether something there isn't saved, and refuses if so,
   or if the page doesn't answer (a server from before that question never does). Then it loads the board at once and waits up to 20 seconds
-  for that load (`pageLoad.ts`): one that fails, is replaced by another or takes longer is a refusal that says so.
+  for that load (`pageLoad.ts`): one that fails, is replaced by another or takes longer is a refusal that says so. One whose page hasn't come
+  by then is called off, and the window stays on the page it had.
+- **While the next board loads** the page that said it can go takes no input (`blockInput.ts`), so nothing is typed that would go with it. The app
+  tells it to `stay` when the board doesn't come, and it goes on by itself after 30 seconds without a word (`leaving.logic.ts`).
+- **On screen** is only a board whose page has loaded (`onPage` in `main.ts`), not the one that was last asked for (`shown`, which Retry
+  opens). A second `app show` of a board that is still loading waits for the same load, and one of another board is refused until it is there.
+- **While the server is being chosen** (the first run, its address form, a choice under way) `app show` is refused, as it would take that page and
+  what is typed there away.
 - **What isn't saved** is known by `apps/web/src/lib/drafts.ts`. Every dialog counts while it is open, as do the theme editor and the editors in
-  Settings. Any other field that keeps text until it is saved says so with `useHoldsDraft`, which a new one has to do too.
+  Settings. Any other field that keeps text until it is saved says so with `useHoldsDraft`, which a new one has to do too. What outlives
+  the field it was typed in, such as a new step that waits to be sent or was refused, is held by its store (`holdDraftsOf`). A save on its way counts too.
 - **`app update`** checks and waits up to 25 seconds for the answer. Once an update is ready it shows the window and asks in a native
   dialog, one at a time, and answers the command without waiting for it. Only a yes there installs, and only the version it named.
 - **The theme and the look** are in the page's `localStorage`, so the app asks its page over the bridge (`pageAsk.ts`, `onAppearanceAsk`), which
@@ -757,6 +765,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/controlSocket.ts`, `appCommands.ts`, `pageAsk.ts`, `pageLoad.ts` | Commands from a terminal: the socket or pipe, what each does, and asking the page about its look and its unsaved work |
 | `packages/contracts/src/appControl.ts` | What the app takes and answers, and where |
 | `apps/web/src/components/desktop/appearanceAsk.ts`, `appearanceAsk.logic.ts` | The page's half: checking and saving the theme and the look (tested) |
+| `apps/web/src/components/desktop/leaving.logic.ts`, `blockInput.ts` | A page that takes no input while the next board loads (tested) |
 | `apps/web/src/lib/drafts.ts` | Whether the page holds something unsaved (tested) |
 | `apps/desktop/src/startLog.logic.ts` | The line each start adds to `start.log` (tested) |
 | `apps/desktop/src/contextMenu.logic.ts`, `spellCheckLanguages.logic.ts` | The right-click menu's items, and the dictionaries spelling is checked with (tested) |

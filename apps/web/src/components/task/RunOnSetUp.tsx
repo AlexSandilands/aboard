@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { LazyDialog } from "~/components/layout/LazyDialog";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
+import { holdDraftsOf } from "~/lib/drafts";
 import { loadable } from "~/lib/loadable.logic";
 import { followWhileHidden } from "~/state/hiddenPage";
 import { useBoardProject } from "~/state/queries";
@@ -49,6 +50,7 @@ const usePending = create<{
   remove: (choice) => set((s) => ({ pending: s.pending.filter((p) => p !== choice) })),
   forget: (place) => set((s) => ({ pending: withoutPlace(s.pending, place) })),
 }));
+holdDraftsOf(usePending, ({ pending }) => pending.length > 0);
 
 function save(choice: Pick<PendingChoice, "machineId" | "projectId" | "target">): Promise<unknown> {
   return choice.target.kind === "task"

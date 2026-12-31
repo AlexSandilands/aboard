@@ -7,15 +7,22 @@ const URL = "https://board.example.com/b/work0001/";
 function setup() {
   const events = new EventEmitter();
   let settle: { resolve: () => void; reject: (error: unknown) => void } | null = null;
+  const failed = (code: string) => settle!.reject(Object.assign(new Error(`${code} (-1) loading '${URL}'`), { code }));
+  let stops = 0;
   const page = Object.assign(events, {
     loadURL: () => new Promise<void>((resolve, reject) => (settle = { resolve, reject })),
+    stop: () => {
+      stops++;
+      failed("ERR_ABORTED");
+    },
   });
   return {
     events,
     load: loadPage(page, URL, 30),
     navigated: (status: number) => events.emit("did-navigate", {}, URL, status),
     loaded: () => settle!.resolve(),
-    failed: (code: string) => settle!.reject(Object.assign(new Error(`${code} (-1) loading '${URL}'`), { code })),
+    failed,
+    stops: () => stops,
   };
 }
 
@@ -39,12 +46,26 @@ describe("loading a page", () => {
     broken.navigated(502);
     broken.loaded();
     expect(await broken.load).toEqual({ outcome: "failed", error: "HTTP 502" });
+    // The app puts its own page there at once, which cuts the error's short.
+    const covered = setup();
+    covered.navigated(502);
+    covered.failed("ERR_ABORTED");
+    expect(await covered.load).toEqual({ outcome: "failed", error: "HTTP 502" });
   });
 
-  it("tells one that another page replaced, and one that takes too long", async () => {
+  it("tells one that another page replaced", async () => {
     const replaced = setup();
     replaced.failed("ERR_ABORTED");
     expect(await replaced.load).toEqual({ outcome: "replaced" });
-    expect(await setup().load).toEqual({ outcome: "loading" });
+  });
+
+  it("calls off one whose page doesn't come in time, and lets one that is there go on", async () => {
+    const slow = setup();
+    expect(await slow.load).toEqual({ outcome: "stopped" });
+    expect(slow.stops()).toBe(1);
+    const half = setup();
+    half.navigated(200);
+    expect(await half.load).toEqual({ outcome: "loading" });
+    expect(half.stops()).toBe(0);
   });
 });

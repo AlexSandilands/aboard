@@ -57,7 +57,7 @@ function restoreProjectScope() {
 function answerCommandLine() {
   const bridge = desktopBridge();
   if (bridge?.onAppearanceAsk) {
-    void import("./components/desktop/appearanceAsk.ts").then((m) => m.answerAppearanceAsks(bridge));
+    void import("./components/desktop/appearanceAsk.ts").then((m) => m.answerAppearanceAsks(bridge, queryClient));
   }
 }
 

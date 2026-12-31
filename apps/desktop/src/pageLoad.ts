@@ -4,7 +4,9 @@ export type PageLoad =
   | { outcome: "failed"; error: string }
   /** Another page took its place before it was there. */
   | { outcome: "replaced" }
-  /** It goes on, but the command line doesn't wait any longer. */
+  /** Nothing came in time, so it was called off and the page before it is still there. */
+  | { outcome: "stopped" }
+  /** The page is there but hasn't finished. It goes on, but the command line doesn't wait any longer. */
   | { outcome: "loading" };
 
 type NavigateListener = (event: unknown, url: string, status: number) => void;
@@ -13,6 +15,8 @@ type NavigateListener = (event: unknown, url: string, status: number) => void;
 export interface PageLoader {
   /** Settles for this load only: another one that starts meanwhile rejects it with ERR_ABORTED. */
   loadURL: (url: string) => Promise<void>;
+  /** Calls off a load whose page isn't there yet. */
+  stop: () => void;
   on: (event: "did-navigate", listener: NavigateListener) => unknown;
   off: (event: "did-navigate", listener: NavigateListener) => unknown;
 }
@@ -22,17 +26,27 @@ export const PAGE_LOAD_MS = 20_000;
 
 /** Loads a page and says how that went. */
 export async function loadPage(page: PageLoader, url: string, waitMs = PAGE_LOAD_MS): Promise<PageLoad> {
-  let status = 0;
+  /** The HTTP status once the page took the place of the one before it. */
+  let status: number | null = null;
   const navigated: NavigateListener = (_event, _url, code) => (status = code);
+  const refused = (): PageLoad | null =>
+    status !== null && status >= 400 ? { outcome: "failed", error: `HTTP ${status}` } : null;
   page.on("did-navigate", navigated);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const slow = new Promise<PageLoad>((resolve) => {
-    timer = setTimeout(() => resolve({ outcome: "loading" }), waitMs);
+    timer = setTimeout(() => {
+      resolve({ outcome: status === null ? "stopped" : "loading" });
+      // Left to go on, it would take the window from whoever went back to work in it.
+      if (status === null) page.stop();
+    }, waitMs);
   });
   const load = page.loadURL(url).then(
     // A page that says it isn't there loads like any other.
-    (): PageLoad => (status >= 400 ? { outcome: "failed", error: `HTTP ${status}` } : { outcome: "loaded" }),
+    (): PageLoad => refused() ?? { outcome: "loaded" },
     (error: unknown): PageLoad => {
+      // The app has put its own page in the place of the error's.
+      const answer = refused();
+      if (answer) return answer;
       if ((error as { code?: unknown } | null)?.code === "ERR_ABORTED") return { outcome: "replaced" };
       return { outcome: "failed", error: error instanceof Error ? error.message : String(error) };
     },

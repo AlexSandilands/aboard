@@ -46,7 +46,11 @@ web page or another user of the computer can use, and must not reach the session
   found there, as a click in its tray does. An app that isn't signed in refuses that command.
 - **`app show` never closes unsaved work.** Another board is another page, which takes what somebody types in this one with it, and an agent can
   run the command while nobody looks. So the app asks the page first, and stays where it is when something there isn't saved or the page doesn't
-  answer. It says that the board is shown only once its page has loaded.
+  answer. A page that says it can go takes no input from then on, since a slow server can take seconds to send the next one and a page can't
+  stop that one from coming at the last moment. It takes input again when the board doesn't come. The app says that the board is shown only
+  once its page has loaded.
+- **`app show` never interrupts the choice of a server.** While the app's first run or its address form is on screen, or a choice made there is
+  under way, the command is refused.
 
 ### The page decides about its look
 

@@ -234,11 +234,21 @@ export interface PageLook {
   fonts: FontChecks;
   /** Whether something here would be lost if another page took its place. */
   unsaved: () => boolean;
+  /** Takes no more input, as another page is about to. */
+  leave: () => void;
+  /** Takes input again: the other page didn't come. */
+  stay: () => void;
 }
 
 /** Answers one ask of the command line's. A change that is refused saves nothing. */
 export function answerAsk(ask: unknown, page: PageLook): DesktopAppearanceAnswer {
-  if (DesktopLeaveAsk.safeParse(ask).success) return { ok: true, data: { unsaved: page.unsaved() } };
+  const leaving = DesktopLeaveAsk.safeParse(ask);
+  if (leaving.success) {
+    if (leaving.data.command === "stay") page.stay();
+    const unsaved = page.unsaved();
+    if (leaving.data.command === "leave" && !unsaved) page.leave();
+    return { ok: true, data: { unsaved } };
+  }
   // From an app that can be newer than this page.
   const parsed = AppRequest.safeParse(ask);
   if (!parsed.success || (parsed.data.command !== "app theme" && parsed.data.command !== "app look")) {
