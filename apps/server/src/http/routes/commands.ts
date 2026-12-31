@@ -1,10 +1,14 @@
 import {
+  type ApiErrorCode,
   CLI_KEY_PATH,
   COMMANDS_PATH,
   CommandAnswerInput,
   MAX_COMMAND_WAIT_S,
   RunCommandInput,
   type CommandReply,
+  FollowCommandParams,
+  MachineCommandParams,
+  MachineCommandReply,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -12,6 +16,8 @@ import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import type { CommandCaller } from "../../commands/types.ts";
 import { AppError } from "../../errors.ts";
+import { CortexUnreachableError } from "../../fleet/runner/cortexLink.ts";
+import { messageOf } from "../../integrations/util.ts";
 import { requesterOf } from "../../services/requester.ts";
 import { deviceOf, fromPage, isLocalOwner, ownerAsking } from "../caller.ts";
 import { forbidden } from "../guard.ts";
@@ -95,6 +101,62 @@ export function registerCommandRoutes(app: Hono, { config, server, services }: A
       server.boards.credentialRevoked(device.id);
       server.serverMoves()?.revoked();
       return noContent(c);
+    }),
+  );
+}
+
+/** Longer than Cortex holds an answer back, and than `MAX_COMMAND_WAIT_S`. */
+const PASS_ON_WITHIN_MS = 45_000;
+
+/**
+ * On a runner (docs/features/cli.md#agents): what an agent's command line here asks goes on to the Cortex this machine
+ * works for, over the connection it has. Whoever asks here is an agent to Cortex: the machine's credential is no person's.
+ */
+export function registerRunnerCommandRoutes(app: Hono, ctx: AppContext): void {
+  if (ctx.config.role !== "runner") return;
+  const passOn = async (c: Context, method: "runCommand" | "followCommand", params: unknown): Promise<Response> => {
+    if (fromPage(c)) return forbidden(c, NOT_A_TERMINAL);
+    const cortex = ctx.runner?.cortex() ?? null;
+    if (!cortex) throw new AppError("CONFLICT", "This machine isn't connected to a Cortex, so no command can run");
+    let answer: MachineCommandReply;
+    try {
+      answer = MachineCommandReply.parse(await cortex.ask(method, params, PASS_ON_WITHIN_MS));
+    } catch (error) {
+      if (!(error instanceof CortexUnreachableError)) {
+        // What a Cortex from before commands says of a question it doesn't know.
+        const old = messageOf(error).includes(`doesn't know "${method}"`);
+        throw new AppError(
+          "CONFLICT",
+          old ? `Cortex at ${cortex.url} is too old to run commands. Update it first` : messageOf(error),
+        );
+      }
+      throw new AppError(
+        "CONFLICT",
+        error.sent
+          ? `The answer of Cortex at ${cortex.url} was lost, so the command may have run. Look before you run it again`
+          : `Cortex at ${cortex.url} can't be reached from this machine now, so nothing was run. Try again in a minute`,
+      );
+    }
+    if ("refused" in answer) throw new AppError(answer.refused.code as ApiErrorCode, answer.refused.message);
+    return c.json(answer.reply);
+  };
+  app.post(
+    COMMANDS_PATH,
+    bodyLimit({
+      maxSize: MAX_BODY,
+      onError: (c) => errorResponse(c, new AppError("VALIDATION", "That is too much to send at once")),
+    }),
+    handle(async (c) => {
+      const input = await parseBody(c, RunCommandInput);
+      const params = MachineCommandParams.parse({ ...input, agent: input.agent ?? "agent" });
+      return passOn(c, "runCommand", params);
+    }),
+  );
+  app.get(
+    `${COMMANDS_PATH}/:id`,
+    handle((c) => {
+      const { wait = 0 } = parseQuery(c, LookQuery);
+      return passOn(c, "followCommand", FollowCommandParams.parse({ id: idParam(c), waitS: wait }));
     }),
   );
 }

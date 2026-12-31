@@ -10,6 +10,7 @@ export { COMMAND_GROUPS } from "./define.ts";
 export type { Command, CommandFlag, CommandGroup, CommandRight, CommandTool, McpPlace } from "./define.ts";
 export * from "./fields.ts";
 export * from "./runs.ts";
+export * from "./signIn.ts";
 export { backupTaskNumber } from "./backup.ts";
 export { LOG_LINES_KEPT } from "./server.ts";
 export { stepField } from "./tasks.ts";

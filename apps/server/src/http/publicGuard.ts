@@ -2,6 +2,9 @@ import {
   brandEnv,
   APP_SIGN_IN_PATH,
   CLI_KEY_PATH,
+  CLI_SIGN_IN_CODE_PATH,
+  CLI_SIGN_IN_PATH,
+  CLI_SIGN_IN_TOKEN_PATH,
   COMMANDS_PATH,
   APP_SIGN_IN_TOKEN_PATH,
   FLEET_CONNECT_PATH,
@@ -70,6 +73,10 @@ const OPEN_PATHS = new Set([
   // trades its code (ADR 0036).
   APP_SIGN_IN_PATH,
   APP_SIGN_IN_TOKEN_PATH,
+  // A computer's command line signs in the same way, or with a code its owner types (ADR 0061).
+  CLI_SIGN_IN_PATH,
+  CLI_SIGN_IN_CODE_PATH,
+  CLI_SIGN_IN_TOKEN_PATH,
   // A machine swaps its join code for a credential there (ADR 0031). The route refuses a browser.
   FLEET_JOIN_PATH,
   // Moving the whole server here (ADR 0043): the question checks the owner's browser itself, and the old Cortex has no

@@ -111,6 +111,7 @@ function guardedByServer(host: BoardHost): GuardedBy {
     devices,
     failedSignIns: host.failedSignIns,
     appSignIns: host.appSignIns,
+    cliSignIns: host.cliSignIns,
     connectorAccess: createConnectorAccess(core, devices),
     passkeys: createPasskeysService(core, { rpName: BRAND.name }),
     devicesRefusal: (change) => host.serverMoves?.devicesRefusal(change) ?? null,

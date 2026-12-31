@@ -24,13 +24,15 @@ import { registerPasskeyRoutes } from "./http/routes/passkey.ts";
 import type { PasskeysService } from "./services/access/passkeys.ts";
 import { registerConnectRoutes } from "./http/routes/connect.ts";
 import { createClientMetadataReader, type ClientMetadataReader } from "./integrations/signIn/clientMetadata.ts";
+import { createCliSignIns, type CliSignIns } from "./services/access/cliSignIn.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "./services/access/appSignIn.ts";
 import type { ConnectorAccess } from "./services/access/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
 import { registerOldBoardRoutes } from "./http/routes/oldBoards.ts";
 import { registerServerMoveRoutes } from "./http/routes/serverMoves.ts";
 import { registerProjectMoveRoutes } from "./http/routes/projectMoves.ts";
-import { registerCommandRoutes } from "./http/routes/commands.ts";
+import { registerCommandRoutes, registerRunnerCommandRoutes } from "./http/routes/commands.ts";
+import { registerCliSignIn } from "./http/routes/cliSignIn.ts";
 import { registerDeviceRoutes } from "./http/routes/devices.ts";
 import { machinesByDevice } from "./fleet/cortex/deviceMachines.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
@@ -82,6 +84,8 @@ export interface GuardedBy {
   failedSignIns?: FailureLimit;
   /** The codes the owner's yes makes for the desktop app, which every board of the server takes. */
   appSignIns?: AppSignInCodes;
+  /** The sign-ins of command lines that aren't finished, the server's too. */
+  cliSignIns?: CliSignIns;
   /** What apps connected by signing in hold (ADR 0035). */
   connectorAccess: ConnectorAccess;
   /** Reads an app's metadata document; the process's own unless a test brings one. */
@@ -136,6 +140,7 @@ export function registerSignIn(
     signInProvider,
     failedSignIns,
     appSignIns,
+    cliSignIns,
     connectorAccess,
     readClientMetadata,
     boardName,
@@ -153,6 +158,15 @@ export function registerSignIn(
     { config },
     { signIn, provider, flow, failures, devices, appCodes: appSignIns ?? createAppSignInCodes() },
   );
+  if (config.role === "cortex") {
+    registerCliSignIn(app, {
+      flow,
+      devices,
+      failures,
+      signIns: cliSignIns ?? createCliSignIns(),
+      refusal: () => devicesRefusal?.() ?? null,
+    });
+  }
   if (provider.kind === "ceremony") {
     registerPasskeyRoutes(app, { signIn, flow, failures, passkeys, refusal: devicesRefusal });
   }
@@ -185,6 +199,7 @@ export function createApp(ctx: AppContext): Hono {
       ? {
           failedSignIns: ctx.server.failedSignIns,
           appSignIns: ctx.server.appSignIns,
+          cliSignIns: ctx.server.cliSignIns,
           boardName: (id: string) => ctx.server!.boards.list().find((board) => board.id === id)?.name ?? null,
           devicesRefusal: (change) => ctx.server!.serverMoves()?.devicesRefusal(change) ?? null,
         }
@@ -227,6 +242,7 @@ export function createApp(ctx: AppContext): Hono {
     const device = deviceOf(c);
     return device === null || isLocalOwner(device) || ctx.services.devices.active(device.id);
   });
+  registerRunnerCommandRoutes(app, ctx);
   registerFleetApiRoutes(app, ctx);
   registerServerMoveHostingRoutes(app, ctx);
   registerApiRoutes(app, ctx);

@@ -98,5 +98,20 @@ export type CommandReply = z.infer<typeof CommandReply>;
 export const CommandAnswerInput = z.object({ yes: z.boolean() });
 export type CommandAnswerInput = z.infer<typeof CommandAnswerInput>;
 
+/**
+ * What a runner passes on for an agent on its machine (`runCommand`, `followCommand`), and what it gets back: a refusal
+ * with its code, which an ask that fails has none of. An agent's rights apply, whatever it says it is.
+ */
+export const MachineCommandParams = RunCommandInput.extend({ agent: z.string().trim().min(1).max(60) });
+export const FollowCommandParams = z.object({
+  id: z.string().min(1).max(40),
+  waitS: z.number().int().min(0).max(MAX_COMMAND_WAIT_S),
+});
+export const MachineCommandReply = z.union([
+  z.object({ reply: CommandReply }),
+  z.object({ refused: z.object({ code: z.string(), message: z.string() }) }),
+]);
+export type MachineCommandReply = z.infer<typeof MachineCommandReply>;
+
 /** Whether nothing more will come of it. */
 export const commandEnded = (state: CommandRunState): boolean => state !== "waiting" && state !== "running";

@@ -11,6 +11,7 @@ import type { ServerMoves } from "../serverMoves/index.ts";
 import type { ServerData } from "../services/core.ts";
 import type { SharedChange } from "../services/sharedRepos.ts";
 import type { Services } from "../services/types.ts";
+import type { CliSignIns } from "../services/access/cliSignIn.ts";
 import type { AppSignInCodes } from "../services/access/appSignIn.ts";
 import type { FailureLimit } from "../services/access/failureLimit.ts";
 import type { SharedMachines } from "./boardMachines.ts";
@@ -106,6 +107,7 @@ export interface BoardScope extends ServerData {
   wrongCodes: FailureLimit;
   failedSignIns: FailureLimit;
   appSignIns: AppSignInCodes;
+  cliSignIns: CliSignIns;
   priceList: PriceListState;
   /** One for every board, so a change of account that one of them sees changes the login of all. */
   gitLogins: SharedGitLogins;
