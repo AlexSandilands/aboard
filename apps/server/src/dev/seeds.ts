@@ -19,6 +19,7 @@ import {
   attachmentToken,
   type PrSnapshot,
   type ProjectIcon,
+  SAIL_START_PLANNED,
   type T3ThreadSnapshot,
   type TaskStatus,
   type TicketSystem,
@@ -37,6 +38,7 @@ import { seedLarge, type LargeSeedOptions } from "./largeSeed.ts";
 import { seedLargeStats, type LargeStatsSize } from "./statsLargeSeed.ts";
 import { transaction, type Db } from "../db/database.ts";
 import type { Services } from "../services/types.ts";
+import { startKey } from "../sail/capacity.ts";
 import { LOCAL_OWNER } from "../http/caller.ts";
 import { asRequester, requesterOf } from "../services/requester.ts";
 import type { SignInConfig } from "../signInConfig.ts";
@@ -2330,6 +2332,97 @@ const starting: Scenario = (s, opts) => {
 };
 
 /**
+ * Planned tasks flagged for Sail with Start planned on, for the reason under Sail may start it that each isn't
+ * starting: the chat it was planned in still works or can't be read, its one try is used, a blocker, a machine that is
+ * away, and a project where Start planned is off. One has nothing in the way, though the chat it was planned in is
+ * still open: with `--pollers` Sail starts an agent on it, so keep those off.
+ */
+const notStarting: Scenario = (s, opts) => {
+  const here = thisComputer(s, opts);
+  const runner = here ? s.fleet.get(here.machineId) : null;
+  const engine = s.fleet.add({
+    instanceId: "00000000-0000-4000-8000-00000000e002",
+    name: "Engine",
+    prefix: "E",
+    routes: [{ kind: "socket", deviceId: "seed-engine" }],
+  });
+  const shop = s.projects.create({ title: "Shop", ...placed(s, opts, acme("shop")) });
+  const api = s.projects.create({ title: "Shop API", repository: acme("shop-api") });
+  const app = s.projects.create({ title: "Shop app", repository: acme("shop-app") });
+  s.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+  s.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
+  s.sail.setScope("project", api.id, SAIL_START_PLANNED, { mode: "off" });
+  const on = runner ? { machine: { id: runner.instanceId, name: runner.name } } : {};
+  // Long enough ago that an idle session counts as over (liveAgentLinks).
+  const later = { readAt: new Date(Date.now() + 10 * 60_000).toISOString() };
+  let n = 0;
+  const flagged = (title: string, projectId = shop.id) => {
+    const id = addTask(s, projectId, { title, status: "planned", labels: ["web"] });
+    s.tasks.update(id, { sail: true }, "user");
+    return id;
+  };
+  const thread = (taskId: string, title: string, status: "working" | "done") => {
+    const ref = { environmentId: "sandbox-env", threadId: `thread-planning-${++n}`, ...on };
+    const link = s.links.add(taskId, { t3Thread: ref }, AGENT);
+    s.links.setSnapshot(link.id, { title, status, harness: "codex" }, later);
+    return link.url;
+  };
+  /** Sail's start of a task, as it goes. */
+  const start = (taskId: string) =>
+    s.sail.start(
+      s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: startKey(s.tasks.summary(taskId)), summary: "Start it", taskId, projectId: shop.id },
+        dryRun: false,
+        startsAgent: true,
+      })!.id,
+    );
+  const session = (taskId: string, harness: "codex" | "antigravity", snapshot: AgentSessionSnapshot | null) => {
+    const sessionId = `00000000-0000-4000-8000-${String(600 + ++n).padStart(12, "0")}`;
+    const ref = { harness, sessionId, cwd: "/home/you/shop", ...on };
+    const link = s.links.add(taskId, { agentSession: ref, label: "Planning it" }, AGENT);
+    if (snapshot) s.links.setSnapshot(link.id, snapshot, later);
+  };
+
+  const ready = flagged("Planned in a chat that is over");
+  thread(ready, "Plan the voucher field", "done");
+  session(ready, "codex", { status: "running", inApp: true });
+
+  const working = flagged("Its planning chat still works");
+  thread(working, "Plan the size guide", "working");
+  session(working, "codex", { status: "busy", inApp: true });
+
+  const unsure = flagged("Its planning session can't be read");
+  session(unsure, "antigravity", { status: "unknown", inApp: false });
+
+  const tried = flagged("Its one try failed");
+  s.sail.finish(start(tried).id, {
+    status: "failed",
+    error: "Sail couldn't start this task: the agent didn't move it out of Planned",
+    needsAttention: true,
+  });
+
+  const blocked = flagged("Waits for another task");
+  s.tasks.update(blocked, { addBlockedBy: [working] }, "user");
+  const away = flagged("Set to run on a machine that is away", app.id);
+  s.tasks.setRunOn(away, engine.id, "user");
+  flagged("In a project where Start planned is off", api.id);
+
+  if (!runner) return;
+  // One Sail started that takes a slot on this computer: with its Agents at once set to 1, the first task has no room.
+  const started = flagged("Started by Sail, at work on this computer");
+  s.holds.place(started, runner.id, "user");
+  const run = start(started);
+  s.sail.finish(run.id, {
+    status: "succeeded",
+    summary: "Started it in T3 Code",
+    runner: "t3",
+    threadUrl: thread(started, "Build the size guide", "working"),
+  });
+  s.tasks.move(started, { status: "in_progress" }, AGENT);
+};
+
+/**
  * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
  * work on (the dialog warns), one stuck on a conflict and a failing check, which a cloud board offers to hand to a
  * machine, and three GitHub holds back. A Mockup first task that waits for the user's pick. And tasks that never check with
@@ -2795,6 +2888,7 @@ export const SCENARIOS = {
   moving,
   merging,
   starting,
+  "not-starting": notStarting,
   machine,
   branches,
   basic,

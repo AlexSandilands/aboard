@@ -180,6 +180,42 @@ describe("Start planned on a machine", () => {
     expect(did.agents.map((a) => a.carriedTask?.id)).toEqual([made.id]);
   });
 
+  it("says why a task no machine holds yet isn't starting, and in get_task what helps", async () => {
+    const { s, board, machine, net, task } = await setup();
+    asOwner(() => s.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" }));
+    const made = task("Build");
+    asOwner(() => s.tasks.update(made.id, { sail: true }, "user"));
+    const why = () => board.integrations.whyNotStarting(made.id);
+    const told = async () => {
+      const answer = await board.request("/mcp", {
+        method: "POST",
+        headers: { accept: "application/json, text/event-stream" },
+        json: {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "get_task", arguments: { task: made.id } },
+        },
+      });
+      return answer.text();
+    };
+    expect(why()).toBeNull();
+    expect(await told()).not.toContain("Not starting yet");
+
+    asOwner(() => s.sail.setPaused(true));
+    expect(await told()).toContain("Not starting yet: Sail is paused (only the user can change that, on the board)");
+    asOwner(() => s.sail.setPaused(false));
+
+    net.up = false;
+    await vi.waitFor(() =>
+      expect(why()).toMatchObject({ about: "machine", reason: expect.stringContaining(machine.name) }),
+    );
+    // The machine's own line says what it waits for.
+    const text = await told();
+    expect(text).toContain(`Waiting for ${machine.name}`);
+    expect(text).not.toContain("Not starting yet");
+  });
+
   it("starts nothing more when the task goes back to Planned while its first agent still runs", async () => {
     const { s, machine, did, hold, later, sailTask, board, passes } = await setup();
     asOwner(() => s.sail.setMachineLimits(machine.id, { maxConcurrent: 3 }));

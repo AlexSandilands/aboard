@@ -19,6 +19,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CortexUpdateHere } from "../server.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import { asOwner } from "../test/signIn.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { DISK_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 
@@ -245,6 +246,26 @@ describe("a command from a computer's command line", () => {
     });
     expect(body.result?.text).toContain("- shop.png (");
     expect(body.result?.text).not.toContain("/api/attachments");
+  });
+
+  it("says why Sail isn't starting a task, and leaves out what an agent may do about it", async () => {
+    const s = await start();
+    const { services } = s.host.contexts()[0]!;
+    const project = services.projects.create({ title: "Shop" });
+    const task = asOwner(() =>
+      services.tasks.create({
+        projectId: project.id,
+        title: "Sell",
+        sail: true,
+        plan: { phases: [{ title: "Do it", steps: [{ title: "Write it" }] }] },
+      }),
+    );
+    asOwner(() => services.sail.setPaused(true));
+    const { body } = await as(s, keyOf(s).token)(COMMANDS_PATH, {
+      command: "tasks show",
+      args: { task: String(task.number) },
+    });
+    expect(body.result?.text).toMatch(/^Not starting yet: Sail is paused$/m);
   });
 
   it("runs nothing for a key that was ended since, nor after an hour", async () => {

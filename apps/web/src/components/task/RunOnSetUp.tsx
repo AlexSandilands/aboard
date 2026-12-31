@@ -2,9 +2,10 @@ import type { Machine } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { SetUpCheckout, SetUpDialog, SetUpWaiting } from "~/components/settings/fleet/SetUpCheckoutDialog";
+import { LazyDialog } from "~/components/layout/LazyDialog";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
+import { loadable } from "~/lib/loadable.logic";
 import { followWhileHidden } from "~/state/hiddenPage";
 import { useBoardProject } from "~/state/queries";
 import { machineProjectsKey, useMachineProjects, useFleet } from "~/state/fleet";
@@ -20,6 +21,9 @@ import {
 // Choosing a machine the project isn't set up on (docs/features/fleet.md#choosing-the-machine): the pick
 // opens Set up, and the choice is saved only once the folder is set. A clone takes a while, so a choice waiting for
 // one is kept here and saved by PendingRunOn when the clone finishes, wherever the user has gone meanwhile.
+
+/** A script of its own, as it is opened rarely; fetched ahead once the page is idle (`IDLE_CHUNKS`). */
+const setUpScript = loadable(() => import("~/components/settings/fleet/SetUpCheckoutDialog"));
 
 const enc = encodeURIComponent;
 
@@ -117,26 +121,36 @@ export function useRunOnSetUp({
   const who = target.kind === "project" ? `${target.name}'s tasks run on` : `${target.label} runs on`;
   const dialog =
     machine && projectId ? (
-      <SetUpDialog onClose={close}>
-        {view ? (
-          <SetUpCheckout
-            machine={machine}
-            view={view}
-            then={`Once it's set up, ${who} ${machine.name}. Cancel keeps ${current}.`}
-            onSetUp={onSetUp}
-            onClose={close}
-          />
-        ) : (
-          <SetUpWaiting
-            machine={machine}
-            projectTitle={title}
-            {...setUpProblem(projects, machine.name, title)}
-            retrying={projects.isFetching}
-            onRetry={() => void projects.refetch()}
-            onClose={close}
-          />
+      <LazyDialog
+        page={setUpScript}
+        open
+        onClose={close}
+        title={`Set up ${title} on ${machine.name}`}
+        failedTitle="Couldn't load Set up"
+      >
+        {({ SetUpCheckout, SetUpDialog, SetUpWaiting }) => (
+          <SetUpDialog onClose={close}>
+            {view ? (
+              <SetUpCheckout
+                machine={machine}
+                view={view}
+                then={`Once it's set up, ${who} ${machine.name}. Cancel keeps ${current}.`}
+                onSetUp={onSetUp}
+                onClose={close}
+              />
+            ) : (
+              <SetUpWaiting
+                machine={machine}
+                projectTitle={title}
+                {...setUpProblem(projects, machine.name, title)}
+                retrying={projects.isFetching}
+                onRetry={() => void projects.refetch()}
+                onClose={close}
+              />
+            )}
+          </SetUpDialog>
         )}
-      </SetUpDialog>
+      </LazyDialog>
     ) : null;
   return { pick, dialog };
 }

@@ -42,6 +42,7 @@ import {
   type AgentSessionRef,
   type CallToolReply,
   type HandBackReason,
+  type TaskLink,
   type TaskDetail,
   type TaskStatus,
   type TaskSummary,
@@ -762,8 +763,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * they were asked about (`ReadLinks`), without those whose T3 Code threads it couldn't read. Null when the machine
    * couldn't be asked: nothing is judged then.
    *
-   * An epic's own sessions and threads there are asked about too, by the machine their links name, as no machine holds
-   * an epic. There is nothing to let go of for one, so they aren't in the answer.
+   * The sessions and threads there of epics, which no machine holds, and of Planned tasks it doesn't hold are asked
+   * about too, by the machine their links name (`links.namingMachine`): a planning chat the user opened holds Start
+   * planned back until it is known to be done. There is nothing to let go of for those, so they aren't in the answer.
    */
   async function readLinksThere(machineId: string): Promise<ReadLinks | null> {
     const s = services();
@@ -785,15 +787,16 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         return [];
       }
     });
-    const ofEpics = s.links.ofEpicsOn(instanceId);
-    const epicLinks = new Set(ofEpics.map((l) => l.id));
-    const links = [...held, ...ofEpics];
+    const ofHeld = new Set(held.map((l) => l.id));
+    const beside = s.links.namingMachine(instanceId).filter((l) => !ofHeld.has(l.id));
+    const besideIds = new Set(beside.map((l) => l.id));
+    const links = [...held, ...beside];
     const sessions = links.flatMap((l) => (l.kind === "agent_session" ? [l] : []));
     const threads = links.flatMap((l) => (l.kind === "t3_thread" ? [l] : []));
     if (!sessions.length && !threads.length) return asked;
     const stillAsked = ({ id, taskId }: { id: string; taskId: string }) => {
       // Only that it wasn't unlinked meanwhile: `setSnapshot` refuses one that names another machine by now.
-      if (epicLinks.has(id)) return isLinked(id);
+      if (besideIds.has(id)) return isLinked(id);
       return (
         asked.get(taskId)?.generation === services().holds.generation(taskId) &&
         services().holds.get(taskId)?.machineId === machineId
@@ -802,6 +805,14 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const threadIds = [...new Set(threads.map((l) => l.ref.threadId))];
     /** Tasks with a thread its T3 Code couldn't be asked about: what is stored of it may be from before it worked. */
     const unread = new Set<string>();
+    // What it answers is as of the ask, not of when it comes back: a run that ended meanwhile ended after it. One time
+    // for every page, so that a thread is known to have been read as late as the session it speaks for (liveAgentLinks).
+    const read = { readAt: s.links.readStamp(), machineId: instanceId };
+    /** The links the machine answered for: what is stored of the others is from before this read. */
+    const answered = new Set<string>();
+    const failed = (link: TaskLink) => {
+      if (!answered.has(link.id) && isLinked(link.id) && stillAsked(link)) s.links.readFailed(link.id, read);
+    };
     try {
       // In pages of what one request takes, every one asked: a session not asked about can't be judged idle.
       const sessionPages = oneHarnessPerId(sessions).flatMap(inPages);
@@ -814,8 +825,6 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           threads: page.threads,
           ...(waiting.length > 0 ? { reviewing: waiting } : {}),
         };
-        // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.
-        const read = { readAt: s.links.readStamp(), machineId: instanceId };
         const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
         if (!res.ok) throw new Error(await refusal(res, name));
         const reply = LinkStatusReply.parse(await res.json());
@@ -823,6 +832,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
         for (const link of page.sessions) {
           const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
+          // One it can't read is left out.
+          if (!snapshot) failed(link);
+          answered.add(link.id);
           if (snapshot && stillAsked(link)) s.links.setSnapshot(link.id, snapshot, read);
         }
         const inPage = new Set(page.threads);
@@ -830,11 +842,19 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           if (!inPage.has(link.ref.threadId)) continue;
           if (reply.threadsUnread) {
             unread.add(link.taskId);
+            failed(link);
             continue;
           }
           // Another T3 Code's thread, which may have the id of one here. A runner from before it said doesn't tell.
-          if (reply.environmentId && link.ref.environmentId !== reply.environmentId) continue;
+          if (reply.environmentId && link.ref.environmentId !== reply.environmentId) {
+            failed(link);
+            continue;
+          }
           const snapshot = threadStatus.get(link.ref.threadId);
+          // Left out by a T3 Code that was asked, it is gone there, and its last word stands. A runner that
+          // doesn't name its T3 Code doesn't say either whether it could ask it.
+          if (!snapshot && !reply.environmentId) failed(link);
+          answered.add(link.id);
           if (snapshot && stillAsked(link)) s.links.setSnapshot(link.id, snapshot, read);
         }
       }
@@ -842,6 +862,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       for (const taskId of unread) asked.delete(taskId);
       return asked;
     } catch (error) {
+      // One that went away keeps its last word, as a chat on a laptop that sleeps holds nothing back. One still
+      // connected may have work it couldn't tell of.
+      if (connectedTo(machineId)) for (const link of links) failed(link);
       log.warn(`[fleet] couldn't read what ${name}'s sessions are doing: ${messageOf(error)}`);
       return null;
     }

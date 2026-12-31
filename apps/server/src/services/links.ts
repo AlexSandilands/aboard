@@ -4,6 +4,7 @@ import {
   isMockupLink,
   isOfRepository,
   isT3ThreadId,
+  isThreadAtWork,
   isWaitingSession,
   linkMachineOf,
   MOCKUP_LABEL,
@@ -672,7 +673,7 @@ export function createLinksService(
     agentsOnMachines: () =>
       repos.links.agentsOnMachines().map((row) => ({ machineId: row.machine_id, link: toLink(row) })),
 
-    ofEpicsOn: (instanceId) => repos.links.ofEpicsOn(instanceId).map(toLink),
+    namingMachine: (instanceId) => repos.links.namingMachine(instanceId).map(toLink),
 
     unreadAgents: () => repos.links.unreadAgents().map(toLink),
 
@@ -685,6 +686,27 @@ export function createLinksService(
         repos.links.setRef(linkId, JSON.stringify({ ...ref, machine }));
         service.setSnapshot(linkId, snapshot, { readAt });
         return true;
+      });
+    },
+
+    readFailed(linkId, read) {
+      const row = rowOrThrow(linkId);
+      const link = toLink(row);
+      if (linkMachineOf(link) !== read.machineId || deps.task(row.task_id).status !== "planned") return;
+      if (row.synced_at && Date.parse(row.synced_at) > Date.parse(read.readAt)) return;
+      // What is stored as unheard or unknown already is left, so a read that goes on failing writes nothing.
+      if (link.kind === "agent_session") {
+        const { snapshot } = link;
+        if (!snapshot || snapshot.status === "unknown") return;
+        if (snapshot.status === "busy" || isWaitingSession(snapshot.status)) return;
+        service.setSnapshot(linkId, { ...snapshot, status: "unknown" }, read);
+        return;
+      }
+      if (link.kind !== "t3_thread" || !link.snapshot || !row.synced_at) return;
+      if (isThreadAtWork(link.snapshot.status) || link.snapshot.settled || link.snapshot.archived) return;
+      core.write((fx) => {
+        repos.links.setSnapshot(linkId, row.snapshot_json, null);
+        fx.task(row.task_id);
       });
     },
 

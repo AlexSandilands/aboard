@@ -353,7 +353,7 @@ describe("refetchesOf a Sail event", () => {
 
   it("leaves the switches and custom automations alone when only the runs changed", () => {
     const started = keys(sail(), sail(run("a")));
-    expect(started).toEqual(["sailRuns", "sailOrchestrate", "sail", "recurring", "task"]);
+    expect(started).toEqual(["sailRuns", "sailOrchestrate", "sail", "recurring", "task", "notStarting"]);
     expect(keys(sail(run("a"), run("b")), sail(run("b")))).toEqual(started);
     expect(keys(sail(run("a", { status: "queued" })), sail(run("a")))).toEqual(started);
   });

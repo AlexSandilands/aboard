@@ -86,8 +86,8 @@ selected or picked, so a card that needs the user has its warning icon and no ou
 
 - **What counts** (`isAgentWorking` in `agentWorking.logic.ts`, `useAgentWorking`): a T3 thread that is `working`, or `waiting` for its own
   subagents; a CLI session that is `busy`; a Sail run that has started. All of the task's links count, not only the one the card shows.
-- **What doesn't:** a queued run; a session that is only `running`, which is all Codex and Copilot say of one that is
-  open; one that waits for the user; and what a machine that is offline last said. Nor does the
+- **What doesn't:** a queued run; a session that is only `running`, which is all Copilot says of one that is
+  open, and Codex when its log says no more; one that waits for the user; and what a machine that is offline last said. Nor does the
   session of a thread that asks the user something: the thread is in the middle of a turn then, so its session still says `busy`.
   Each asking thread takes one session at most, one T3 Code runs (`inApp`) on the same machine with the same CLI
   (`hasSessionBeside`); any session left over counts.
@@ -469,9 +469,12 @@ Labels are under the title (`TaskLabels`).
 #### The Sail section
 
 `SailSection` is where a task's Sail settings and runs are. Its header says when the task was approved ("Approved 1d
-ago"), with who did it in the tooltip; a task that still waits says so in its first row.
+ago"), with who did it in the tooltip; a task that still waits says so in its first row. Folded, it says when the task
+needs attention or approval, or isn't starting yet.
 
-`SailFlags` has a switch, **Sail may start it** (`sail`: whether Start planned tasks may start it), and a drop-down, **Check with
+`SailFlags` has a switch, **Sail may start it** (`sail`: whether Start planned tasks may start it), with a warning line
+under it while Sail isn't starting a planned task that has it on, "Not starting yet: …", with what helps and a button
+for it (`notStarting.logic.ts`, [why](sail.md#why-a-task-isnt-starting)), and a drop-down, **Check with
 me** ([what each choice does](task-lifecycle.md#check-with-me); `CheckWithMeSelect` in `task/CheckWithMe.tsx`, which the new
 task window has too). Its small line says what the choice means, and a warning line under it why an open PR that may
 merge without the user isn't merging, "Not merging yet: …", with a link to the setting when a switch is off
@@ -749,7 +752,7 @@ they sit is up to [the card's layout](#what-a-task-card-shows); on the standard 
 2. Else the most recently active, whatever machine it runs on. A failed thread isn't "waiting", so the thread that
    replaced it shows. Until its activity is known, a link goes by when it was made.
 3. A CLI session's last activity isn't known, so one at work (`busy`, or the `running` that is all
-   Codex and Copilot say) goes by when it was linked, and comes before an idle or unknown one. One that has stopped comes after any live one, and shows when there is no other, since it can be resumed.
+   Copilot says) goes by when it was linked, and comes before an idle or unknown one. One that has stopped comes after any live one, and shows when there is no other, since it can be resumed.
 
 A thread with no snapshot yet counts as active, since it may be. On a task
 with a T3 thread, a CLI session shows only when it is known to be open outside T3 Code, and is then ranked with the
@@ -1162,6 +1165,8 @@ script can't be loaded: **Plan tasks**, **Start these tasks?**, the two that sta
 notes, which a browser never opens.
 
 The build fails when the first download (its script, what that imports, and the styles) passes `FIRST_DOWNLOAD_KB`.
+
+The **Set up** dialog that choosing a machine opens (`useRunOnSetUp`) loads that way too, and is in `IDLE_CHUNKS`.
 
 ### Persistence
 

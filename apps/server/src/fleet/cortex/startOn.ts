@@ -96,15 +96,27 @@ function taskWait(
  * (cloudPlacement). False with no machine, and for one that hasn't said which projects it has yet, since a hand-over
  * would only be refused.
  */
-export function canTakeNow(services: Services, fleet: PickFleet, taskId: string): boolean {
-  if (services.holds.get(taskId)) return false;
-  const { machineId, any } = taskRunsOn(services, taskId);
-  // On Any machine: whether some machine can take it now.
-  if (!machineId && any) return pickFor(services, fleet, taskId, new Date()).machineId !== null;
-  if (!machineId) return false;
-  if (taskWait(services, fleet, taskId, machineId) !== null || fleet.can(machineId, "sail") === null) return false;
+export const canTakeNow = (services: Services, fleet: PickFleet, taskId: string): boolean =>
+  !services.holds.get(taskId) && whyNotTaken(services, fleet, taskId) === null;
+
+/** Why no machine can take the task now: the one it is on or set to run on, or on Any machine none of them; null when one can. */
+export function whyNotTaken(services: Services, fleet: PickFleet, taskId: string): string | null {
+  const where = taskRunsOn(services, taskId);
+  const held = services.holds.get(taskId);
+  const machineId = held?.machineId ?? where.machineId;
+  if (!machineId) {
+    if (!where.any) return "no machine is chosen for it";
+    const pick = pickFor(services, fleet, taskId, new Date());
+    return pick.machineId ? null : pick.reason;
+  }
+  const wait = taskWait(services, fleet, taskId, machineId);
+  if (wait) return wait.detail;
+  // It has the task already, so there is nothing more to hear of it.
+  if (held) return null;
+  const name = where.machineName ?? services.fleet.get(machineId).name;
+  if (fleet.can(machineId, "sail") === null) return `${name} hasn't said yet what it can do`;
   const choosesFolders = fleet.can(machineId, "checkouts") !== false && !fleet.clonesProjects(machineId);
-  return !choosesFolders || fleet.checkouts(machineId) !== null;
+  return choosesFolders && fleet.checkouts(machineId) === null ? `${name} hasn't said yet which projects it has` : null;
 }
 
 /** Why a machine that just failed to take a task can't have it now, asked after looking at it again; null when it can. */

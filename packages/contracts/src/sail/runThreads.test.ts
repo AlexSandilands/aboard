@@ -3,6 +3,7 @@ import type { SailRun } from "./sail.ts";
 import type { TaskReviewSummary } from "../reviews/reviews.ts";
 import {
   AGENT_WAIT_CEILING_MS,
+  JUST_STARTED_MS,
   PR_SETTLE_MS,
   agentAtWorkOn,
   busyLinks,
@@ -13,6 +14,7 @@ import {
   implementingThread,
   outForReview,
   prAgentWait,
+  type AgentHandoff,
   type PrAgentWaitInput,
   type RunAgent,
 } from "./runThreads.ts";
@@ -99,7 +101,7 @@ describe("outForReview", () => {
 
 describe("liveAgentLinks: a thread's word against the run that handed it work", () => {
   const ended = "2026-11-03T10:00:00.000Z";
-  const handoff = (id: string) => [{ threadUrl: `t3code://threads/env/${id}`, endedAt: ended }];
+  const handoff = (id: string) => [{ threadUrl: `t3code://threads/env/${id}`, sessionId: null, endedAt: ended }];
   const live = (syncedAt: string) =>
     liveAgentLinks({ links: [thread("a", { syncedAt, snapshot: { status: "idle" } })] }, handoff("a")).length > 0;
 
@@ -240,6 +242,146 @@ describe("busyLinks and agentAtWorkOn", () => {
     // agentAtWorkOn still gives the newest of them.
     expect(agentAtWorkOn({ links }, NOW)?.id).toBe("session-a");
     expect(agentAtWorkOn({ links: [session("b", "idle")] }, NOW)).toBeNull();
+  });
+});
+
+describe("liveAgentLinks: a planning chat whose turn is over", () => {
+  const LINKED = "2026-11-03T08:00:00Z";
+  const READ = "2026-11-03T11:00:00.000Z";
+  const ENDED = "2026-11-03T10:00:00.000Z";
+
+  /** A task's session as a machine's reader says it, read long after it was linked unless told otherwise. */
+  const cli = (
+    harness: AgentHarness,
+    status: AgentSessionSnapshot["status"] | null,
+    over: { inApp?: boolean; id?: string; syncedAt?: string; machine?: string } = {},
+  ): TaskLink => {
+    const base = session(over.id ?? "a", "idle") as Extract<TaskLink, { kind: "agent_session" }>;
+    const machine = over.machine ?? "engine";
+    return {
+      ...base,
+      createdAt: LINKED,
+      syncedAt: status === null ? null : (over.syncedAt ?? READ),
+      ref: { ...base.ref, harness, sessionId: `s-${over.id ?? "a"}`, machine: { id: machine, name: machine } },
+      snapshot: status === null ? null : { status, inApp: over.inApp ?? false },
+    };
+  };
+  const t3 = (
+    harness: AgentHarness | null,
+    status: T3ThreadSnapshot["status"],
+    extra: { id?: string; syncedAt?: string } = {},
+  ): TaskLink => {
+    const id = extra.id ?? "t";
+    const base = thread(id, { snapshot: { status, harness }, createdAt: LINKED, syncedAt: extra.syncedAt ?? READ });
+    return {
+      ...base,
+      ref: { environmentId: "env", threadId: id, machine: { id: "engine", name: "engine" } },
+    } as TaskLink;
+  };
+  const held = (links: TaskLink[], handoffs: AgentHandoff[] = []) =>
+    liveAgentLinks({ links }, handoffs).map((l) => l.id);
+
+  const chats: Array<[string, TaskLink[], TaskLink[]]> = [
+    [
+      "Claude Code in T3 Code",
+      [t3("claude-code", "working"), cli("claude-code", "busy", { inApp: true })],
+      [t3("claude-code", "done"), cli("claude-code", "idle", { inApp: true })],
+    ],
+    [
+      // Its log couldn't be read, so all it says is that T3 Code has the thread loaded.
+      "Codex in T3 Code",
+      [t3("codex", "working"), cli("codex", "running", { inApp: true })],
+      [t3("codex", "done"), cli("codex", "running", { inApp: true })],
+    ],
+    ["Antigravity in T3 Code", [t3("antigravity", "working")], [t3("antigravity", "done")]],
+    ["Claude Code in a terminal", [cli("claude-code", "busy")], [cli("claude-code", "idle")]],
+    ["Codex in a terminal", [cli("codex", "busy")], [cli("codex", "idle")]],
+    ["Antigravity in a terminal", [cli("antigravity", "busy")], [cli("antigravity", "idle")]],
+  ];
+  it.each(chats)("%s holds the task while its turn runs, and not once it is over", (_name, working, over) => {
+    expect(held(working)).not.toEqual([]);
+    expect(held(over)).toEqual([]);
+  });
+
+  it.each(["not_running", "finished", "failed"] as const)("a session that is %s doesn't hold it", (status) => {
+    expect(held([cli("codex", status)])).toEqual([]);
+  });
+
+  const waits: Array<[string, TaskLink[]]> = [
+    ["busy", [cli("claude-code", "busy")]],
+    ["waiting for an answer", [cli("antigravity", "input")]],
+    ["waiting for a permission", [cli("antigravity", "approval")]],
+    ["only known to be open", [cli("codex", "running")]],
+    ["unknown", [cli("antigravity", "unknown")]],
+    ["never read", [cli("codex", null)]],
+    ["busy though its thread says done", [t3("claude-code", "done"), cli("claude-code", "busy", { inApp: true })]],
+    ["of another CLI than the thread", [t3("claude-code", "done"), cli("codex", "running", { inApp: true })]],
+    ["beside a thread whose CLI isn't known", [t3(null, "done"), cli("codex", "running", { inApp: true })]],
+    ["on another machine", [t3("codex", "done"), cli("codex", "running", { inApp: true, machine: "bridge" })]],
+    ["in a terminal beside a thread", [t3("codex", "done"), cli("codex", "running")]],
+  ];
+  it.each(waits)("waits for a session that is %s", (_name, links) => {
+    expect(held(links)).toEqual(["session-a"]);
+  });
+
+  it("lets a thread speak for one session only, first for the one that is done anyway", () => {
+    const open = cli("codex", "running", { id: "open", inApp: true });
+    const idle = cli("codex", "idle", { id: "idle", inApp: true });
+    for (const links of [
+      [t3("codex", "done"), open, idle],
+      [t3("codex", "done"), idle, open],
+    ])
+      expect(held(links)).toEqual(["session-open"]);
+    expect(held([t3("codex", "done"), t3("codex", "done", { id: "u" }), open, idle])).toEqual([]);
+  });
+
+  it.each(["working", "waiting", "input", "approval"] as const)(
+    "waits for a thread that is %s while its session reads idle",
+    (status) => {
+      expect(held([t3("claude-code", status), cli("claude-code", "idle", { inApp: true })])).toEqual(["link-t"]);
+    },
+  );
+
+  it("doesn't take the idle of a session that was only just linked: its first turn may not have begun", () => {
+    const at = (ms: number) => new Date(Date.parse(LINKED) + ms).toISOString();
+    expect(held([cli("claude-code", "idle", { syncedAt: at(1000) })])).toEqual(["session-a"]);
+    expect(held([cli("claude-code", "idle", { syncedAt: at(JUST_STARTED_MS) })])).toEqual(["session-a"]);
+    expect(held([cli("claude-code", "idle", { syncedAt: at(JUST_STARTED_MS + 1) })])).toEqual([]);
+  });
+
+  it("doesn't take an idle read before the last run on the session ended", () => {
+    const handoff = [{ threadUrl: null, sessionId: "S-A", endedAt: ENDED }];
+    expect(held([cli("claude-code", "idle", { syncedAt: ENDED })], handoff)).toEqual(["session-a"]);
+    expect(held([cli("claude-code", "idle")], handoff)).toEqual([]);
+  });
+
+  it("doesn't let a thread speak for a session read since: T3 Code couldn't be asked then", () => {
+    const before = t3("codex", "done", { syncedAt: ENDED });
+    expect(held([before, cli("codex", "running", { inApp: true })])).toEqual(["session-a"]);
+    expect(held([t3("codex", "done"), cli("codex", "running", { inApp: true, syncedAt: ENDED })])).toEqual([]);
+  });
+
+  it.each(["idle", "running"] as const)(
+    "doesn't let a thread speak for a session that is %s and got work, or was linked, since the thread was read",
+    (status) => {
+      const links = [
+        t3("claude-code", "done", { syncedAt: ENDED }),
+        cli("claude-code", status, { inApp: true, syncedAt: ENDED }),
+      ];
+      const handoff = [{ threadUrl: null, sessionId: "S-A", endedAt: ENDED }];
+      expect(held(links)).toEqual([]);
+      expect(held(links, handoff)).toEqual(["session-a"]);
+      const [chat, own] = links;
+      expect(held([chat!, { ...own!, createdAt: ENDED }])).toEqual(["session-a"]);
+      const since = [t3("claude-code", "done"), cli("claude-code", status, { inApp: true })];
+      expect(held(since, handoff)).toEqual([]);
+    },
+  );
+
+  it("takes a thread's word for its session only when it is from after the last run on the thread", () => {
+    const links = [t3("codex", "done", { syncedAt: ENDED }), cli("codex", "running", { inApp: true })];
+    const handoff = [{ threadUrl: "t3code://threads/env/t", sessionId: null, endedAt: ENDED }];
+    expect(held(links, handoff)).toContain("link-t");
   });
 });
 

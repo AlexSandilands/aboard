@@ -592,6 +592,14 @@ export interface LinksService {
    */
   setSnapshot(linkId: string, snapshot: LinkSnapshot | null, opts?: SnapshotRead): void;
   /**
+   * A read of this session or thread that failed. On a Planned task, one that isn't known to be at work may have been
+   * given some since, so Start planned waits (`liveAgentLinks`) until it is read again. A session becomes unknown, which
+   * no thread speaks for: one with an old word would go by its thread's, though it may run in a terminal by now. A
+   * thread keeps its snapshot but loses `syncedAt`, unless it is settled or archived, which stays done. Any other
+   * task's is left alone.
+   */
+  readFailed(linkId: string, read: Required<SnapshotRead>): void;
+  /**
    * The time to stamp a read of links' state with as it is asked (`SnapshotRead.readAt`): on the clock runs end by
    * (`Core.stamp`), which never goes back, so a read asked before a run ended is never stamped after it.
    */
@@ -599,10 +607,11 @@ export interface LinksService {
   /** The session and thread links of the tasks that are on a machine, archived ones aside, with the machine's id. */
   agentsOnMachines(): Array<{ machineId: string; link: TaskLink }>;
   /**
-   * The session and thread links of epics that name this machine (its instance id): no machine holds an epic, so its
-   * links alone say where its agents run. An archived epic's only while the last word on it is that an agent works.
+   * The session and thread links that name this machine (its instance id) and are read there whoever holds their task:
+   * those of epics, which no machine holds, and of Planned tasks, whose planning chats run wherever the user opened them
+   * and hold Start planned back until they are done. Any other task's only while the last word is that an agent works.
    */
-  ofEpicsOn(instanceId: string): TaskLink[];
+  namingMachine(instanceId: string): TaskLink[];
   /** Session and thread links with no status yet, those of archived tasks too: what a bring or a restore leaves. */
   unreadAgents(): TaskLink[];
   /**

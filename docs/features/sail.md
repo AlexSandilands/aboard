@@ -1715,11 +1715,41 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
     never read again), so editing a custom agent into a shell command during the pass or while its agent runs changes
     nothing. A run from before that was saved
     counts unless a built-in automation that starts none made it.
-  - Any T3 thread or agent session linked to the task counts unless its latest word says it is done. A thread is done
-    when it is settled or archived, or a snapshot asked for after the last run that launched or messaged it ended
-    (`agentRunsForTask`: every real run of the task that may have an agent, with no limit) says idle, failed or
-    stopped. A session is done when its snapshot says not running, finished or failed; idle, unknown or unreadable
-    counts.
+    <a id="start-planned-tasks-which-agents-count"></a>
+  - Any T3 thread or agent session linked to the task counts unless its latest word says that its turn is over, on every
+    provider alike. So the chat a task was planned in holds nothing back once it has answered, though it is still open.
+
+    | Its latest word | Counts |
+    | --- | --- |
+    | A thread: settled or archived; or idle, done, failed or stopped | No |
+    | A session: not running, finished or failed | No |
+    | A session: idle at its prompt, read over two minutes after it was linked | No |
+    | A session T3 Code runs that is idle or only known to be open, beside its thread | As the thread does |
+    | A session: only known to be open, with no thread of its own | Yes |
+    | Either: working, or waiting on the user | Yes |
+    | A thread: waiting on its subagents | Yes |
+    | Either: unknown, unreadable or never read | Yes |
+    | A session, or a thread not settled or archived: its machine is connected but couldn't say how it does | Yes |
+
+    A thread's word and a session's idle count only when they were asked for after the last run that launched or
+    messaged it ended (`agentRunsForTask`: every real run of the task that may have an agent, with no limit). The two
+    minutes (`JUST_STARTED_MS`) are for a terminal, which is linked as it opens, before its first turn. A session is
+    paired with a thread on its machine whose CLI is known to be the same (`unpairedSessions`, shared with
+    `hasSessionBeside`), one session to a thread, and only when the thread was read as late as the session, over two
+    minutes after the session was linked and after the last run on it ended: while T3 Code can't be asked, sessions are
+    still read, and the thread's last word says nothing of what one does since. A user who types into an idle one again before the task starts is
+    seen at the next read, and the last check before the launch asks again.
+
+    An old word stops counting as done when a later read of a Planned task's link fails (`links.readFailed`): its T3
+    Code can't be asked, another T3 Code answers there, the answer leaves a session out, or it fails as a whole. The
+    user may have gone on in it since. A thread then loses its time (`syncedAt`) and counts until it is read again,
+    settled, archived or unlinked, by itself or beside a session. A session becomes `unknown`, so it counts until it is
+    read again or unlinked, whatever a thread beside it says: a session that was in T3 Code may run in a terminal by
+    now. A thread that its T3 Code was asked for and no longer has keeps its last word,
+    and so does everything on a machine that is away: a chat on a laptop that sleeps holds nothing back.
+
+    A session in a terminal says nothing of subagents it left in the background as its turn ended: whether Claude Code
+    and Antigravity then read busy or idle wasn't tried. Codex's are looked for, as other threads its process has open.
   - A snapshot is as of when Cortex asked for it, not when the answer came back (`SnapshotRead`): a machine's answer to
     `/fleet/links/status` and T3's shell are stamped with the ask, an answer asked before one stored already is
     dropped, and only a word asked strictly after the run's end counts (a tie in the same millisecond may be from
@@ -1731,7 +1761,9 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
     counting: settling, archiving or unlinking it says it is done. A machine's snapshot taken while the run that
     launched it was still going (the idle of a thread just started) never ends it.
   - A thread on a machine the task was moved or taken from counts until that machine has answered its give-up
-    (`holds.stillToTell`), though Cortex shows it idle as the task leaves: only that machine can stop it.
+    (`holds.stillToTell`), though Cortex shows it idle as the task leaves: only that machine can stop it. One that was
+    at work then counts until it is read quiet there, and one on a machine that was removed or replaced, which nothing
+    reads again, until it is unlinked.
 
   The check leaves such a task out, so a link that was already silent usually shows as the task not starting rather
   than a skip; the action, when it gets there, skips it naming the thread, session or run, and gives its key back
@@ -1761,6 +1793,29 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
   itself, the same as resuming an older thread a moment after the new one started. The cap is the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
+
+<a id="why-a-task-isnt-starting"></a>
+
+- **Why a task isn't starting.** `whyNotStarting` (`automations/whyNotStarting.ts`) answers for one task what the check
+  only acts on, from the same functions: null, or a `NotStarting` with the reason and what it is `about`, for which the
+  web and `get_task` each word what helps. Only for a planned task with its flag on that is approved, as both say
+  already that one needs approval. The first of these that holds:
+
+  1. Sail is paused, or Start planned is off, in Preview or paused itself (`startPlannedOff`). It names the project's or
+     epic's own setting where that decides. The panel links to the setting.
+  2. `notStartable` (a blocker, say), or its project has no repository or folder.
+  3. Its attempt for this entry into Planned is used. The panel offers **Try again** while the run can be retried, and
+     else says to move the task to Backlog and back.
+  4. An agent holds it back (`liveAgentOf`). One known to be at work, or waiting on somebody, is named with no button,
+     unless its machine is offline: its last word may be days old, so it says so and counts as one the board can't tell.
+     One the board can't tell is done comes with **Unlink it**.
+  5. No machine can take it (`whyNotTaken`, which `canTakeNow` asks too).
+  6. Its machine has no room (`machineRoomOf`).
+
+  Null also while Sail is starting it, and when the next pass will. It decides nothing about what starts. It is worked out
+  when a task is opened, by `GET /api/tasks/:id/not-starting` rather than with the detail: room and an agent that has
+  been quiet long enough come with no event, so the panel asks again every 30 seconds, as well as on the task's changes
+  and `sail.changed`, `fleet.changed`, `providers.changed` and `settings.changed`.
 
 - **Dedupe** `start:<taskId>:<statusChangedAt>`: once per entry into Planned, so moving a task out and back in is the
   way to try a failed or stopped start again. A start that ended because the task couldn't be started just then gives
@@ -3652,6 +3707,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/sail/automations/mergeEpicPrs.ts`                                                                                      | Merge ready PRs: Into epic branches (the merge, the epic's draft PR and `epicPrBody`) and the dispatch to Into main                                                                                      |
 | `apps/server/src/sail/automations/mergeIntoMain.ts`                                                                                     | Merge ready PRs' flagged tasks, into a target branch or main: candidates one per repository, the hold notice and the merge through `mergeAutoMergeTask`                                                                                    |
 | `apps/server/src/sail/automations/whyNotMerging.ts` | Why a task's PR isn't merging, for its detail |
+| `apps/server/src/sail/automations/whyNotStarting.ts`, `sail/liveAgent.ts` | Why Start planned isn't starting a flagged task; which agent may still be at work on it |
 | `apps/server/src/sail/epicBranch.ts`                                                                                                    | `ensureEpicBranch`: making an epic's integration branch on origin                                                                                                                                        |
 | `packages/contracts/src/sail/runThreads.ts`                                                                                                  | `t3RunWorking`: whether a T3 thread a run handed work to is still working on it, for Fix PRs and the PR row; `agentTakesPlace`: whether it takes a slot                                                                               |
 | `apps/server/src/sail/threads.ts`                                                                                                       | `threadSeen`: whether the live poll has seen a thread lately                                                                                                                                             |

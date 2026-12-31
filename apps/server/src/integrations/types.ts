@@ -44,6 +44,7 @@ import type {
   TaskLink,
   TerminalInfo,
   MachinePick,
+  NotStarting,
   MoveCheck,
   StoppedWork,
 } from "@repo/contracts";
@@ -285,6 +286,8 @@ export interface Integrations {
    * it (fleet.md#any-machine); null for any other task.
    */
   machinePickNow(taskId: string): MachinePick | null;
+  /** Why Start planned isn't starting a Planned task flagged for it, or null (sail.md#why-a-task-isnt-starting). */
+  whyNotStarting(taskId: string): NotStarting | null;
   /** Saves where the task runs (ADR 0029); with `place`, puts a started task no machine has there at once. */
   chooseRunOn(
     taskId: string,

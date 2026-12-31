@@ -9,10 +9,12 @@ import {
   taskTarget,
   waitsForPick,
   waitsToStart,
+  type TaskSummary,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createContext } from "../context.ts";
 import { readInstanceId } from "../instance.ts";
+import { whyNotStarting } from "../sail/automations/whyNotStarting.ts";
 import { SCENARIOS, seedDatabase, type ScenarioName } from "./seeds.ts";
 
 const dirs: string[] = [];
@@ -73,8 +75,18 @@ function seedFresh(scenario: ScenarioName, { thisComputer = true } = {}) {
   const details = tasks.map((t) => ctx.services.tasks.detail(t.id));
   const runs = tasks.flatMap((t) => ctx.services.sail.runsForTask(t.id));
   const suggestions = ctx.services.suggestions.list();
+  // Of its machines only a made-up one that never connects can't take a task: the other is this computer's runner.
+  const why = (t: TaskSummary) =>
+    whyNotStarting(
+      ctx.services,
+      t.id,
+      new Date(),
+      () => (t.runOn ? "It is away" : null),
+      () => false,
+    );
+  const notStarting = Object.fromEntries(tasks.map((t) => [t.title, why(t)?.about]));
   ctx.db.close();
-  return { dir, runnerId, projects, machines, tasks, details, runs, suggestions };
+  return { dir, runnerId, projects, machines, tasks, details, runs, suggestions, notStarting };
 }
 
 describe("seed scenarios", () => {
@@ -118,6 +130,19 @@ describe("seed scenarios", () => {
     expect(waiting.filter((t) => t.autoMerge)).toHaveLength(2);
     expect(waiting.filter((t) => t.mockupFirst)).toHaveLength(1);
     expect(waiting.filter((t) => t.runOn)).toHaveLength(5);
+  });
+
+  it("not-starting has a planned task for each reason Sail doesn't start one", () => {
+    expect(seeded("not-starting").notStarting).toEqual({
+      "Planned in a chat that is over": undefined,
+      "Its planning chat still works": "working",
+      "Its planning session can't be read": "unsure",
+      "Its one try failed": "attempt",
+      "Waits for another task": "task",
+      "Set to run on a machine that is away": "machine",
+      "In a project where Start planned is off": "sail",
+      "Started by Sail, at work on this computer": undefined,
+    });
   });
 
   it("epics has an epic for each delivery state, and tasks with many links", () => {

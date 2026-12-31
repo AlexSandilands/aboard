@@ -486,13 +486,13 @@ export function createSailRunsRepo(sql: Sql) {
     },
     /**
      * Every real run of a task that may have an agent at work, of any automation, newest first: queued or running, or
-     * one that launched or messaged a thread. No limit, so no later run hides an earlier one; a task has few.
+     * one that launched or messaged a thread or session. No limit, so no later run hides an earlier one; a task has few.
      */
     agentRunsForTask(taskId: string): AgentRun[] {
       return sql
         .all<RunRow & { starts_agent: number | null }>(
           `SELECT * FROM sail_runs WHERE task_id = ? AND dry_run = 0
-             AND (status IN ('queued', 'running') OR thread_url IS NOT NULL)
+             AND (status IN ('queued', 'running') OR thread_url IS NOT NULL OR session_id IS NOT NULL)
            ORDER BY created_at DESC, rowid DESC`,
           taskId,
         )

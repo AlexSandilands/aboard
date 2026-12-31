@@ -27,7 +27,7 @@ function activityMs(link: ActivityLink): number {
 /**
  * Waiting for the user, then live, then sessions that have stopped (still worth a click: they can be resumed). A session's
  * snapshot has no time of its last activity, so one at work comes before an idle or unknown one that was linked later.
- * "running" counts as at work: it is all Codex and Copilot say while they are open.
+ * "running" counts as at work: it is all that is known of an open session whose turns can't be read.
  */
 function rank(link: ActivityLink): number {
   if (isWaiting(link)) return 0;
