@@ -35,6 +35,14 @@ describe("the turn of a Codex thread", () => {
     ["no turn yet", [line("session_meta", { id: THREAD })], null],
     ["events quoted in a message", [line("response_item", { text: '"event_msg" "task_complete"' })], null],
     ["a line that isn't JSON", [event("task_started", "1"), '{"type":"event_msg", oops\n'], "busy"],
+    ["a damaged start of a turn", [event("task_complete", "1"), '{"type":"event_msg", oops\n', output(10)], null],
+    ["a start cut off before its type", [event("task_complete", "1"), '{"timestamp":"2026' + output(10)], null],
+    ["an event with no name", [event("task_complete", "1"), line("event_msg", {}), output(10)], null],
+    [
+      "a turn that ended after a damaged line",
+      [event("task_complete", "1"), "{oops\n", event("task_complete", "2")],
+      "idle",
+    ],
   ])("goes by %s", async (_what, lines, expected) => {
     writeFileSync(log, lines.join(""));
     expect(await createCodexTurnReader(home).read(THREAD)).toBe(expected);

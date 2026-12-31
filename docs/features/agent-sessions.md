@@ -206,7 +206,8 @@ polling until the server restarted.
   Checked on codex-cli 0.180.0. Each turn writes an `event_msg` line as it begins (`task_started`) and as it ends
   (`task_complete`, or `turn_aborted` when it was stopped), so the last of them says `busy` or `idle`. It reads only the
   end of the file, then only what was added, and nothing while the file is unchanged, as this runs on every poll. A log
-  that isn't found, can't be read or has no such line leaves the session at `running`. So does another thread that the
+  that isn't found, can't be read or has no such line leaves the session at `running`. So does a damaged line after the
+  last end of a turn, which may have begun another. So does another thread that the
   same Codex process has open and that isn't known to be idle, for one that would read `idle`: it may be its subagent
   (Codex's subagents weren't tried). A turn that began before the process that has the thread now started was cut off with
   an earlier one (a kill, a reboot), so it leaves the session at `running` rather than `busy`.

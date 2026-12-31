@@ -1734,7 +1734,9 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
     messaged it ended (`agentRunsForTask`: every real run of the task that may have an agent, with no limit). The two
     minutes (`JUST_STARTED_MS`) are for a terminal, which is linked as it opens, before its first turn. A session is
     paired with a thread on its machine whose CLI is known to be the same (`unpairedSessions`, shared with
-    `hasSessionBeside`), one session to a thread. A user who types into an idle one again before the task starts is
+    `hasSessionBeside`), one session to a thread, and only when the thread was read as late as the session, over two
+    minutes after the session was linked and after the last run on it ended: while T3 Code can't be asked, sessions are
+    still read, and the thread's last word says nothing of what one does since. A user who types into an idle one again before the task starts is
     seen at the next read, and the last check before the launch asks again.
 
     A session in a terminal says nothing of subagents it left in the background as its turn ended: whether Claude Code

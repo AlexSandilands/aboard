@@ -20,7 +20,7 @@ type Turn =
   /** A turn runs, begun at `at` (NaN when the log doesn't say); `id` is null in a log that doesn't name it. */
   | { state: "busy"; id: string | null; at: number }
   | { state: "idle" }
-  /** No word yet: the last event is further back than was read. */
+  /** No word: the last event is further back than was read, or came before a damaged line. */
   | { state: "unknown" };
 
 interface Read {
@@ -34,13 +34,20 @@ interface Read {
   partial: boolean;
 }
 
-/** The turn as it is after one line of the log. A line that isn't an event of a turn changes nothing. */
+/** How a line that is no event begins. */
+const OTHER_LINE = /^\{"timestamp":"[^"]*","type":"(?!event_msg")\w+",/;
+
+/**
+ * The turn as it is after one line of the log. A line that isn't an event of a turn changes nothing. One that can't be
+ * read (cut off by a kill, and written on after) may have begun a turn, so no thread is idle by what came before it.
+ */
 function afterLine(turn: Turn, line: string): Turn {
   // Cheap to rule out: most lines are messages and tool output, some of them megabytes long.
-  if (!line.includes('"event_msg"')) return turn;
+  if (line.trim() === "" || (OTHER_LINE.test(line) && !line.includes('"event_msg"'))) return turn;
   const entry = parseLine(line);
+  if (entry && typeof entry.type === "string" && entry.type !== "event_msg") return turn;
   const payload = objectAt(entry?.payload);
-  if (entry?.type !== "event_msg" || !payload) return turn;
+  if (!entry || typeof payload?.type !== "string") return turn.state === "idle" ? { state: "unknown" } : turn;
   const id = typeof payload.turn_id === "string" ? payload.turn_id : null;
   if (BEGINS.has(payload.type)) return { state: "busy", id, at: Date.parse(String(entry.timestamp)) };
   if (!ENDS.has(payload.type)) return turn;

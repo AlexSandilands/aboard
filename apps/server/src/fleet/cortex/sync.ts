@@ -804,6 +804,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const threadIds = [...new Set(threads.map((l) => l.ref.threadId))];
     /** Tasks with a thread its T3 Code couldn't be asked about: what is stored of it may be from before it worked. */
     const unread = new Set<string>();
+    // What it answers is as of the ask, not of when it comes back: a run that ended meanwhile ended after it. One time
+    // for every page, so that a thread is known to have been read as late as the session it speaks for (liveAgentLinks).
+    const read = { readAt: s.links.readStamp(), machineId: instanceId };
     try {
       // In pages of what one request takes, every one asked: a session not asked about can't be judged idle.
       const sessionPages = oneHarnessPerId(sessions).flatMap(inPages);
@@ -816,8 +819,6 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           threads: page.threads,
           ...(waiting.length > 0 ? { reviewing: waiting } : {}),
         };
-        // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.
-        const read = { readAt: s.links.readStamp(), machineId: instanceId };
         const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
         if (!res.ok) throw new Error(await refusal(res, name));
         const reply = LinkStatusReply.parse(await res.json());

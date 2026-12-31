@@ -25,6 +25,8 @@ import {
 import type { HoldRecord, LossRecord, StartGrantRecord } from "../../db/repos/holds.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import type { RanOnRecord, TaskRecord } from "../../db/repos/tasks.ts";
+import { parseJson } from "../../db/database.ts";
+import type { LinkRow } from "../../db/repos/links.ts";
 import { AppError, notFound } from "../../errors.ts";
 import type { Core, Effects } from "../core.ts";
 import type { ApprovalsService } from "../approvals.ts";
@@ -262,7 +264,22 @@ export function createHoldsService(
    */
   const forgetMachineSessions = (taskId: string, instanceId: string): void => {
     const planned = repos.tasks.get(taskId)?.status === "planned";
-    for (const row of repos.links.forTasks([taskId])) {
+    const rows = repos.links.forTasks([taskId]);
+    /** Whether a thread there of its CLI was read quiet as late as the session: once its time is gone nobody can tell. */
+    const spokenFor = (session: LinkRow): boolean =>
+      rows.some((row) => {
+        if (row.kind !== "t3_thread" || !row.synced_at || !session.synced_at) return false;
+        const machineId = parseJson<{ machine?: { id?: unknown } }>(row.ref_json)?.machine?.id;
+        const thread = parseJson<T3ThreadSnapshot>(row.snapshot_json);
+        return (
+          machineId === instanceId &&
+          thread !== null &&
+          thread.harness === parseJson<{ harness?: unknown }>(session.ref_json)?.harness &&
+          !isThreadAtWork(thread.status) &&
+          Date.parse(row.synced_at) >= Date.parse(session.synced_at)
+        );
+      });
+    for (const row of rows) {
       if ((row.kind !== "agent_session" && row.kind !== "t3_thread") || !row.ref_json || !row.snapshot_json) continue;
       try {
         const ref = JSON.parse(row.ref_json) as { machine?: { id?: unknown }; harness?: unknown; sessionId?: unknown };
@@ -278,9 +295,10 @@ export function createHoldsService(
         const snapshot = JSON.parse(row.snapshot_json) as AgentSessionSnapshot;
         if (ref.machine?.id !== instanceId || !isRunningSession(snapshot.status)) continue;
         // Of a planning chat that may be over, where unknown would hold the task again: one at its prompt keeps its
-        // word, and one in an app goes on going by its thread (`liveAgentLinks`), as an idle nobody heard.
+        // word, and one in an app goes on going by its thread (`liveAgentLinks`), as an idle nobody heard. Not by a
+        // thread last read before it was: that says nothing of what the session went on to do.
         if (planned && snapshot.status === "idle") continue;
-        if (planned && snapshot.status === "running" && snapshot.inApp) {
+        if (planned && snapshot.status === "running" && snapshot.inApp && spokenFor(row)) {
           repos.links.setSnapshot(row.id, JSON.stringify({ ...snapshot, status: "idle" }), null);
           continue;
         }

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TaskLink } from "@repo/contracts";
+import { LINK_STATUS_MAX, type TaskLink } from "@repo/contracts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 import { liveAgent } from "../sail/liveAgent.ts";
@@ -253,6 +253,77 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
       expect(liveAgent(board.services, working.id)).toBeNull();
     },
   );
+
+  /** A chat that was over, and which the user went on in while its T3 Code can't be asked: only its thread could say so. */
+  const wentOnUnread = async () => {
+    const pair = await setup();
+    const { board, runner, planned, engine, linkSession, read } = pair;
+    const task = planned();
+    board.services.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "t", machine: engine } }, "claude");
+    linkSession(task.id);
+    const says = vi.spyOn(runner.integrations, "linkStatus");
+    const sessions = [{ sessionId: SESSION, snapshot: { status: "running" as const, inApp: true } }];
+    const threads = [
+      { threadId: "t", snapshot: { title: "Planning", status: "done" as const, harness: "claude-code" as const } },
+    ];
+    const threadsRead = (can: boolean) =>
+      says.mockResolvedValue(can ? { sessions, threads } : { sessions, threads: [], threadsUnread: true });
+    threadsRead(true);
+    later();
+    await read();
+    expect(liveAgent(board.services, task.id)).toBeNull();
+    threadsRead(false);
+    later();
+    await read();
+    expect(liveAgent(board.services, task.id)).toContain("may still be at work");
+    return { ...pair, task, threadsRead };
+  };
+
+  it("holds its task while T3 Code can't be asked and its session is open, until the thread is read again", async () => {
+    const { board, read, task, threadsRead } = await wentOnUnread();
+    threadsRead(true);
+    await read();
+    expect(liveAgent(board.services, task.id)).toBeNull();
+  });
+
+  it("goes on holding its task when the machine is removed while T3 Code can't be asked", async () => {
+    const { board, machine, task } = await wentOnUnread();
+    await board.integrations.fleet.remove(machine.id);
+    expect(liveAgent(board.services, task.id)).toContain("(unlink it if it is done)");
+  });
+
+  it("lets a thread speak for a session that is asked about in a later page", async () => {
+    const { board, runner, planned, engine, linkSession, read } = await setup();
+    const { links } = board.services;
+    const [task, other] = [planned(), planned()];
+    for (let n = 0; n < LINK_STATUS_MAX; n++) {
+      const sessionId = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+      links.add(
+        other.id,
+        { agentSession: { harness: "claude-code", sessionId, cwd: "/w", machine: engine } },
+        "claude",
+      );
+    }
+    linkSession(task.id);
+    links.add(task.id, { t3Thread: { environmentId: "env", threadId: "t", machine: engine } }, "claude");
+    const says = vi.spyOn(runner.integrations, "linkStatus").mockImplementation((body) => {
+      vi.setSystemTime(Date.now() + 1000);
+      return Promise.resolve({
+        sessions: body.sessions.map(({ sessionId }) => ({ sessionId, snapshot: { status: "running", inApp: true } })),
+        threads: body.threads.map((threadId) => ({
+          threadId,
+          snapshot: { title: "Planning", status: "done", harness: "claude-code" },
+        })),
+      });
+    });
+    later();
+    await read();
+    expect(says.mock.calls.map(([body]) => [body.sessions.length, body.threads.length])).toEqual([
+      [LINK_STATUS_MAX, 1],
+      [1, 0],
+    ]);
+    expect(liveAgent(board.services, task.id)).toBeNull();
+  });
 
   it("holds a task taken back while its thread worked until the machine is read again, whatever it reports", async () => {
     const { board, runner, machine, planned, engine, read } = await setup();

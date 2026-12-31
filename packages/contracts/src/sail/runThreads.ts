@@ -106,7 +106,8 @@ export interface AgentHandoff {
  * - A session that T3 Code runs and that says no more than that it is open goes by its thread (`unpairedSessions`): it
  *   stays open long after the conversation is over. One that says itself that it works or waits on the user (`input`,
  *   `approval`) counts, whatever the thread says. Claude Code's says no more than `running` while it waits, and its
- *   thread says so.
+ *   thread says so. The thread has to have been read as late as the session was, and after the session was linked and
+ *   last given work: while T3 Code can't be asked, the thread's word is from before what the session does now.
  *
  * A word counts only from a read asked after the last run that launched or messaged the agent ended, as the poll at a
  * launch reads a thread that hasn't started yet as idle. A session's idle also has to be read a while after it was
@@ -123,27 +124,36 @@ export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: reado
     if (h.threadUrl) handedOver(h.threadUrl, at);
     if (h.sessionId) handedOver(sessionKey(h.sessionId), at);
   }
-  // Asked for strictly after: a word asked in the same millisecond the run ended may be from before its end.
-  const heardAfter = (l: BusyLink, startsBy: number, key: string) =>
-    l.syncedAt !== null &&
-    Date.parse(l.syncedAt) > Math.max(Date.parse(l.createdAt) + startsBy, lastHandoff.get(key) ?? -Infinity);
+  /**
+   * Whether `heard` was read after `of` was linked, and after the last run on it (`key`) ended. Asked for strictly
+   * after: a word asked in the same millisecond the run ended may be from before its end.
+   */
+  const heardSince = (heard: BusyLink, of: BusyLink, startsBy: number, key: string) =>
+    heard.syncedAt !== null &&
+    Date.parse(heard.syncedAt) > Math.max(Date.parse(of.createdAt) + startsBy, lastHandoff.get(key) ?? -Infinity);
   const threadDone = (l: ThreadLink) =>
     Boolean(l.snapshot?.archived || l.snapshot?.settled) ||
-    (l.snapshot !== null && heardAfter(l, 0, l.url) && !BUSY_THREAD.has(l.snapshot.status));
+    (l.snapshot !== null && heardSince(l, l, 0, l.url) && !BUSY_THREAD.has(l.snapshot.status));
   const sessionDone = (l: SessionLink) =>
     l.snapshot !== null &&
     (ENDED_SESSION.has(l.snapshot.status) ||
-      (l.snapshot.status === "idle" && heardAfter(l, JUST_STARTED_MS, sessionKey(l.ref.sessionId))));
+      (l.snapshot.status === "idle" && heardSince(l, l, JUST_STARTED_MS, sessionKey(l.ref.sessionId))));
 
   const threads = task.links.filter((l): l is ThreadLink => l.kind === "t3_thread");
   const open = task.links.filter(
     (l): l is SessionLink =>
       l.kind === "agent_session" && (l.snapshot?.status === "idle" || l.snapshot?.status === "running"),
   );
+  // One with no `syncedAt` was stored by Cortex as its machine went, only where a thread already spoke for it
+  // (`forgetMachineSessions`).
+  const speaksFor = (l: SessionLink, thread: ThreadLink) =>
+    isSurelyOf(l, thread) &&
+    heardSince(thread, l, JUST_STARTED_MS, sessionKey(l.ref.sessionId)) &&
+    (l.syncedAt === null || Date.parse(thread.syncedAt!) >= Date.parse(l.syncedAt));
   // Those known to be idle take their threads first, so that no thread speaks for one that isn't its own while it can
   // be of another. A paired one is left to its thread, which counts by itself when it isn't done.
   const byIdleFirst = open.toSorted((a, b) => Number(sessionDone(b)) - Number(sessionDone(a)));
-  const alone = new Set(unpairedSessions(byIdleFirst, threads, isSurelyOf));
+  const alone = new Set(unpairedSessions(byIdleFirst, threads, speaksFor));
   return task.links.filter((l): l is BusyLink => {
     if (l.kind === "t3_thread") return !threadDone(l);
     if (l.kind !== "agent_session" || sessionDone(l)) return false;

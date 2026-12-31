@@ -355,6 +355,29 @@ describe("liveAgentLinks: a planning chat whose turn is over", () => {
     expect(held([cli("claude-code", "idle")], handoff)).toEqual([]);
   });
 
+  it("doesn't let a thread speak for a session read since: T3 Code couldn't be asked then", () => {
+    const before = t3("codex", "done", { syncedAt: ENDED });
+    expect(held([before, cli("codex", "running", { inApp: true })])).toEqual(["session-a"]);
+    expect(held([t3("codex", "done"), cli("codex", "running", { inApp: true, syncedAt: ENDED })])).toEqual([]);
+  });
+
+  it.each(["idle", "running"] as const)(
+    "doesn't let a thread speak for a session that is %s and got work, or was linked, since the thread was read",
+    (status) => {
+      const links = [
+        t3("claude-code", "done", { syncedAt: ENDED }),
+        cli("claude-code", status, { inApp: true, syncedAt: ENDED }),
+      ];
+      const handoff = [{ threadUrl: null, sessionId: "S-A", endedAt: ENDED }];
+      expect(held(links)).toEqual([]);
+      expect(held(links, handoff)).toEqual(["session-a"]);
+      const [chat, own] = links;
+      expect(held([chat!, { ...own!, createdAt: ENDED }])).toEqual(["session-a"]);
+      const since = [t3("claude-code", "done"), cli("claude-code", status, { inApp: true })];
+      expect(held(since, handoff)).toEqual([]);
+    },
+  );
+
   it("takes a thread's word for its session only when it is from after the last run on the thread", () => {
     const links = [t3("codex", "done", { syncedAt: ENDED }), cli("codex", "running", { inApp: true })];
     const handoff = [{ threadUrl: "t3code://threads/env/t", sessionId: null, endedAt: ENDED }];
