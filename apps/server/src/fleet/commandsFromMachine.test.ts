@@ -15,7 +15,6 @@ import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { ownFetch } from "../test/ownFetch.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
-import { asOwner } from "../test/signIn.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
 
 // An agent's command line on a joined machine (ADR 0061): its runner passes the command on, and Cortex runs it.
@@ -107,10 +106,21 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
   });
 
   it("works on a task as its tools do: under its own name, on its machine, with no yes of its own", async () => {
-    const { cortex, runner, link } = await pair();
+    const { cortex, runner, own, link } = await pair();
     link();
     await connected(runner);
     const { services } = cortex.ctx;
+    /** The owner's yes on the board, and how the command ended. */
+    const agreed = async ({ run: asked }: CommandReply) => {
+      const following = cli(runner, `${commandRunPath(asked!.id)}?wait=20`);
+      expect((await own(commandAnswerPath(asked!.id), { yes: true })).status).toBe(200);
+      await following;
+      return vi.waitFor(async () => {
+        const { body } = await cli(runner, commandRunPath(asked!.id));
+        expect(body.run?.endedAt).not.toBeNull();
+        return body;
+      });
+    };
     const run = async (command: string, args: Record<string, unknown>) =>
       (await cli(runner, COMMANDS_PATH, { command, args, agent: "claude-code" })).body;
     const [machine] = services.fleet.list();
@@ -123,7 +133,19 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
 
     const asked = await run("tasks approve", { tasks: ["1"] });
     expect(asked.run).toMatchObject({ state: "waiting", question: { title: "Approve #1?" } });
-    asOwner(() => services.approvals.approve(task.id, services.tasks.summary(task.id).gate!.version!));
+    // Its text is another by the time of the yes, which was for what it said.
+    services.tasks.update(task.id, { description: "And drop the table" }, "claude-code on engine");
+    expect((await agreed(asked)).run).toMatchObject({
+      state: "failed",
+      error: expect.stringContaining("changed since"),
+    });
+    expect(services.tasks.summary(task.id).gate?.needed).toBe(true);
+    const again = await agreed(await run("tasks approve", { tasks: ["1"] }));
+    expect(again).toMatchObject({
+      run: { state: "done" },
+      result: { text: expect.stringMatching(/^Approved #1/) },
+    });
+    expect(services.tasks.summary(task.id).gate?.needed).toBe(false);
 
     expect((await run("tasks move", { task: "1", status: "in_progress" })).run?.state).toBe("done");
     expect(services.holds.get(task.id)?.machineId).toBe(machine!.id);
@@ -132,6 +154,49 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     const { events } = services.tasks.detail(task.id);
     const actors = events.filter((e) => e.type !== "approved").map((e) => e.actor);
     expect(new Set(actors)).toEqual(new Set([expect.stringMatching(/^claude-code on /)]));
+  });
+
+  it("has an automation it wrote switched on by the owner's yes, for the version they were asked about", async () => {
+    const { cortex, runner, own, link } = await pair();
+    link();
+    await connected(runner);
+    const { services } = cortex.ctx;
+    services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const run = async (command: string, args: Record<string, unknown>) =>
+      (await cli(runner, COMMANDS_PATH, { command, args, agent: "claude-code" })).body;
+    const ended = async (id: string) => {
+      expect((await own(commandAnswerPath(id), { yes: true })).status).toBe(200);
+      return vi.waitFor(async () => {
+        const { body } = await cli(runner, commandRunPath(id));
+        expect(body.run?.endedAt).not.toBeNull();
+        return body.run!;
+      });
+    };
+    const draft = (body: string, more: Record<string, unknown> = {}) =>
+      run("automations draft", {
+        automation: {
+          name: "Tidy",
+          trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
+          action: { kind: "script", language: "node", body },
+        },
+        projects: ["App"],
+        ...more,
+      });
+    expect((await draft("console.log('one')")).run?.state).toBe("done");
+    const [made] = services.customAutomations.list();
+    const waits = () => services.automationRequests.get(made!.id);
+    expect(waits()).not.toBeNull();
+
+    const first = await run("automations approve", { automation: "Tidy" });
+    expect(first.run).toMatchObject({ state: "waiting", question: { title: "Switch on “Tidy”?" } });
+    // Written anew meanwhile.
+    expect((await draft("console.log('two')", { replaces: "Tidy" })).run?.state).toBe("done");
+    expect((await ended(first.run!.id)).state).toBe("failed");
+    expect(waits()).not.toBeNull();
+
+    const second = await run("automations approve", { automation: "Tidy" });
+    expect((await ended(second.run!.id)).state).toBe("done");
+    expect(waits()).toBeNull();
   });
 
   it("says that Cortex is away as it restarts, and follows a command on once it is back", async () => {

@@ -74,6 +74,13 @@ export function mayBeHostAlias(address: string): boolean {
   return labels.length < 2 || !/^(?:[a-z]+|xn--[a-z\d-]+)$/i.test(labels.at(-1)!);
 }
 
+/** `text` with the user and password taken out of every URL in it: `https://me:token@host/…` is `https://host/…`. */
+export const withoutLogins = (text: string): string => text.replaceAll(/\b([a-z][a-z\d+.-]*:\/\/)[^\s/"<>]*@/gi, "$1");
+
+/** A repository as somebody gave it, without a login: also one in git's form with no scheme, `me:token@host:owner/repo`. */
+export const withoutLogin = (repository: string): string =>
+  withoutLogins(repository.trim()).replace(/^[^\s/@:]+:[^\s/]*@/, "");
+
 /** The repository's own name, the end of its address: a new project's title. */
 export const repositoryName = (address: string): string => address.slice(address.lastIndexOf("/") + 1);
 

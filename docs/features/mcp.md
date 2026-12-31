@@ -124,7 +124,8 @@ Each definition in an agent's list costs every session on every machine its toke
 leaves them out: `draft_automation`, `get_automation`, `list_editable_prompts`, `get_editable_prompt`, `suggest_change` and
 `get_session_transcript`. Agents use their commands instead, as `instructionsFor` and the skills say. `start_task_thread` and
 `message_task_thread` are left out while **Let agents start threads** (`agentT3Threads`, which each runner is told) is off, as they would
-only refuse.
+only refuse. A runner lists its tools once for every board, so whichever board sends it the setting, all its stores take it: an
+archived board sends nothing any more.
 
 - **They still answer** when they are called, so an agent whose skill or session is older isn't turned away.
 - **A Sail run gets what it names.** Dream's runs name four of the six, and Orchestrate's the message.

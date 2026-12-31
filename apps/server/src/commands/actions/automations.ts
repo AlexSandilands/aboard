@@ -19,6 +19,7 @@ import { machineArgs } from "../../mcp/machineNames.ts";
 import { boardUrl } from "../../mcp/shared.ts";
 import { skillOnPage } from "../../services/automationRequests.ts";
 import { projectNamed } from "../projects.ts";
+import { toType } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
 
 // Custom automations on a board in the cloud (docs/features/cortex.md#automations-agents-write). An agent writes them
@@ -86,13 +87,14 @@ const runsText = (definition: CustomDefinition): string => {
 const pageOf = ({ ctx }: CommandOn, id: string): string => `${boardUrl(ctx)}${automationRequestPath(id)}`;
 
 /** How the one who reads it can have the yes to it given. */
-function yesText(request: AutomationRequest, { over, app }: CommandOn): string {
+function yesText(request: AutomationRequest, on: CommandOn): string {
+  const { over, app } = on;
   if (request.refusal) return `No yes to it is taken now: ${request.refusal}.`;
   const key = customAutomationKey(request.automationId);
   if (over === "cli") {
     return request.skill
       ? `Say yes to it on its page on the board, as it brings a skill.`
-      : `\`automations approve ${key}\` asks for the yes on the board.`;
+      : `${toType(on, `automations approve ${key}`)} asks for the yes on the board.`;
   }
   if (app) {
     return request.skill

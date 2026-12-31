@@ -53,6 +53,19 @@ describe("the words typed", () => {
     expect(read("tasks approve 42 43").args).toEqual({ tasks: ["42", "43"] });
   });
 
+  it("switch what follows the board on, off, and back to following it", () => {
+    const review = (flag: string) => read(`tasks edit ${flag} 42`).args;
+    expect(review("--auto-review")).toEqual({ task: "42", autoReview: true });
+    expect(review("--auto-review=true")).toEqual({ task: "42", autoReview: true });
+    expect(review("--auto-review=false")).toEqual({ task: "42", autoReview: false });
+    for (const none of ["--auto-review none", "--auto-review=none", "--auto-review None"]) {
+      expect(review(none)).toEqual({ task: "42", autoReview: null });
+    }
+    // One that can't be cleared takes no value, and the next word isn't its.
+    expect(() => read("tasks edit 42 --priority=none")).toThrow(/--priority takes no value$/);
+    expect(() => read("tasks edit 42 --auto-review=maybe")).toThrow(/no value but `none`/);
+  });
+
   it("may be the ones other command lines use", () => {
     expect(findCommand(["board", "ls"])?.command.name).toBe("boards list");
     expect(findCommand(["task", "get", "42"])).toMatchObject({ command: { name: "tasks show" }, length: 2 });

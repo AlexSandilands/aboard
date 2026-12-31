@@ -52,6 +52,12 @@ const TOOL = new RegExp(`\\b(${[...TOOLS.keys()].join("|")})\\b(?:\\("#?([^"]+)"
 export const inCommands = (message: string): string =>
   message.replaceAll(TOOL, (_call, tool: string, task?: string) => `\`${TOOLS.get(tool)}${task ? ` ${task}` : ""}\``);
 
+/** A command to type next, with the board where there are several: its number or key may be another board's too. */
+export function toType({ ctx }: Pick<CommandOn, "ctx">, line: string): string {
+  const board = ctx.server?.ref();
+  return `\`${line}${board ? ` --board ${board.id}` : ""}\``;
+}
+
 /** A command as its reader runs it: over MCP that is its tool, where it has one. */
 export function commandWord({ over }: Pick<CommandOn, "over">, name: CommandName): string {
   const tool = over === "mcp" && commandNamed(name)?.mcp?.name;

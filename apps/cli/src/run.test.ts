@@ -525,6 +525,7 @@ describe("completion", () => {
     expect(await offered("logs", "--se")).toEqual(["--search", "--server"]);
     expect(await offered("step", "42", "2.3", "in")).toEqual(["in_progress"]);
     expect(await offered("step", "42", "2.3", "--image", "")).toEqual([":files"]);
+    expect(await offered("tasks", "edit", "42", "--auto-review", "")).toEqual(["none"]);
     for (const shell of ["bash", "zsh", "fish"]) {
       expect((await type("completion", shell)).out).toContain("__complete");
     }

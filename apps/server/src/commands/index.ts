@@ -13,6 +13,8 @@ import {
   type CommandRunState,
   type Requester,
   type RunCommandInput,
+  withoutLogins,
+  withoutRepositoryLogins,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { Boards, ReadableBoard } from "../boards/types.ts";
@@ -80,9 +82,12 @@ const newId = (): string => {
   return [...randomBytes(8)].map((byte) => letters[byte % letters.length]).join("");
 };
 
-/** The arguments as the record keeps them: long texts and lists cut short, and seen to be. */
+/** The arguments as the record keeps them: no login in a URL, and long texts and lists cut short, and seen to be. */
 function cut(value: unknown): unknown {
-  if (typeof value === "string") return value.length > MAX_KEPT_TEXT ? `${value.slice(0, MAX_KEPT_TEXT)}…` : value;
+  if (typeof value === "string") {
+    const text = withoutLogins(value);
+    return text.length > MAX_KEPT_TEXT ? `${text.slice(0, MAX_KEPT_TEXT)}…` : text;
+  }
   if (Array.isArray(value)) {
     const kept = value.slice(0, MAX_KEPT_ITEMS).map(cut);
     return value.length > kept.length ? [...kept, `… and ${value.length - kept.length} more`] : kept;
@@ -109,11 +114,15 @@ const shown = (r: CommandRunRecord): CommandRun => ({
   error: r.error,
 });
 
-const failureOf = (error: unknown): string => {
-  if (error instanceof AppError) return inCommands(error.message);
-  if (error instanceof z.ZodError) return issuesOf(error);
-  return messageOf(error);
-};
+/** What went wrong, as the record keeps it and a terminal shows it. */
+const failureOf = (error: unknown): string =>
+  withoutLogins(
+    error instanceof AppError
+      ? inCommands(error.message)
+      : error instanceof z.ZodError
+        ? issuesOf(error)
+        : messageOf(error),
+  );
 
 const issuesOf = (error: z.ZodError): string =>
   error.issues.map((i) => `${i.path.join(".") || "arguments"}: ${i.message}`).join("; ");
@@ -293,7 +302,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       });
       end(record, "done", { result });
     } catch (error) {
-      if (!(error instanceof AppError)) log.warn(`[commands] ${record.command} failed: ${messageOf(error)}`);
+      if (!(error instanceof AppError)) log.warn(`[commands] ${record.command} failed: ${failureOf(error)}`);
       end(record, "failed", { error: failureOf(error) });
     }
   };
@@ -351,7 +360,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     }
     const parsed = z.strictObject(command.input).safeParse(input.args);
     if (!parsed.success) throw new AppError("VALIDATION", issuesOf(parsed.error));
-    const named = withProject(input, parsed.data);
+    const named = withProject(input, withoutRepositoryLogins(parsed.data));
     const board = boardOf(command, input, named);
     // Where a task is moved to is on its own board.
     const given = (
@@ -415,7 +424,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       try {
         return await start(input, caller);
       } catch (error) {
-        if (error instanceof AppError) error.message = inCommands(error.message);
+        if (error instanceof AppError) error.message = failureOf(error);
         throw error;
       }
     },

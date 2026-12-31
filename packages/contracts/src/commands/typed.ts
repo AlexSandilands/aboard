@@ -1,3 +1,4 @@
+import { withoutLogin } from "../repository.ts";
 import type { Command } from "./define.ts";
 
 // A command as it is typed. The command line reads it that way, and the board and `history` show it that way.
@@ -7,6 +8,21 @@ const kebab = (name: string): string => name.replaceAll(/[A-Z]/g, (letter) => `-
 /** An argument's flag, without the dashes. */
 export const flagOf = (command: Pick<Command, "flags">, argument: string): string =>
   command.flags?.[argument]?.name ?? kebab(argument);
+
+/** The arguments that name a project, by its repository too. */
+const PROJECT_ARGUMENTS = new Set(["repository", "projectId", "projects", "moveToProjectId", "moveToRepository"]);
+
+/**
+ * `args` with no login in a repository's URL. The command line sends them so, and Cortex takes any others so: what a
+ * command was asked with is kept, and is told to others.
+ */
+export function withoutRepositoryLogins<A extends Readonly<Record<string, unknown>>>(args: A): A {
+  const clean = (value: unknown): unknown =>
+    typeof value === "string" ? withoutLogin(value) : Array.isArray(value) ? value.map(clean) : value;
+  return Object.fromEntries(
+    Object.entries(args).map(([key, value]) => [key, PROJECT_ARGUMENTS.has(key) ? clean(value) : value]),
+  ) as A;
+}
 
 /** Typed for an argument that can be cleared: it has none any more. */
 export const NONE = "none";

@@ -1,6 +1,6 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { BRAND, originAddressOf, type CarriedFile, type Command } from "@repo/contracts";
+import { BRAND, originAddressOf, withoutRepositoryLogins, type CarriedFile, type Command } from "@repo/contracts";
 import { readImageFile } from "@repo/server/image-file";
 import { argsOf, parse, withTexts, type Globals, type TextSource } from "./args.ts";
 import { CliError, EXIT, usageError, type Cli, type ExitCode } from "./cli.ts";
@@ -70,7 +70,7 @@ async function start(cli: Cli, command: Command, args: Record<string, unknown>, 
   }
   const files = readFiles(cli, command, args);
   const saveTo = argsOf(command).find((a) => a.saveTo);
-  const { [saveTo?.key ?? ""]: path, ...asks } = await withFolder(cli, command, args);
+  const { [saveTo?.key ?? ""]: path, ...asks } = await withFolder(cli, command, withoutRepositoryLogins(args));
   const target = await findTarget(cli, asked);
   const client = createClient(cli, target);
   const reply = await client.run({

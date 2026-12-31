@@ -3,6 +3,8 @@ import {
   isOfRepository,
   mayBeHostAlias,
   originAddressOf,
+  withoutLogin,
+  withoutLogins,
   remoteRepo,
   repositoryAddressOf,
   repositoryName,
@@ -69,6 +71,31 @@ describe("repositoryAddressOf", () => {
     [""],
   ])("refuses %s", (value) => {
     expect(repositoryAddressOf(value)).toBeNull();
+  });
+});
+
+describe("a login in a repository's URL", () => {
+  it.each([
+    ["https://me:t0ken@github.com/acme/app.git", "https://github.com/acme/app.git"],
+    ["https://t0ken@github.com/acme/app", "https://github.com/acme/app"],
+    ["https://me:t0k@en@github.com/acme/app", "https://github.com/acme/app"],
+    ["ssh://me:t0ken@forge.example.com:22/team/app", "ssh://forge.example.com:22/team/app"],
+    ["me:t0ken@github.com:acme/app.git", "github.com:acme/app.git"],
+    ["me:t0ken@github.com/acme/app", "github.com/acme/app"],
+  ])("is taken out of %s, which names the same one", (given, clean) => {
+    expect(withoutLogin(given)).toBe(clean);
+    expect(repositoryAddressOf(clean)).toMatch(/^(?:github\.com\/acme|forge\.example\.com\/team)\/app$/);
+  });
+
+  it.each(["git@github.com:acme/app.git", "github.com/acme/app", "My project", "b2f0c6de-1b2c-4d5e-8f90-123456789abc"])(
+    "is not looked for in %s",
+    (given) => expect(withoutLogin(given)).toBe(given),
+  );
+
+  it("is taken out of a text, whose other words stay", () => {
+    expect(withoutLogins('Clone "https://me:t0ken@host.test/a/b" or ask a@b.test, see https://host.test/c')).toBe(
+      'Clone "https://host.test/a/b" or ask a@b.test, see https://host.test/c',
+    );
   });
 });
 

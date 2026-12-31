@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_HARNESSES, brandEnv, COMMAND_TOOLS, COMMANDS } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -50,6 +50,13 @@ const engine = (services: Awaited<ReturnType<typeof setup>>["services"]) =>
     name: "engine",
     routes: [{ kind: "socket", deviceId: "device-engine" }],
   });
+
+const OWNER = {
+  agent: false,
+  name: "laptop",
+  requester: { kind: "board", id: null, name: null },
+  deviceId: null,
+} as const;
 
 /** How one ends that isn't done: what it exits with, and what it says then. */
 type Ends = readonly [exit: number, says: string];
@@ -250,6 +257,67 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(told).toMatchObject({ exit: 0, out: expect.stringContaining("Sent to #1's thread") });
     // As typed: it is the user's own word.
     expect(sent).toHaveBeenCalledWith(expect.objectContaining({ kind: "t3_thread" }), "Use the old dialog");
+  });
+
+  it("turn a task's local review on, off, and back to what the board says", async () => {
+    const { services, t } = await setup(false);
+    await t.type("tasks", "add", "Ship it");
+    const review = async (...flag: string[]) => {
+      expect(await t.type("tasks", "edit", "1", ...flag)).toMatchObject({ exit: 0 });
+      return services.tasks.summaries({})[0]!.autoReview;
+    };
+    expect(await review("--auto-review")).toBe(true);
+    expect(await review("--auto-review=false")).toBe(false);
+    expect(await review("--auto-review", "none")).toBeNull();
+    await review("--auto-review");
+    expect(await review("--auto-review=none")).toBeNull();
+  });
+
+  it("find a task's images and save them, one that its text doesn't show too", async () => {
+    const { services, t } = await setup(false);
+    await t.type("tasks", "add", "Ship it");
+    const taskId = services.tasks.summaries({})[0]!.id;
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+    const add = (filename: string) => services.attachments.upload({ taskId, filename, mime: "image/png", bytes });
+    services.tasks.update(taskId, { description: `![](attachment:${add("shown.png").id})` }, "user");
+    add("apart.png");
+
+    const { out } = await t.type("tasks", "show", "1");
+    expect(out).toContain("`tasks image 1 <id>` saves one");
+    const listed = JSON.parse((await t.type("tasks", "show", "1", "--json")).out).images as Array<{ id: string }>;
+    expect(listed).toMatchObject([
+      { filename: "shown.png", mime: "image/png", size: bytes.length },
+      { filename: "apart.png", mime: "image/png", size: bytes.length },
+    ]);
+    // Neither names a file on the server.
+    expect(listed.flatMap(Object.keys)).not.toContain("path");
+    for (const [i, { id }] of listed.entries()) {
+      expect(out).toContain(`[id: ${id}]`);
+      expect((await t.type("tasks", "image", "1", id, "--output", `${i}.png`)).exit).toBe(0);
+      expect(new Uint8Array(readFileSync(join(t.home, `${i}.png`)))).toEqual(bytes);
+    }
+  });
+
+  it("send no login that is in a repository's URL", async () => {
+    const { s, services, t } = await setup(false);
+    const sent: string[] = [];
+    const real = t.cli.fetch;
+    t.cli.fetch = async (url, init) => {
+      if (typeof init?.body === "string") sent.push(init.body);
+      return real(url, init);
+    };
+    const url = (path: string) => `https://me:t0ken@github.com/acme/${path}.git`;
+    expect((await t.type("projects", "add", url("new"))).exit).toBe(0);
+    expect((await t.type("tasks", "add", "One", "--project", url("app"))).exit).toBe(0);
+    expect((await t.type("tasks", "edit", "1", "--project", url("new"))).exit).toBe(0);
+    expect((await t.type("automations", "draft", "--file", "auto.json", "--project", url("app"))).exit).toBe(0);
+    const lost = await t.type("tasks", "add", "Two", "--project", url("gone"));
+    expect(lost).toMatchObject({ exit: 1, said: expect.stringContaining("no project https://github.com/acme/gone") });
+    expect(services.projects.list().map((p) => p.repository)).toContain("github.com/acme/new");
+    expect(sent.length).toBeGreaterThanOrEqual(5);
+    const kept = JSON.stringify(s.host.commands.history({ limit: 50 }, OWNER));
+    expect(kept).toContain("https://github.com/acme/new.git");
+    for (const text of [...sent, kept, lost.said]) expect(text).not.toContain("t0ken");
   });
 
   it("print a plan as the Markdown they take", async () => {

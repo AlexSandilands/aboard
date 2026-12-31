@@ -322,7 +322,9 @@ export const TASK_CHANGING_COMMANDS = [
       moveToWorkspacePath: { hidden: true },
       moveToRepository: { hidden: true },
       archived: { about: "Archive it. `--archived=false` brings it back." },
-      autoReview: { about: "Whether it gets a local review. `none` follows the board." },
+      autoReview: {
+        about: "It gets a local review, or with `--auto-review=false` it doesn't. `none` follows the board.",
+      },
       reviewModel: {
         value: "model",
         about: "What reviews it: a tier, one of your own models, or `provider:model`. `none` follows the project.",

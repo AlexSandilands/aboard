@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderTranscript } from "../../mcp/format.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { claudeProjectSlug } from "./claudeSessionTitle.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
@@ -96,6 +97,15 @@ describe("session transcripts", () => {
     const message = await failure({ session: randomUUID() });
     expect(message.includes(value)).toBe(false);
     expect(message.includes("[redacted]")).toBe(true);
+  });
+
+  it("redacts the label of the session it read, as the data and as the text", async () => {
+    const { link, write, reader, task } = setup();
+    const value = "x7".repeat(8);
+    write(link("claude-code", `run with ${["TOK", "EN"].join("")}=${value}`), "Go");
+    const read = await reader.read(task.id, {});
+    expect(read.label).toContain("[redacted]");
+    for (const given of [JSON.stringify(read), renderTranscript(read)]) expect(given.includes(value)).toBe(false);
   });
 
   it("says why there is nothing to read", async () => {

@@ -40,7 +40,8 @@ export interface Arg {
 }
 
 interface JsonArg {
-  type?: string;
+  /** Several, for a boolean that can be null. */
+  type?: string | string[];
   enum?: string[];
   description?: string;
   items?: JsonArg;
@@ -49,6 +50,13 @@ interface JsonArg {
 
 /** An argument's type where it can be null, and whether it can. */
 function unwrapped(json: JsonArg): { json: JsonArg; nullable: boolean } {
+  if (Array.isArray(json.type)) {
+    const types = json.type.filter((type) => type !== "null");
+    return {
+      json: { ...json, type: types.length === 1 ? types[0]! : types },
+      nullable: types.length < json.type.length,
+    };
+  }
   const some = json.anyOf?.filter((one) => one.type !== "null");
   if (!some || some.length === json.anyOf!.length) return { json, nullable: false };
   const inner = some.length === 1 ? some[0]! : { anyOf: some };
@@ -281,7 +289,7 @@ export function parse(argv: readonly string[]): Parsed {
   const words: string[] = [];
   let found: { command: Command; length: number } | null = null;
   const values = new Map<string, string[]>();
-  const switches = new Map<string, boolean>();
+  const switches = new Map<string, boolean | null>();
   let flagsOver = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -315,7 +323,16 @@ export function parse(argv: readonly string[]): Parsed {
     }
     const shown = long ? `--${name}` : `-${name}`;
     if (own ? own.type === "switch" : shared!.value === null) {
-      if (inline !== null && !/^(?:true|false)$/.test(inline)) throw usageError(`${shown} takes no value`);
+      // Only `none` is taken from the next word: whatever else follows a switch is the command's.
+      const next = own?.nullable && inline === null && argv[i + 1]?.toLowerCase() === NONE;
+      if (next) i += 1;
+      if (next || (own?.nullable && inline?.toLowerCase() === NONE)) {
+        switches.set(own.key, null);
+        continue;
+      }
+      if (inline !== null && !/^(?:true|false)$/.test(inline)) {
+        throw usageError(`${shown} takes no value${own?.nullable ? ` but \`${NONE}\` and \`=false\`` : ""}`);
+      }
       const on = inline !== "false";
       if (own) switches.set(own.key, on);
       else setSwitch(globals, shared!.flag, on);
@@ -392,7 +409,7 @@ const once = (arg: Arg, given: readonly string[]): string => {
 function typed(
   command: Command,
   values: Map<string, string[]>,
-  switches: Map<string, boolean>,
+  switches: Map<string, boolean | null>,
 ): { args: Record<string, unknown>; texts: TextSource[] } {
   const args: Record<string, unknown> = Object.fromEntries(switches);
   const texts: TextSource[] = [];

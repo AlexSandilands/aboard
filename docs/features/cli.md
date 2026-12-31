@@ -59,19 +59,24 @@ command.
 They follow the same rules as the tools, as the same action answers. What differs in a terminal:
 
 - **Which project.** `--project` takes a name, a repository's address or an id. Where a new task, epic or project names none, it is the
-  repository of the folder you are in: the command line reads the folder's git remote and sends its address, never a login in it.
+  repository of the folder you are in: the command line reads the folder's git remote and sends its address. A login in a repository's URL, the folder's or one that is
+  typed, is never sent, and Cortex drops one from any caller (`withoutRepositoryLogins`).
   With several boards, a project two of them have is refused until `--board` says which.
 - **Which board**, when there are several, is found as for [a tool](mcp.md#several-boards): by the task or the project. An
   automation goes to the board that has the projects in `--project`. An automation or a suggestion that names neither goes to
-  the default board, where `automations show` and `suggestions show` read (`boardOf` in `commands/index.ts`).
+  the default board, where `automations show` and `suggestions show` read (`boardOf` in `commands/index.ts`). A command that a text says to type next
+  names the board where there are several (`toType` in `commands/text.ts`).
 - **A plan to change in a file** is `plan show 42 --markdown`, which `plan set` reads back, statuses and notes included
   (`planToMarkdown` beside `parsePlanMarkdown`). It leaves out the plan's context, whose own headings would be read as phases;
   `plan set` keeps the one there is.
 - **Long text and JSON** can come from a file or, with `-`, from the standard input: `plan set 42 --file plan.md`,
   `tasks note 42 -`. Each command's help names its flag.
-- **Images.** `step … --image <path>` sends screenshots along. `tasks image` saves one in the folder you are in, or where `--output`
-  says, and never writes over a file.
-- **`none`** clears what can be cleared: `tasks edit 42 --epic none`.
+- **Images.** `step … --image <path>` sends screenshots along. `tasks show` lists a task's images with their ids, and `tasks image` saves one in the folder
+  you are in, or where `--output` says, and never writes over a file.
+- **`none`** clears what can be cleared: `tasks edit 42 --epic none`. A switch that can follow the board takes it too:
+  `--auto-review`, `--auto-review=false`, `--auto-review none`.
+- **`tasks approve` for several** says of each whether it was approved, and fails only when none was. The question says which may merge
+  without the owner, into an epic's branch too (`mergesUnasked`).
 - **What a refusal says to do next** names commands, not tools (`inCommands` in `commands/text.ts`).
 - **A task added from a terminal needs approval** like any that isn't made on the board, the owner's too: an agent there could pass for
   them. Not on the computer a Cortex with `local` sign-in runs on, where whatever calls is the owner. For the same reason `tasks edit --check never` signs off nothing that reviewers asked.
@@ -127,7 +132,7 @@ Pages read the waiting ones at `devices.changed`, the same event as a device's a
 ### The record
 
 Every command that changes something and came in here is a row in `command_runs`, in the
-[server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`), the board, who ran it, who
+[server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`) and no login in a URL, the board, who ran it, who
 answered, and how it ended. `history` reads it. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
 neither are MCP tools' calls, which are in the board's Logbook ([why](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#the-record)).
 

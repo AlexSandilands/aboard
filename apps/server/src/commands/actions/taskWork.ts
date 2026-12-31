@@ -6,6 +6,7 @@ import {
   FIX_GAVE_UP_KEY_PREFIX,
   handoffModeError,
   implementingThread,
+  mergesUnasked,
   notStartedYet,
   originText,
   REVIEW_ROUNDS_USED_UP,
@@ -175,7 +176,7 @@ function approvedAnswer({ answers }: { answers: ApproveAnswer[] }, on: CommandOn
       .map(({ ref, task, given, refused }) =>
         task
           ? `${given ? "Approved" : "Approved already:"} ${briefLine(task)}`
-          : `${taskLabel(services.tasks.summary(ref))} is not approved: ${refused!.message}`,
+          : `${ref} is not approved: ${refused!.message}`,
       )
       .join("\n");
   }
@@ -195,7 +196,17 @@ function approvedAnswer({ answers }: { answers: ApproveAnswer[] }, on: CommandOn
   );
 }
 
-type ApproveArgs = CommandArgs<"tasks approve"> & { yeses: Array<{ task: string; version: string }> };
+type ApproveArgs = CommandArgs<"tasks approve"> & {
+  /** `label` is its number as it was asked about: by the time of the yes the task may be gone. */
+  yeses: Array<{ task: string; version: string; label?: string }>;
+};
+
+/** How a task's pull request may merge with no yes of the owner's, as they are asked about it. */
+const MERGES = {
+  epic: "may merge into its epic's branch without you",
+  flag: "may merge without you",
+  asks: null,
+} as const;
 
 /** The agent a machine's call came from: by the name of its app where the board knows it, else what the app calls itself. */
 function passedOnFrom(actor: string, client: string | undefined): YesPassedOn {
@@ -502,12 +513,12 @@ export const taskWorkActions = [
           waiting.length > 0 ? `${none}. Name only the ones that do: ${waiting.map(taskLabel).join(", ")}` : none,
         );
       }
-      return { yeses: waiting.map((t) => ({ task: t.id, version: t.gate!.version! })) };
+      return { yeses: waiting.map((t) => ({ task: t.id, version: t.gate!.version!, label: taskLabel(t) })) };
     },
     ask: ({ yeses }, { services }) => {
       const tasks = yeses.map((yes) => services.tasks.summary(yes.task));
       const [only, ...others] = tasks;
-      const itself = tasks.some((t) => t.autoMerge === true);
+      const itself = tasks.some((t) => mergesUnasked(t) !== null);
       return {
         title: others.length > 0 ? `Approve ${tasks.length} tasks?` : `Approve ${taskLabel(only!)}?`,
         body:
@@ -518,7 +529,7 @@ export const taskWorkActions = [
           value: [
             t.title,
             t.gate?.origin ? `from ${originText(t.gate.origin)}` : null,
-            t.autoMerge === true ? "may merge without you" : null,
+            MERGES[mergesUnasked(t) ?? "asks"],
           ]
             .filter(Boolean)
             .join("; "),
@@ -528,21 +539,20 @@ export const taskWorkActions = [
     },
     run: ({ yeses }: ApproveArgs, on): { answers: ApproveAnswer[] } => {
       const { services, passedOn, actor } = on;
-      const answers = services.approvals.approveAll(yeses, passedOn && passedOnFrom(actor(), passedOn.client));
-      const [only] = answers;
-      if (answers.length === 1 && only && "refused" in only) throw only.refused;
-      return {
-        answers: answers.map((answer) =>
-          "refused" in answer
-            ? {
-                ref: answer.ref,
-                task: null,
-                given: false,
-                refused: { code: answer.refused.code, message: answer.refused.message },
-              }
-            : { ref: answer.ref, task: brief(on, answer.task.id), given: answer.given, refused: null },
-        ),
-      };
+      const given = services.approvals.approveAll(yeses, passedOn && passedOnFrom(actor(), passedOn.client));
+      const [only] = given;
+      if (given.length === 1 && only && "refused" in only) throw only.refused;
+      const answers = given.map((answer, i): ApproveAnswer => {
+        const ref = yeses[i]!.label ?? answer.ref;
+        return "refused" in answer
+          ? { ref, task: null, given: false, refused: { code: answer.refused.code, message: answer.refused.message } }
+          : { ref, task: brief(on, answer.task.id), given: answer.given, refused: null };
+      });
+      // A command that did nothing failed. A tool says so in its result (`toolResult`).
+      if (on.over === "cli" && answers.every((a) => a.refused)) {
+        throw new AppError(answers[0]!.refused!.code, approvedAnswer({ answers }, on));
+      }
+      return { answers };
     },
     text: approvedAnswer,
     // An error only when none was approved.
