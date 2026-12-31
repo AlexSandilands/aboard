@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import {
   ATTACHMENT_EXTENSIONS,
   attachmentExtension,
@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
+import { matchesMime, readImageFile, type ImageFile } from "../imageFile.ts";
 import type { Core } from "./core.ts";
 
 /** Where an image uploaded for a task that doesn't exist yet waits. */
@@ -22,12 +23,9 @@ const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 /** The cleanup also runs on an upload when this long has passed since the last one. */
 const SWEEP_EVERY_MS = 60 * 60 * 1000;
 
-export interface UploadInput {
+export interface UploadInput extends ImageFile {
   /** The task it belongs to; null for the new-task box, whose task is created later (see `claim`). */
   taskId: string | null;
-  filename: string;
-  mime: string;
-  bytes: Uint8Array;
 }
 
 export interface AttachmentsService {
@@ -88,52 +86,6 @@ export interface AttachmentsService {
   removeFilesOf(taskId: string): void;
   /** Removes unclaimed images older than a day, and files of tasks that no longer exist untouched for a day. */
   sweep(): void;
-}
-
-/** True when the leading bytes are those of the image type `mime` claims, so a file can't pass as something else. */
-export function matchesMime(mime: string, b: Uint8Array): boolean {
-  const at = (offset: number, text: string) => Array.from(text).every((ch, i) => b[offset + i] === ch.charCodeAt(0));
-  switch (mime) {
-    case "image/png":
-      return b[0] === 0x89 && at(1, "PNG");
-    case "image/jpeg":
-      return b[0] === 0xff && b[1] === 0xd8;
-    case "image/gif":
-      return at(0, "GIF8");
-    case "image/webp":
-      return at(0, "RIFF") && at(8, "WEBP");
-    default:
-      return false;
-  }
-}
-
-/** The image type the leading bytes belong to, or undefined when they are none of the accepted ones. */
-export function sniffMime(b: Uint8Array): string | undefined {
-  return Object.keys(ATTACHMENT_EXTENSIONS).find((mime) => matchesMime(mime, b));
-}
-
-/** Reads an image file for upload; refuses a path that isn't a readable image of an accepted type within the size cap. */
-export function readImageFile(path: string): Omit<UploadInput, "taskId"> {
-  if (!isAbsolute(path)) throw new AppError("VALIDATION", `Image paths must be absolute: ${path}`);
-  let size: number;
-  try {
-    const stat = statSync(path);
-    if (!stat.isFile()) throw new AppError("VALIDATION", `Not a file: ${path}`);
-    size = stat.size;
-  } catch (error) {
-    if (error instanceof AppError) throw error;
-    throw new AppError("VALIDATION", `Can't read ${path}: no such file on the board's machine`);
-  }
-  if (size > MAX_ATTACHMENT_BYTES) {
-    throw new AppError(
-      "VALIDATION",
-      `${path} is over ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB. Save it as JPEG or WebP, or shrink it, and try again.`,
-    );
-  }
-  const bytes = new Uint8Array(readFileSync(path));
-  const mime = sniffMime(bytes);
-  if (!mime) throw new AppError("VALIDATION", `${path} is not a PNG, JPEG, GIF or WebP image`);
-  return { filename: basename(path), mime, bytes };
 }
 
 export function createAttachmentsService(

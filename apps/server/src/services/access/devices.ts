@@ -15,7 +15,7 @@ export const BROWSER_SESSION_MS = 90 * 24 * 60 * 60 * 1000;
 export const UNUSED_CREDENTIAL_MS = 10 * 60 * 1000;
 
 /** How long a computer's command line stays signed in after it was last used (ADR 0061). */
-export const CLI_IDLE_MS = BROWSER_SESSION_MS;
+export const CLI_IDLE_MS = 90 * 24 * 60 * 60 * 1000;
 
 export interface DevicesService {
   /**

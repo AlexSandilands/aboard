@@ -8,7 +8,7 @@ import type { AgentBoards } from "../fleet/runner/agentBoards.ts";
 import { askHeld, askInTime, callSignal } from "../fleet/runner/heldAsk.ts";
 import { namedFolder } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
-import { readImageFile } from "../services/attachments.ts";
+import { readImageFile } from "../imageFile.ts";
 import { READ_TOOLS, boardField, endedWith } from "./boardRouting.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 

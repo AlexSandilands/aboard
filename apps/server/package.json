@@ -5,9 +5,11 @@
   "type": "module",
   "exports": {
     "./bucket": "./src/bucketConfig.ts",
+    "./image-file": "./src/imageFile.ts",
     "./image-level": "./src/updates/imageLevel.ts",
     "./image-update": "./src/updates/image.ts",
     "./on-disk": "./src/boards/onDisk.ts",
+    "./private-file": "./src/privateFile.ts",
     "./run": "./src/run.ts",
     "./server-move-switch": "./src/serverMoves/staged.ts",
     "./sign-in": "./src/cli/signIn.ts"

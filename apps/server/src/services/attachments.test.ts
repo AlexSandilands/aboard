@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { openDatabase } from "../db/database.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { readImageFile } from "./attachments.ts";
+import { readImageFile } from "../imageFile.ts";
 import { copyAttachmentFiles, readDumpDir, writeDumpDir } from "./backup/files.ts";
 import { restoreBoard } from "./backup/restore.ts";
 

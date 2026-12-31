@@ -16,7 +16,7 @@ const stepInput = ({ onMachine }: McpPlace) => ({
   task: taskField,
   step: stepField,
   status: StepStatus.optional(),
-  title: z.string().min(1).optional(),
+  title: z.string().min(1).optional().describe("A new title for the step."),
   notes: z.string().optional().describe("Replaces the step notes (markdown). Empty string clears them."),
   appendNotes: z.string().optional().describe("Appended to existing notes as a new paragraph."),
   images: z
@@ -41,6 +41,9 @@ const stepInput = ({ onMachine }: McpPlace) => ({
   actor: actorField,
 });
 
+/** What help says of a task's number, which a shell takes for a comment when it starts with `#`. */
+const typedTask = "The task's number, such as 42, or its id.";
+
 export const TASK_COMMANDS = [
   command({
     name: "tasks show",
@@ -59,7 +62,7 @@ export const TASK_COMMANDS = [
         .describe("How many recent Logbook entries to show (default 10)."),
     },
     positionals: ["task"],
-    flags: { logbook: { value: "count" } },
+    flags: { task: { about: typedTask }, logbook: { value: "count" } },
     board: "task",
     mcp: {
       name: "get_task",
@@ -94,10 +97,12 @@ export const TASK_COMMANDS = [
     input: stepInput({ onMachine: true }),
     positionals: ["task", "step", "status"],
     flags: {
-      images: { name: "image", short: "i", value: "file", files: true },
-      captions: { name: "caption", value: "text" },
-      notes: { value: "text" },
-      appendNotes: { value: "text" },
+      task: { about: typedTask },
+      step: { about: "The step, as `tasks show` numbers it: `2.3`." },
+      images: { name: "image", short: "i", value: "file", files: true, about: "A screenshot to put under the step." },
+      captions: { name: "caption", value: "text", about: "What the screenshot shows." },
+      notes: { value: "text", about: "The step's notes, in place of those it has. An empty text clears them." },
+      appendNotes: { value: "text", about: "A paragraph to add to its notes." },
       title: { value: "text" },
       actor: { hidden: true },
     },

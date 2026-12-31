@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRAND } from "@repo/contracts";
+import pkg from "../../../package.json" with { type: "json" };
 import { afterEach, describe, expect, it } from "vitest";
 import { bundleServer } from "./bundleServer.ts";
 
@@ -20,6 +21,9 @@ describe("the server's bundle", () => {
     // Write what this finds as an escape (`…`) in the regular expression or `String.raw` text it is in.
     const wide = [...code.matchAll(/[^\n]{0,60}[^\p{ASCII}][^\n]{0,20}/gu)].map(([around]) => around);
     expect(wide).toEqual([]);
+    // Of the root package.json it has what names the product, not who wrote it.
+    expect(code).toContain(pkg.repository.url);
+    expect(code).not.toContain(pkg.author);
     expect(existsSync(join(dir, "server.mjs.LEGAL.txt"))).toBe(true);
     expect(existsSync(join(dir, "migrations"))).toBe(true);
   }, 60_000);

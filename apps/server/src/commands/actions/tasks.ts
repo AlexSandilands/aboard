@@ -26,6 +26,8 @@ import { action, type CommandOn } from "../types.ts";
 
 interface ShownTask {
   task: TaskDetail;
+  /** Its page, for a browser. */
+  url: string;
   logbook: number;
 }
 
@@ -100,13 +102,14 @@ interface UpdatedStep {
 
 export const taskActions = [
   action("tasks show", {
-    run: (args, { services, onlyMachine }): ShownTask => {
+    run: (args, { ctx, services, onlyMachine }): ShownTask => {
       const [task] = machineScoped(
         services,
         [services.tasks.detail(services.tasks.resolveId(args.task))],
         onlyMachine,
       ) as [TaskDetail];
-      return { task, logbook: args.logbook ?? 10 };
+      const url = `${boardUrl(ctx)}/?task=${encodeURIComponent(taskLabel(task).slice(1))}`;
+      return { task, url, logbook: args.logbook ?? 10 };
     },
     text: taskText,
   }),

@@ -37,6 +37,8 @@ export interface CommandFlag {
   short?: string;
   /** What a value stands for in help: `<name>`. */
   value?: string;
+  /** What help says of it, where the argument's description is written for an agent. */
+  about?: string;
   /** Not taken by the CLI: only an MCP client says it. */
   hidden?: true;
   /** Paths of files on this computer, which the CLI reads and sends along. */

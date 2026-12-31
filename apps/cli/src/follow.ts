@@ -1,0 +1,109 @@
+import { BRAND, commandEnded, MAX_COMMAND_WAIT_S, type CommandReply, type CommandRun } from "@repo/contracts";
+import { CliError, EXIT, pause, type Cli, type ExitCode } from "./cli.ts";
+import type { Client } from "./client.ts";
+import type { Target } from "./target.ts";
+
+// What comes of a command: its text, or the wait for the owner's yes and for what takes long.
+
+export interface Shown {
+  json: boolean;
+  wait: boolean;
+}
+
+/** How often in a row Cortex may not answer while a command is followed: it may be restarting. */
+const TRIES = 10;
+const RETRY_MS = 3_000;
+
+const print = (cli: Cli, value: unknown): void => cli.out(JSON.stringify(value, null, 2));
+
+/** What the owner is asked, so that who runs it knows what they will read on the board. */
+function announce(cli: Cli, run: CommandRun, target: Pick<Target, "url" | "via">): void {
+  const { question } = run;
+  if (question) {
+    cli.say(question.title);
+    cli.say(question.body);
+    for (const { label, value } of question.facts) cli.say(`  ${label}: ${value}`);
+  }
+  const where = target.via === "cortex" ? ` at ${target.url}` : "";
+  cli.say(`\nThis waits for a yes on the board${where}, in Needs attention. Request ${run.id}.`);
+}
+
+const notNow = (run: CommandRun): string =>
+  run.state === "waiting"
+    ? `Still waiting for a yes on the board. It asks for an hour. Go on with: ${BRAND.id} requests wait ${run.id}`
+    : `Still running. Go on with: ${BRAND.id} requests wait ${run.id}`;
+
+/** What it ended with, when that isn't a result. */
+const ENDED: Partial<Record<CommandRun["state"], (run: CommandRun) => string>> = {
+  failed: (run) => run.error ?? "It failed",
+  refused: (run) => `${run.answeredBy ?? "The owner"} said no on the board. Nothing was changed`,
+  expired: () => "Nobody answered on the board within an hour. Nothing was changed",
+  cancelled: () => "It was taken back. Nothing was changed",
+};
+
+/** Prints how a command ended, and says what the command line ends with. */
+function conclude(cli: Cli, { run, result }: CommandReply, { json }: Shown): ExitCode {
+  const failed = run && ENDED[run.state];
+  if (failed) throw new CliError(failed(run), { code: run.state.toUpperCase() });
+  if (json) print(cli, result?.data ?? null);
+  else cli.out(result?.text || "Done.");
+  return EXIT.done;
+}
+
+/**
+ * Shows a reply, and follows one that hasn't ended: for as long as it takes when a person reads along, for a minute
+ * otherwise, since an agent's shell ends what takes longer. Ctrl-C takes back a command that still waits.
+ */
+export async function follow(
+  cli: Cli,
+  client: Client,
+  target: Pick<Target, "url" | "via">,
+  first: CommandReply,
+  shown: Shown,
+): Promise<ExitCode> {
+  let reply = first;
+  if (!reply.run || commandEnded(reply.run.state)) return conclude(cli, reply, shown);
+  const { id } = reply.run;
+  if (reply.run.state === "waiting") announce(cli, reply.run, target);
+  if (cli.tty && shown.wait) {
+    cli.say(
+      reply.run.state === "waiting"
+        ? "Waiting. Ctrl-C takes it back."
+        : "Running. Ctrl-C stops watching it, not the command.",
+    );
+  }
+  const until = !shown.wait ? 0 : cli.tty ? Number.POSITIVE_INFINITY : Date.now() + cli.patienceMs;
+  let misses = 0;
+  while (reply.run && !commandEnded(reply.run.state)) {
+    const left = until - Date.now();
+    if (left <= 0) {
+      if (shown.json) print(cli, { request: reply.run });
+      cli.say(notNow(reply.run));
+      return EXIT.waiting;
+    }
+    try {
+      reply = await client.look(id, Math.min(MAX_COMMAND_WAIT_S, Math.max(1, Math.ceil(left / 1000))));
+      misses = 0;
+    } catch (error) {
+      if (cli.interrupted.aborted) return stopped(cli, client, reply.run!);
+      if (!(error instanceof CliError) || error.code !== "UNREACHABLE" || ++misses >= TRIES) throw error;
+      await pause(RETRY_MS, cli.interrupted);
+      if (cli.interrupted.aborted) return stopped(cli, client, reply.run!);
+    }
+  }
+  return conclude(cli, reply, shown);
+}
+
+async function stopped(cli: Cli, client: Client, run: CommandRun): Promise<ExitCode> {
+  if (run.state !== "waiting") {
+    cli.say(notNow(run));
+    return EXIT.interrupted;
+  }
+  try {
+    await client.run({ command: "requests cancel", args: { id: run.id } }, { always: true });
+    cli.say("Taken back. Nothing was changed.");
+  } catch {
+    cli.say(`Couldn't take it back. Do that with: ${BRAND.id} requests cancel ${run.id}`);
+  }
+  return EXIT.interrupted;
+}

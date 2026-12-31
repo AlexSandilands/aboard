@@ -1,0 +1,283 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  AGENT_HARNESSES,
+  brandEnv,
+  CLI_SIGN_IN_CODE_PATH,
+  commandAnswerPath,
+  DEVICES_PATH,
+  type CommandRun,
+  type DeviceList,
+} from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { boardsServer, stopServers, type BoardsServer } from "../../server/src/test/boards.ts";
+import { LOCAL_SIGN_IN } from "../../server/src/test/serverConfig.ts";
+import { memoryKeychain, removeHomes, testCli } from "./testCli.ts";
+
+// The command line against a whole Cortex: `local` sign-in, whose pages are the owner, as a computer's own.
+
+afterEach(async () => {
+  await stopServers();
+  removeHomes();
+});
+
+const start = () => boardsServer({ signIn: LOCAL_SIGN_IN });
+const answer = (s: BoardsServer, id: string, yes: boolean) =>
+  s.json<CommandRun>(commandAnswerPath(id), { method: "POST", json: { yes } });
+const waiting = (s: BoardsServer) =>
+  vi.waitFor(() => {
+    const [run] = s.host.commands.waiting();
+    if (!run) throw new Error("nothing waits");
+    return run;
+  });
+/** The command line of a computer that is signed in with a key of its own, as another than the server's is. */
+function withKey(s: BoardsServer, own: Parameters<typeof testCli>[0] = {}) {
+  const { token } = s.host.contexts()[0]!.services.devices.add({ kind: "cli", name: "laptop" });
+  const t = testCli(own);
+  Object.assign(t.cli.env, { [brandEnv("SERVER")]: s.server.url, [brandEnv("KEY")]: token });
+  return t;
+}
+
+describe("a command", () => {
+  it("prints what it gives, as text or as data", async () => {
+    const s = await start();
+    const { type } = withKey(s);
+    const text = await type("boards", "list");
+    expect(text).toMatchObject({ exit: 0, said: "" });
+    expect(text.out).toContain("open");
+    const data = await type("boards", "ls", "--json");
+    expect(JSON.parse(data.out)).toMatchObject({ boards: [{ isDefault: true }] });
+  });
+
+  it("says what is wrong and exits by it, as JSON when asked", async () => {
+    const s = await start();
+    const { type } = withKey(s);
+    expect(await type("boards", "show", "nope")).toMatchObject({ exit: 1, out: "" });
+    const json = await type("boards", "show", "nope", "--json");
+    expect(JSON.parse(json.out)).toMatchObject({ error: { code: "NOT_FOUND" } });
+    expect(await type("frob")).toMatchObject({ exit: 2 });
+    expect(JSON.parse((await type("frob", "--json")).out)).toMatchObject({ error: { code: "USAGE" } });
+  });
+
+  it("waits for the yes, and prints what came of it", async () => {
+    const s = await start();
+    const { type } = withKey(s, { tty: true });
+    expect((await type("boards", "create", "Old")).exit).toBe(0);
+    expect((await type("boards", "archive", "old")).exit).toBe(0);
+    const deleting = type("boards", "delete", "old");
+    await answer(s, (await waiting(s)).id, true);
+    const { exit, out, said } = await deleting;
+    expect([exit, out]).toEqual([0, "Deleted the board Old."]);
+    expect(said).toContain("Delete the board “Old” for good?");
+    expect((await s.list()).map((b) => b.name)).not.toContain("Old");
+  });
+
+  it("exits with 1 on a no, and with 3 when nobody reads along and no answer came", async () => {
+    const s = await start();
+    const { type } = withKey(s);
+    await type("boards", "create", "Old");
+    await type("boards", "archive", "old");
+    const later = await type("boards", "delete", "old");
+    expect(later).toMatchObject({ exit: 3, out: "" });
+    const { id } = await waiting(s);
+    expect(later.said).toContain(`requests wait ${id}`);
+    expect(JSON.parse((await type("requests", "wait", id, "--no-wait", "--json")).out)).toMatchObject({
+      request: { id, state: "waiting" },
+    });
+    await answer(s, id, false);
+    expect(await type("requests", "wait", id)).toMatchObject({ exit: 1, said: expect.stringContaining("said no") });
+  });
+
+  it("is taken back by Ctrl-C while it waits", async () => {
+    const s = await start();
+    const { type, interrupt } = withKey(s, { tty: true });
+    await type("boards", "create", "Old");
+    await type("boards", "archive", "old");
+    const deleting = type("boards", "delete", "old");
+    await waiting(s);
+    interrupt();
+    expect(await deleting).toMatchObject({ exit: 130, said: expect.stringContaining("Taken back") });
+    expect(s.host.commands.waiting()).toEqual([]);
+  });
+
+  it("takes a text from the standard input, and a picture from this computer", async () => {
+    const s = await start();
+    const { services } = s.host.contexts()[0]!;
+    const project = services.projects.create({ title: "Shop" });
+    const task = services.tasks.create({
+      projectId: project.id,
+      title: "Fix it",
+      plan: { phases: [{ title: "One", steps: [{ title: "Do it" }] }] },
+    });
+    const t = withKey(s, { stdin: async () => "from a pipe\n" });
+    writeFileSync(join(t.home, "shot.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]));
+    const done = await t.type("step", String(task.number), "1.1", "done", "--notes", "-", "--image", "shot.png");
+    expect(done).toMatchObject({ exit: 0 });
+    const step = services.tasks.detail(task.id).phases[0]!.steps[0]!;
+    expect(step.status).toBe("done");
+    expect(step.notes).toMatch(/^from a pipe\n\n!\[shot\.png\]/);
+    expect(await t.type("step", String(task.number), "1.1", "--image", "gone.png")).toMatchObject({
+      exit: 2,
+      said: expect.stringContaining("no such file"),
+    });
+    expect((await t.type("open", String(task.number))).out).toContain(`/?task=${task.number}`);
+    expect(t.opened).toHaveLength(1);
+  });
+});
+
+describe("who asks", () => {
+  it("is an agent under one's host, and through no flag less than that", async () => {
+    const s = await start();
+    const t = withKey(s);
+    t.cli.env[AGENT_HARNESSES["claude-code"].idEnvVar] = randomUUID();
+    await t.type("boards", "create", "Side");
+    expect(await t.type("boards", "archive", "side")).toMatchObject({ exit: 3 });
+    expect(await waiting(s)).toMatchObject({ by: { agent: true, name: "claude-code on laptop" } });
+  });
+
+  it("is this computer's Cortex without signing in, and nobody without one", async () => {
+    const s = await start();
+    const here = testCli({ localCortex: s.server.url });
+    expect((await here.type("whoami")).out).toContain("none needed on this computer");
+    const alone = await testCli().type("status");
+    expect(alone).toMatchObject({ exit: 4, said: expect.stringContaining("login") });
+  });
+});
+
+/** What the owner's browser does with the page that `login` opened: reads the form, and presses a button. */
+async function press(s: BoardsServer, url: string, decision: "allow" | "cancel") {
+  const { pathname, search, searchParams } = new URL(url);
+  expect((await s.request(`${pathname}${search}`)).status).toBe(200);
+  const res = await s.request(pathname, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams([...searchParams, ["decision", decision]]).toString(),
+  });
+  expect(res.status).toBe(303);
+  return fetch(res.headers.get("location")!);
+}
+
+describe("login", () => {
+  /** A Cortex that needs a key, which `local` sign-in on the same computer doesn't. */
+  const strict = async (own: Parameters<typeof testCli>[0] = {}) => {
+    const s = await start();
+    const asksForKeys: typeof fetch = async (input, init) => {
+      const headers = new Headers(init?.headers);
+      const path = new URL(input).pathname;
+      if (path.startsWith("/api/commands") && !headers.has("authorization")) {
+        return Response.json({ error: { code: "UNAUTHORIZED", message: "Sign in" } }, { status: 401 });
+      }
+      return fetch(input, init);
+    };
+    return { s, t: testCli({ fetch: asksForKeys, ...own }) };
+  };
+  const cliKeys = async (s: BoardsServer) =>
+    (await s.json<DeviceList>(DEVICES_PATH)).devices.filter((d) => d.kind === "cli");
+
+  it("keeps a key the owner allowed in the browser, and ends it at logout", async () => {
+    const { s, t } = await strict();
+    const signingIn = t.type("login", s.server.url);
+    await vi.waitFor(() => expect(t.opened).toHaveLength(1));
+    expect((await press(s, t.opened[0]!, "allow")).status).toBe(200);
+    expect(await signingIn).toMatchObject({ exit: 0, out: expect.stringContaining("Signed in to") });
+    const file = join(t.home, "profiles.json");
+    const others = process.platform === "win32" ? 0 : statSync(file).mode & 0o077;
+    expect(others).toBe(0);
+    expect((await t.type("whoami")).out).toContain("laptop");
+    expect(await cliKeys(s)).toHaveLength(1);
+
+    // Signing in again ends the key from before.
+    const again = t.type("login");
+    await vi.waitFor(() => expect(t.opened).toHaveLength(2));
+    await press(s, t.opened[1]!, "allow");
+    expect((await again).exit).toBe(0);
+    expect(await cliKeys(s)).toHaveLength(1);
+
+    expect((await t.type("logout")).exit).toBe(0);
+    expect(await cliKeys(s)).toEqual([]);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ current: null, profiles: [] });
+  });
+
+  it("puts the key in the keychain where there is one, and says when it was ended elsewhere", async () => {
+    const keychain = memoryKeychain();
+    const { s, t } = await strict({ keychain });
+    const signingIn = t.type("login", s.server.url, "--name", "home");
+    await vi.waitFor(() => expect(t.opened).toHaveLength(1));
+    await press(s, t.opened[0]!, "allow");
+    expect((await signingIn).out).toContain("keychain");
+    const [key] = keychain.held.values();
+    expect(readFileSync(join(t.home, "profiles.json"), "utf8")).not.toContain(key);
+    expect((await t.type("boards", "list")).exit).toBe(0);
+
+    const [device] = await cliKeys(s);
+    expect((await s.request(`${DEVICES_PATH}/${device!.id}`, { method: "DELETE" })).ok).toBe(true);
+    expect(await t.type("boards", "list")).toMatchObject({ exit: 4, said: expect.stringContaining("Sign in again") });
+    expect((await t.type("profile", "remove", "home")).exit).toBe(0);
+    expect(keychain.held.size).toBe(0);
+  });
+
+  it("gets nothing when the owner cancels", async () => {
+    const { s, t } = await strict();
+    const signingIn = t.type("login", s.server.url);
+    await vi.waitFor(() => expect(t.opened).toHaveLength(1));
+    await press(s, t.opened[0]!, "cancel");
+    expect(await signingIn).toMatchObject({ exit: 1, said: expect.stringContaining("cancelled") });
+    expect(existsSync(join(t.home, "profiles.json"))).toBe(false);
+  });
+
+  it("shows a code where there is no browser", async () => {
+    let said = "";
+    const { s, t } = await strict({ browse: async () => false, say: (text) => void (said += `${text}\n`) });
+    const signingIn = t.type("login", s.server.url);
+    const code = await vi.waitFor(() => /\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/.exec(said)![0]);
+    const typed = await s.request(CLI_SIGN_IN_CODE_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code, decision: "allow" }).toString(),
+    });
+    expect(typed.status).toBe(200);
+    expect(await signingIn).toMatchObject({ exit: 0 });
+    expect(await cliKeys(s)).toHaveLength(1);
+  });
+
+  it("needs no key for this computer's own Cortex, and refuses what isn't one", async () => {
+    const s = await start();
+    const t = testCli();
+    expect(await t.type("login", s.server.url)).toMatchObject({
+      exit: 0,
+      out: expect.stringContaining("needs no key"),
+    });
+    expect((await t.type("status")).exit).toBe(0);
+    expect((await t.type("profile", "list")).out).toContain("* local");
+    expect(await t.type("login", "http://127.0.0.1:9")).toMatchObject({ exit: 4 });
+  });
+});
+
+describe("finding what is wrong", () => {
+  it("checks each part, and fails when one does", async () => {
+    const s = await start();
+    const good = await testCli({ localCortex: s.server.url }).type("doctor");
+    expect(good).toMatchObject({ exit: 0 });
+    expect(good.out).toMatch(/ok {2}Signed in/);
+    const bad = await testCli().type("doctor", "--json");
+    expect(bad.exit).toBe(1);
+    expect(JSON.parse(bad.out)).toMatchObject({ ok: false });
+  });
+});
+
+describe("completion", () => {
+  it("offers commands, flags and values, and a script for each shell", async () => {
+    const { type } = testCli();
+    const offered = async (...words: string[]) =>
+      (await type("__complete", ...words)).out.split("\n").map((l) => l.split("\t")[0]);
+    expect(await offered("bo")).toEqual(["boards"]);
+    expect(await offered("boards", "re")).toEqual(["boards rename", "boards restore"].map((c) => c.split(" ")[1]));
+    expect(await offered("logs", "--se")).toEqual(["--search", "--server"]);
+    expect(await offered("step", "42", "2.3", "in")).toEqual(["in_progress"]);
+    expect(await offered("step", "42", "2.3", "--image", "")).toEqual([":files"]);
+    for (const shell of ["bash", "zsh", "fish"]) {
+      expect((await type("completion", shell)).out).toContain("__complete");
+    }
+  });
+});
