@@ -37,7 +37,13 @@ async function connect(role: "cortex" | "runner") {
     const schema: { description?: unknown } | undefined = tool(name).inputSchema.properties?.[field];
     return typeof schema?.description === "string" ? schema.description : "";
   };
-  return { instructions: client.getInstructions() ?? "", tool, property, text: JSON.stringify(tools) };
+  return {
+    instructions: client.getInstructions() ?? "",
+    names: tools.map((t) => t.name),
+    tool,
+    property,
+    text: JSON.stringify(tools),
+  };
 }
 
 describe("what an agent is told about linking itself and screenshots", () => {
@@ -68,6 +74,8 @@ describe("what an agent is told about linking itself and screenshots", () => {
     }
     expect(cortex.tool("get_task").description).not.toContain("absolute file paths");
     expect(cortex.tool("get_task").description).not.toContain("your own session or thread");
+    expect(cortex.tool("get_task").description).toContain("get_task_image");
+    expect(cortex.names).toContain("get_task_image");
 
     const step = cortex.tool("update_step").description ?? "";
     expect(step).not.toContain("absolute paths of PNG");
@@ -92,6 +100,9 @@ describe("what an agent is told about linking itself and screenshots", () => {
     expect(runner.tool("add_to_backlog").description).toContain("your thread id");
     expect(runner.property("create_task", "links")).toContain("T3 thread id");
     expect(runner.tool("get_task").description).toContain("absolute file paths");
+    // It gets each image as a file.
+    expect(runner.names).not.toContain("get_task_image");
+    expect(runner.text).not.toContain("get_task_image");
     expect(runner.tool("create_epic").description).toContain("Link the T3 thread");
     expect(runner.tool("move_task").description).toContain("how to link your own session");
     // Every harness's session id variable is named, and none is left unfilled.

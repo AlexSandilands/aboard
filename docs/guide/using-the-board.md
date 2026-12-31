@@ -73,7 +73,7 @@ button in its top right corner when you point at it.
 Paste (or drag) a screenshot into a task's description, plan context or a step's notes, or into the description box
 when you create a task. It shows in the text as a small pill, with thumbnails under the text once it is saved; click
 either to see the image large. Big images are shrunk in your browser first, and anything still over 5 MB is refused. Agents that read the task
-(`get_task`) get the image's file path, so they can open a screenshot of the bug. The images are part of
+(`get_task`) get the image's file path, so they can open a screenshot of the bug. An app you connected, such as Claude, can ask for an image when it needs to see it. The images are part of
 the board's backups, and are deleted with the task.
 
 The dialogs that start a T3 Code thread or a Claude Code, Codex or Antigravity session take images too: paste or drop them
