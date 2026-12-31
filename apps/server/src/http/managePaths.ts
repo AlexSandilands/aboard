@@ -50,9 +50,12 @@ export const needsManage = (path: string, { reading, program }: { reading: boole
  * The settings on the Server pages, and what the setup guide keeps, which shows only on such a device. The rest of
  * `PATCH /api/settings` is the app's, projects', tasks' and agents'.
  */
-const MANAGED_SETTINGS = ["timeZone", "machineName", "checkForUpdates", "setupGuide"] as const satisfies ReadonlyArray<
-  keyof UpdateSettingsInput
->;
+export const MANAGED_SETTINGS = [
+  "timeZone",
+  "machineName",
+  "checkForUpdates",
+  "setupGuide",
+] as const satisfies ReadonlyArray<keyof UpdateSettingsInput>;
 
 export const changesManaged = (input: UpdateSettingsInput): boolean =>
   MANAGED_SETTINGS.some((key) => input[key] !== undefined);

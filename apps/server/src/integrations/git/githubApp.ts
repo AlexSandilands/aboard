@@ -143,6 +143,8 @@ export interface GithubApp {
    * code is traded for the app's key, which is kept sealed. Throws AppError.
    */
   finish(code: string, state: string): Promise<{ slug: string; installUrl: string }>;
+  /** Tells this connection from any other, a later one of the same app too; null when none can be read. */
+  connection(): string | null;
   /** Forgets the app, on every board. The app stays on GitHub until the owner deletes it there. */
   disconnect(): void;
   /** Tokens for the board's projects' repositories only. */
@@ -587,6 +589,11 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
       } finally {
         done();
       }
+    },
+
+    connection() {
+      const s = stored();
+      return s.state === "ok" ? `${s.app.appId}:${s.app.createdAt}` : null;
     },
 
     disconnect() {

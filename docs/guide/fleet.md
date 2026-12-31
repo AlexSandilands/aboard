@@ -128,8 +128,8 @@ Under each machine's name is how it is:
   shows once you have two machines.
 - **Tasks its agents create**: whether they wait for you, go to Backlog, or can start by themselves
   ([trusting a machine](hosting.md#trusting-a-machine)).
-- **Agents here can pass on your yes** lets you approve tasks by telling an agent on this machine to start them. It is off until
-  you switch it on; read [what it can't check](hosting.md#saying-yes-in-a-chat) first.
+- **Agents here can pass on your yes** lets you approve tasks by telling an agent on this machine to start them, and change a setting
+  by telling it to. It is off until you switch it on; read [what it can't check](hosting.md#saying-yes-in-a-chat) first.
 - **Share session history** lets agents on your other machines read past sessions here.
 - **Can manage Cortex** lets the desktop app on this machine change the server
   ([who can](hosting.md#who-can-manage-cortex)). It shows only where you're signed in with the app, and never applies to the

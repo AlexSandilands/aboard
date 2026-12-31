@@ -50,6 +50,11 @@ export interface AutomationRequestsService {
    * isn't what it would do now, VALIDATION while something it needs is missing.
    */
   approve(id: string, version: string): CustomAutomation;
+  /**
+   * Names what the automation runs as it is now and on which machines, in one project or in every one of every board
+   * here, as `version` does for what waits: a yes to switch it on, given to one version, is for no other.
+   */
+  runsAs(id: string, projectId?: string | null): string;
   /** Takes a proposed change away, and an automation nobody said yes to with it. */
   dismiss(id: string): void;
   /** Marks read what this board told the owner of requests answered since, on another board of the server. */
@@ -59,7 +64,14 @@ export interface AutomationRequestsService {
    * in one, in "preview" in one, "asked" for in one, or nothing.
    */
   concerns(custom: CustomAutomation): "on" | "preview" | "asked" | null;
+  /**
+   * The machine `next` would run on in each of this board's own projects a switch counts for, by the project's id: with
+   * `everywhere` those that haven't switched it off, else those that have it on themselves, or in an epic.
+   */
+  machinesFor(custom: CustomAutomation, next: CustomDefinition, everywhere: boolean): ProjectMachine[];
 }
+
+type ProjectMachine = [projectId: string, machineId: string | null];
 
 const KEY_PREFIX = "automation_request:";
 const notificationKey = (id: string): string => `${KEY_PREFIX}${id}:`;
@@ -88,7 +100,7 @@ export function createAutomationRequestsService(
     notifications: NotificationsService;
     skills: Pick<SkillsService, "keepFromAutomation" | "offReason" | "offReasonKept">;
     /** The other boards here that run: the automations are theirs too (ADR 0050), their projects aren't in this one. */
-    others?: () => Array<{ name: string; requests: Pick<AutomationRequestsService, "concerns"> }>;
+    others?: () => Array<{ name: string; requests: Pick<AutomationRequestsService, "concerns" | "machinesFor"> }>;
   },
 ): AutomationRequestsService {
   const { repos } = core;
@@ -158,6 +170,30 @@ export function createAutomationRequestsService(
     return runOn && names.has(runOn) ? { id: runOn, name: names.get(runOn)! } : null;
   };
 
+  const machinesFor: AutomationRequestsService["machinesFor"] = (custom, next, everywhere) => {
+    const key = customAutomationKey(custom.id);
+    const own = repos.sailSettings.all().filter((s) => s.automation === key && s.scopeKind !== "board");
+    const isOn = (s: (typeof own)[number]) => s.mode === "on" || s.mode === "preview";
+    const inProjects = own.filter((s) => s.scopeKind === "project");
+    const off = new Set(inProjects.filter((s) => s.mode === "off").map((s) => s.scopeId));
+    const on = new Set([
+      ...inProjects.filter(isOn).map((s) => s.scopeId),
+      // On in an epic of a project that is off, it runs on that epic's tasks.
+      ...epicsFor(
+        next,
+        own.filter((s) => s.scopeKind === "epic" && isOn(s)).map((s) => s.scopeId),
+      ).map((epic) => epic.projectId),
+    ]);
+    return repos.projects
+      .list()
+      .filter((p) => on.has(p.id) || (everywhere && !off.has(p.id)))
+      .map((p) => [p.id, machineIn(custom, next, p)?.id ?? null]);
+  };
+
+  /** In one order, whatever the order of the boards and their projects. */
+  const inOrder = (machines: readonly ProjectMachine[]): ProjectMachine[] =>
+    machines.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
   const requestOf = (custom: CustomAutomation): AutomationRequest | null => {
     const key = customAutomationKey(custom.id);
     const rows = repos.sailSettings
@@ -170,7 +206,11 @@ export function createAutomationRequestsService(
     const everyBoards = rows.find((s) => s.scopeKind === "board")?.mode;
     const own = sail.ownOn().get(key);
     const on = everyBoards === "on" || own?.preview === false;
-    const others = (deps.others?.() ?? []).map(({ name, requests }) => ({ name, has: requests.concerns(custom) }));
+    const others = (deps.others?.() ?? []).map(({ name, requests }) => ({
+      name,
+      requests,
+      has: requests.concerns(custom),
+    }));
     const here = concerns(custom);
     // On in another board's projects alone, a yes is still to give here for what this board's own have in Preview.
     if (!change && (on || (here === null && others.some((o) => o.has === "on")))) return null;
@@ -244,7 +284,8 @@ export function createAutomationRequestsService(
         ...(epics.length > 0 ? { epics } : {}),
       };
     });
-    const boards = (everywhere ? others : change ? running : []).map((o) => o.name);
+    const affected = everywhere ? others : change ? running : [];
+    const boards = affected.map((o) => o.name);
     const version = createHash("sha256")
       .update(
         JSON.stringify([
@@ -256,6 +297,8 @@ export function createAutomationRequestsService(
           everywhere,
           where.map((p) => [p.id, p.machineId, p.epics ?? null]),
           boards,
+          // The yes counts on those boards too, so it is for the machines there as well.
+          inOrder(affected.flatMap((o) => o.requests.machinesFor(custom, next, everywhere))),
         ]),
       )
       .digest("base64url");
@@ -279,6 +322,7 @@ export function createAutomationRequestsService(
 
   return {
     concerns,
+    machinesFor,
 
     propose(input, { inputs = {}, slots = {}, projectIds, machineId } = {}) {
       const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
@@ -309,6 +353,23 @@ export function createAutomationRequestsService(
     },
 
     get: (id) => requestOf(customAutomations.get(id)),
+
+    runsAs(id, projectId = null) {
+      const custom = { ...customAutomations.get(id), proposal: null };
+      const definition = definitionOf(custom);
+      const project = projectId === null ? null : repos.projects.get(projectId);
+      // A switch for every project is one for those of every board here.
+      const machines: ProjectMachine[] = project
+        ? [[project.id, machineIn(custom, definition, project)?.id ?? null]]
+        : inOrder(
+            [{ machinesFor }, ...(deps.others?.() ?? []).map((o) => o.requests)].flatMap((board) =>
+              board.machinesFor(custom, definition, true),
+            ),
+          );
+      return createHash("sha256")
+        .update(JSON.stringify([definition, custom.machineId ?? null, custom.offBecause ?? null, machines]))
+        .digest("base64url");
+    },
 
     approve(id, version) {
       const by = currentRequester();

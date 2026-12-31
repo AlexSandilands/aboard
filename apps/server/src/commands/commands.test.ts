@@ -14,6 +14,25 @@ describe("the list of commands", () => {
     expect(silent.map((c) => c.name)).toEqual([]);
   });
 
+  it("asks a question for each whose arguments decide what it takes", () => {
+    const silent = [...ACTIONS].filter(([, action]) => action.right && !action.ask);
+    expect(silent.map(([name]) => name)).toEqual([]);
+  });
+
+  it("takes a yes said to an agent for changes of settings alone", () => {
+    // Decided with the owner (ADR 0056). What always waits for a yes on the board is never among them.
+    const spoken = COMMANDS.filter((c) => c.spokenYes);
+    expect(spoken.map((c) => c.name).toSorted()).toEqual([
+      "models set",
+      "projects checks set",
+      "projects order",
+      "projects set",
+      "sail set",
+      "settings set",
+    ]);
+    expect(spoken.filter((c) => c.right !== "agentAsks" || c.mcp !== null)).toEqual([]);
+  });
+
   const all = COMMANDS.map((command) => [command.name, command] as const);
 
   it.each(all.filter(([, c]) => c.right !== "anyone"))(

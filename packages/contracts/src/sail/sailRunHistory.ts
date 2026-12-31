@@ -32,6 +32,8 @@ export const SailRunFilter = z.object({
   /** An automation's key, or `SAIL_ALL_RUNS`. */
   automation: z.string().min(1),
   projectId: z.string().min(1).optional(),
+  /** The runs of one task, by its id. */
+  taskId: z.string().min(1).optional(),
   since: RunTime.optional(),
   until: RunTime.optional(),
   outcome: SailRunOutcome.optional(),
