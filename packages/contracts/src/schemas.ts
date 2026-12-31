@@ -1124,7 +1124,7 @@ export const LinkInput = z.object({
   kind: LinkKind.optional(),
   label: z.string().optional(),
   t3Thread: T3ThreadRef.optional(),
-  /** A Claude Code, Codex or Copilot CLI session, so the board can resume it in a terminal (and show its status, for all but Codex). */
+  /** A Claude Code, Codex or Copilot CLI session, so the board can resume it in a terminal (and show its status). */
   agentSession: AgentSessionRef.optional(),
 });
 export type LinkInput = z.infer<typeof LinkInput>;

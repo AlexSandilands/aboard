@@ -10,6 +10,7 @@ import type { TaskLink, TaskSummary } from "../schemas.ts";
 
 /** T3 thread statuses that mean an agent is at work: `waiting` is idle with subagents or monitors still going. */
 const BUSY_THREAD: ReadonlySet<string> = new Set(["working", "waiting", "input", "approval"]);
+export const isThreadAtWork = (status: string): boolean => BUSY_THREAD.has(status);
 
 /** The ones that keep a finished task's agent counted (`outForReview`): what is left of a `waiting` one watches its PR. */
 const BUSY_OUT_FOR_REVIEW: ReadonlySet<string> = new Set(["working", "input", "approval"]);
@@ -103,8 +104,9 @@ export interface AgentHandoff {
  * - A thread archived or settled, or read idle (or anything but busy).
  * - A session read as ended (`ENDED_SESSION`), or read idle at its prompt.
  * - A session that T3 Code runs and that says no more than that it is open goes by its thread (`unpairedSessions`): it
- *   stays open long after the conversation is over. One that says itself that it works or waits on the user counts,
- *   whatever the thread says.
+ *   stays open long after the conversation is over. One that says itself that it works or waits on the user (`input`,
+ *   `approval`) counts, whatever the thread says. Claude Code's says no more than `running` while it waits, and its
+ *   thread says so.
  *
  * A word counts only from a read asked after the last run that launched or messaged the agent ended, as the poll at a
  * launch reads a thread that hasn't started yet as idle. A session's idle also has to be read a while after it was

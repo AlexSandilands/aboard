@@ -212,7 +212,7 @@ export function createLinksRepo(sql: Sql) {
     setLabel(id: string, label: string | null): void {
       sql.run("UPDATE task_links SET label = ? WHERE id = ?", label, id);
     },
-    setSnapshot(id: string, snapshotJson: string | null, syncedAt: string): void {
+    setSnapshot(id: string, snapshotJson: string | null, syncedAt: string | null): void {
       sql.run("UPDATE task_links SET snapshot_json = ?, synced_at = ? WHERE id = ?", snapshotJson, syncedAt, id);
     },
     setPrChanges(id: string, changes: PrChanges): void {

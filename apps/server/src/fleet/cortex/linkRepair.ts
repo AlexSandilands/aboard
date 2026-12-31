@@ -1,7 +1,6 @@
 import {
   AgentSessionRef,
   fleetLinkStatusPath,
-  isRunningSession,
   linkMachineOf,
   LINK_STATUS_MAX,
   LinkStatusReply,
@@ -19,6 +18,7 @@ import type { FleetIntegration } from "./index.ts";
 // Session and thread links that name a machine this server doesn't have (docs/features/agent-sessions.md): a board
 // brought here, or restored, keeps the ids its links had, and a runner set up anew has another. Nothing would ever read
 // them, so the machine of the same name is asked, and a link is put on it only when it has that very session or thread.
+// What it says of one is stored as it is: one that is at work is read on until it is quiet (`links.namingMachine`).
 
 /** How long a machine that couldn't be asked, or whose T3 Code couldn't, is left before it is asked again. */
 export const REPAIR_RETRY_MS = 10 * 60_000;
@@ -34,17 +34,6 @@ export interface LinkRepair {
 }
 
 type AgentLink = Extract<TaskLink, { kind: "agent_session" | "t3_thread" }>;
-
-/**
- * What was read, as of long after the work: Cortex reads it again only while the machine holds the task (an epic's and
- * a Planned task's, whenever the machine is there), so one that says an agent is at work would say so for good, and keep a finished task
- * from going back. As a released task's (services/machines/holds.ts).
- */
-const quietSession = ({ lastActivityAt: _waitedSince, ...snapshot }: AgentSessionSnapshot): AgentSessionSnapshot =>
-  isRunningSession(snapshot.status) ? { ...snapshot, status: "unknown" } : snapshot;
-const AT_WORK: ReadonlySet<T3ThreadSnapshot["status"]> = new Set(["working", "waiting", "input", "approval"]);
-const quietThread = (snapshot: T3ThreadSnapshot): T3ThreadSnapshot =>
-  AT_WORK.has(snapshot.status) ? { ...snapshot, status: "idle" } : snapshot;
 
 const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -136,14 +125,12 @@ export function createLinkRepair(deps: {
       );
       for (const { link, ref } of page) {
         const snapshot = there.get(sessionKey(ref));
-        if (snapshot) put(link, quietSession(snapshot));
+        if (snapshot) put(link, snapshot);
       }
       for (const { threadId, snapshot } of reply.threads) {
         for (const link of threads.get(threadId) ?? []) {
           // By environment too: another T3 Code's thread may have the id, and can't be opened from this one.
-          if (link.kind === "t3_thread" && link.ref.environmentId === reply.environmentId) {
-            put(link, quietThread(snapshot));
-          }
+          if (link.kind === "t3_thread" && link.ref.environmentId === reply.environmentId) put(link, snapshot);
         }
       }
     }

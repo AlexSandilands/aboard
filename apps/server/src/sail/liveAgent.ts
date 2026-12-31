@@ -16,6 +16,8 @@ export interface LiveAgent {
   working: boolean;
   /** Its link; null for a run of Sail's. */
   linkId: string | null;
+  /** The machine it is on, by its install's id; null for one the board has no machine for. */
+  machine?: { id: string; name: string } | null;
   /** What says that it is done, for one the board can't tell of. */
   settle: string | null;
 }
@@ -60,7 +62,7 @@ export function liveAgentOf(services: Services, taskId: string, except?: string)
   const task = services.tasks.summary(taskId);
   const silent = leftUnanswered(services, task);
   if (silent) return silent;
-  const live = liveAgentLinks(task, handoffs).map(wordsFor);
+  const live = liveAgentLinks(task, handoffs).map((l) => ({ ...wordsFor(l), machine: l.ref.machine ?? null }));
   // One that is known to work says more than one the board can't tell of.
   return live.find((l) => l.working) ?? live[0] ?? null;
 }

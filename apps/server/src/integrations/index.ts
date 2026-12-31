@@ -1654,8 +1654,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     whyNotStarting: (taskId) =>
       isRunner
         ? null
-        : whyNotStarting(deps.services(), taskId, overrides.now?.() ?? new Date(), (id) =>
-            whyNotTaken(deps.services(), fleet, id),
+        : whyNotStarting(
+            deps.services(),
+            taskId,
+            overrides.now?.() ?? new Date(),
+            (id) => whyNotTaken(deps.services(), fleet, id),
+            (id) => !fleet.list().machines.some((m) => m.instanceId === id && m.connection === "connected"),
           ),
     chooseRunOn: (taskId, runOn, actor, place) => launchOn.choose(taskId, runOn, actor, place),
     launchT3TaskThread: (taskId, input, actor) => t3.launchTaskThread(taskId, input, actor),

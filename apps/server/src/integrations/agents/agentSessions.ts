@@ -108,6 +108,8 @@ export interface ProcessProbe {
   lockHolders(command: string): LockHolders | null;
   /** Whether a process whose name starts with `command` is this pid's parent, or its parent's, and so on. */
   descendsFrom(pid: number, command: string): boolean;
+  /** When the process started; null where the board can't tell (only Linux's /proc is read). */
+  startedAt(pid: number): number | null;
   /** The folder the process runs in; null where the board can't tell (only Linux's /proc is read). */
   cwd(pid: number): string | null;
   /** Ends the process and what it started: asked first, or by force. */
@@ -251,10 +253,13 @@ export function createSessionStatusReader(deps: {
     for (const ref of refs) {
       const mine = alive.filter((s) => s.sessionId.toLowerCase() === ref.sessionId);
       if (mine.length) {
+        // Two processes may have it: T3 Code's, idle since its turn, beside a terminal. The one that isn't known to be
+        // idle speaks for both, which may wait on the user (`running`), and says whether it is an app's.
         const statuses = new Set(mine.map((s) => claudeRunStatus(s.status)));
-        const status = statuses.has("busy") ? "busy" : statuses.has("idle") ? "idle" : "running";
+        const status = statuses.has("busy") ? "busy" : statuses.has("running") ? "running" : "idle";
         const title = titleOf(ref, mine);
-        out.set(sessionKey(ref), { status, inApp: mine.some((s) => inApp(s.entrypoint)), ...(title ? { title } : {}) });
+        const app = mine.some((s) => claudeRunStatus(s.status) === status && inApp(s.entrypoint));
+        out.set(sessionKey(ref), { status, inApp: app, ...(title ? { title } : {}) });
       } else {
         const base = unreadableAlive ? SNAPSHOT_UNKNOWN : SNAPSHOT_NOT_RUNNING;
         const title = titleOf(ref, []);
@@ -344,11 +349,16 @@ export function createSessionStatusReader(deps: {
    */
   const codex = async (ref: AgentSessionRef, locked: LockHolders | null): Promise<AgentSessionSnapshot> => {
     const dir = join(deps.dirs.codexHome, "thread-writer-locks");
-    const held = heldLock(dir, `${ref.sessionId}.lock`, locked, (pids) =>
-      pids.some((pid) => deps.probe.descendsFrom(pid, T3_PROCESS)),
-    );
+    let holders: readonly number[] = [];
+    const held = heldLock(dir, `${ref.sessionId}.lock`, locked, (pids) => {
+      holders = pids;
+      return pids.some((pid) => deps.probe.descendsFrom(pid, T3_PROCESS));
+    });
     if (held.status !== "running") return held;
-    const turn = await codexTurns.read(ref.sessionId);
+    const starts = holders.map((pid) => deps.probe.startedAt(pid));
+    // A turn from before every process that has it now was cut off with the one it ran in.
+    const openedAt = starts.length && !starts.includes(null) ? Math.min(...(starts as number[])) : null;
+    const turn = await codexTurns.read(ref.sessionId, openedAt);
     if (turn === null) return held;
     if (turn === "idle") {
       for (const other of openBeside(dir, ref.sessionId.toLowerCase(), locked!)) {
@@ -576,6 +586,30 @@ export function parentPidOf(stat: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
+/** Ticks a second in `/proc/<pid>/stat`: Linux reports 100 to programs whatever its own clock runs at. */
+const PROC_TICKS = 100;
+
+/** When a process started, from its `/proc/<pid>/stat` (field 22, in ticks since the boot) and `/proc/stat` (`btime`). */
+export function startedAtOf(stat: string, system: string): number | null {
+  const ticks = Number(
+    stat
+      .slice(stat.lastIndexOf(")") + 1)
+      .trim()
+      .split(/\s+/)[19],
+  );
+  const boot = Number(/^btime (\d+)$/m.exec(system)?.[1]);
+  return Number.isFinite(ticks) && Number.isFinite(boot) ? boot * 1000 + (ticks * 1000) / PROC_TICKS : null;
+}
+
+function procStartedAt(pid: number): number | null {
+  if (process.platform !== "linux") return null;
+  try {
+    return startedAtOf(readFileSync(`/proc/${pid}/stat`, "utf8"), readFileSync("/proc/stat", "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 function procDescendsFrom(pid: number, command: string): boolean {
   if (process.platform !== "linux") return false;
   // A chain this long is a loop or a pid reused under us; real ones are a handful deep.
@@ -609,6 +643,7 @@ export const systemProcessProbe: ProcessProbe = {
   startTimes: (pids) => (process.platform === "win32" && pids.length ? windowsStartTimes(pids) : Promise.resolve(null)),
   lockHolders: procLockHolders,
   descendsFrom: procDescendsFrom,
+  startedAt: procStartedAt,
   cwd: (pid) => {
     try {
       return readlinkSync(`/proc/${pid}/cwd`);

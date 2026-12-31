@@ -2,6 +2,7 @@ import { performance } from "node:perf_hooks";
 import {
   ChangeLogFormatError,
   isRunningSession,
+  isThreadAtWork,
   isWaitingSession,
   readChangeLogEntry,
   taskLabel,
@@ -110,7 +111,8 @@ export interface HoldsService {
   forMachine(machineId: string): HoldRecord[];
   /**
    * The machine's install is gone, by being removed or replaced: nothing reads its sessions and threads again, so what
-   * those of epics and of the tasks still held there last said no longer holds.
+   * those of epics, of Planned tasks and of the tasks still held there last said no longer holds. A planning chat that
+   * worked may well go on, so its task waits until the user says it is done.
    */
   forgetInstall(machine: Pick<MachineRecord, "id" | "instanceId">): void;
   /**
@@ -254,9 +256,10 @@ export function createHoldsService(
   /**
    * The machine's sessions on the task are read there and reach Cortex only while it holds the task, or for an epic or a
    * Planned task, while the machine is there at all. One that still says it runs would say so for good, so it becomes unknown:
-   * Cortex can't tell.
+   * Cortex can't tell. A thread that worked becomes idle, which counts as the end of its turn (`liveAgentLinks`): one of a
+   * task no machine was told to stop (`unstopped`) runs on, so its idle is stored as heard from nobody.
    */
-  const forgetMachineSessions = (taskId: string, instanceId: string): void => {
+  const forgetMachineSessions = (taskId: string, instanceId: string, unstopped = false): void => {
     for (const row of repos.links.forTasks([taskId])) {
       if ((row.kind !== "agent_session" && row.kind !== "t3_thread") || !row.ref_json || !row.snapshot_json) continue;
       try {
@@ -265,7 +268,13 @@ export function createHoldsService(
           // A thread in the machine's T3 Code, read there too.
           if (ref.machine?.id !== instanceId) continue;
           const thread = JSON.parse(row.snapshot_json) as T3ThreadSnapshot;
-          repos.links.setSnapshot(row.id, JSON.stringify({ ...thread, status: "idle" }), core.now().toISOString());
+          // Read quiet already: its last word stands, as of when it was heard.
+          if (unstopped && !isThreadAtWork(thread.status)) continue;
+          repos.links.setSnapshot(
+            row.id,
+            JSON.stringify({ ...thread, status: "idle" }),
+            unstopped ? null : core.now().toISOString(),
+          );
           deps.resolve?.({ keyPrefix: `waiting:${row.id}:` });
           continue;
         }
@@ -514,8 +523,9 @@ export function createHoldsService(
     forgetInstall({ id, instanceId }) {
       core.write((fx) => {
         const named = repos.links.namingMachine(instanceId).map((l) => l.task_id);
-        for (const taskId of new Set([...named, ...holds.forMachine(id).map((h) => h.taskId)])) {
-          forgetMachineSessions(taskId, instanceId);
+        const held = new Set(holds.forMachine(id).map((h) => h.taskId));
+        for (const taskId of new Set([...named, ...held])) {
+          forgetMachineSessions(taskId, instanceId, !held.has(taskId) && taskOf(taskId).kind !== "epic");
           fx.task(taskId);
         }
       });

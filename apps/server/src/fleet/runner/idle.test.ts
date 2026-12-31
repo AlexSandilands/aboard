@@ -102,6 +102,7 @@ async function machine(boards: string[]) {
         isAlive: () => true,
         startTimes: async () => null,
         descendsFrom: () => false,
+        startedAt: () => null,
         cwd: () => null,
         end: () => {},
         lockHolders: () => {

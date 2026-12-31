@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskLink } from "@repo/contracts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
+import { liveAgent } from "../sail/liveAgent.ts";
 
 // An epic's own sessions and threads, and those of a Planned task: no machine holds an epic, and a planning chat runs
 // wherever the user opened it, so the machine their links name is asked about them
@@ -39,6 +40,7 @@ async function setup() {
         startTimes: () => Promise.resolve(null),
         lockHolders: () => null,
         descendsFrom: () => false,
+        startedAt: () => null,
         cwd: () => null,
         end: () => {},
       },
@@ -190,4 +192,39 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
     await read();
     expect(status.mock.calls.flatMap(([body]) => body.sessions)).toHaveLength(1);
   });
+
+  it.each(["removed", "replaced"] as const)(
+    "still holds its task when its machine is %s while its T3 thread works",
+    async (how) => {
+      const { board, runner, machine, planned, engine, read } = await setup();
+      const { links, holds, tasks, fleet } = board.services;
+      const thread = (id: string, taskId: string) =>
+        links.add(taskId, { t3Thread: { environmentId: "env", threadId: id, machine: engine } }, "claude");
+      const [working, over] = [planned(), planned()];
+      const works = thread("works", working.id);
+      const done = thread("done", over.id);
+      vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
+        sessions: [],
+        threads: [
+          { threadId: "works", snapshot: { title: "Planning", status: "working" } },
+          { threadId: "done", snapshot: { title: "Planned", status: "done" } },
+        ],
+      });
+      await new Promise((r) => setTimeout(r, 5));
+      await read();
+      expect(liveAgent(board.services, working.id)).toContain("is still working");
+      expect(liveAgent(board.services, over.id)).toBeNull();
+      if (how === "removed") await board.integrations.fleet.remove(machine.id);
+      else holds.forgetInstall(fleet.get(machine.id));
+      // Shown as idle, as nothing reads it again, but the task waits: the thread was never told to stop.
+      expect(links.get(works.id)).toMatchObject({ snapshot: { status: "idle" } });
+      expect(liveAgent(board.services, working.id)).toContain("may still be at work");
+      expect(liveAgent(board.services, over.id)).toBeNull();
+      expect(tasks.summary(over.id).links.find((l) => l.id === done.id)).toMatchObject({
+        snapshot: { status: "done" },
+      });
+      asOwner(() => links.remove(works.id, "user"));
+      expect(liveAgent(board.services, working.id)).toBeNull();
+    },
+  );
 });

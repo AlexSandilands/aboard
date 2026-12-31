@@ -76,7 +76,14 @@ function seedFresh(scenario: ScenarioName, { thisComputer = true } = {}) {
   const runs = tasks.flatMap((t) => ctx.services.sail.runsForTask(t.id));
   const suggestions = ctx.services.suggestions.list();
   // Of its machines only a made-up one that never connects can't take a task: the other is this computer's runner.
-  const why = (t: TaskSummary) => whyNotStarting(ctx.services, t.id, new Date(), () => (t.runOn ? "It is away" : null));
+  const why = (t: TaskSummary) =>
+    whyNotStarting(
+      ctx.services,
+      t.id,
+      new Date(),
+      () => (t.runOn ? "It is away" : null),
+      () => false,
+    );
   const notStarting = Object.fromEntries(tasks.map((t) => [t.title, why(t)?.about]));
   ctx.db.close();
   return { dir, runnerId, projects, machines, tasks, details, runs, suggestions, notStarting };

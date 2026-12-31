@@ -386,7 +386,7 @@ one at work, and this wait has no time limit. It counts any Sail run of the task
 agent (Fix PRs, Unstick, a custom agent), and any T3 Code thread or agent session linked to the task unless the board
 knows it is done: a thread settled, archived or idle since its last run, a session read as ended or idle. So the chat
 you planned a task in doesn't hold it back once it has answered, whichever agent it was and even if you leave it open. One
-that still works, that waits for you or its own subagents, or whose files the board can't read counts. Such a task stays in
+that still works, that waits for you, a T3 Code thread that waits for its own subagents, or whose files the board can't read counts. Such a task stays in
 Planned without a run, or is skipped with the thread or session named.
 
 **Why a task isn't starting** is in its panel, under **Sail may start it**: "Not starting yet: …", with what to do about it.

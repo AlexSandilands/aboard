@@ -208,7 +208,8 @@ polling until the server restarted.
   end of the file, then only what was added, and nothing while the file is unchanged, as this runs on every poll. A log
   that isn't found, can't be read or has no such line leaves the session at `running`. So does another thread that the
   same Codex process has open and that isn't known to be idle, for one that would read `idle`: it may be its subagent
-  (Codex's subagents weren't tried).
+  (Codex's subagents weren't tried). A turn that began before the process that has the thread now started was cut off with
+  an earlier one (a kill, a reboot), so it leaves the session at `running` rather than `busy`.
 - T3 Code runs its Codex threads through a `codex app-server` of its own, which holds a thread's lock while it has
   the thread loaded. When a holder's parent, or its parent's, and so on, is named `t3code` (`ProcessProbe.descendsFrom`
   walks `/proc/<pid>/stat`), the session has `inApp`, so the card says Running in T3 and Open in

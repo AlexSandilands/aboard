@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createCodexTurnReader, DEEP_SEARCH_MS, TAIL_BYTES } from "./codexState.ts";
+import { CLOCK_SLACK_MS, createCodexTurnReader, DEEP_SEARCH_MS, TAIL_BYTES } from "./codexState.ts";
 
 const THREAD = "019b2c3d-4e5f-7a6b-8c9d-0e1f2a3b4c5d";
 
@@ -38,6 +38,18 @@ describe("the turn of a Codex thread", () => {
   ])("goes by %s", async (_what, lines, expected) => {
     writeFileSync(log, lines.join(""));
     expect(await createCodexTurnReader(home).read(THREAD)).toBe(expected);
+  });
+
+  it("doesn't take a turn that was cut off with an earlier process for one that runs", async () => {
+    writeFileSync(log, event("task_started", "1"));
+    const reader = createCodexTurnReader(home);
+    const begun = Date.parse("2026-03-04T10:00:00.000Z");
+    expect(await reader.read(THREAD, begun - 5000)).toBe("busy");
+    // The process's start is worked out from the clock, which may have been set since: too close to tell.
+    expect(await reader.read(THREAD, begun + CLOCK_SLACK_MS)).toBe("busy");
+    expect(await reader.read(THREAD, begun + CLOCK_SLACK_MS + 1)).toBeNull();
+    writeFileSync(log, event("task_started", "1") + event("task_complete", "1"));
+    expect(await reader.read(THREAD, begun + 2 * CLOCK_SLACK_MS)).toBe("idle");
   });
 
   it("doesn't call a thread idle while a line is half written: it may begin a turn", async () => {

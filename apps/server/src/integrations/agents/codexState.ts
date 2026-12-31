@@ -3,7 +3,8 @@ import { codexUsageFile } from "../usage/codexUsage.ts";
 import { objectAt, parseLine } from "../usage/usageFiles.ts";
 
 // Whether an open Codex thread is in a turn, read from the end of its session log (`rollout-*.jsonl`, codex-cli
-// 0.180.0, Linux). Only asked while a Codex process holds the thread's writer lock: a killed one leaves a turn open.
+// 0.180.0, Linux). Only asked while a Codex process holds the thread's writer lock: a killed one leaves a turn open. The
+// process that opens the thread again holds the lock too, so a turn from before it started isn't taken for a running one.
 // docs/features/agent-sessions.md has the format.
 
 /** At most this much of the end of a log is read at a time. */
@@ -16,8 +17,8 @@ const BEGINS: ReadonlySet<unknown> = new Set(["task_started", "turn_started"]);
 const ENDS: ReadonlySet<unknown> = new Set(["task_complete", "turn_complete", "turn_aborted"]);
 
 type Turn =
-  /** A turn runs; `id` is null in a log that doesn't name it. */
-  | { state: "busy"; id: string | null }
+  /** A turn runs, begun at `at` (NaN when the log doesn't say); `id` is null in a log that doesn't name it. */
+  | { state: "busy"; id: string | null; at: number }
   | { state: "idle" }
   /** No word yet: the last event is further back than was read. */
   | { state: "unknown" };
@@ -41,16 +42,22 @@ function afterLine(turn: Turn, line: string): Turn {
   const payload = objectAt(entry?.payload);
   if (entry?.type !== "event_msg" || !payload) return turn;
   const id = typeof payload.turn_id === "string" ? payload.turn_id : null;
-  if (BEGINS.has(payload.type)) return { state: "busy", id };
+  if (BEGINS.has(payload.type)) return { state: "busy", id, at: Date.parse(String(entry.timestamp)) };
   if (!ENDS.has(payload.type)) return turn;
   // The end of another turn than the one that runs says nothing of it.
   if (turn.state === "busy" && turn.id && id && turn.id !== id) return turn;
   return { state: "idle" };
 }
 
+/** How far the clock may have been set since the boot, which a process's start is worked out from. */
+export const CLOCK_SLACK_MS = 60_000;
+
 export interface CodexTurnReader {
-  /** "busy" while a turn runs, "idle" once it ended or was stopped, null when the log doesn't say. */
-  read(threadId: string): Promise<"busy" | "idle" | null>;
+  /**
+   * "busy" while a turn runs, "idle" once it ended or was stopped, null when the log doesn't say. `openedAt`: when the
+   * process that has the thread open started, if known; a turn from before then was cut off, which says nothing of now.
+   */
+  read(threadId: string, openedAt?: number | null): Promise<"busy" | "idle" | null>;
 }
 
 /** Remembers what it read of each log, so an unchanged one isn't opened again and a longer one is read from there. */
@@ -95,7 +102,7 @@ export function createCodexTurnReader(codexHome: string, now: () => number = Dat
   };
 
   return {
-    async read(threadId) {
+    async read(threadId, openedAt = null) {
       try {
         const before = reads.get(threadId);
         // Archiving moves the log, and then it is looked for again.
@@ -112,6 +119,7 @@ export function createCodexTurnReader(codexHome: string, now: () => number = Dat
         }
         const { turn, partial } = read!;
         if (turn.state === "unknown") return null;
+        if (turn.state === "busy" && openedAt !== null && turn.at < openedAt - CLOCK_SLACK_MS) return null;
         return turn.state === "idle" && partial ? null : turn.state;
       } catch {
         reads.delete(threadId);

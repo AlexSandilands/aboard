@@ -1726,7 +1726,8 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
     | A session: idle at its prompt, read over two minutes after it was linked | No |
     | A session T3 Code runs that is idle or only known to be open, beside its thread | As the thread does |
     | A session: only known to be open, with no thread of its own | Yes |
-    | Either: working, waiting on its subagents or on the user | Yes |
+    | Either: working, or waiting on the user | Yes |
+    | A thread: waiting on its subagents | Yes |
     | Either: unknown, unreadable or never read | Yes |
 
     A thread's word and a session's idle count only when they were asked for after the last run that launched or
@@ -1735,6 +1736,9 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
     paired with a thread on its machine whose CLI is known to be the same (`unpairedSessions`, shared with
     `hasSessionBeside`), one session to a thread. A user who types into an idle one again before the task starts is
     seen at the next read, and the last check before the launch asks again.
+
+    A session in a terminal says nothing of subagents it left in the background as its turn ended: whether Claude Code
+    and Antigravity then read busy or idle wasn't tried. Codex's are looked for, as other threads its process has open.
   - A snapshot is as of when Cortex asked for it, not when the answer came back (`SnapshotRead`): a machine's answer to
     `/fleet/links/status` and T3's shell are stamped with the ask, an answer asked before one stored already is
     dropped, and only a word asked strictly after the run's end counts (a tie in the same millisecond may be from
@@ -1789,7 +1793,8 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
   2. `notStartable` (a blocker, say), or its project has no repository or folder.
   3. Its attempt for this entry into Planned is used. The panel offers **Try again** while the run can be retried, and
      else says to move the task to Backlog and back.
-  4. An agent holds it back (`liveAgentOf`). One known to be at work, or waiting on somebody, is named with no button.
+  4. An agent holds it back (`liveAgentOf`). One known to be at work, or waiting on somebody, is named with no button,
+     unless its machine is offline: its last word may be days old, so it says so and counts as one the board can't tell.
      One the board can't tell is done comes with **Unlink it**.
   5. No machine can take it (`whyNotTaken`, which `canTakeNow` asks too).
   6. Its machine has no room (`machineRoomOf`).

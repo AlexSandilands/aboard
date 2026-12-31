@@ -171,21 +171,30 @@ describe("links that name a machine this server doesn't have", () => {
     expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "not_running" } });
   });
 
-  it("never look like an agent at work now, whatever the machine says of them", async () => {
+  it("look like an agent at work while the machine says so, and are read on until it doesn't", async () => {
     const s = await setup();
     s.t3.threads = [{ threadId: "th-1", snapshot: thread({ status: "working" }) }];
     const { id } = s.t3Thread("th-1", GONE);
     const busy = s.session(HERE, GONE);
+    let says: "busy" | "idle" = "busy";
     s.there.mockImplementation(async () => ({
       threads: s.t3.threads!,
       environmentId: "env",
-      sessions: [{ sessionId: HERE, harness: "claude-code", snapshot: { status: "busy", inApp: false }, found: true }],
+      sessions: [{ sessionId: HERE, harness: "claude-code", snapshot: { status: says, inApp: false }, found: true }],
     }));
 
     await s.connect();
 
-    expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "idle" } });
-    expect(s.link(busy.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "unknown" } });
+    expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "working" } });
+    expect(s.link(busy.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "busy" } });
+    expect(agentAtWorkOn(s.board.services.tasks.summary(s.task.id))).not.toBeNull();
+
+    s.t3.threads = [{ threadId: "th-1", snapshot: thread() }];
+    says = "idle";
+    await new Promise((r) => setTimeout(r, 5));
+    await s.board.integrations.fleetSync.handBackFinished(s.machine.id);
+    expect(s.link(id)).toMatchObject({ snapshot: { status: "done" } });
+    expect(s.link(busy.id)).toMatchObject({ snapshot: { status: "idle" } });
     expect(agentAtWorkOn(s.board.services.tasks.summary(s.task.id))).toBeNull();
   });
 

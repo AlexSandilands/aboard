@@ -1076,6 +1076,7 @@ describe("a held task put back from a backup", () => {
           startTimes: () => Promise.resolve(null),
           lockHolders: () => null,
           descendsFrom: () => false,
+          startedAt: () => null,
           cwd: () => null,
           end: (pid) => {
             ended.push(pid);

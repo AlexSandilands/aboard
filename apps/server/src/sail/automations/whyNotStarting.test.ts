@@ -39,8 +39,15 @@ function setup() {
     asOwner(() => s.sail.setScope(scope, scope === "board" ? null : project.id, SAIL_START_PLANNED, { mode: to }));
   mode("on");
   let taken: string | null = null;
+  const away = new Set<string>();
   const why = (id = task.id) => {
-    const found = whyNotStarting(s, id, new Date(), () => taken);
+    const found = whyNotStarting(
+      s,
+      id,
+      new Date(),
+      () => taken,
+      (on) => away.has(on),
+    );
     return found && NotStarting.parse(found);
   };
   const run = (automation: string, taskId: string, dedupeKey: string) =>
@@ -66,6 +73,7 @@ function setup() {
     run,
     session,
     later,
+    away,
     /** Why no machine can take the task, as `whyNotTaken` would say. */
     notTaken: (reason: string | null) => (taken = reason),
     would: () => wouldStart(s, s.tasks.summary(task.id)),
@@ -193,6 +201,21 @@ describe("why Sail isn't starting a planned task", () => {
     });
     s.sail.finish(busy.id, { status: "succeeded", summary: "Reviewed" });
     expect(why()).toBeNull();
+  });
+
+  it("doesn't say an agent works on a machine that is offline, and lets the user unlink it", () => {
+    const { s, session, why, away, later, would } = setup();
+    const link = session();
+    s.links.setSnapshot(link.id, { status: "busy", inApp: false });
+    later(5);
+    expect(why()).toEqual({ about: "working", reason: "its Codex session on bridge is still working" });
+    away.add("bridge-1");
+    expect(why()).toEqual({
+      about: "unsure",
+      reason: "its Codex session on bridge is still working, as far as the board knows: bridge is offline",
+      linkId: link.id,
+    });
+    expect(would()).toBe(false);
   });
 
   it("is served for the panel", async () => {

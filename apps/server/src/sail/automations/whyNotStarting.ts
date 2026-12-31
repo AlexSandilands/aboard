@@ -10,13 +10,15 @@ import { liveAgentOf } from "../liveAgent.ts";
  * task isn't one it starts, waits for approval (which both say already), is being started, or goes on the next pass.
  * First what somebody has to change, then what passes by itself. It decides nothing about what starts.
  *
- * `notTaken` says why no machine can take the task now (`whyNotTaken`), its room aside.
+ * `notTaken` says why no machine can take the task now (`whyNotTaken`), its room aside; `isAway` whether the machine with
+ * that install isn't connected.
  */
 export function whyNotStarting(
   services: Services,
   taskId: string,
   now: Date,
   notTaken: (taskId: string) => string | null,
+  isAway: (instanceId: string) => boolean,
 ): NotStarting | null {
   const { sail } = services;
   const task = services.tasks.summary(taskId);
@@ -45,6 +47,11 @@ export function whyNotStarting(
     };
   }
   const live = liveAgentOf(services, taskId);
+  if (live?.working && live.linkId && live.machine && isAway(live.machine.id)) {
+    // Its last word is from before the machine went, and may stay so for days: only the user can tell.
+    const said = `${live.reason}, as far as the board knows: ${live.machine.name} is offline`;
+    return { about: "unsure", reason: said, linkId: live.linkId };
+  }
   if (live) {
     return live.working || !live.linkId
       ? { about: "working", reason: live.reason }
