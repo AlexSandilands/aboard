@@ -1,11 +1,12 @@
 import type { BoardEvent, SailActiveRun, SailStatus } from "@repo/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EVENT_REFETCHES,
   RECONNECT_REFETCHES,
   followBoardReads,
   followDeviceReads,
+  gatherReads,
   refetchAfterStreamClosed,
   refetchesOf,
 } from "./liveSync.logic";
@@ -85,6 +86,83 @@ describe("what is set up", () => {
   it("isn't for a task, or a machine that was only heard from", () => {
     expect(reads({ type: "task.upserted" })).toBe(false);
     expect(reads({ type: "fleet.changed", onlyShown: true })).toBe(false);
+  });
+});
+
+describe("gatherReads", () => {
+  /** A query with this many observers, as many cards have, whose reads the test answers. */
+  function cards(client: QueryClient, queryKey: readonly unknown[], count: number) {
+    const answers: Array<() => void> = [];
+    const queryFn = vi.fn<() => Promise<number>>(
+      () => new Promise<number>((resolve) => answers.push(() => resolve(answers.length))),
+    );
+    const stops = Array.from({ length: count }, () =>
+      new QueryObserver(client, { queryKey, queryFn, staleTime: Infinity }).subscribe(() => {}),
+    );
+    const answer = async () => {
+      answers.at(-1)!();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { queryFn, answer, stop: () => stops.forEach((stop) => stop()) };
+  }
+  const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("reads once for an event, and once more for all that came during that read, cancelling none", async () => {
+    const page = client();
+    const { queryFn, answer, stop } = cards(page, queryKeys.plannedPicks, 40);
+    await answer();
+    queryFn.mockClear();
+    const gather = gatherReads(page);
+    gather([queryKeys.machinePickAll]);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 50; i += 1) {
+      gather([queryKeys.machinePickAll]);
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    await answer();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    await answer();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    stop();
+    page.clear();
+  });
+
+  it("reads again what was already being read when the event came, once that read is in", async () => {
+    const page = client();
+    const { queryFn, answer, stop } = cards(page, queryKeys.fleet, 1);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    gatherReads(page)([queryKeys.fleet]);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    await answer();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    await answer();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    stop();
+    page.clear();
+  });
+
+  it("goes on when a read never ends", async () => {
+    const page = client();
+    const stuck = cards(page, queryKeys.fleet, 1);
+    const gather = gatherReads(page);
+    gather([queryKeys.fleet]);
+    const { queryFn, answer, stop } = cards(page, queryKeys.setup, 1);
+    await answer();
+    queryFn.mockClear();
+    gather([queryKeys.setup]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    stop();
+    stuck.stop();
+    page.clear();
   });
 });
 

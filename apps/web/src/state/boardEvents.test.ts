@@ -780,6 +780,36 @@ describe("a hidden page", () => {
     stop();
   });
 
+  // #619: each card asked for its own pick, and each event of a machine cancelled them all and asked again.
+  it("reads the picks of all cards with one request for an event of a machine, and at most two for a burst", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { plannedPicksQuery } = await import("./queries");
+    vi.useFakeTimers();
+    source().emit("ready");
+    fetched.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return json({ picks: {} });
+    });
+    const asked = () =>
+      fetched.mock.calls.filter(([url]) => typeof url === "string" && url.includes("machine-pick")).length;
+    for (let card = 0; card < 60; card += 1) {
+      cleanups.push(new QueryObserver(client, plannedPicksQuery).subscribe(() => {}));
+    }
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(asked()).toBe(1);
+    fetched.mockClear();
+    source().send({ type: "fleet.changed" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(asked()).toBe(1);
+    fetched.mockClear();
+    for (let event = 0; event < 50; event += 1) {
+      source().send({ type: "fleet.changed" });
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(asked()).toBe(2);
+  });
+
   it("reads what something waits for again when the stream was lost, as its event may have been missed", async () => {
     const { source } = await openPage("/b/k3f9x2ab/");
     const { followWhileHidden } = await import("./hiddenPage");

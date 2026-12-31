@@ -1,7 +1,7 @@
 import type { MachinePick } from "@repo/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
-import { machinePickQuery } from "./queries";
+import { machinePickQuery, pickBy } from "./queries";
 
 // The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
 vi.hoisted(() => vi.resetModules());
@@ -36,4 +36,11 @@ it("asks nothing for a task the board picks no machine for", () => {
   const stop = new QueryObserver(new QueryClient(), machinePickQuery("t1", null)).subscribe(() => {});
   expect(api).not.toHaveBeenCalled();
   stop();
+});
+
+it("takes a card's pick out of those read together only when it was made by the choice the card shows", () => {
+  const picks = { t1: { by: "any", pick: pick("shuttle") } };
+  expect(pickBy(picks, "t1", "any")).toEqual(pick("shuttle"));
+  expect(pickBy(picks, "t1", "except:shuttle")).toBeNull();
+  expect(pickBy(picks, "t2", "any")).toBeNull();
 });

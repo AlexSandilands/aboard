@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { launchOptionsToKeepWarm, usePrefetchSessionLaunchOptions, usePrefetchT3LaunchOptions } from "~/state/queries";
 import {
   delayedTrigger,
@@ -48,21 +48,30 @@ export function useKeepLaunchOptionsWarm(taskId: string, offered: OfferedLaunchD
 
 /**
  * Handlers for a hand-off menu's trigger: a pointer or focus resting on it for HOVER_PREFETCH_DELAY_MS starts loading
- * the options of the dialogs it offers, a moment before the menu opens (which prefetches too).
+ * the options of the dialogs it offers, a moment before the menu opens (which prefetches too). `onNear` is called as it
+ * comes there, and what is offered may be known only by then.
  */
-export function usePrefetchLaunchOptionsOnHover(taskId: string, offered: OfferedLaunchDialogs) {
+export function usePrefetchLaunchOptionsOnHover(taskId: string, offered: OfferedLaunchDialogs, onNear?: () => void) {
   const prefetchT3 = usePrefetchT3LaunchOptions();
   const prefetchSession = usePrefetchSessionLaunchOptions();
   const [trigger] = useState(() => delayedTrigger(HOVER_PREFETCH_DELAY_MS));
+  const now = useRef(offered);
+  useEffect(() => {
+    now.current = offered;
+  });
   const prefetch = () => {
-    if (offered.t3) prefetchT3(taskId);
-    if (offered.session) prefetchSession(taskId);
+    if (now.current.t3) prefetchT3(taskId);
+    if (now.current.session) prefetchSession(taskId);
+  };
+  const arm = () => {
+    onNear?.();
+    trigger.arm(prefetch);
   };
   useEffect(() => trigger.disarm, [trigger]);
   return {
-    onPointerEnter: () => trigger.arm(prefetch),
+    onPointerEnter: arm,
     onPointerLeave: trigger.disarm,
-    onFocus: () => trigger.arm(prefetch),
+    onFocus: arm,
     onBlur: trigger.disarm,
   };
 }

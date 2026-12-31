@@ -231,6 +231,55 @@ export function followBoardReads(
   };
 }
 
+/** The least time from one read of what the machines' events change to the next. */
+const GATHER_MS = 1_000;
+/** And how many times as long as the last one took: a server that is slow to answer is asked less often. */
+const GATHER_TIMES = 4;
+/** An answer isn't waited for longer than this, nor is the next read put off longer. */
+const GATHER_MAX_MS = 10_000;
+
+/**
+ * Reads what `fleet.changed` names, once at a time. With many machines the event comes many times a second (they all
+ * come back after an update, say), and a request cancelled for the next one costs the server its whole work all the
+ * same. So the first event is acted on at once, and those that come while it is read, or in the moment after, lead to
+ * one more read for all of them. One for a page, whoever asks (`gatheredReads`).
+ */
+export function gatherReads(queryClient: QueryClient): (keys: ReadonlyArray<QueryKey>) => void {
+  const cache = queryClient.getQueryCache();
+  let waiting: QueryKey[] = [];
+  let reading = false;
+  const read = async (): Promise<void> => {
+    const from = Date.now();
+    const keys = coveringKeys(waiting);
+    // One that is being read already may have been answered before the event: its read is left to finish, and it is
+    // read once more after it.
+    waiting = keys.filter((queryKey) => cache.findAll({ queryKey, fetchStatus: "fetching" }).length > 0);
+    const reads = keys.map((queryKey) => queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false }));
+    await Promise.race([Promise.all(reads), later(GATHER_MAX_MS)]);
+    await later(Math.min(GATHER_MAX_MS, Math.max(GATHER_MS, (Date.now() - from) * GATHER_TIMES)));
+  };
+  const readAll = async (): Promise<void> => {
+    reading = true;
+    while (waiting.length > 0) await read();
+    reading = false;
+  };
+  return (keys) => {
+    waiting.push(...keys);
+    if (!reading) void readAll();
+  };
+}
+
+const later = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const gathered = new WeakMap<QueryClient, ReturnType<typeof gatherReads>>();
+
+/** The page's one `gatherReads`. */
+export function gatheredReads(queryClient: QueryClient): ReturnType<typeof gatherReads> {
+  const there = gathered.get(queryClient) ?? gatherReads(queryClient);
+  gathered.set(queryClient, there);
+  return there;
+}
+
 /**
  * Reads what `devices.changed` refetches once more when that was missed during its first read. Invalidating a query that
  * has no data yet joins the read under way, whose answer may be from before the change, and these never go stale: a
