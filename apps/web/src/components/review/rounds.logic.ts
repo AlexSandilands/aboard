@@ -1,21 +1,26 @@
 import {
   FINDING_SEVERITIES,
+  isNamedTarget,
   isRetried,
   parseTaskPrRunKey,
   pointsToFix,
   prReviewOutput,
   REVIEW_ROUNDS_USED_UP,
   reviewBadgeLabel,
+  reviewHoldsFor,
   reviewSlotOf,
   SAIL_ACTIVE_STATUSES,
   SAIL_REVIEW_PRS,
   signedOffOn,
+  taskTarget,
   unretiredKey,
   withSignOffs,
   type PrReviewRunOutput,
+  type ReviewedBase,
   type SailRun,
   type SeverityCounts,
   type TaskDetail,
+  type TargetFields,
   type TaskReview,
 } from "@repo/contracts";
 import type { RowTone } from "~/components/shared/OneRow";
@@ -71,6 +76,10 @@ export interface ReviewerAttempt {
   output: PrReviewRunOutput | null;
   /** Its other runs at this commit, newest first: ones that were retried, or that waited. */
   others: SailRun[];
+  /** Which of its own rounds this is, as each reviewer has its own limit; null when it used none. */
+  round: number | null;
+  /** Null when no review of its own has said. */
+  maxRounds: number | null;
 }
 
 /** Every review of one pull request at one commit. */
@@ -81,9 +90,9 @@ export interface PrRound {
   newest: boolean;
   linkId: string;
   headOid: string;
-  /** Null when it used none and kept none: every reviewer was skipped. */
+  /** The round all its reviewers are on; null when they are on different ones, or none used or kept one. */
   round: number | null;
-  /** Null when no review has said. */
+  /** The limit all of them have; null when they differ, or one of them has none known. */
   maxRounds: number | null;
   /** The verdict this one repeats, when no reviewer had to look again. */
   carried: { from: string; baseRef: string | null } | null;
@@ -97,21 +106,60 @@ export type ReviewRound = LocalRound | PrRound;
 export const isActive = (run: SailRun) => SAIL_ACTIVE_STATUSES.includes(run.status);
 const isUsedUp = (run: SailRun) => run.output?.[REVIEW_ROUNDS_USED_UP] === true;
 
-/** `runs` are one reviewer's at one commit, newest first. */
-function attempt(slotId: string, runs: SailRun[], signedOff: ReadonlySet<string>): ReviewerAttempt {
-  // A try that stopped short without a verdict (GitHub was down, the branch moved) doesn't take back an earlier one.
+type Rounds = Pick<ReviewerAttempt, "round" | "maxRounds">;
+
+/** `runs` are one reviewer's at one commit, newest first, and `before` where its earlier commits left it. */
+function attempt(
+  slotId: string,
+  runs: SailRun[],
+  signedOff: ReadonlySet<string>,
+  base: ReviewedBase | undefined,
+  before: Rounds | undefined,
+): ReviewerAttempt {
+  // A try that stopped short without a verdict (GitHub was down, the branch moved) doesn't take back an earlier one,
+  // unless the pull request goes into another branch since: that verdict was on another diff.
   const stoppedShort = runs[0]!.status === "skipped" && !isUsedUp(runs[0]!);
-  const run = (stoppedShort ? runs.find((r) => prReviewOutput(r)) : undefined) ?? runs[0]!;
+  const standing = (r: SailRun) => {
+    const verdict = prReviewOutput(r);
+    return verdict !== null && reviewHoldsFor(verdict, base);
+  };
+  const run = (stoppedShort ? runs.find(standing) : undefined) ?? runs[0]!;
   const output = prReviewOutput(run);
+  const { round, maxRounds } = output ?? nextRound(run, runs.map(prReviewOutput).find((o) => o !== null) ?? before);
   return {
     slotId,
     run,
     output: output && withSignOffs(output, signedOff),
     others: runs.filter((r) => r !== run),
+    round,
+    maxRounds,
   };
 }
 
-function prRounds(runs: readonly SailRun[], signOffs: TaskDetail["signOffs"]): PrRound[] {
+/** The round of a review without a verdict: the one after its reviewer's last, which also had its limit. */
+function nextRound(run: SailRun, last: Rounds | undefined): Rounds {
+  const used = run.status !== "skipped" && !isRetried(run.dedupeKey);
+  return { round: used ? (last?.round ?? 0) + 1 : null, maxRounds: last?.maxRounds ?? null };
+}
+
+/** What all of them have; null when they differ. */
+const shared = (values: Array<number | null>): number | null =>
+  values.every((value) => value === values[0]) ? (values[0] ?? null) : null;
+
+type RoundsTask = Pick<TaskDetail, "reviews" | "signOffs" | "links"> & TargetFields;
+
+/** Where the pull request goes now, as the server judges its reviews by; undefined once its link is removed. */
+function baseOf(task: RoundsTask, linkId: string): ReviewedBase | undefined {
+  const link = task.links.find((l) => l.id === linkId);
+  if (link?.kind !== "pr") return undefined;
+  return { ref: link.snapshot?.baseRef, mustSay: isNamedTarget(taskTarget(task)) };
+}
+
+/** The commit a reviewer's verdict was kept from; null for one it gave on this commit. */
+const keptFrom = ({ output }: ReviewerAttempt): string | null =>
+  output?.basis === "carried" ? (output.carriedFrom ?? null) : null;
+
+function prRounds(runs: readonly SailRun[], task: RoundsTask): PrRound[] {
   const groups = new Map<string, { linkId: string; headOid: string; slots: Map<string, SailRun[]>; all: SailRun[] }>();
   for (const run of runs) {
     const key = reviewRunKey(run);
@@ -123,20 +171,20 @@ function prRounds(runs: readonly SailRun[], signOffs: TaskDetail["signOffs"]): P
     if (key.slotId !== null) group.slots.set(key.slotId, [...(group.slots.get(key.slotId) ?? []), run]);
   }
   const rounds: PrRound[] = [];
-  // The last round of each pull request so far, reading oldest first: a review with no verdict yet doesn't say its own.
-  const last = new Map<string, { round: number; maxRounds: number | null }>();
+  // Each reviewer's last round of each pull request, reading oldest first: a review with no verdict doesn't say its own.
+  const last = new Map<string, Rounds>();
   for (const [id, { linkId, headOid, slots, all }] of [...groups].reverse()) {
-    const signedOff = signedOffOn(signOffs, linkId);
+    const base = baseOf(task, linkId);
+    const signedOff = signedOffOn(task.signOffs, linkId);
     // Runs are newest first, and the reviewers were started in their own order.
-    const reviewers = [...slots].map(([slotId, own]) => attempt(slotId, own, signedOff)).reverse();
-    const verdicts = reviewers.flatMap((r) => (r.output ? [r.output] : []));
-    const before = last.get(linkId);
-    const top = verdicts.reduce<PrReviewRunOutput | null>((a, b) => (a && a.round >= b.round ? a : b), null);
-    const started = reviewers.some(({ run }) => run.status !== "skipped" && !isRetried(run.dedupeKey));
-    const round = top?.round ?? (started ? (before?.round ?? 0) + 1 : null);
-    const maxRounds = top?.maxRounds ?? before?.maxRounds ?? null;
-    if (round !== null) last.set(linkId, { round, maxRounds });
-    const kept = reviewers.length > 0 && reviewers.every((r) => r.output?.basis === "carried") ? top : null;
+    const reviewers = [...slots]
+      .map(([slotId, own]) => attempt(slotId, own, signedOff, base, last.get(`${linkId}@${slotId}`)))
+      .reverse();
+    const counted = reviewers.filter((r) => r.round !== null);
+    for (const { slotId, round, maxRounds } of counted) last.set(`${linkId}@${slotId}`, { round, maxRounds });
+    // One line can say it for all of them only when they all kept a verdict of the same commit.
+    const from = new Set(reviewers.map((r) => keptFrom(r)));
+    const kept = from.size === 1 && !from.has(null) ? reviewers[0]!.output : null;
     rounds.push({
       kind: "pr",
       id,
@@ -144,8 +192,8 @@ function prRounds(runs: readonly SailRun[], signOffs: TaskDetail["signOffs"]): P
       newest: false,
       linkId,
       headOid,
-      round,
-      maxRounds,
+      round: shared(counted.map((r) => r.round)),
+      maxRounds: shared(counted.map((r) => r.maxRounds)),
       carried: kept?.carriedFrom ? { from: kept.carriedFrom, baseRef: kept.baseRef ?? null } : null,
       reviewers,
       handoffs: all.filter((run) => reviewRunKey(run)?.slotId === null),
@@ -156,7 +204,7 @@ function prRounds(runs: readonly SailRun[], signOffs: TaskDetail["signOffs"]): P
 }
 
 /** Every round of review the task has had, newest first. `runs` are all its runs, newest first. */
-export function reviewRounds(task: Pick<TaskDetail, "reviews" | "signOffs">, runs: readonly SailRun[]): ReviewRound[] {
+export function reviewRounds(task: RoundsTask, runs: readonly SailRun[]): ReviewRound[] {
   const local = task.reviews
     .map((review, i): LocalRound => ({
       kind: "local",
@@ -167,7 +215,7 @@ export function reviewRounds(task: Pick<TaskDetail, "reviews" | "signOffs">, run
     }))
     .reverse();
   // Both are newest first already, so rounds made in the same moment keep their order.
-  return [...prRounds(runs, task.signOffs), ...local].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return [...prRounds(runs, task), ...local].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
 // ── How a round went ─────────────────────────────────────────────────────
@@ -257,6 +305,19 @@ export const isCurrent = (round: ReviewRound, task: Pick<TaskDetail, "status">):
 /** A hand-off that didn't get through, which nobody has retried since. */
 export const handOffFailed = (run: SailRun): boolean => run.status === "failed" && !isRetried(run.dedupeKey);
 
+/**
+ * How many reviewers the commit gets, when some haven't started: Sail keeps no run for one that waits for room, so only
+ * the others' verdicts say. Null when none is missing, or their reviews were handed on without it.
+ */
+function awaited({ reviewers, handoffs }: PrRound): number | null {
+  if (handoffs.some((run) => run.status === "succeeded")) return null;
+  const newest = reviewers
+    .filter((r) => r.output)
+    .reduce<ReviewerAttempt | null>((a, b) => (a && a.run.createdAt >= b.run.createdAt ? a : b), null);
+  const expected = newest?.output?.reviewers ?? 1;
+  return expected > reviewers.length ? expected : null;
+}
+
 function prState(round: PrRound, task: StateTask): RoundState {
   const current = isCurrent(round, task);
   const { reviewers, handoffs } = round;
@@ -291,6 +352,10 @@ function prState(round: PrRound, task: StateTask): RoundState {
   const skipped = states.find((s) => s.mark === "skipped");
   if (skipped) return skipped;
   if (reviewers.length === 0) return { word: "Handed on", tone: "muted", mark: "skipped" };
+  const expected = awaited(round);
+  if (expected !== null) {
+    return { word: `${reviewers.length} of ${expected} reviewed`, tone: current ? "info" : "muted", mark: "waiting" };
+  }
   return { word: "Clean", tone: "success", mark: "clean" };
 }
 
@@ -313,7 +378,7 @@ const runsOf = (round: PrRound): SailRun[] => [
  * The round the folded section is about: the one behind the flag its header shows (`reason`), so that the words say what
  * the icon is for, else the newest.
  */
-export function summaryRound(
+function summaryRound(
   rounds: readonly ReviewRound[],
   reason: TaskDetail["attention"][number] | null,
   flagged: SailRun | null,
@@ -324,6 +389,23 @@ export function summaryRound(
       ? rounds.find((r) => r.kind === "local")
       : rounds.find((r) => r.kind === "pr" && flagged !== null && runsOf(r).includes(flagged));
   return behind ?? rounds[0] ?? null;
+}
+
+/** What the folded section says: which kind of review, and how it stands. Null when there was none. */
+export function reviewsSummary(
+  rounds: readonly ReviewRound[],
+  task: StateTask,
+  reason: TaskDetail["attention"][number] | null,
+  flagged: SailRun | null,
+): { kind: ReviewRound["kind"]; state: RoundState } | null {
+  const round = summaryRound(rounds, reason, flagged);
+  if (!round) return null;
+  const state = roundState(round, task);
+  // A finding of an earlier local round that has to be fixed (one reopened, say): the newest round is clean, not the task.
+  if (!reason && state.mark === "clean" && task.review?.state === "changes_requested") {
+    return { kind: "local", state: { word: reviewBadgeLabel(task.review), tone: "warning", mark: "issues" } };
+  }
+  return { kind: round.kind, state };
 }
 
 /**
@@ -369,12 +451,15 @@ export function roundName(round: ReviewRound, pr: string | null): string {
   return `${kind}, round ${round.round}${round.carried ? ", kept" : ""}`;
 }
 
+/** A round the user allowed past the limit isn't "4 of 3". */
+const ofLimit = (round: number, maxRounds: number | null): string =>
+  maxRounds !== null && round <= maxRounds ? ` of ${maxRounds}` : "";
+
 /** The heading over the newest round: its name with the limit, then the commit, or who reviewed it. */
 export function roundTitle(round: ReviewRound, pr: string | null, badge: TaskDetail["review"]): string {
   if (round.kind === "pr") {
     const { round: n, maxRounds, carried } = round;
-    // A round the user allowed past the limit isn't "4 of 3".
-    const of = n !== null && maxRounds !== null && n <= maxRounds && !carried ? ` of ${maxRounds}` : "";
+    const of = n !== null && !carried ? ofLimit(n, maxRounds) : "";
     return `${roundName(round, pr)}${of} · commit ${shortSha(round.headOid)}`;
   }
   const { review } = round;
@@ -390,10 +475,14 @@ export function roundTitle(round: ReviewRound, pr: string | null, badge: TaskDet
 export const carriedText = ({ from, baseRef }: NonNullable<PrRound["carried"]>): string =>
   `Kept from ${shortSha(from)} after merging ${baseRef ?? "the base branch"} in, so it used no round`;
 
-const countsText = (counts: SeverityCounts): string | null =>
-  FINDING_SEVERITIES.filter((severity) => counts[severity] > 0)
-    .map((severity) => `${counts[severity]} ${severity}`)
-    .join(", ") || null;
+/** "1 major, 3 FYI": what a review asks for, then what it only mentions. */
+const countsText = (counts: SeverityCounts, fyi: number): string | null =>
+  [
+    ...FINDING_SEVERITIES.filter((severity) => counts[severity] > 0).map(
+      (severity) => `${counts[severity]} ${severity}`,
+    ),
+    ...(fyi > 0 ? [`${fyi} FYI`] : []),
+  ].join(", ") || null;
 
 /** The small line of an earlier round. */
 export function roundDetail(round: ReviewRound): string {
@@ -405,9 +494,15 @@ export function roundDetail(round: ReviewRound): string {
   }
   if (round.carried) return carriedText(round.carried);
   const going = round.reviewers.filter((r) => isActive(r.run)).length;
-  const found = round.reviewers.some((r) => r.output) ? (countsText(roundCounts(round)) ?? "no issues") : null;
+  const fyi = round.reviewers.reduce((sum, r) => sum + (r.output?.fyi ?? 0), 0);
+  const found = round.reviewers.some((r) => r.output) ? (countsText(roundCounts(round), fyi) ?? "no issues") : null;
+  const expected = awaited(round);
   return [
-    round.reviewers.length > 0 ? plural(round.reviewers.length, "reviewer") : null,
+    expected !== null
+      ? `${round.reviewers.length} of ${expected} reviewers`
+      : round.reviewers.length > 0
+        ? plural(round.reviewers.length, "reviewer")
+        : null,
     going > 0 ? `${going} still reviewing` : found,
     `commit ${shortSha(round.headOid)}`,
   ]
@@ -415,7 +510,7 @@ export function roundDetail(round: ReviewRound): string {
     .join(" · ");
 }
 
-/** What a reviewer found: "1 point for you, 1 minor", "No issues", and what was signed off since. */
+/** What a reviewer found: "1 point for you, 1 minor, 2 FYI", "No issues", and what was signed off since. */
 export function verdictText({ run, output }: ReviewerAttempt): string | null {
   if (!output) return null;
   const waiting = output.needsPerson?.length ?? 0;
@@ -424,13 +519,22 @@ export function verdictText({ run, output }: ReviewerAttempt): string | null {
   const found = [
     // Without `requests` they are in the counts, and can't be told from the rest.
     asked > 0 && waiting > 0 ? `${plural(waiting, "point")} for you` : null,
-    countsText(issueCounts(output, asked)),
+    countsText(issueCounts(output, asked), output.fyi),
   ]
     .filter(Boolean)
     .join(", ");
   return [found || (settled > 0 ? null : "No issues"), settled > 0 ? `${settled} signed off` : null]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** What a reviewer's row says that its round's heading can't say for all of them: its own round, and a verdict it kept. */
+export function reviewerNote(reviewer: ReviewerAttempt, round: PrRound): string | null {
+  const from = round.carried ? null : keptFrom(reviewer);
+  const same = reviewer.round === round.round && reviewer.maxRounds === round.maxRounds;
+  const own =
+    reviewer.round === null || same ? null : `round ${reviewer.round}${ofLimit(reviewer.round, reviewer.maxRounds)}`;
+  return [own, from ? `kept from ${shortSha(from)}` : null].filter(Boolean).join(", ") || null;
 }
 
 /** When the round was last heard of: its last run or review to finish, else when that started. */

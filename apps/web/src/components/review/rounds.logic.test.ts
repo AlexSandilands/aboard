@@ -15,14 +15,15 @@ import {
   isCurrent,
   prName,
   reviewerState,
+  reviewerNote,
   reviewRounds,
+  reviewsSummary,
   roundDetail,
   roundName,
   roundNeedsYou,
   roundState,
   roundTitle,
   splitRuns,
-  summaryRound,
   verdictText,
   type PrRound,
 } from "./rounds.logic";
@@ -65,9 +66,20 @@ interface Verdict {
   major?: number;
   minor?: number;
   asks?: string[];
+  /** Anything else its verdict says. */
+  with?: Partial<PrReviewRunOutput>;
 }
 
-function reviewed({ head, round, slot = "default", link = "l1", major = 0, minor = 0, asks = [] }: Verdict): SailRun {
+function reviewed({
+  head,
+  round,
+  slot = "default",
+  link = "l1",
+  major = 0,
+  minor = 0,
+  asks = [],
+  with: more,
+}: Verdict): SailRun {
   const output: PrReviewRunOutput = {
     kind: "pr_review",
     linkId: link,
@@ -86,6 +98,7 @@ function reviewed({ head, round, slot = "default", link = "l1", major = 0, minor
     needsPerson: asks,
     requests: asks.length,
     reviewer: { slotId: slot, provider: "codex", model: "gpt-5.5" },
+    ...more,
   };
   return run({ dedupeKey: prReviewDedupeKey(link, head, slot), output: { ...output } });
 }
@@ -342,17 +355,118 @@ describe("what still shows while earlier rounds are folded", () => {
   });
 });
 
-describe("summaryRound", () => {
+describe("reviewsSummary", () => {
   const failed = attempted(A, { status: "failed", needsAttention: true });
   const runs = [reviewed({ head: B, round: 2 }), failed];
-  const rounds = reviewRounds(task({ reviews: [local(1, 0)] }), runs);
+  const reviews = [local(1, 0, { findings: findings("open") }), local(2, 1)];
+  const of = (patch: Partial<TaskDetail>, reason: TaskDetail["attention"][number] | null = null) => {
+    const t = task({ reviews, ...patch });
+    return reviewsSummary(reviewRounds(t, runs), t, reason, reason?.kind === "sail" ? failed : null);
+  };
 
-  it("is the newest round, unless a flag is about another", () => {
-    expect(summaryRound(rounds, null, null)).toBe(rounds[0]);
-    expect(rounds[0]?.kind).toBe("pr");
-    expect(summaryRound(rounds, flag("review_stuck"), null)?.kind).toBe("local");
-    expect(summaryRound(rounds, flag("sail"), failed)).toMatchObject({ kind: "pr", headOid: A });
-    expect(summaryRound([], null, null)).toBeNull();
+  it("is about the newest round, unless a flag is about another", () => {
+    expect(of({})).toMatchObject({ kind: "pr", state: { word: "Clean" } });
+    expect(of({}, flag("review_stuck"))?.kind).toBe("local");
+    expect(of({}, flag("sail"))).toMatchObject({ kind: "pr", state: { word: "Review failed" } });
+    expect(reviewsSummary([], task(), null, null)).toBeNull();
+  });
+
+  it("isn't clean while an earlier local round has a finding to fix", () => {
+    const review = badge({ state: "changes_requested", round: 2, open: { blocking: 0, major: 1, minor: 0, nit: 0 } });
+    const open = { kind: "local", state: { word: "1 open", tone: "warning" } };
+    expect(of({ review })).toMatchObject(open);
+    const t = task({ reviews, review });
+    const rounds = reviewRounds(t, []);
+    expect(reviewsSummary(rounds, t, null, null)).toMatchObject(open);
+    // The round itself did come back clean.
+    expect(roundState(rounds[0]!, t).word).toBe("Clean");
+  });
+});
+
+describe("several reviewers", () => {
+  const two = { reviewers: 2 };
+
+  it("isn't clean while one of them hasn't started, which leaves no run", () => {
+    const first = reviewed({ head: A, round: 1, with: two });
+    const [round] = prRounds([first]);
+    expect(roundState(round!, task())).toMatchObject({ word: "1 of 2 reviewed", tone: "info", mark: "waiting" });
+    expect(roundDetail(round!)).toBe("1 of 2 reviewers · no issues · commit a90b3f1");
+    // Handed on without the other, which was no longer waited for.
+    const handoff = run({ dedupeKey: reviewHandoffKey("l1", A, "k"), output: { kind: "review_handoff" } });
+    expect(roundState(prRounds([first, handoff])[0]!, task()).word).toBe("Clean");
+    const both = [first, reviewed({ head: A, round: 1, slot: "second", with: two })];
+    expect(roundState(prRounds(both)[0]!, task()).word).toBe("Clean");
+  });
+
+  it("gives each its own round and limit where they differ", () => {
+    const once = reviewed({ head: A, round: 1, with: { maxRounds: 1 } });
+    const five = reviewed({ head: A, round: 1, slot: "second", with: { maxRounds: 5 } });
+    const [round] = prRounds([once, five]);
+    expect(roundTitle(round!, null, null)).toBe("Pull request, round 1 · commit a90b3f1");
+    expect(round!.reviewers.map((r) => reviewerNote(r, round!))).toEqual(["round 1 of 1", "round 1 of 5"]);
+    const same = prRounds([reviewed({ head: A, round: 1 }), reviewed({ head: A, round: 1, slot: "second" })])[0]!;
+    expect(roundTitle(same, null, null)).toBe("Pull request, round 1 of 3 · commit a90b3f1");
+    expect(same.reviewers.map((r) => reviewerNote(r, same))).toEqual([null, null]);
+  });
+
+  it("counts one that joined later from its own first round", () => {
+    const runs = [
+      reviewed({ head: A, round: 1 }),
+      reviewed({ head: B, round: 2 }),
+      attempted(B, { status: "running" }, "second"),
+    ];
+    const [round] = prRounds(runs);
+    expect(roundTitle(round!, null, null)).toBe("Pull request · commit 7c2de08");
+    expect(round!.reviewers.map((r) => reviewerNote(r, round!))).toEqual(["round 2 of 3", "round 1"]);
+  });
+
+  it("says which verdict was kept when another reviewer looked again", () => {
+    const kept = reviewed({ head: B, round: 1, with: { basis: "carried", carriedFrom: A } });
+    for (const other of [
+      reviewed({ head: B, round: 1, slot: "second" }),
+      attempted(B, { status: "running" }, "second"),
+      attempted(B, { status: "failed" }, "second"),
+    ]) {
+      const [round] = prRounds([kept, other]);
+      expect(round!.carried).toBeNull();
+      expect(round!.reviewers.map((r) => reviewerNote(r, round!)?.includes("kept from a90b3f1") ?? false)).toEqual([
+        true,
+        false,
+      ]);
+    }
+    const all = prRounds([kept, reviewed({ head: B, round: 1, slot: "second", with: kept.output! })])[0]!;
+    expect(all.carried?.from).toBe(A);
+    expect(reviewerNote(all.reviewers[0]!, all)).toBeNull();
+  });
+});
+
+describe("a pull request that goes into another branch since", () => {
+  const into = (baseRef: string) => ({
+    links: [{ ...prLink("l1", 214), snapshot: { baseRef } } as TaskDetail["links"][number]],
+  });
+
+  it("loses the verdict on the old one when the next try is skipped", () => {
+    const good = reviewed({ head: A, round: 1 });
+    const skipped = attempted(A, { status: "skipped" });
+    const [moved] = prRounds([good, skipped], into("develop"));
+    expect(moved!.reviewers[0]).toMatchObject({ run: { id: skipped.id }, output: null, others: [{ id: good.id }] });
+    expect(roundState(moved!, task()).word).toBe("Skipped");
+    expect(prRounds([good, skipped], into("main"))[0]!.reviewers[0]!.run.id).toBe(good.id);
+    // The next review of the commit is a round more.
+    const again = prRounds([good, attempted(A, { status: "running" })], into("develop"))[0]!;
+    expect(again).toMatchObject({ round: 2, maxRounds: 3 });
+  });
+});
+
+describe("FYI points", () => {
+  it("are said, and leave the review clean", () => {
+    const [round] = prRounds([
+      reviewed({ head: A, round: 1, with: { fyi: 3 } }),
+      reviewed({ head: A, round: 1, slot: "second", major: 1, with: { fyi: 2 } }),
+    ]);
+    expect(round!.reviewers.map(verdictText)).toEqual(["3 FYI", "1 major, 2 FYI"]);
+    expect(reviewerState(round!.reviewers[0]!, true).word).toBe("Clean");
+    expect(roundDetail(round!)).toBe("2 reviewers · 1 major, 5 FYI · commit a90b3f1");
   });
 });
 

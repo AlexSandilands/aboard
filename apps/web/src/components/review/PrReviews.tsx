@@ -23,6 +23,7 @@ import { useRetrySailRun } from "~/state/mutations";
 import {
   handOffFailed,
   isActive,
+  reviewerNote,
   reviewerState,
   runTime,
   shortSha,
@@ -59,6 +60,7 @@ export function PrReviews({
           <Reviewer
             reviewer={reviewer}
             sha={shortSha(round.headOid)}
+            note={reviewerNote(reviewer, round)}
             current={current}
             retryable={retryable(reviewer.run)}
           />
@@ -76,11 +78,14 @@ export function PrReviews({
 function Reviewer({
   reviewer,
   sha,
+  note,
   current,
   retryable,
 }: {
   reviewer: ReviewerAttempt;
   sha: string;
+  /** What the round's heading doesn't say of this one. */
+  note: string | null;
   current: boolean;
   retryable: boolean;
 }) {
@@ -93,7 +98,7 @@ function Reviewer({
   if (output) {
     detail = (
       <>
-        {verdictText(reviewer)}
+        {[verdictText(reviewer), note].filter(Boolean).join(" · ")}
         {" · "}
         <a
           href={output.reviewUrl}
@@ -108,11 +113,12 @@ function Reviewer({
       </>
     );
   } else if (isActive(run)) {
-    detail = run.startedAt
+    const going = run.startedAt
       ? `Reviewing ${sha}, started ${formatRelativeTimeLabel(run.startedAt)}`
       : `Queued for ${sha}`;
+    detail = [going, note].filter(Boolean).join(" · ");
   } else {
-    detail = [state.word === "Failed" ? null : state.word, run.error ?? run.summary].filter(Boolean).join(" · ");
+    detail = [state.word === "Failed" ? null : state.word, run.error ?? run.summary, note].filter(Boolean).join(" · ");
   }
   return (
     <OneRow

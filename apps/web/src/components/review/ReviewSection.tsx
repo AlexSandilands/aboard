@@ -43,7 +43,7 @@ import {
   roundState,
   roundTime,
   roundTitle,
-  summaryRound,
+  reviewsSummary,
   type ReviewRound,
 } from "./rounds.logic";
 
@@ -100,8 +100,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
       />
     );
   const reason = sectionAttention("review", task, { reviewFlagged: flagged !== null });
-  const summed = summaryRound(rounds, reason, flagged);
-  const state = summed ? roundState(summed, task) : null;
+  const summed = reviewsSummary(rounds, task, reason, flagged);
   // Beside the flag's icon the words take the flag's colour.
   const wordTone = (tone: RowTone) => (reason ? undefined : ROW_TONE[tone]);
   return (
@@ -110,10 +109,10 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
       summary={
         asks.length > 0 ? (
           <span className={wordTone("warning")}>Waiting for you</span>
-        ) : summed && state ? (
+        ) : summed ? (
           <span className="min-w-0 truncate">
             {summed.kind === "local" ? "Local" : "Pull request"} ·{" "}
-            <span className={wordTone(state.tone)}>{state.word}</span>
+            <span className={wordTone(summed.state.tone)}>{summed.state.word}</span>
           </span>
         ) : null
       }

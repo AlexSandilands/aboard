@@ -400,7 +400,7 @@ A folded section says how it stands on the right edge (`summarizeSection`):
 | --- | --- |
 | Description | Its first line, or the plan context's |
 | Plan | The step bar with done/total and the current step |
-| Reviews | "Waiting for you" for a sign-off, else the kind of the newest round, or of the one its flag is about, and how it went ("Pull request · Clean", "Local · 2 open"), else "Not reviewed yet · Auto-review on"; then "Reviewer deep" when the task sets one |
+| Reviews | "Waiting for you" for a sign-off, else the kind of the newest round, or of the one its flag is about, and how it went ("Pull request · Clean", "Local · 2 open"; a local finding that has to be fixed comes before a clean round), else "Not reviewed yet · Auto-review on"; then "Reviewer deep" when the task sets one |
 | Screenshots, Links | How many |
 | Sessions | The card's chips: T3 thread buttons and harness-icon buttons with a status dot and their menu, one per open row (sessions folded into a thread stay in its menu), 4 then `+N` |
 | Relations | "blocked by #12 · blocks #14", "Unblocked" once every blocker is Done |
@@ -413,11 +413,13 @@ Sessions and Plan pass a rich `summary` (`SectionSummaries.tsx`) with controls t
 open the section.
 
 **The attention icon.** A folded section that holds one of the task's flags says so in the flag's colour, with an
-`AttentionIcon`; the message is its title's tooltip. `SECTION_ATTENTION` in `sections.logic.ts` is the one rule for which
-flags belong where: Sail takes `sail`; Sessions `session_needs_input` and `session_failed`; Plan `blocked_step`; Reviews
-`review_stalled`, `review_stuck`, `review_failed` and `review_unattended`. The pull request's, `import_failed` and
-`agent_request` belong to none, as [Now](#now) has them. `sectionAttention` picks the one to show, an error before a
-warning. A flag never opens a section by itself.
+`AttentionIcon`; the message is its title's tooltip. `sectionAttention` in `sections.logic.ts` is the one rule for which
+flag a section shows. Most belong to one section (`SECTION_ATTENTION`): Sail takes `sail`; Sessions
+`session_needs_input` and `session_failed`; Plan `blocked_step`; Reviews `review_stalled`, `review_stuck`,
+`review_failed` and `review_unattended`. The pull request's, `import_failed` and `agent_request` belong to none, as
+[Now](#now) has them. Sail's flag follows the run behind it: when that is a review of a pull request it goes to Reviews,
+unless Reviews is hidden in Customize sections, when it stays on Sail (`useSectionRuns`). Of several flags a section
+shows one, an error before a warning. A flag never opens a section by itself.
 
 An open section keeps its title in view while it is read (sticky, tinted). A section this task has no use for is left out,
 whatever the layout says (`sectionApplies`): Screenshots with [none to show](attachments.md#the-screenshots-section),

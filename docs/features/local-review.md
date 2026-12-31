@@ -182,19 +182,27 @@ A **local round** has its summary and findings. An open finding shows its text, 
 asks why) even with its text folded; a settled one is folded to its title and can be reopened. How bad it is and where are the
 line under its title.
 
-A **pull request round** is every Review PRs run on one pull request at one commit (`reviewRounds` in `rounds.logic.ts`), with
-a row for each reviewer: its model, how many issues of each severity and a link to the review on GitHub, where the findings
-are. The board keeps only the counts. A row opens for its run's cost, session and output, and any other tries at that commit;
-a failed one has **Retry**. The hand-off of several reviewers has a row of its own. What a reviewer without a verdict yet is on
-is counted from the round before. Rules that aren't obvious:
+A **pull request round** is every Review PRs run on one pull request at one commit (`reviewRounds` in
+`rounds.logic.ts`), with a row for each reviewer: its model, how many issues of each severity and FYI points, and a link
+to the review on GitHub, where the findings are. The board keeps only the counts. A row opens for its run's cost,
+session and output, and any other tries at that commit; a failed one has **Retry**. The hand-off of several reviewers
+has a row of its own. What a reviewer without a verdict yet is on is counted from its own round before. Rules that
+aren't obvious:
 
 - A round with a newer one on the same pull request, or on a finished task, is history: its counts are grey.
-- A verdict kept after a merge of the base branch says so, as it used no round.
+- A verdict kept after a merge of the base branch says so, as it used no round: in the heading when all of them were kept
+  from the same commit, else on the reviewer's row (`reviewerNote`).
+- Each reviewer has its own rounds and limit. The heading has them when all are on the same, else each row has its own.
+- Sail keeps no run for a reviewer that waits for room, so a round isn't Clean until the reviewers its verdicts count
+  have started: "1 of 2 reviewed" (`awaited`). A finished hand-off means none is still to come.
+- A later try that was skipped leaves the earlier verdict standing, but not when the pull request goes into another branch
+  since (`reviewHoldsFor`, as the server has it).
 - The pull request's number is in the heading only when the task has more than one.
 - Each of the task's runs is in exactly one place: here, or under [Runs](board-layout.md#the-sail-section) in the Sail section
   (`splitRuns`). With Reviews hidden in Customize sections, all of them are under Runs. A Preview
   run reviewed nothing, so it is always under Runs, and so is a failed read of other people's pull requests.
 - Folded, the section is about the newest round, or the one behind the flag its line shows (`summaryRound`).
+  A clean one gives way to a local finding of any round that has to be fixed (`reviewsSummary`).
 - It reads the task's latest 200 runs (`TASK_RUNS_LIMIT`) and says so when there may be more. Until they have loaded it
   doesn't say "Not reviewed yet", and when they can't be loaded it says that.
 
