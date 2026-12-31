@@ -1163,6 +1163,8 @@ notes, which a browser never opens.
 
 The build fails when the first download (its script, what that imports, and the styles) passes `FIRST_DOWNLOAD_KB`.
 
+The **Set up** dialog that choosing a machine opens (`useRunOnSetUp`) loads that way too, and is in `IDLE_CHUNKS`.
+
 ### Persistence
 
 They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localStorage under
