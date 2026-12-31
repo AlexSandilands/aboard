@@ -18,6 +18,7 @@ import { installLogStamp } from "../logging.ts";
 import { cleanups, cli, connected, endMachines, pair, start } from "../test/joinedMachine.ts";
 import { ownFetch } from "../test/ownFetch.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
 
 // An agent's command line on a joined machine (ADR 0061): its runner passes the command on, and Cortex runs it.
@@ -53,7 +54,10 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     expect((await own(commandAnswerPath(id), { yes: true })).status).toBe(200);
     // It answers at the next state, which may still be running.
     await following;
-    await vi.waitFor(async () => expect((await cli(runner, commandRunPath(id))).body.run?.state).toBe("done"));
+    await vi.waitFor(
+      async () => expect((await cli(runner, commandRunPath(id))).body.run?.state).toBe("done"),
+      SERVER_WAIT,
+    );
     expect(side()).toBe("archived");
   });
 
@@ -71,7 +75,7 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
         const { body } = await cli(runner, commandRunPath(asked!.id));
         expect(body.run?.endedAt).not.toBeNull();
         return body;
-      });
+      }, SERVER_WAIT);
     };
     const run = async (command: string, args: Record<string, unknown>) =>
       (await cli(runner, COMMANDS_PATH, { command, args, agent: "claude-code" })).body;
@@ -129,7 +133,7 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
         const { body } = await cli(runner, commandRunPath(asked!.id));
         expect(body.run?.endedAt).not.toBeNull();
         return body;
-      });
+      }, SERVER_WAIT);
     };
 
     const exported = await run("boards export", { all: true });
@@ -207,10 +211,12 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     const [machine] = services.fleet.list();
     const logs = async (args: Args) =>
       (await cli(runner, COMMANDS_PATH, { command: "logs", args, agent: "codex" })).body;
-    await vi.waitFor(async () =>
-      expect((await logs({ machine: machine!.name, search: line })).result?.data).toEqual({
-        lines: [expect.stringContaining(`[git] ${line}, Bearer ***`)],
-      }),
+    await vi.waitFor(
+      async () =>
+        expect((await logs({ machine: machine!.name, search: line })).result?.data).toEqual({
+          lines: [expect.stringContaining(`[git] ${line}, Bearer ***`)],
+        }),
+      SERVER_WAIT,
     );
     expect((await logs({ machine: "nuc" })).error?.message).toContain("There is no machine nuc");
 
@@ -235,7 +241,7 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
         const { body } = await cli(runner, commandRunPath(id));
         expect(body.run?.endedAt).not.toBeNull();
         return body.run!;
-      });
+      }, SERVER_WAIT);
     };
     const draft = (body: string, more: Record<string, unknown> = {}) =>
       run("automations draft", {
@@ -452,7 +458,7 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     await start({ signIn: LOCAL_SIGN_IN, homeDir, port });
     await vi.waitFor(
       async () => expect((await cli(runner, commandRunPath(id))).body.run).toMatchObject({ id, state: "waiting" }),
-      { timeout: 10_000, interval: 50 },
+      SERVER_WAIT,
     );
   });
 
