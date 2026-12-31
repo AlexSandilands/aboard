@@ -16,6 +16,7 @@ import {
   type MachineProviders,
   type MachineProvidersResponse,
   type ProviderId,
+  type QuietProviderInput,
   type ProviderReportPart,
   type RescanMachineProvidersInput,
   type SetMachineCliPathInput,
@@ -530,13 +531,29 @@ export function useConnectBoard() {
   return useMutation({
     mutationFn: ({ machineId, provider }: { machineId: string; provider: ProviderId }) =>
       api<MachineBoardAccess>(`/api/fleet/${enc(machineId)}/providers/${enc(provider)}/board`, { method: "POST" }),
-    onSuccess: (machine) =>
-      queryClient.setQueryData<MachineBoardAccess[]>(boardAccessKey, (list) =>
-        list?.map((entry) => (entry.machineId === machine.machineId ? machine : entry)),
-      ),
+    onSuccess: (machine) => putBoardAccess(queryClient, machine),
     onError: failed("Couldn't connect it to the board"),
   });
 }
+
+/** Don't remind me of one trouble with a provider on a machine, or reminding of it again. */
+export function useQuietProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ machineId, provider, ...body }: { machineId: string; provider: ProviderId } & QuietProviderInput) =>
+      api<MachineBoardAccess>(`/api/fleet/${enc(machineId)}/providers/${enc(provider)}/board`, {
+        method: "PATCH",
+        body: body satisfies QuietProviderInput,
+      }),
+    onSuccess: (machine) => putBoardAccess(queryClient, machine),
+    onError: failed("Couldn't save that"),
+  });
+}
+
+const putBoardAccess = (queryClient: QueryClient, machine: MachineBoardAccess) =>
+  queryClient.setQueryData<MachineBoardAccess[]>(boardAccessKey, (list) =>
+    list?.map((entry) => (entry.machineId === machine.machineId ? machine : entry)),
+  );
 
 /** Writes fresh answers into every cached read of the reports, each part it carries over the one cached. */
 function mergeMachineProviders(queryClient: QueryClient, fresh: readonly MachineProviders[]) {

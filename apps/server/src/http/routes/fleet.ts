@@ -22,6 +22,7 @@ import {
   type FleetResponse,
   type FsBrowseResult,
   type MachineBoardAccess,
+  QuietProviderInput,
   type MachineProviders,
   type MachineProvidersResponse,
 } from "@repo/contracts";
@@ -106,6 +107,11 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
       return c.json(read satisfies MachineProvidersResponse);
     }),
   );
+  const providerParam = (c: Context): ProviderId => {
+    const provider = ProviderId.safeParse(c.req.param("provider")).data;
+    if (!provider) throw new AppError("NOT_FOUND", "No such provider");
+    return provider;
+  };
   // The board's MCP server in each machine's agent CLIs (docs/features/mcp.md#board-access).
   app.get(
     "/api/fleet/board-access",
@@ -114,9 +120,16 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
   app.post(
     "/api/fleet/:id/providers/:provider/board",
     handle(async (c) => {
-      const provider = ProviderId.safeParse(c.req.param("provider")).data;
-      if (!provider) throw new AppError("NOT_FOUND", "No such provider");
-      return c.json((await integrations.boardAccess.connect(idParam(c), provider)) satisfies MachineBoardAccess);
+      const connected = await integrations.boardAccess.connect(idParam(c), providerParam(c));
+      return c.json(connected satisfies MachineBoardAccess);
+    }),
+  );
+  app.patch(
+    "/api/fleet/:id/providers/:provider/board",
+    handle(async (c) => {
+      const input = await parseBody(c, QuietProviderInput);
+      const view = integrations.boardAccess.setQuiet(idParam(c), providerParam(c), input);
+      return c.json(view satisfies MachineBoardAccess);
     }),
   );
   app.put(

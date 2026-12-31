@@ -56,6 +56,7 @@ const OWNER_WRITES_ANYWHERE = [
   "DELETE /api/projects/:id",
   "DELETE /api/session/ask",
   "DELETE /api/skill-library/:name",
+  "PATCH /api/fleet/:id/providers/:provider/board",
   "PATCH /api/projects/:id",
   "PATCH /api/settings",
   "POST /api/fleet/:id/check",

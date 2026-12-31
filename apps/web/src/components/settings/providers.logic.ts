@@ -114,6 +114,10 @@ export function cliPathRowId(provider: ProviderId, machineId: string, primary: b
     : `agents.providers.machine-${machineId}.${provider}.cli-path`;
 }
 
+/** The id of a machine's row in a provider's Board access. The section's own is `agents.providers.codex.mcp`. */
+export const boardAccessRowId = (provider: ProviderId, machineId: string) =>
+  `agents.providers.machine-${machineId}.${provider}.mcp` as const;
+
 /**
  * What the settings Ask runs on, or why it can't: the Ask operation's provider and model, on `machine` (askMachine),
  * since the server runs no agent itself. `machine` undefined while the machines load. `primaryId` is the machine whose

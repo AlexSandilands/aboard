@@ -48,7 +48,8 @@ You only see the pages that apply to you:
   for it, and the Sail pages can only be read.
 
 An orange dot marks a page with something **not set up yet**. The page says what is missing at its top: **Set up** goes
-through it, and **Don't remind me** takes the mark away.
+through it, and **Don't remind me** takes the mark away. On **Providers** it also marks an agent that needs you on one of
+your machines that is online: it isn't signed in, doesn't work or has no board access. Point at the dot to read which.
 
 A number marks a page where something **waits for you**: suggested changes on **Skills**, and devices that
 [ask to manage Cortex](hosting.md#who-can-manage-cortex) on **Sign-in & devices**. Where the list is only icons, the
@@ -118,8 +119,10 @@ Switch on the ones you use. Until one is on, Sail starts no task. Pick one to se
 - **Board access**: whether the agents you start yourself can read and update your tasks. Switching a provider on adds the
   board's **MCP server** on each machine that has it, and its [**skills**](#skills) on every machine, also on one that joins
   later. It first shows which files it changes, and on which machines, and asks.
+  - A machine you add gets it for every provider that is on.
   - **Connect** does it where that hasn't happened: the provider was on before an update, or you took the board out by hand.
     The command it runs is under **Or run the command yourself**.
+  - **Don't remind me** stops the orange dot for that problem with that agent on that machine, on the board you are on. It ends with **Connect** or **Remind me again**, or once that problem is gone. Another problem with the same agent still shows.
   - A board you switched off in the provider's own config doesn't count as connected; the page says how to switch it on again.
   - Switching the provider off takes out what the board put in, never your own entries.
   - A T3 Code thread uses the access of the agent it runs.

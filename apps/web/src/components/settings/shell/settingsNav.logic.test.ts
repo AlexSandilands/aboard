@@ -1,3 +1,4 @@
+import { boardAccessRowId } from "../providers.logic";
 import { describe, expect, it } from "vitest";
 import {
   automationOfTarget,
@@ -268,6 +269,9 @@ describe("what a target selects", () => {
     expect(isProviderMachineRow("agents.providers.machine-devbox.codex.cli-path")).toBe(true);
     expect(isProviderMachineRow("agents.providers.t3-code.connection")).toBe(true);
     expect(isProviderMachineRow("agents.providers.claude-code.mcp")).toBe(true);
+    // One machine's row of a provider's board access, which its status links to.
+    const row = boardAccessRowId("codex", "9f0c");
+    expect([isProviderMachineRow(row), providerOfTarget(row)]).toEqual([true, "codex"]);
     expect(isProviderMachineRow("agents.providers.codex")).toBe(false);
     expect(isProviderMachineRow("agents.providers.codex.handoff-menus")).toBe(false);
     expect(isProviderMachineRow("integrations.github.connection")).toBe(false);

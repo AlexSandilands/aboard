@@ -1,11 +1,14 @@
 // A provider's way to the board on each machine: the board's MCP server and its skills (docs/features/mcp.md#board-access).
 // Switching the provider on sets both up; Connect is for where that hasn't happened.
-import { CLOUD_MCP_NAME, type ProviderId, PROVIDERS } from "@repo/contracts";
+import { CLOUD_MCP_NAME, type ProviderAttention, type ProviderId, PROVIDERS } from "@repo/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
-import { machineAnchor, useConnectBoard } from "~/state/fleet";
+import { machineAnchor, useConnectBoard, useQuietProvider } from "~/state/fleet";
+import { useCanManage } from "~/state/queries";
+import { boardAccessRowId } from "../providers.logic";
 import { CommandSnippet, SettingsLink, SettingsNote, SettingsRow, StatusDot } from "../shell/settingsLayout";
 import { useOpenSettings } from "../shell/settingsNavigation";
+import { troubleText } from "../shell/waiting.logic";
 import { MachineRows } from "./MachineRows";
 import type { RowSearch } from "./machineRows.logic";
 import { cantAsk } from "./connectAgents.logic";
@@ -46,17 +49,17 @@ export function BoardAccess({
   // Those that have the CLI.
   const there = rows.filter((row) => row.skills !== null);
   if (there.length === 0) return null;
-  const rowId = `agents.providers.${id}.mcp`;
   const only = rows.length === 1 ? there[0]!.standing : null;
   return (
     <DetailSection
+      id={`agents.providers.${id}.mcp`}
       title="Board access"
       info={`For ${label} sessions you start yourself, and T3 Code threads that run ${label}. Work started from the board or by Sail always has it.`}
     >
       {only ? (
         <>
           <SettingsRow
-            id={rowId}
+            id={boardAccessRowId(id, only.machine.id)}
             title="MCP server"
             description={`Lets ${label} read and update your tasks.`}
             status={<StatusText line={accessLine(only.access!)} />}
@@ -82,7 +85,7 @@ export function BoardAccess({
             return (
               <SettingsRow
                 key={s.machine.id}
-                {...(s === there[0]!.standing ? { id: rowId } : {})}
+                id={boardAccessRowId(id, s.machine.id)}
                 title={s.machine.name}
                 status={
                   <span className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
@@ -109,15 +112,37 @@ function Connect({ id, standing, needsUpdate }: { id: ProviderId; standing: Stan
   const busy = connect.isPending || access?.state === "connecting";
   const blocked = cantAsk(standing, () => needsUpdate);
   return (
+    <>
+      <Remind standing={standing} of="board" />
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={`Connect ${PROVIDERS[id].label} on ${machine.name} to the board`}
+        disabled={busy || blocked !== null}
+        title={blocked ?? undefined}
+        onClick={() => connect.mutate({ machineId: machine.id, provider: id })}
+      >
+        {busy ? "Connecting…" : "Connect"}
+      </Button>
+    </>
+  );
+}
+
+/** Stops the dots for one trouble with a provider on a machine, or brings them back. Only where the dots show. */
+export function Remind({ standing: { machine, access }, of }: { standing: Standing; of: ProviderAttention }) {
+  const quiet = useQuietProvider();
+  if (useCanManage() !== true || !access?.attention.includes(of)) return null;
+  const silenced = access.quiet.includes(of);
+  const words = silenced ? "Remind me again" : "Don't remind me";
+  return (
     <Button
       size="sm"
-      variant="outline"
-      aria-label={`Connect ${PROVIDERS[id].label} on ${machine.name} to the board`}
-      disabled={busy || blocked !== null}
-      title={blocked ?? undefined}
-      onClick={() => connect.mutate({ machineId: machine.id, provider: id })}
+      variant="ghost-muted"
+      aria-label={`${words} that ${troubleText(access.provider, machine.name, of)}`}
+      busy={quiet.isPending}
+      onClick={() => quiet.mutate({ machineId: machine.id, provider: access.provider, trouble: of, quiet: !silenced })}
     >
-      {busy ? "Connecting…" : "Connect"}
+      {words}
     </Button>
   );
 }

@@ -658,7 +658,7 @@ describe("providers: an expired answer", () => {
       { claudeMcp: (_exe, args) => Promise.resolve(args[1] === "get" ? "" : list) },
       { now: () => time },
     );
-    expect(await agentMcpBlocker(() => svc.current())).toContain("add one to use T3 Code");
+    expect(await agentMcpBlocker(() => svc.current())).toContain("connect them under Settings › Providers");
     list = UP;
     time = 61_000;
     expect(await agentMcpBlocker(() => svc.current())).toBeNull();

@@ -17,6 +17,9 @@ A machine always connects to the board, never the other way round, so it works f
 2. Paste the line in a terminal on the machine, or over SSH. It installs the runner as a background service and connects
    it.
 
+The board is then added to the agents on that machine, for each one you have switched on in
+[Settings → Providers](settings.md#providers): its MCP server and its skills. An entry you made there yourself is kept.
+
 The window then says which machine has joined. Not the one you meant? Click **Remove** there.
 
 You can paste it on a machine that has the runner already: it connects that one and ends nothing that runs on it. A runner
@@ -168,7 +171,9 @@ shows the checks that passed, and **Check now** checks again.
   and `codex`, `gh` for pull requests, and `git push`. Once the machine has a project, `git push` is checked for each
   project with a dry run to the URL its checkout pushes to: an `https` remote needs a credential helper there
   (`gh auth setup-git`) even when an SSH key works.
-- **T3 Code threads** need T3 Code running on the machine and connected to it ([below](#t3-code-on-the-machine)).
+- **T3 Code threads** need T3 Code running on the machine and connected to it ([below](#t3-code-on-the-machine)), and one
+  agent there with [board access](settings.md#providers). Where they can't start on a machine that is otherwise ready, its
+  Status says so and why. Work that Sail starts there runs without a thread until then.
 - **Terminal sessions** need `tmux` and each CLI you use there.
 
 Only the providers something would run there are checked: one you added but don't use there (hidden from the hand-off

@@ -12,6 +12,7 @@ import {
   type ProviderId,
   type ProviderSetting,
   PROVIDERS,
+  remindsOf,
 } from "@repo/contracts";
 import { asSentence, type BadgeTone, t3Line } from "../fleet/fleet.logic";
 import { versionOf } from "../providers.logic";
@@ -139,8 +140,12 @@ export function summary(list: readonly Standing[]): Line {
   };
 }
 
+/** Whether lacking board access is what to say of it: with more wrong, what isn't silenced comes first. */
 const lacksAccess = (s: Standing): boolean =>
-  s.ready && (s.access?.state === "not-connected" || s.access?.state === "failed");
+  s.access !== null && (remindsOf(s.access) ?? s.access.attention[0]) === "board";
+
+/** What lights Settings' dots (`providerTrouble`), so the page warns of the same. */
+const wantsUser = (s: Standing): boolean => s.access !== null && remindsOf(s.access) !== null;
 
 /** A provider's machine as its lists show it. */
 export interface StandingRow extends MachineRow {
@@ -155,16 +160,28 @@ export const standingRow = (s: Standing, skills: Line | null): StandingRow => ({
   skills,
   name: s.machine.name,
   note: s.machine.note,
-  attention: s.tone === "warning" || s.tone === "danger" || lacksAccess(s) || skills?.tone === "warning",
+  attention:
+    skills?.tone === "warning" ||
+    wantsUser(s) ||
+    // A warning that isn't the user's to silence, such as a machine that needs an update.
+    (!s.access?.attention.length && (s.tone === "warning" || s.tone === "danger")),
   offline: isOffline(s.machine),
 });
 
-/** The line of a provider in the list: its board access where something is left to do about it, else its summary. */
+/**
+ * The line of a provider in the list: its board access where something is left to do about it, else its summary. An agent
+ * app warns only of what the server says needs the user, as Settings' dots do: never of a machine that is away.
+ */
 export function listLine(list: readonly Standing[]): Line {
   const missing = list.filter(lacksAccess).length;
-  if (missing === 0) return summary(list);
+  const line = missing === 0 ? summary(list) : null;
+  const warns = list.some(wantsUser);
+  if (line) {
+    if (list.every((s) => s.access === null)) return line;
+    return { ...line, tone: warns ? "warning" : line.tone === "success" ? "success" : "muted" };
+  }
   return {
-    tone: "warning",
+    tone: warns ? "warning" : "muted",
     text: list.length === 1 ? "Not connected to the board" : `No board access on ${missing} of ${list.length}`,
   };
 }
