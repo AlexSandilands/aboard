@@ -194,6 +194,9 @@ describe("the check for new versions", () => {
     expect(check.state()).toEqual(before);
     s.respond = () => Response.json([release("1.7.0")]);
     vi.setSystemTime(T0 + HOUR + 60_000);
+    // The daily check is no sooner for it.
+    await check.refresh();
+    expect(s.calls).toHaveLength(2);
     expect(await check.askNow()).toBe(true);
     expect(check.state().release?.version).toBe("1.7.0");
   });

@@ -1253,7 +1253,9 @@ It never installs one unasked.
   start, then once a day. GitHub's list of releases is kept, trimmed, in `cortex-releases.json` in the data dir, so a restart
   asks nothing. Opening a page causes no request. Switching the setting on checks at once when the
   list is a day old, and **Check now** however old it is, but at most once a minute, as GitHub answers an address 60 times an
-  hour. A failure keeps the last list, is logged once and is tried again within the hour.
+  hour. A failure keeps the last list and is logged once. The timer looks each hour, and asks when the list is a day old: a daily
+  check that failed is tried again within the hour, but a failed **Check now** changes nothing about when the next daily one is due.
+  The owner can press it again after a minute.
   The page then says that GitHub hasn't answered, instead of **Up to date**, once the last answer is two days old.
 - **The request says nothing about the user:** no token, version, id or address, and a User-Agent that is the same from every
   Cortex. `updateCheck.test.ts` compares the whole request.
