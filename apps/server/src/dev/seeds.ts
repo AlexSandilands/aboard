@@ -2343,7 +2343,6 @@ const notStarting: Scenario = (s, opts) => {
   const engine = s.fleet.add({
     instanceId: "00000000-0000-4000-8000-00000000e002",
     name: "Engine",
-    prefix: "E",
     routes: [{ kind: "socket", deviceId: "seed-engine" }],
   });
   const shop = s.projects.create({ title: "Shop", ...placed(s, opts, acme("shop")) });
