@@ -458,6 +458,16 @@ export function createLinksService(
     deps.notifications.resolve({ keyPrefix: about });
   };
 
+  let named: { stamp: string; machines: ReadonlySet<string> } | null = null;
+  /** The machines links name: each round with a machine asks for the links that name it, and most have none. */
+  const machinesNamed = (): ReadonlySet<string> => {
+    const stamp = repos.changes();
+    if (named && named.stamp === stamp) return named.machines;
+    const machines = new Set(repos.links.machinesNamed());
+    named = stamp === null ? null : { stamp, machines };
+    return machines;
+  };
+
   const service: LinksService = {
     threadsLinked: (taskId) => repos.logbook.linksAdded(taskId, "t3_thread"),
 
@@ -673,7 +683,8 @@ export function createLinksService(
     agentsOnMachines: () =>
       repos.links.agentsOnMachines().map((row) => ({ machineId: row.machine_id, link: toLink(row) })),
 
-    namingMachine: (instanceId) => repos.links.namingMachine(instanceId).map(toLink),
+    namingMachine: (instanceId) =>
+      machinesNamed().has(instanceId) ? repos.links.namingMachine(instanceId).map(toLink) : [],
 
     unreadAgents: () => repos.links.unreadAgents().map(toLink),
 

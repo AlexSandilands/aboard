@@ -48,7 +48,13 @@ import { PLAN_DEPTH_TEXT } from "./planChoice.logic";
 import { lastPlanDepth } from "./PlanPicker";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
-import { useBoardSelect, useFollowupCodeBranch, useMachinePickPreview, useSettings } from "~/state/queries";
+import {
+  useBoardSelect,
+  useFollowupCodeBranch,
+  useMachinePickPreview,
+  usePlannedPick,
+  useSettings,
+} from "~/state/queries";
 import { useBoardPick, useDialogs, usePlanDepth } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 
@@ -224,14 +230,19 @@ export function copyTaskReference(task: Pick<TaskSummary, "id" | "number" | "tit
   copyPrompt(taskReferenceLine({ task, boardUrl: boardUrl(), mcpName: pastedMcpName() }), `${BRAND.id} link`);
 }
 
-/** What HandoffMenu offers for a task, and where a session on it would start. */
-function useHandoffOffer(task: TaskSummary, canStartT3: boolean, ask: boolean) {
+/**
+ * What HandoffMenu offers for a task, and where a session on it would start. `ask` what a panel asks of the machine;
+ * `askPick` false for a card's closed menu, which is there for every task on the board: it asks nothing for its own.
+ */
+function useHandoffOffer(task: TaskSummary, canStartT3: boolean, ask: boolean, askPick = true) {
   const modelSettings = useSettings().data;
   // A thread or session on a task a machine holds, or that a Backlog task is handed to at launch, starts on that machine:
   // its T3 Code and its CLIs (ADR 0020).
   const runOn = useRunOn(task);
   // On Any machine a session goes to the machine the board would pick now; the launch picks again (ADR 0039).
-  const anyPick = useMachinePickPreview(task.id, boardPicksBy(runOn.placement)).data;
+  const picksBy = boardPicksBy(runOn.placement);
+  const cardPick = usePlannedPick(task.id, task.status === "planned" ? picksBy : null);
+  const anyPick = useMachinePickPreview(task.id, askPick ? picksBy : null).data ?? cardPick;
   const sessionOn = sessionMachine(runOn.placement, anyPick);
   // A session starts only on that machine, which starts it by itself in tmux there.
   const { clis: taskClis, machine } = useTaskHandoffClis({ hold: sessionOn });
@@ -274,9 +285,12 @@ export function HandoffMenu({
   variant: Variant;
   canStartT3: boolean;
 }) {
-  const { offered } = useHandoffOffer(task, canStartT3, variant === "panel");
-  useKeepLaunchOptionsWarm(task.id, offered, variant === "panel");
-  const hoverPrefetch = usePrefetchLaunchOptionsOnHover(task.id, offered);
+  const [near, setNear] = useState(false);
+  const panel = variant === "panel";
+  // What the cards read together has the Planned tasks only.
+  const { offered } = useHandoffOffer(task, canStartT3, panel, panel || (near && task.status !== "planned"));
+  useKeepLaunchOptionsWarm(task.id, offered, panel);
+  const hoverPrefetch = usePrefetchLaunchOptionsOnHover(task.id, offered, setNear);
   return (
     <Menu>
       <Tooltip>

@@ -97,13 +97,11 @@ function unit(opts: { heldBy?: "engine"; connected?: boolean; busyLink?: "engine
   const launchOn = createLaunchHandOver({
     services,
     fleet: () => ({
-      list: () =>
+      machine: (id) =>
         ({
-          machines: [engine, devbox].map((m) => ({
-            id: m.id,
-            connection: m.id === engine.id && opts.connected === false ? "unreachable" : "connected",
-            t3: { state: "connected", detail: null },
-          })),
+          id,
+          connection: id === engine.id && opts.connected === false ? "unreachable" : "connected",
+          t3: { state: "connected", detail: null },
         }) as never,
       can: () => true,
       checkouts: () => null,
@@ -233,7 +231,7 @@ describe("moving a started task for a session that writes code", () => {
     const launchOn = createLaunchHandOver({
       services: () => s,
       fleet: () => ({
-        list: () => ({ machines: [] }) as never,
+        machine: () => null,
         can: () => true,
         checkouts: () => null,
         request: async () => new Response(),

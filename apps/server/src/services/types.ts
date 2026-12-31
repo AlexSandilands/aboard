@@ -334,6 +334,11 @@ export interface TaskQuery {
 }
 
 export interface TasksService {
+  /**
+   * Another one after every change to what the board keeps, for keeping what was worked out from tasks until then
+   * (db/repos/changes.ts). Null inside a write, whose rows may be rolled back.
+   */
+  stamp(): string | null;
   summaries(query?: TaskQuery): TaskSummary[];
   /** The tasks that have every word of a search only with the words of their description (`descriptionSearch.ts`). */
   searchDescriptions(search: string, opts?: { includeArchived?: boolean }): DescriptionHit[];

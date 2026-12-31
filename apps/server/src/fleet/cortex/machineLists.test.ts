@@ -13,7 +13,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { taskRunsOn } from "../../services/machines/runOn.ts";
 import { pickForOperation } from "./operationMachine.ts";
-import { pickFor, type PickFleet } from "./picking.ts";
+import { pickerNow, pickFor, type PickFleet } from "./picking.ts";
 import { canTakeNow } from "./startOn.ts";
 import { sailPlace, taskWorkMachine, workMachine } from "./workWait.ts";
 
@@ -140,6 +140,50 @@ describe("a list on a task, an epic and a project", () => {
     expect(taskRunsOn(s, task)).toMatchObject({ machineId: null, picked: null });
     runOn(task, except(engine));
     expect(taskRunsOn(s, task).machineId).toBe(shuttle);
+  });
+});
+
+describe("the picks of several tasks at once", () => {
+  it("are what each task's own pick is, whatever it may run on", () => {
+    const { s, bridge, engine, shuttle, fleet, add, runOn, only, except, offline } = setup();
+    const choices = [
+      ANY_MACHINE,
+      only(bridge, engine),
+      only(engine, shuttle),
+      except(bridge),
+      except(engine, shuttle),
+      ANY_MACHINE,
+    ];
+    const tasks = choices.map((choice) => {
+      const id = add();
+      runOn(id, choice);
+      return id;
+    });
+    const now = new Date();
+    const alone = () => tasks.map((id) => pickFor(s, fleet, id, now));
+    const together = () => tasks.map(pickerNow(s, fleet, now));
+    expect(together()).toEqual(alone());
+    expect(together().map((pick) => pick.machineId)).toEqual([bridge, bridge, engine, engine, bridge, bridge]);
+    offline(bridge);
+    expect(together()).toEqual(alone());
+    expect(together().map((pick) => pick.machineId)).toEqual([engine, engine, engine, engine, null, engine]);
+  });
+
+  it("read each machine once, however many tasks there are", () => {
+    const { s, fleet, add, runOn } = setup();
+    const tasks = Array.from({ length: 12 }, () => add());
+    for (const id of tasks) runOn(id, ANY_MACHINE);
+    const reading = vi.fn<PickFleet["reading"]>(() => null);
+    const checkouts = vi.fn<PickFleet["checkouts"]>(() => []);
+    const can = vi.fn<PickFleet["can"]>(() => true);
+    const takesWork = vi.spyOn(s.fleet, "takesWork");
+    const asked = { ...fleet, reading, checkouts, can };
+    pickerNow(s, asked, new Date())(tasks[0]!);
+    const once = [reading, checkouts, can, takesWork].map((read) => read.mock.calls.length);
+    expect(once).toEqual([3, 3, 6, 3]);
+    for (const read of [reading, checkouts, can, takesWork]) read.mockClear();
+    tasks.map(pickerNow(s, asked, new Date()));
+    expect([reading, checkouts, can, takesWork].map((read) => read.mock.calls.length)).toEqual(once);
   });
 });
 

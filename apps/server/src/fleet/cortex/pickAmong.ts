@@ -20,14 +20,16 @@ export const noneFor = ({ list }: PickedFor): string | undefined => (list ? empt
 
 /**
  * Why the board doesn't pick a machine that only takes tasks the user picks it for, or null. Naming it picks it, and so
- * does putting it under Only these; Any machine and Any except these don't.
+ * does putting it under Only these; Any machine and Any except these don't. `takesWork` is what the machine is set to, for
+ * a caller that has read it already.
  */
 export function leftOut(
   services: Pick<Services, "fleet">,
   machine: { id: string; name: string },
   { list, machineId }: PickedFor,
+  takesWork = services.fleet.takesWork(machine.id),
 ): { detail: string } | null {
-  if (services.fleet.takesWork(machine.id) !== "picked") return null;
+  if (takesWork !== "picked") return null;
   const picked = machineId === machine.id || (list?.mode === "only" && list.ids.includes(machine.id));
   return picked ? null : { detail: onlyPickedTasks(machine.name) };
 }

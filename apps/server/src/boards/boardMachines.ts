@@ -461,20 +461,24 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       if (!shared.ready()) return;
       // Removals first: a row that is going may have the install another one now names (a replaced machine's).
       const ordered = [...machines].sort((a, b) => Number(a.record !== null) - Number(b.record !== null));
-      const before = repo.all().length;
+      // Counted here: mostly the row was only stamped, twice a minute for each machine, which reads no list.
+      let added = 0;
       for (const { id, record } of ordered) {
         if (record) {
           // A machine new to the list was told this board's id, as it joined or paired with it.
+          const isNew = repo.get(id) === null;
           const next = put(record, instanceId);
           if (!next) continue;
+          if (isNew) added += 1;
           for (const board of deps.running()) if (board.id !== boardId) mirrorInto(board, next);
         } else if (repo.get(id)) {
           store.write(() => repo.delete(id));
+          added -= 1;
           const now = machines.flatMap((m) => m.record ?? []);
           for (const board of deps.running()) if (board.id !== boardId) dropFrom(board, id, now);
         }
       }
-      if (repo.all().length !== before) deps.running().forEach(placeProjects);
+      if (added !== 0) deps.running().forEach(placeProjects);
     },
 
     follow(board) {

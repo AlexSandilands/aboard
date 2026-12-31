@@ -452,6 +452,16 @@ pnpm sandbox:measure --busy                 # with five agents working
 pnpm sandbox:measure --profile idle.cpuprofile --heap idle.heapsnapshot
 ```
 
+For many machines, start the sandbox with `--machines <n>` instead of `--runner`: real runners with no work, each with a
+data folder of its own. 50 take about 5 GB of memory.
+
+```sh
+pnpm sandbox:measure --windows 2                            # with two windows open
+pnpm sandbox:measure --windows 2 --planned 26 --reconnect    # Planned tasks on two machines, and all back at once
+```
+
+`--reconnect` stops every runner for 50 seconds and lets them go on together, as after an update, and counts from there.
+
 `--seed large` with `--boards` makes two boards the size of ones in use for months (`dev/largeSeed.ts`), and `--bundle`
 runs what the releases run. Processor time and waits depend on what else the computer does: compare two checkouts at the
 same time, never with a number from another day.

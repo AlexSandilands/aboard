@@ -42,7 +42,7 @@ export interface SailSync {
 
 export function createSailSync(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "request" | "can" | "list">;
+  fleet: Pick<FleetIntegration, "request" | "can" | "list" | "isConnected">;
   bus: EventBus;
   log?: Logger;
 }): SailSync {
@@ -109,7 +109,7 @@ export function createSailSync(deps: {
         track("Sail's settings to a machine", () => sync(id)).catch((error: unknown) => {
           // Stopped meanwhile: the database may be closed, and nobody is left to tell.
           if (!unsubscribe) return;
-          if (deps.fleet.list().machines.find((m) => m.id === id)?.connection === "connected") {
+          if (deps.fleet.isConnected(id)) {
             log.warn(`[fleet] couldn't send Sail's settings: ${messageOf(error)}`);
           }
         });
@@ -152,7 +152,7 @@ export function createSailSync(deps: {
         .filter((a) => a.needsAgent)
         .map((a) => a.key);
       const today = startOfDay(new Date());
-      const views = new Map(deps.fleet.list().machines.map((m) => [m.id, m]));
+      const connections = new Map(deps.fleet.list().machines.map((m) => [m.id, m.connection]));
       return s.fleet.list().map((machine): SailMachine => {
         const { limits, set } = s.sail.machineLimits(machine.id);
         const usage = s.sail.usage(agents, today, machine.id);
@@ -161,7 +161,7 @@ export function createSailSync(deps: {
         return {
           id: machine.id,
           name: machine.name,
-          connection: views.get(machine.id)?.connection ?? "connecting",
+          connection: connections.get(machine.id) ?? "connecting",
           runsSail,
           limits,
           ownLimits: SAIL_LIMIT_KEYS.filter((key) => set?.[key] !== undefined),

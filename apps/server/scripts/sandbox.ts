@@ -8,6 +8,8 @@
  *                                           runner; it serves a build of the web app itself
  *   pnpm sandbox --runner                   also runs a second runner, joined to the Cortex with a code, as a remote
  *                                           machine would
+ *   pnpm sandbox --machines <n>             also runs n runners with nothing on them, joined one after another, to see what
+ *                                           many machines cost (`--numbered` keeps the names they join with, "engine 2")
  *   pnpm sandbox --desktop                  also opens the Electron shell on the sandbox
  *   pnpm sandbox --boards                   three more boards: one to switch to, an archived one and one that can't be opened
  *   pnpm sandbox --pollers                  leaves the background work on: Sail's engine, the review watchdog, session status
@@ -22,11 +24,11 @@
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect, createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BRAND,
@@ -35,6 +37,7 @@ import {
   DEFAULT_RUNNER_PORT,
   DEFAULT_SERVER_PORT,
   DEFAULT_WEB_PORT,
+  FleetResponse,
   Health,
   JOIN_CODES_PATH,
   NewJoinCode,
@@ -89,6 +92,8 @@ interface SandboxState {
   desktop?: { pid: number; startedAt: number };
   /** The second runner `--runner` started and joined to the Cortex, with a data dir of its own. */
   runner?: { url: string; port: number; home: string };
+  /** The runners `--machines` started, for `sandbox:measure` to stop and go on with all at once. */
+  machines?: { pid: number; port: number }[];
 }
 
 function fail(message: string): never {
@@ -242,6 +247,7 @@ async function cleanUp(state: SandboxState): Promise<void> {
     ...(state.webPort === null ? [] : [state.webPort]),
     ...(state.localRunner ? [state.localRunner.port] : []),
     ...(state.runner ? [state.runner.port] : []),
+    ...(state.machines ?? []).map((machine) => machine.port),
   ];
   const busy = await waitForPortsClosed(ports);
   if (busy.length > 0) {
@@ -408,9 +414,31 @@ const FLAGS = [
   "--pollers",
   "--inspect",
   "--bundle",
+  "--numbered",
+  "--machines",
   "--seed",
 ];
 const USAGE = `stop, status, or flags: ${FLAGS.join(", ")} <name>`;
+/** The most `--machines` starts: each takes about 100 MB. */
+const MAX_MACHINES = 200;
+
+/**
+ * PATH without the folders that have an agent's CLI, so that none of many runners asks one what it can do. `bin` gets a
+ * link to git, which is often in a folder with one of them.
+ */
+function pathWithoutAgents(path: string, bin: string): string {
+  const names = ["claude", "codex", "agy", "copilot"].flatMap((name) =>
+    isWindows ? [`${name}.exe`, `${name}.cmd`] : [name],
+  );
+  const folders = path.split(delimiter).filter(Boolean);
+  const git = isWindows ? undefined : folders.map((folder) => join(folder, "git")).find((file) => existsSync(file));
+  if (git) {
+    mkdirSync(bin, { recursive: true });
+    symlinkSync(git, join(bin, "git"));
+  }
+  const without = folders.filter((folder) => !names.some((name) => existsSync(join(folder, name))));
+  return [...(git ? [bin] : []), ...without].join(delimiter);
+}
 
 function parseArgs(argv: string[], scenarios: readonly string[]) {
   const live = argv.includes("--live");
@@ -421,7 +449,11 @@ function parseArgs(argv: string[], scenarios: readonly string[]) {
   const boards = argv.includes("--boards");
   const pollers = argv.includes("--pollers");
   const inspect = argv.includes("--inspect");
-  const bundle = argv.includes("--bundle");
+  const numbered = argv.includes("--numbered");
+  const machinesIndex = argv.indexOf("--machines");
+  const machines = machinesIndex >= 0 ? Number(argv[machinesIndex + 1]) : 0;
+  // Many servers from source would each keep a compiler and a file watcher.
+  const bundle = argv.includes("--bundle") || machinesIndex >= 0;
   const seedIndex = argv.indexOf("--seed");
   const seed = seedIndex >= 0 ? argv[seedIndex + 1] : "basic";
   if (argv.includes("--cortex")) {
@@ -430,10 +462,18 @@ function parseArgs(argv: string[], scenarios: readonly string[]) {
         "inside it. Leave it out, or add --stand-in to sign in as in the cloud.",
     );
   }
-  const unknown = argv.find((arg, i) => !FLAGS.includes(arg) && !(seedIndex >= 0 && i === seedIndex + 1));
+  const valueAt = new Set([seedIndex, machinesIndex].flatMap((i) => (i >= 0 ? [i + 1] : [])));
+  const unknown = argv.find((arg, i) => !FLAGS.includes(arg) && !valueAt.has(i));
   if (unknown !== undefined) fail(`unknown argument "${unknown}" (${USAGE})`);
   if (live && desktop) fail("--desktop has no effect with --live: the shell must never attach to the real Cortex");
   if (live && runner) fail("--runner needs the isolated sandbox: it never joins the real Cortex");
+  if (machinesIndex >= 0 && !(Number.isInteger(machines) && machines > 0 && machines <= MAX_MACHINES)) {
+    fail(`--machines takes how many, up to ${MAX_MACHINES}`);
+  }
+  if (numbered && machinesIndex < 0) fail("--numbered is about the names of --machines; add that too");
+  if (machinesIndex >= 0 && (live || standIn)) {
+    fail("--machines joins runners to the sandbox's own Cortex as its owner; leave out --live and --stand-in");
+  }
   if (live && standIn) fail("--stand-in has no effect with --live, which shows the real Cortex as it signs in");
   if (standIn && runner) {
     fail(
@@ -450,7 +490,23 @@ function parseArgs(argv: string[], scenarios: readonly string[]) {
   if (live && inspect) fail("--inspect has no effect with --live: the real server is never measured");
   if (live && pollers) fail("--pollers has no effect with --live: the real server runs its own");
   if (live && bundle) fail("--bundle has no effect with --live, which starts no server");
-  return { live, seed, desktop, prod, runner, standIn, boards, pollers, inspect, bundle };
+  return { live, seed, desktop, prod, runner, standIn, boards, pollers, inspect, bundle, machines, numbered };
+}
+
+/**
+ * Renames the machine that just joined by this computer's name with a number after it, which the Cortex takes for a new
+ * install of the same machine. Machines elsewhere have names of their own.
+ */
+async function giveOwnName(serverUrl: string, name: string): Promise<void> {
+  const { machines } = FleetResponse.parse(await (await fetch(`${serverUrl}/api/fleet`)).json());
+  const machine = machines.findLast((m) => / \d+$/.test(m.name));
+  if (!machine) return;
+  const res = await fetch(`${serverUrl}/api/fleet/${machine.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Origin: serverUrl },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) throw new Error(`couldn't rename ${machine.name} (${res.status}: ${await res.text()})`);
 }
 
 /** Runs a command of this checkout's server to its end, with its output prefixed like the children's. */
@@ -464,10 +520,8 @@ function runToEnd(name: string, args: string[], env: NodeJS.ProcessEnv): Promise
 async function start(argv: string[]): Promise<void> {
   // Loaded here so `status` and `stop` don't open SQLite (and print its experimental warning).
   const { SCENARIOS, isScenarioName, seedDatabase } = await import("../src/dev/seeds.ts");
-  const { live, seed, desktop, prod, runner, standIn, boards, pollers, inspect, bundle } = parseArgs(
-    argv,
-    Object.keys(SCENARIOS),
-  );
+  const { live, seed, desktop, prod, runner, standIn, boards, pollers, inspect, bundle, machines, numbered } =
+    parseArgs(argv, Object.keys(SCENARIOS));
   const existing = readState();
   if (existing && ownedPids(existing).includes(existing.pid)) {
     // Same checkout: hand back the running one instead of a port clash. A dev sandbox hot-reloads its edits; a
@@ -491,6 +545,10 @@ async function start(argv: string[]): Promise<void> {
     if (bundle !== Boolean(existing.bundle))
       fail(
         `the running sandbox runs the server's ${existing.bundle ? "bundle" : "source"}; stop it first for the other`,
+      );
+    if (machines !== (existing.machines?.length ?? 0) && machines > 0)
+      fail(
+        `the running sandbox has ${existing.machines?.length ?? 0} runners of --machines; stop it first for ${machines}`,
       );
     if (inspect && !existing.inspectPort)
       fail("the running sandbox has no inspector; run `pnpm sandbox stop` first, then --inspect");
@@ -613,6 +671,7 @@ async function start(argv: string[]): Promise<void> {
     await bundleServer({ server: join(serverDir, "src", "main.ts") }, dirname(serverMain));
   }
   let runnerEnv: NodeJS.ProcessEnv | null = null;
+  const many: { env: NodeJS.ProcessEnv; port: number; pid: number }[] = [];
 
   if (live) {
     try {
@@ -697,6 +756,25 @@ async function start(argv: string[]): Promise<void> {
       delete runnerEnv[brandEnv("WEB_PORT")];
       children.push(run("runner", [...watching, serverMain, "--runner"], serverDir, runnerEnv));
     }
+    const machinesPath = machines > 0 ? pathWithoutAgents(env.PATH ?? "", join(home, "bin")) : "";
+    for (let i = 1; i <= machines; i++) {
+      const at = join(home, "machines", String(i));
+      for (const folder of ["user", "gh"]) mkdirSync(join(at, folder), { recursive: true });
+      const port = await nextPort();
+      const machineEnv: NodeJS.ProcessEnv = {
+        ...env,
+        PATH: machinesPath,
+        // Not signed in to GitHub: many runners asking with the developer's login would use up its requests.
+        GH_CONFIG_DIR: join(at, "gh"),
+        [brandEnv("PORT")]: String(port),
+        [brandEnv("HOME")]: join(at, "data"),
+        [brandEnv("USER_HOME")]: join(at, "user"),
+      };
+      for (const name of [brandEnv("WEB_PORT"), "GH_TOKEN", "GITHUB_TOKEN"]) delete machineEnv[name];
+      const child = run(`machine ${i}`, [...watching, serverMain, "--runner"], serverDir, machineEnv);
+      children.push(child);
+      if (child.pid) many.push({ env: machineEnv, port, pid: child.pid });
+    }
   }
 
   if (webPort === null) {
@@ -731,6 +809,7 @@ async function start(argv: string[]): Promise<void> {
     ...(runnerPort !== null
       ? { runner: { url: `http://127.0.0.1:${runnerPort}`, port: runnerPort, home: runnerHome } }
       : {}),
+    ...(many.length > 0 ? { machines: many.map(({ pid, port }) => ({ pid, port })) } : {}),
     url,
     serverPort,
     webPort,
@@ -746,16 +825,27 @@ async function start(argv: string[]): Promise<void> {
       await waitFor(`${runnerUrl}/api/health`, isOurs("runner"), "this computer's runner");
       await waitFor(`${runnerUrl}${CONNECTION_PATH}`, isConnected, "this computer's runner's connection");
     }
-    if (state.runner && runnerEnv) {
-      // Joined as a remote machine is: a code made on the Cortex by its owner (a page of it, which is what Origin says),
-      // then `connect <url> <code>` on the machine, which the running runner follows.
+    // Joined as a remote machine is: a code made on the Cortex by its owner (a page of it, which is what Origin says),
+    // then `connect <url> <code>` on the machine, which the running runner follows.
+    const joinRunner = async (runnerUrl: string, who: string, connectEnv: NodeJS.ProcessEnv) => {
       const res = await fetch(`${serverUrl}${JOIN_CODES_PATH}`, { method: "POST", headers: { Origin: serverUrl } });
       if (!res.ok) throw new Error(`the Cortex made no join code (${res.status}: ${await res.text()})`);
       const { code } = NewJoinCode.parse(await res.json());
-      await waitFor(`${state.runner.url}/api/health`, isOurs("runner"), "the sandbox's second runner");
-      const exit = await runToEnd("connect", [tsxBin, serverMain, "connect", serverUrl, code], runnerEnv);
-      if (exit !== 0) throw new Error(`the second runner didn't connect (code ${exit})`);
-      await waitFor(`${state.runner.url}${CONNECTION_PATH}`, isConnected, "the second runner's connection");
+      await waitFor(`${runnerUrl}/api/health`, isOurs("runner"), who);
+      const command = bundle ? [serverMain] : [tsxBin, serverMain];
+      let exit = 1;
+      // A Cortex busy with many machines may take longer to answer than the command waits.
+      for (let tries = 0; tries < 5 && exit !== 0; tries++) {
+        exit = await runToEnd("connect", [...command, "connect", serverUrl, code], connectEnv);
+      }
+      if (exit !== 0) throw new Error(`${who} didn't connect (code ${exit})`);
+      await waitFor(`${runnerUrl}${CONNECTION_PATH}`, isConnected, `the connection of ${who}`);
+    };
+    if (state.runner && runnerEnv) await joinRunner(state.runner.url, "the sandbox's second runner", runnerEnv);
+    // One after another: the Cortex keeps one code at a time.
+    for (const [i, machine] of many.entries()) {
+      await joinRunner(`http://127.0.0.1:${machine.port}`, `machine ${i + 1}`, machine.env);
+      if (!numbered) await giveOwnName(serverUrl, `build-${i + 1}`);
     }
     if (webPort !== null) {
       await waitFor(url, async (res) => res.ok, "Vite");
@@ -808,6 +898,7 @@ async function start(argv: string[]): Promise<void> {
     );
   }
   if (state.runner) console.log(`[sandbox] second runner at ${state.runner.url} (data in ${state.runner.home})`);
+  if (state.machines) console.log(`[sandbox] ${state.machines.length} more machines, joined and with nothing to do`);
   // The board itself is fine without the shell, so a failed launch is reported but doesn't stop it.
   if (desktop) await openDesktop(state).catch((error: Error) => console.error(`[sandbox] ${error.message}`));
 }

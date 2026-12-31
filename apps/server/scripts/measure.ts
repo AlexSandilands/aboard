@@ -6,6 +6,10 @@
  *
  *   pnpm sandbox:measure [--seconds 120]    memory, processor, heap, file reads and stalls over that long
  *   pnpm sandbox:measure --busy             the same while five agents work: a step, a note or a look at their task every 2 s
+ *   pnpm sandbox:measure --windows 2        with that many windows open on the board
+ *   pnpm sandbox:measure --planned 26       after adding that many Planned tasks that may run on two of the machines
+ *   pnpm sandbox:measure --reconnect        stops the sandbox's `--machines` for 50 s and lets them all come back at once,
+ *                                           then measures from there: how long until each is connected again (not on Windows)
  *   pnpm sandbox:measure --profile <file>   also writes a CPU profile of the same time, to open in DevTools
  *   pnpm sandbox:measure --heap <file>      also writes a heap snapshot at the end
  *
@@ -13,11 +17,13 @@
  */
 import { spawnSync } from "node:child_process";
 import { createWriteStream, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { CONNECTION_PATH } from "@repo/contracts";
 import { WebSocket } from "ws";
+import { pauseProcesses } from "./pauseProcesses.ts";
 
 const EVERY_MS = 1_000;
 
@@ -26,11 +32,16 @@ const { values } = parseArgs({
   options: {
     seconds: { type: "string", default: "120" },
     busy: { type: "boolean", default: false },
+    windows: { type: "string", default: "0" },
+    planned: { type: "string", default: "0" },
+    reconnect: { type: "boolean", default: false },
     profile: { type: "string" },
     heap: { type: "string" },
   },
 });
 const seconds = Number(values.seconds);
+const windows = Number(values.windows);
+const planned = Number(values.planned);
 /** pnpm runs this in the server's folder; a file is named from where it was called. */
 const fileAt = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
 
@@ -39,33 +50,127 @@ function fail(message: string): never {
   process.exit(1);
 }
 if (!(seconds > 0)) fail("--seconds takes a number");
+if (!(windows >= 0) || !(planned >= 0)) fail("--windows and --planned take a number");
+if (values.reconnect && process.platform === "win32") fail("--reconnect stops processes with a signal Windows has not");
 
 /** The running sandbox, which has an inspector: asked of the sandbox itself, so nothing else can be measured. */
-function runningSandbox(): { inspectPort: number; serverPort: number } {
+interface Sandbox {
+  inspectPort: number;
+  serverPort: number;
+  url: string;
+  home: string;
+  machines: { pid: number; port: number }[];
+}
+
+function runningSandbox(): Sandbox {
   const script = fileURLToPath(new URL("./sandbox.ts", import.meta.url));
   const { stdout } = spawnSync(process.execPath, ["--import", "tsx", script, "status"], { encoding: "utf8" });
   const json = /SANDBOX_READY (\{.*\})/.exec(stdout)?.[1];
-  const found = json ? (JSON.parse(json) as { inspectPort?: number; serverPort: number; mode: string }) : null;
+  const found = json ? (JSON.parse(json) as Partial<Sandbox> & { mode: string }) : null;
   const { inspectPort } = found ?? {};
-  if (!found || !inspectPort || found.mode !== "isolated")
+  if (!found?.serverPort || !found.url || !found.home || !inspectPort || found.mode !== "isolated")
     fail("no sandbox with an inspector is running: start one with `pnpm sandbox --inspect` and wait for it");
-  return { inspectPort, serverPort: found.serverPort };
+  const machines = found.machines ?? [];
+  if (values.reconnect && machines.length === 0) fail("--reconnect needs a sandbox started with --machines <n>");
+  return { inspectPort, serverPort: found.serverPort, url: found.url, home: found.home, machines };
+}
+
+type Call = <T>(method: string, path: string, body?: object) => Promise<T>;
+const callAt =
+  (serverPort: number): Call =>
+  async <T>(method: string, path: string, body?: object): Promise<T> => {
+    const server = `http://127.0.0.1:${serverPort}`;
+    const res = await fetch(`${server}/api${path}`, {
+      method,
+      // As from a page of the Cortex: some of it only the owner may change.
+      headers: { "content-type": "application/json", origin: server },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!res.ok) fail(`${method} ${path} answered ${res.status}: ${await res.text()}`);
+    return (await res.json()) as T;
+  };
+
+interface ShownMachine {
+  id: string;
+  name: string;
+  connection: string;
+}
+
+/** Planned tasks of a project that may run on two of the machines, so which one each goes to is Cortex's pick. */
+async function addPlanned(call: Call, home: string, count: number): Promise<void> {
+  const { machines } = await call<{ machines: ShownMachine[] }>("GET", "/fleet");
+  const two = machines.filter((m) => m.connection === "connected").slice(-2);
+  if (two.length < 2) fail("--planned needs two connected machines: start the sandbox with --machines <n>");
+  // Measured with before: the same project, topped up.
+  const board = await call<{ projects: { id: string; title: string }[]; tasks: { projectId: string }[] }>(
+    "GET",
+    "/board",
+  );
+  const title = "Runs on two";
+  const repository = "github.com/acme/runs-on-two";
+  const project =
+    board.projects.find((p) => p.title === title) ??
+    (await call<{ id: string }>("POST", "/projects", { title, repository }));
+  const there = board.tasks.filter((t) => t.projectId === project.id).length;
+  // Both are on this computer, so one checkout does for both.
+  const folder = join(home, "runs-on-two");
+  spawnSync("git", ["init", "-q", folder]);
+  spawnSync("git", ["-C", folder, "remote", "add", "origin", `https://${repository}.git`]);
+  for (const { id } of two) await call("PUT", `/fleet/${id}/projects/${project.id}`, { path: folder });
+  await call("PATCH", `/projects/${project.id}`, { runOn: `only:${two.map((m) => m.id).join(",")}` });
+  for (let i = there + 1; i <= count; i++) {
+    await call("POST", "/tasks", {
+      projectId: project.id,
+      title: `Planned task ${i}`,
+      plan: { phases: [{ title: "Do it", steps: [{ title: "Do it" }] }] },
+    });
+  }
+}
+
+/** Browser windows on the board, as the user has them open; Playwright keeps each of them visible. */
+async function openWindows(url: string, count: number): Promise<() => Promise<void>> {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch();
+  for (let i = 0; i < count; i++) {
+    const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+    // Not until everything has loaded: a busy server may take longer than that for some of it.
+    await page.goto(url, { waitUntil: "commit", timeout: 120_000 });
+  }
+  // Until what each asks for as it opens has come.
+  await sleep(10_000);
+  return () => browser.close();
+}
+
+const STOPPED_MS = 50_000;
+const HEALTH_EVERY_MS = 250;
+
+/** Asks for `/api/health` as a host does, until stopped, and says how long the slowest answer took in ms. */
+function watchHealth(serverPort: number): () => Promise<number> {
+  const stopped = new AbortController();
+  let slowest = 0;
+  const done = (async () => {
+    while (!stopped.signal.aborted) {
+      const from = performance.now();
+      // One it dropped took as long as it took: a server too busy to answer is what this is to show.
+      await fetch(`http://127.0.0.1:${serverPort}/api/health`)
+        .then((res) => res.text())
+        .catch(() => {});
+      slowest = Math.max(slowest, performance.now() - from);
+      await sleep(HEALTH_EVERY_MS);
+    }
+  })();
+  return async () => {
+    stopped.abort();
+    await done;
+    return slowest;
+  };
 }
 
 const AGENTS = 5;
 const AGENT_EVERY_MS = 2_000;
 
 /** Five agents at work on the sandbox's board, until stopped: what each does is what an agent's calls come down to. */
-async function startAgents(serverPort: number): Promise<() => Promise<void>> {
-  const call = async <T>(method: string, path: string, body?: object): Promise<T> => {
-    const res = await fetch(`http://127.0.0.1:${serverPort}/api${path}`, {
-      method,
-      headers: { "content-type": "application/json" },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    if (!res.ok) fail(`${method} ${path} answered ${res.status}: ${await res.text()}`);
-    return (await res.json()) as T;
-  };
+async function startAgents(call: Call): Promise<() => Promise<void>> {
   type Task = { id: string; kind: string; status: string; phases: { steps: { id: string }[] }[] };
   const tasks = (await call<{ tasks: Task[] }>("GET", "/board")).tasks.filter(
     // The large example has none in progress; those in review are on a machine too.
@@ -156,7 +261,22 @@ const START = `(() => {
   const { monitorEventLoopDelay } = process.getBuiltinModule("node:perf_hooks");
   globalThis.__measure = monitorEventLoopDelay({ resolution: 10 });
   globalThis.__measure.enable();
+  // Every request by its path, ids left out, and how many the browser gave up on before they were answered.
+  const requests = (globalThis.__requests = {});
+  globalThis.__onRequest = ({ request, response }) => {
+    const path = request.method + " " + request.url.split("?")[0]
+      .replace(/^\\/b\\/[^/]+/, "")
+      .replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ":id");
+    const counted = (requests[path] ??= { count: 0, givenUp: 0 });
+    counted.count++;
+    response.once("close", () => { if (!response.writableFinished) counted.givenUp++; });
+  };
+  process.getBuiltinModule("node:diagnostics_channel").subscribe("http.server.request.start", globalThis.__onRequest);
   return true;
+})()`;
+const REQUESTS = `(() => {
+  process.getBuiltinModule("node:diagnostics_channel").unsubscribe("http.server.request.start", globalThis.__onRequest);
+  return globalThis.__requests;
 })()`;
 const SAMPLE = `(() => {
   const { user, system } = process.cpuUsage();
@@ -176,11 +296,46 @@ function bytesRead(pid: number): number | null {
 
 const sandbox = runningSandbox();
 const inspector = await connect(sandbox.inspectPort);
-const stopAgents = values.busy ? await startAgents(sandbox.serverPort) : null;
+const call = callAt(sandbox.serverPort);
+if (planned > 0) await addPlanned(call, sandbox.home, planned);
+const closeWindows = windows > 0 ? await openWindows(sandbox.url, windows) : null;
+const stopAgents = values.busy ? await startAgents(call) : null;
+/** When each machine was seen connected again after `--reconnect`, in seconds from when they went on. */
+let backAfter: Promise<string> | null = null;
+let letGoOn: (() => void) | null = null;
+if (values.reconnect) {
+  letGoOn = pauseProcesses(sandbox.machines.map((m) => m.pid));
+  console.log(`[measure] ${sandbox.machines.length} machines stopped for ${STOPPED_MS / 1000} s`);
+  await sleep(STOPPED_MS);
+}
 await inspector.evaluate(START);
+const healthTook = watchHealth(sandbox.serverPort);
 if (values.profile) {
   await inspector.call("Profiler.enable");
   await inspector.call("Profiler.start");
+}
+if (letGoOn) {
+  letGoOn();
+  const wentOn = performance.now();
+  backAfter = (async () => {
+    // Asked of the runners, not of Cortex, whose own answers would be part of what is measured.
+    const waiting = new Set(sandbox.machines.map((m) => m.port));
+    // A runner that hasn't noticed yet still says it is connected: ask once they have had time to.
+    await sleep(500);
+    while (waiting.size > 0 && performance.now() - wentOn < seconds * 1000) {
+      for (const port of waiting) {
+        const said = (await fetch(`http://127.0.0.1:${port}${CONNECTION_PATH}`)
+          .then((res) => res.json())
+          .catch(() => null)) as { state?: string } | null;
+        if (said?.state === "connected") waiting.delete(port);
+      }
+      if (waiting.size > 0) await sleep(250);
+    }
+    const all = sandbox.machines.length;
+    return waiting.size === 0
+      ? `all ${all} after ${((performance.now() - wentOn) / 1000).toFixed(1)} s`
+      : `${all - waiting.size} of ${all}`;
+  })();
 }
 const first = await inspector.evaluate<Sample>(SAMPLE);
 const readBefore = bytesRead(first.pid);
@@ -194,6 +349,9 @@ const took = (performance.now() - from) / 1000;
 const final = samples.at(-1)!;
 const readAfter = bytesRead(first.pid);
 await stopAgents?.();
+const back = await backAfter;
+const slowestHealth = await healthTook();
+const requests = await inspector.evaluate<Record<string, { count: number; givenUp: number }>>(REQUESTS);
 if (values.profile) {
   const { profile } = await inspector.call<{ profile: object }>("Profiler.stop");
   writeFileSync(fileAt(values.profile), JSON.stringify(profile));
@@ -209,6 +367,7 @@ if (values.heap) {
 }
 await inspector.evaluate("globalThis.__measure.disable(), delete globalThis.__measure");
 inspector.close();
+await closeWindows?.();
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const average = (of: (sample: Sample) => number) => samples.reduce((sum, s) => sum + of(s), 0) / samples.length;
@@ -225,6 +384,27 @@ const rows: [string, string][] = [
   ],
   ["Event loop, longest wait", `${final.longest.toFixed(0)} ms`],
   ["Event loop, 99th percentile", `${final.p99.toFixed(0)} ms`],
+  ["/api/health, slowest answer", `${slowestHealth.toFixed(0)} ms`],
+  ...(back ? [["Machines connected again", back] as [string, string]] : []),
 ];
-console.log(`\n| Over ${Math.round(took)} s${values.busy ? `, ${AGENTS} agents working` : ""} | |\n| --- | --- |`);
+const conditions = [
+  ...(values.busy ? [`${AGENTS} agents working`] : []),
+  ...(sandbox.machines.length > 0 ? [`${sandbox.machines.length} machines`] : []),
+  ...(windows > 0 ? [`${windows} windows`] : []),
+  ...(planned > 0 ? [`${planned} Planned tasks on two machines`] : []),
+  ...(values.reconnect ? ["all back at once"] : []),
+];
+console.log(`\n| ${[`Over ${Math.round(took)} s`, ...conditions].join(", ")} | |\n| --- | --- |`);
 for (const [name, value] of rows) console.log(`| ${name} | ${value} |`);
+
+const byCount = Object.entries(requests)
+  .filter(([path]) => path !== "GET /api/health")
+  .toSorted(([, a], [, b]) => b.count - a.count);
+if (byCount.length > 0) {
+  const total = byCount.reduce((sum, [, r]) => sum + r.count, 0);
+  const givenUp = byCount.reduce((sum, [, r]) => sum + r.givenUp, 0);
+  console.log(`\n| Requests | A minute | Given up by the browser |\n| --- | --- | --- |`);
+  const minute = (count: number) => ((count / took) * 60).toFixed(0);
+  console.log(`| All ${total} | ${minute(total)} | ${givenUp} |`);
+  for (const [path, r] of byCount.slice(0, 12)) console.log(`| ${path} | ${minute(r.count)} | ${r.givenUp} |`);
+}

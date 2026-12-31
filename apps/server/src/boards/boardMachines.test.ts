@@ -1237,6 +1237,21 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
     expect(approved(boardCtx(server, home), a.id)).toBe(false);
   });
 
+  it("is told to the pages of the other boards too, as it changes", async () => {
+    const { main, put } = await twoBoards();
+    // Its own rounds would tell it as well, within half a minute.
+    main.integrations.fleet.stop();
+    const told: string[] = [];
+    main.bus.subscribe((event) => {
+      if (event.type === "fleet.changed") told.push(main.integrations.fleet.list().machines[0]!.trust);
+    });
+    expect((await put("ask")).status).toBe(200);
+    expect(told).toEqual(["ask"]);
+    // Set to what it is, there is nothing to tell.
+    expect((await put("ask")).status).toBe(200);
+    expect(told).toEqual(["ask"]);
+  });
+
   it("stays withdrawn on an archived board when the owner raises the level again before restoring it", async () => {
     const { server, home, put, a } = await twoBoards();
     await server.boards!.archive(home);

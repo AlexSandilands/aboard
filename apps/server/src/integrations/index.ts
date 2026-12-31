@@ -85,7 +85,7 @@ import { ALWAYS_SETTLED, createHeldFreshness } from "../fleet/cortex/freshness.t
 import { createFleetSync } from "../fleet/cortex/sync.ts";
 import { createSailSync } from "../fleet/cortex/sailSync.ts";
 import { createRunnerRelease } from "../fleet/runner/runnerRelease.ts";
-import { pickFor } from "../fleet/cortex/picking.ts";
+import { pickerNow, pickFor } from "../fleet/cortex/picking.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure, whyNotTaken } from "../fleet/cortex/startOn.ts";
 import { namedWorkMachine, sailPlace, sailPlaces, taskWorkMachine, workMachine } from "../fleet/cortex/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "../fleet/cortex/launchOn.ts";
@@ -787,6 +787,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       if (deps.config.pollers) activityReports.connected(machineId);
       // Links a bring or a restore left with a machine this server doesn't have: this one may be it.
       if (deps.config.pollers) linkRepair.connected(machineId);
+      // A project of its report that the board has no more is forgotten there.
+      machineProjects.connected(machineId);
       // Imports waiting for a machine: this one may read them.
       importer.retryWaiting();
     },
@@ -915,7 +917,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         runGit: overrides.sailGit ?? defaultRunGit,
         ...(isCortex
           ? {
-              pick: (taskId: string) => pickFor(deps.services(), fleet, taskId, new Date()),
+              picker: () => pickerNow(deps.services(), fleet, new Date()),
             }
           : {}),
         ...(overrides.log ? { log: overrides.log } : {}),
@@ -1663,6 +1665,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
     machinePickNow: (taskId) => launchOn.pickNow(taskId),
+    machinePicksNow: () => launchOn.picksNow(),
     whyNotStarting: (taskId) =>
       isRunner
         ? null
@@ -1671,7 +1674,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             taskId,
             overrides.now?.() ?? new Date(),
             (id) => whyNotTaken(deps.services(), fleet, id),
-            (id) => !fleet.list().machines.some((m) => m.instanceId === id && m.connection === "connected"),
+            (instanceId) => {
+              const machine = deps.services().fleet.byInstance(instanceId);
+              return !machine || !fleet.isConnected(machine.id);
+            },
           ),
     chooseRunOn: (taskId, runOn, actor, place) => launchOn.choose(taskId, runOn, actor, place),
     launchT3TaskThread: (taskId, input, actor) => t3.launchTaskThread(taskId, input, actor),

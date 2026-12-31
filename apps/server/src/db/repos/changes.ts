@@ -26,6 +26,11 @@ export interface Changes {
   quietlyFor: <T>(taskId: string, write: () => T) => T;
   /** Null inside a transaction, as the stamp is. */
   mark: () => Mark | null;
+  /**
+   * A stamp that quiet writes move too, for keeping what they write: another one after any row written, by this
+   * connection or another. Said inside a transaction as well, where what is read isn't to be kept: rolling back moves nothing.
+   */
+  everyRow: () => string;
   /** The tasks that had a row of theirs written since a mark had these `writes`: all there is to know while its `rest` stands. */
   tasksSince: (writes: number) => ReadonlySet<string>;
 }
@@ -81,6 +86,7 @@ export function changesIn(db: Db): Changes {
       }
     },
     mark,
+    everyRow: () => `${rows()}.${version()}`,
     tasksSince: writes.since,
   });
   known.set(db, changes);

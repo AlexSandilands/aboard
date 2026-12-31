@@ -34,6 +34,7 @@ import {
   type StatsPeriod,
   type StatsResponse,
   type MachinePick,
+  type PlannedPicks,
   type SessionLaunchOptions,
   type MoveCheck,
   type T3LaunchOptions,
@@ -77,6 +78,7 @@ import {
   coveringKeys,
   followBoardReads,
   followDeviceReads,
+  gatheredReads,
   refetchAfterStreamClosed,
   whenBoardRead,
   refetchesOf,
@@ -693,6 +695,52 @@ export const machinePickQuery = (taskId: string, runOn: string | null) =>
     retry: false,
   });
 
+export const plannedPicksQuery = queryOptions({
+  queryKey: queryKeys.plannedPicks,
+  queryFn: ({ signal }) => api<PlannedPicks>("/api/machine-picks", { signal }).then((r) => r.picks),
+  staleTime: 15_000,
+  refetchInterval: 60_000,
+  retry: false,
+});
+
+/** A task's own among the picks; null when it isn't there, or was made by another choice than the task shows now. */
+export const pickBy = (picks: PlannedPicks["picks"], taskId: string, runOn: string | null): MachinePick | null => {
+  const planned = picks[taskId];
+  return planned && planned.by === runOn ? planned.pick : null;
+};
+
+/**
+ * `useMachinePickPreview` for a Planned task on a card: read once for every card on the board, however many there are,
+ * and as often. A task that just came to Planned, or was given another choice in some window, isn't in what was read:
+ * the picks are read again then, once for each such change.
+ */
+export function usePlannedPick(taskId: string, runOn: string | null): MachinePick | undefined {
+  const queryClient = useQueryClient();
+  const { data } = useQuery({
+    ...plannedPicksQuery,
+    enabled: runOn !== null,
+    select: (picks) => pickBy(picks, taskId, runOn),
+  });
+  const missing = runOn !== null && data === null;
+  useEffect(() => {
+    if (missing) gatheredReads(queryClient)([queryKeys.plannedPicks]);
+  }, [missing, runOn, queryClient]);
+  return runOn === null ? undefined : (data ?? undefined);
+}
+
+/**
+ * After a choice of where tasks run was saved, a task's or (without one) a project's. Shown at once, the new choice may
+ * have asked for its pick before the server had it. The cards keep the picks of the other tasks meanwhile.
+ */
+export function readPicksAgain(queryClient: QueryClient, taskId?: string): void {
+  const own = JSON.stringify(queryKeys.plannedPicks);
+  void queryClient.resetQueries({
+    queryKey: taskId ? queryKeys.machinePick(taskId) : queryKeys.machinePickAll,
+    predicate: (query) => query.queryHash !== own,
+  });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.plannedPicks });
+}
+
 /**
  * Why Sail isn't starting a planned task flagged for it, or null (sail.md#why-a-task-isnt-starting). Asked apart from
  * the task's detail, which has no word from the machines. A machine's room and an agent that has been quiet long
@@ -876,6 +924,7 @@ export function useBoardEvents() {
       clearTimeout(silenceTimer);
       silenceTimer = setTimeout(reopen, SILENCE_MS);
     };
+    const gather = gatheredReads(queryClient);
     const refetch = (keys: ReadonlyArray<QueryKey>) => {
       for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
     };
@@ -916,7 +965,10 @@ export function useBoardEvents() {
       patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (board) => events.reduce(applyBoardEvent, board));
       for (const event of events) boardReads.heard(event);
       if (events.some((event) => event.type === "devices.changed")) deviceReads.missed();
-      refetch(coveringKeys(events.flatMap((event) => refetchesOf(event, sailBefore))));
+      const ofMachines = events.filter((event) => event.type === "fleet.changed");
+      const others = events.filter((event) => event.type !== "fleet.changed");
+      refetch(coveringKeys(others.flatMap((event) => refetchesOf(event, sailBefore))));
+      if (ofMachines.length > 0) gather(ofMachines.flatMap((event) => refetchesOf(event, sailBefore)));
       for (const event of events) {
         // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
         if (event.type === "task.detail_changed") {

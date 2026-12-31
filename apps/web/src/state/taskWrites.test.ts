@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { applyBoardEvent } from "./boardReducer";
 import { type AtOnce, atOnceOptions, patchServerCopy } from "./optimistic";
 import { queryKeys } from "./queryKeys";
-import { labelEditWrite, moveTaskWrite, prReviewersEditWrite } from "./taskWrites";
+import { labelEditWrite, moveTaskWrite, prReviewersEditWrite, readPicksAfter } from "./taskWrites";
 
 // The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
 vi.hoisted(() => vi.resetModules());
@@ -111,6 +111,33 @@ it("takes the place the server gave it, without reading the board again", async 
   await settle();
   expect(onBoard("a")).toEqual(placed);
   expect(client.getQueryState(queryKeys.board)?.isInvalidated).toBe(false);
+});
+
+it("reads where a card would go again once the server has it in Planned", async () => {
+  client.setQueryData(queryKeys.plannedPicks, {});
+  const stale = () => client.getQueryState(queryKeys.plannedPicks)?.isInvalidated;
+  const move = make(moveTaskWrite(client));
+  move({ id: "a", status: "planned" });
+  await settle();
+  // Its card asked as the move showed, and was answered without it.
+  expect(stale()).toBe(false);
+  sent[0]!.answer(task("a", { status: "planned" }));
+  await settle();
+  expect(stale()).toBe(true);
+});
+
+it("reads the picks again after an edit that can have the board pick, and after no other", async () => {
+  const readAfter = async (changed: Parameters<typeof readPicksAfter>[1]) => {
+    client = new QueryClient();
+    client.setQueryData(queryKeys.plannedPicks, {});
+    readPicksAfter(client, changed);
+    await settle();
+    return client.getQueryState(queryKeys.plannedPicks)?.isInvalidated;
+  };
+  expect(await readAfter({ projectId: "q" })).toBe(true);
+  expect(await readAfter({ manual: false })).toBe(true);
+  expect(await readAfter({ projectId: undefined, manual: undefined })).toBe(false);
+  expect(await readAfter({ status: "review" })).toBe(false);
 });
 
 it("takes the resolution off a closed task that is moved back, unless that is refused", async () => {
