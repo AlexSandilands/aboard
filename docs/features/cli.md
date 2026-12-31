@@ -1,6 +1,6 @@
 # The command line
 
-Board tasks: #597, #613, #614.
+Board tasks: #597, #612, #613, #614.
 
 `<id>` in a terminal manages the server: its boards, backups, updates, settings, Sail and tasks. It works against a Cortex in the
 cloud or on the same computer with the same commands, on any of the owner's computers, with or without a runner. Agents
@@ -10,8 +10,8 @@ Commands are defined once, and the command line and MCP are both made from that 
 ([ADR 0061](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md)). How to use it is in
 [the guide](../guide/command-line.md).
 
-Every MCP tool is made from a command, but for those of Sail's own runs and the hidden social network. Joining and
-managing machines, devices, board files and moving the server aren't in the command line yet.
+Every MCP tool is made from a command, but for those of Sail's own runs and the hidden social network. What the board can do and
+the command line can't is named with [each group](#machines-devices-and-the-server).
 
 ## How it works
 
@@ -44,6 +44,7 @@ the MCP tools (`registerCommandTools`). Each command that Cortex runs has one ac
   `cortexBackup/restore.ts`), and is looked at again right before the change. What is certain to be refused after a yes is refused here, such as
   archiving the only board that runs.
 
+- `kept` gives the data without [the secret in it](#secrets-shown-once), and `file` [the file](#files) a command gives.
 - `did` says what was done in the end, where that can be other than what was asked: the record and the owner's notice have it in place of
   the question's facts. `projects set` compares the project before and after, as a branch the new repository hasn't isn't set.
 - `toolResult` answers a tool with more than text: a task's image.
@@ -114,6 +115,77 @@ They follow the same rules as the tools, as the same action answers. What differ
   board, needs folders, which Cortex can't read.
 - **Not here:** connecting GitHub or T3 Code, as that takes a sign-in or a token, which a command line would keep in a shell's history.
 
+### Machines, devices and the server
+
+| Group | At once | An agent's waits for a yes | Always waits for a yes |
+| --- | --- | --- | --- |
+| Machines | `machines list`, `show`, `check` | `machines rename`, `note`, `folder`, `clone`, `fix`, `update` | `machines add`, `trust`, `replace`, `remove` |
+| Devices and keys | | `devices list`, `rename` · `passkeys list`, `rename` | `devices allow`, `sign-out` · `keys create`, `revoke` · `passkeys remove` |
+| Boards | `boards list`, `show`, `create`, `rename` · `boards move preview` | `boards archive`, `restore`, `move`, `export` | `boards delete`, `import` |
+| Backups | `backup status`, `run`, `boards`, `history`, `diff` | `backup key` | `backup connect`, `disconnect`, `restore`, `bring-back` |
+| Cortex | `cortex version` · `cortex move preview` · `logs` | `cortex update`, `name`, `time-zone` | `cortex move start`, `finish`, `rollback` |
+
+They call the services the pages call, so what those refuse is refused here in the same words, before anybody is asked where that can
+be told.
+
+- **A list of who is signed in asks first when an agent wants it.** `devices list` and `passkeys list` change nothing, but say who can get in.
+  Until that yes an agent isn't told what is on them another way either: a refusal names nothing it didn't type (`secret` in `commands/named.ts`), and
+  the question of a command about one is for the owner alone (`asksPrivately`). The agent reads only that it waits. It does learn whether a
+  name it guessed is there, as a command for none is refused at once.
+- **`machines trust`, `replace` and `remove`** say in the question what the page says: how the machine's agents are trusted now, and what
+  tasks the machine holds.
+- **`devices sign-out` and `keys revoke`** each end their own kind, and name the other when it is that one that is meant.
+- **`machines add`** gives the line to paste on the new machine. Where Cortex knows no address another machine reaches it at, it asks for
+  `--address`. `keys create` gives the key all the same, and says that only Cortex's own computer reaches the address with it.
+- **`boards move`** takes a project whole, or tasks, by the rules of [the pages](project-moves.md). `boards move preview` is a command of its own,
+  so that an agent can look without asking. A yes to moving tasks is for the project each was shown to go into, and one that would go elsewhere by
+  then fails. The question names every task that goes, and all that changes for them: more than eight are a list below its facts.
+- **`backup key`, then `backup connect`** are the two steps of [connecting a repository](backup.md#connecting-a-repository): the key is made
+  and added on GitHub, then checked, and only a key that works is asked about. The question says when a repository is public, or may be. For the
+  repository that is connected, they replace its key.
+- **`cortex move`** starts, finishes and rolls back [a move of the server](server-moves.md), and `preview` says how far one is. The address where the
+  owner allows a move to an installed Cortex is a secret shown once. A move to OpenID Connect or WorkOS sign-in needs a secret, so it is started on the board. So are trying
+  one again and cancelling it, and the one-time link for the first passkey is only there.
+- **`cortex name` and `cortex time-zone`** run at once for the owner. The same two as `settings set machine-name` and `time-zone` always wait, by the
+  rule for [the Server pages' settings](#settings).
+
+### Files
+
+A board file can be gigabytes, so it goes beside a command's JSON (`http/routes/commands.ts`):
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/commands/files` | Starts sending a file |
+| `PUT /api/commands/files/:id/parts/:n` | A part of it, in parts of `MOVE_PART_BYTES` |
+| `GET /api/commands/:id/file` | The file a command gave |
+
+- **`boards import` sends the file first**, and the command names it by the id it got. The question is read from the file itself, which takes no more
+  parts from then on, so the yes is for exactly what was looked at. That is the file's header, so an import adds nothing when a board turns out to have another number of tasks or
+  projects, or Sail on where it said off. A file is one request's alone. A no, a request that ends without a yes, or one refused before it could wait, deletes it.
+- **Sending one does nothing by itself.** Only who sent a file can name it, and an agent with the owner's key is another than the owner. Three can be there at once for each, for two
+  hours. Each needs three times its size on the disk: for itself, for what is unpacked, and for the boards made of that. One is refused when that isn't left
+  beside what the others there still need, whoever sent them, and the import looks again before it unpacks.
+- **`boards export` is an ordinary command** whose result says what is in the file. Whoever ran it fetches the file, once it is done and for an hour, an agent [by its claim](#secrets-shown-once). It has the boards the
+  question named and no others: with `--all`, a yes is refused once the boards there are have changed. It is made as it is fetched, so it isn't on Cortex's disk meanwhile. It is saved where `--output` says, never over a file that is there. Until all of it has come it is beside that, as `.<name>.<random>.part`, so a terminal that is killed never leaves part of one under the name. It gets its name by a hard link, the one way that can't replace a file that came meanwhile, so a disk without them (a memory stick's) is refused, with the advice to save it on the computer's own disk and copy it. `requests wait <id> --output` fetches one whose terminal was closed.
+- **Through a runner** the files go to Cortex over HTTP with the machine's credential, not over the machine's connection, whose frames are small. That credential opens these
+  paths and no command: those still come over the connection, with the agent's name.
+
+### Secrets shown once
+
+A key from `keys create`, the line from `machines add` and the address where a move of the server is allowed are given once. The action's `kept` gives the data without
+it, and that is what the record, the yes's result and any later look have. The whole of it is in Cortex's memory only, for ten minutes at most, and goes to the
+terminal that asked: the same credential, and for an agent its claim too.
+
+**The claim.** Agents on a computer share its credential and can list each other's requests, so neither says which of them ran a command. For a command that gives a
+secret or a file, the answer to the agent that runs it has a random `claim`, that once, and Cortex keeps its SHA-256 (`claim_hash`). A look at the run, or a fetch of its
+file, shows it in the `COMMAND_CLAIM_HEADER` header, which a runner passes on. Without it a look gets what was kept, and the file is refused. The command line prints it as
+part of the id, `requests wait <id>.<claim>`, and as the `id` in `--json`. It stores it nowhere, as another agent could read that. No list, question or record has it.
+A runner from before claims (without the `commandClaims` capability) would lose it, so Cortex refuses such a command from there, before it asks for a yes.
+
+A restart of Cortex loses it, and the text then says to make another.
+A terminal that ended or stopped waiting before the yes doesn't use it up. An answer that was already on its way does, and through a runner so does one whose
+terminal has gone, as Cortex can't tell: end that key and make another.
+
 ### Settings
 
 `settings list` is made from `AppSettings`, so a new setting is there by itself. `SETTINGS` in
@@ -144,6 +216,7 @@ there, and until it has one a change always waits.
 | --- | --- |
 | `POST /api/commands` | Runs a command. The answer has the result, or the run that is still going or waits for a yes |
 | `GET /api/commands/:id?wait=<s>` | How a run is doing, once it changes or after at most 25 seconds |
+| `/api/commands/files`, `GET /api/commands/:id/file` | [Files](#files), there and back |
 | `POST /api/commands/:id/answer` | The owner's yes or no, from a device that can manage Cortex |
 | `DELETE /api/cli-key` | A computer ends its own key |
 
@@ -160,8 +233,8 @@ after a lost connection. A restart of Cortex ends what was running as failed.
 | Right | The owner | An agent | For |
 | --- | --- | --- | --- |
 | `anyone` | At once | At once | Reading, what is easily put right, such as `boards create`, `backup run` and `sail pause`, and work on tasks, under each one's own checks: `tasks merge` still needs a finished review |
-| `agentAsks` | At once | Waits for a yes | `boards archive`, `boards restore`, `sail resume`, `cortex update`, `tasks stop`, and changes of [settings](#projects-sail-and-settings) |
-| `alwaysAsks` | Waits for a yes | Waits for a yes | What can't be taken back: `boards delete`, `projects delete`, `backup restore`, `backup bring-back`; what lets work start: `tasks approve`, `automations approve`; and what decides how every agent works: `skills edit`, `suggestions accept` |
+| `agentAsks` | At once | Waits for a yes | `boards archive`, `boards export`, `sail resume`, `cortex update`, `tasks stop`, `machines fix`, `devices list`, and changes of [settings](#projects-sail-and-settings) |
+| `alwaysAsks` | Waits for a yes | Waits for a yes | What can't be taken back: `boards delete`, `projects delete`, `backup restore`, `backup bring-back`; what lets work start: `tasks approve`, `automations approve`; what lets somebody in or out: `machines add`, `machines trust`, `keys create`, `devices sign-out`; where everything goes: `backup connect`, `cortex move start`; and what decides how every agent works: `skills edit`, `suggestions accept` |
 
 Whose rights apply goes with how the call came. A computer's key and a browser are the owner. An agent's credential
 (`client`), a call through a runner, and any call that names an agent have an agent's rights.
@@ -206,8 +279,8 @@ Pages read the waiting ones at `devices.changed`, the same event as a device's a
 
 Every command that changes something and came in here is a row in `command_runs`, in the
 [server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`) and no login in a URL, the board, who ran it, who
-answered, and how it ended. `history` reads it, and `history <id>` shows one with the texts its question was about, before and after; one that ran without a yes, such as the owner's own, had no question. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
-neither are MCP tools' calls, which are in the board's Logbook ([why](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#the-record)).
+answered, and how it ended. `history` reads it, and `history <id>` shows one with the texts its question was about, before and after; one that ran without a yes, such as the owner's own, had no question. Rows are kept for a year, 5000 at most. Reading commands are kept only when they wait for a yes or give a file, and
+MCP tools' calls never are: those are in the board's Logbook ([why](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#the-record)).
 
 ### Signing in
 
@@ -225,7 +298,7 @@ It then trades the secret, and the code the browser brought, at `/auth/cli/token
 - **Only a browser that can manage Cortex can allow it**, as for any device. Another is told how to ask.
 - **The code is never filled in from the address**, so a link somebody sends can't have it ready to allow.
 - **Wrong codes count** against the caller's address, as failed sign-ins do, and so does asking for one.
-- **The key opens** `/api/commands`, `/api/cli-key`, and `/api/session`, which says whose it is (`isCliPath`). It never can manage Cortex, so it can't
+- **The key opens** `/api/commands` and what is under it, `/api/cli-key`, and `/api/session`, which says whose it is (`isCliPath`). It never can manage Cortex, so it can't
   say yes. It ends 90 days after its last use, or at once when it is signed out on
   [the Devices page](cortex.md#the-devices-page).
 - **No key is given while the server moves**, or once it has. The code stays good for when that passes.
@@ -324,7 +397,8 @@ It is one bundled file, `cli.mjs`, built with the server's bundle and run by Nod
 ### Logs
 
 `logs` shows the last lines Cortex wrote, 2000 at most since it started, with secrets masked (`logging.ts`). It doesn't
-follow them.
+follow them. `logs --machine engine` shows those of a machine's runner, read over
+[its connection](fleet.md#reading-a-machines-log).
 
 ## Decisions
 
@@ -334,6 +408,7 @@ follow them.
   command line, as are signing in with a browser or a code and `--json`.
 - **`login` isn't a command that asks on the board**, though it lets somebody in: the sign-in page is that question.
 - **A setting nobody sorted always waits.** Forgetting to say who may change a new one must not open it.
+- **Connecting a backup is two commands, not one that asks its way through.** An agent and a script have nobody to press Enter once the key is on GitHub.
 - **Archiving asks only for agents.** The owner can put a board back with one command.
 - **On Arch the name went to the command line.** The app is started from the menu far more often than from a terminal, and
   `app open` starts it. The cost: whatever ran `<id>` to start the app has to run `/opt/<id>/<id>`.
@@ -361,12 +436,15 @@ Those of the list, the key and the yes are in
 | `apps/server/src/commands/actions/` | What each command does, its text and its question |
 | `packages/contracts/src/commands/settingRights.ts` | What each setting is, and who may change it |
 | `apps/server/src/commands/text.ts`, `projects.ts` | Tool names as commands in what a terminal reads; which project was meant |
+| `apps/server/src/commands/named.ts`, `sentFiles.ts` | The one thing a name means, or the ids to choose from; whose files a command line sends |
+| `apps/server/src/fleet/commandRights.test.ts` | Holds every command that always asks to the yes, by each way in. A new one has to be added there |
 | `apps/server/src/db/repos/commandRuns.ts` | The record's SQL |
 | `apps/server/src/http/routes/commands.ts`, `cliSignIn.ts` | The routes on Cortex and on a runner; the sign-in pages |
 | `apps/server/src/services/access/cliSignIn.ts` | Sign-ins that aren't finished |
 | `apps/server/src/mcp/commandTools.ts` | The MCP tools made from the list |
 | `apps/cli/src/args.ts`, `help.ts`, `completion.ts` | What is typed, help and completion, from the list |
 | `apps/cli/src/target.ts`, `client.ts`, `follow.ts` | Where a command goes, sending it, and waiting for its end |
+| `apps/cli/src/boardFile.ts` | Sending a board file in parts, and saving one |
 | `apps/cli/src/profiles.ts`, `keychain.ts`, `signIn.ts` | The servers it is signed in to, the keys, and signing in |
 | `apps/cli/src/onThisComputer.ts` | The commands with `runs: "cli"` |
 | `apps/cli/src/desktopApp.ts` | Starting the desktop app, asking it, and the text of its answers |

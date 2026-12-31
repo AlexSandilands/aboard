@@ -65,7 +65,8 @@ not lose, `dataFolder.ts` for the lock a server has on its data folder, `release
 - Machines reach Cortex at two paths: `/fleet/join`, where one swaps a short code for a `runner` device's credential
   ([ADR 0031](../../docs/decisions/0031-a-machine-joins-with-a-short-code.md)), and `GET /fleet/connect`, where it
   opens its connection with that credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)). A
-  runner's credential opens nothing else of the board but `GET /api/session`, which says who it is (`isRunnerPath`).
+  runner's credential opens nothing else of the board but `GET /api/session`, which says who it is, and the files its agents' commands send and
+  get (`isRunnerPath`, `isCommandFilePath`; [files](../../docs/features/cli.md#files)).
   Cortex's calls go back through that connection into the runner's own app, so a new Fleet call needs nothing for it.
   What a machine asks over it is `ask` frames
   ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)): its agents' MCP calls passed
@@ -101,7 +102,8 @@ not lose, `dataFolder.ts` for the lock a server has on its data folder, `release
   be reached keeps a prefixed number like `#E7`
   ([numbering](../../docs/features/task-lifecycle.md#numbering)).
 - A command is an entry in `packages/contracts/src/commands/` and an action in `commands/actions/`, reached only through
-  `createCommands`, which holds it to its `right`. An action never does more than its entry says
+  `createCommands`, which holds it to its `right`. An action never does more than its entry says, and one that gives a key or a code leaves it out in `kept`. A new command that always asks
+  goes in the table of `fleet/commandRights.test.ts` too
   ([ADR 0061](../../docs/decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md)).
 - MCP results are plain text, never `structuredContent`; only `get_task_image` adds an image block after its text. Tool descriptions are written for agents; read
   [docs/features/mcp.md](../../docs/features/mcp.md) before adding or changing a tool, and update

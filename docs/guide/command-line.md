@@ -1,6 +1,6 @@
 # The command line
 
-`aboard` in a terminal does what the board does: tasks, plans and epics, projects, Sail and settings, and your server's boards, backups and updates. It works the same with a server in
+`aboard` in a terminal does what the board does: tasks, plans and epics, projects, Sail and settings, and your server's boards, machines, devices, backups and updates. It works the same with a server in
 the cloud and one on your own computer.
 
 ## Get it
@@ -100,6 +100,55 @@ have typed it. On the computer your server itself runs on it doesn't, when you d
 | `aboard usage`, `aboard limits`, `aboard stats` | Tokens used, what is left of your plans, and how the last weeks went |
 | `aboard notifications list --unread` | What you haven't read. `notifications read --all` marks it read |
 
+## Machines, devices and your server
+
+| Command | What it does |
+| --- | --- |
+| `aboard machines show engine` | A machine's connection, logins, what it is missing and each project's folder there |
+| `aboard machines add` | Shows the line that joins a new machine. Paste it there within 10 minutes |
+| `aboard machines fix engine install-gh` | Has a machine install or repair what it is missing. `machines show` names the fixes |
+| `aboard machines clone engine Shop ~/code/shop` | Clones a project there. `machines folder` uses a clone that is there already |
+| `aboard machines trust engine trusted` | What becomes of the tasks its agents create |
+| `aboard logs --machine engine` | What the machine's runner wrote |
+| `aboard devices list` | What is signed in. `devices sign-out phone` signs one out, and `devices allow` lets one manage Cortex |
+| `aboard keys create laptop-codex` | Makes a key for an agent or an app, and shows it once. `keys revoke` ends one |
+| `aboard cortex name home` | Gives your server another name. `cortex time-zone Europe/Paris` sets its clock |
+
+### Move work between boards
+
+```sh
+aboard boards move preview --project Shop --to Work    # what would happen
+aboard boards move --project Shop --to Work            # a project, with all its tasks
+aboard boards move --task 12 --task 15 --to Work       # single tasks
+```
+
+`--new-board "Side projects"` makes a board for the project. If the other board has no project like the tasks' own, name one with `--into`.
+What moves and what doesn't is in [Several boards](boards.md#move-a-project-to-another-board).
+
+### Save a board to a file
+
+```sh
+aboard boards export Work          # saves it in this folder
+aboard boards export --all -o ~/backups
+aboard boards import work.boards   # adds the boards in a file
+```
+
+Anyone with the file can read the board's tasks, so keep it private.
+
+### Back up to GitHub
+
+1. Make a **private** repository on GitHub, then run `aboard backup key you/board-backup`. It shows a key and where to add it.
+2. Add it on GitHub as a deploy key, with **Allow write access** ticked.
+3. Run `aboard backup connect you/board-backup` and say yes on the board. It tells you if the key can't be used yet.
+
+`aboard backup key` with no repository makes a new key for the one you have. Connect it the same way. `aboard backup disconnect` stops the backup.
+
+### Move your server
+
+`aboard cortex move preview` shows what goes along and which machines can take it. `aboard cortex move start --machine engine` starts the move,
+`cortex move finish` ends it once the server works there, and `cortex move rollback` brings it back.
+[Moving your server](hosting.md#moving-your-server) says what to expect. To try a move again or cancel it, use **Settings → Cortex**.
+
 ## Complete with Tab
 
 To complete commands with Tab, add one of these to your shell:
@@ -136,8 +185,8 @@ These control the desktop app on the same computer, while it runs:
 
 ## When a command waits for your yes
 
-Some commands can't be undone, such as deleting a board or restoring one from a backup. Approving a task lets work start, and a skill decides
-what every agent does. All of these wait for your yes on the board, also when
+Some commands can't be undone, such as deleting a board or restoring one from a backup. Some let somebody in, such as making a key or joining a
+machine. Approving a task lets work start, and a skill decides what every agent does. All of these wait for your yes on the board, also when
 you run them yourself. The terminal says what will happen, and the board shows the request under **Needs attention** and in
 the bell, on your devices that can manage Cortex. Open it, read it, and say yes or no. The terminal goes on by itself.
 
@@ -148,7 +197,8 @@ A request lasts an hour. **Ctrl-C** in the terminal takes it back, and `aboard r
 Your agents can use the same commands for what their board tools don't do, such as "restore task 42 from yesterday's backup" or
 "write me an automation for this".
 Nothing needs setting up on a computer that runs tasks. An agent may read and do small things at once. For anything that
-changes how your server works, such as archiving a board, updating, letting Sail go on or changing a setting, it waits for your yes too.
+changes how your server works, such as archiving a board, updating, letting Sail go on or changing a setting, it waits for your yes too. So does seeing your
+devices, and saving a board to a file.
 
 To have a setting changed by saying so in the chat, switch on **Agents here can pass on your yes** for that machine
 ([what it can't check](hosting.md#saying-yes-in-a-chat)). The commands that always wait still do.
@@ -162,6 +212,7 @@ your computer that sets out to pass for you, but such a program still can't get 
 - The exit code is 0 when it worked, 1 when it failed or you said no, 2 for a mistake in the command, 3 when it still waits or
   runs, and 4 when you aren't signed in or the server can't be reached.
 - Without a terminal, a command that waits for a yes gives up waiting after a minute, with 3. `aboard requests wait <id>` goes
-  on.
+  on. Use the id that the command printed: for a new key or a saved board, an agent's is longer than the one in `aboard requests list`, and
+  only the longer one gets it.
 - `ABOARD_SERVER` and `ABOARD_KEY` name the server and a key for it, for a place where you can't sign in. Get the key from
   **Add…** in **Settings → Sign-in & devices**. It has an agent's rights. Treat it like a password.

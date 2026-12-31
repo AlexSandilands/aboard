@@ -1,4 +1,4 @@
-import type { BackupTaskNumber, RestoreTasksResult } from "@repo/contracts";
+import { goneBoards, type BackupTaskNumber, type RestoreTasksResult } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
@@ -27,7 +27,6 @@ import {
 import { readNow, useBringingSail } from "~/state/boardFiles";
 import { useBoards } from "~/state/boards";
 import { SailWillPause } from "../boards/boardsComing";
-import { goneBoards } from "./backups.logic";
 import {
   boardChoices,
   canRestore,

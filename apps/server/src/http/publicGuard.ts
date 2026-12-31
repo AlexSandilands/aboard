@@ -24,6 +24,7 @@ import {
   SIGN_IN_PAGE_PATH,
   SIGN_IN_PATH,
   SIGN_OUT_PATH,
+  type Device,
   type Requester,
 } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
@@ -96,12 +97,30 @@ const INSTALL_PATHS = new Set(INSTALL_FILES);
 const isProgramPath = (path: string) =>
   path !== GITHUB_APP_CONNECT_PATH && /^\/(?:api|mcp|events|fleet|machine|auth|server-moves)(?:\/|$)/.test(path);
 
-/** What a runner's credential opens: the machine API, and asking whose credential it is. Never the board. */
-const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH;
+/** A file sent ahead of a command, and the one a command gave: beside `COMMANDS_PATH`, and only for whoever ran it. */
+const isCommandFilePath = (path: string) =>
+  /^\/api\/commands\/(?:files(?:\/[^/]+\/parts\/\d+)?|[^/]+\/file)$/.test(path);
+
+/**
+ * What a runner's credential opens: the machine API, asking whose credential it is, and the files of the commands its
+ * agents run, which it passes on (http/routes/commands.ts). Never the board.
+ */
+const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH || isCommandFilePath(path);
+
+/** The machine whose credential came with a call, if one did. */
+function runnerOf(c: Context, devices: Pick<DevicesService, "verify">): Device | null {
+  const token = /^Bearer (.+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+  const device = token ? devices.verify(token) : null;
+  return device?.kind === "runner" ? device : null;
+}
 
 /** What a computer's command line opens (ADR 0061): the commands, whose own rights hold it, but never the yes. */
 const isCliPath = (path: string) =>
-  path === COMMANDS_PATH || path === SESSION_PATH || path === CLI_KEY_PATH || /^\/api\/commands\/[^/]+$/.test(path);
+  path === COMMANDS_PATH ||
+  path === SESSION_PATH ||
+  path === CLI_KEY_PATH ||
+  /^\/api\/commands\/[^/]+$/.test(path) ||
+  isCommandFilePath(path);
 
 /**
  * What only the owner's browser changes, beside the devices: what a start is made of. A hand-off's prompt, Sail's
@@ -234,15 +253,20 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     const origin = publicOrigin(signIn, config.port);
     const { host } = new URL(origin);
     // With `local`, a machine joins and connects at the address the owner gave Add machine, which may be a proxy in front
-    // of this computer for https (Caddy, nginx, `tailscale serve`) with a Host and headers of its own. On these two paths
-    // what gets in is the code or a machine's credential alone, as on the localhost guard before: never a browser, so a
-    // page that names this computer by a name of its own gets nothing from them.
+    // of this computer for https (Caddy, nginx, `tailscale serve`) with a Host and headers of its own. On these two paths,
+    // and those of the files its agents' commands have, what gets in is the code or a machine's credential alone, as on the
+    // localhost guard before: never a browser, so a page that names this computer by a name of its own gets nothing from
+    // them. Anyone else who asks for such a file goes through the checks below.
+    const machine = local && isCommandFilePath(path) ? runnerOf(c, devices) : null;
+    if (machine && c.req.header("origin") === undefined) {
+      setCaller(c, { device: machine, address: peer });
+      return withHeaders(c, next, origin);
+    }
     if (local && (path === FLEET_JOIN_PATH || path === FLEET_CONNECT_PATH)) {
       if (c.req.header("origin") !== undefined) return forbidden(c, "Forbidden origin");
       if (path === FLEET_CONNECT_PATH) {
-        const token = /^Bearer (.+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
-        const device = token ? devices.verify(token) : null;
-        if (device?.kind !== "runner") return unauthorized(c);
+        const device = runnerOf(c, devices);
+        if (!device) return unauthorized(c);
         setCaller(c, { device, address: peer });
       } else {
         setCaller(c, { device: null, address: peer });

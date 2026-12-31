@@ -212,10 +212,13 @@ Board task: #410. Owner only:
   touch another's. Where the browser can't store it, the window says to copy what is needed first, and has no **Open**,
   which loads another page.
 
+From a terminal it is `boards export` and `boards import` ([files of commands](cli.md#files)), which put the file in the same place and read it with the same code.
+
 The file is one header line of JSON (`BoardFileHeader`: format `boards`, version, id, where it came from, the computer
 and its runners, the machines and worktrees, and each board's name, pieces, counts and whether Sail is on for it; files
 from before the last two were written have neither, so show their size and count as on), then each board's dump, its
-history and its images, each piece with its length and SHA-256 in the header. It is written as a stream; the old
+history and its images, each piece with its length and SHA-256 in the header. What the header says
+is in a board (`counts`, `sail`) has to be so, as it is what the owner is shown before they add it. It is written as a stream; the old
 folder's is written beside its path and renamed once complete. Writing it refuses, before a byte is written, a file
 its import would refuse (more than 50 boards, a dump over 256 MB, more than 8 GB), and says which limit. Reading it
 checks every piece before a board is built.

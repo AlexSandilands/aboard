@@ -14,6 +14,7 @@ import {
   FenceFloors,
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
+  FLEET_LOG_PATH,
   FLEET_STATUS_PATH,
   FLEET_STORES_PATH,
   FLEET_UPDATE_PATH,
@@ -70,6 +71,8 @@ import {
   RUNNER_HOLD_MS,
   RUNNER_HOLD_PATH,
   type RunnerHoldReply,
+  MachineLogQuery,
+  type MachineLog,
 } from "@repo/contracts";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -80,6 +83,7 @@ import type { RunGit } from "../../integrations/backup/backup.ts";
 import { NO_ANSWER, settlesBy } from "../../fleet/runner/folderReads.ts";
 import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
+import { latestLines } from "../../logging.ts";
 import { elapsed, logInfo, mapWithConcurrency, messageOf } from "../../integrations/util.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
@@ -132,6 +136,8 @@ export const CAPABILITIES: MachineCapability[] = [
   "folderRemotes",
   "t3Catalog",
   "targetBranch",
+  "logs",
+  "commandClaims",
 ];
 
 /**
@@ -263,6 +269,11 @@ export function registerFleetApiRoutes(
         sharesSessions: machineSharesSessions(),
       } satisfies MachineStatusInput);
     }),
+  );
+  // Masked as it was written. A runner inside Cortex's process shares its log, which says `[runner]` on its lines.
+  app.get(
+    FLEET_LOG_PATH,
+    handle((c) => c.json({ lines: latestLines(parseQuery(c, MachineLogQuery)) } satisfies MachineLog)),
   );
   // The board asking this runner to move to its version. A runner never updates by itself. The request and its
   // answer keep their shape across protocol versions (UpdateMachineRequest): a board on another one still sends it.

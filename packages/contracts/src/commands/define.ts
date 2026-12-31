@@ -80,8 +80,16 @@ export interface CommandFlag {
    * itself.
    */
   folder?: true;
-  /** Where to save the file the command gives (`file` in its data). The CLI does that, and Cortex doesn't hear of it. */
-  saveTo?: true;
+  /**
+   * The path of one file on this computer, however large, which the CLI sends ahead in parts (`COMMAND_FILES_PATH`). The
+   * argument is then the id it was given there.
+   */
+  upload?: true;
+  /**
+   * Where to save the file the command gives. The CLI does that, and Cortex doesn't hear of it. `true`: it is `file` in
+   * its data. `download`: it is fetched from the run once that is done (`commandFilePath`), however large.
+   */
+  saveTo?: true | "download";
 }
 
 export interface Command<Name extends string = string, I extends z.ZodRawShape = z.ZodRawShape> {
@@ -111,7 +119,7 @@ export interface Command<Name extends string = string, I extends z.ZodRawShape =
    * machine it is on is let to (ADR 0056). Only for `agentAsks`, and never when its action asks for more.
    */
   spokenYes?: true;
-  /** Changes something, so it is kept in the record. */
+  /** Changes something, so it is kept in the record. One that only reads is kept there when it waits for a yes. */
   changes: boolean;
   /**
    * Which board it is for. `task`: the one that has the task in `task`, else the one named. `one`: the one named, else
@@ -127,7 +135,9 @@ export interface Command<Name extends string = string, I extends z.ZodRawShape =
 /** The groups in the order help lists them. */
 export const COMMAND_GROUPS = {
   start: "Sign-in and finding your way",
-  look: "The board, its projects and machines",
+  look: "The board and its projects",
+  machines: "Machines",
+  devices: "Devices, keys and passkeys",
   tasks: "Tasks",
   plans: "Plans and epics",
   reviews: "Links, reviews and sessions",

@@ -90,6 +90,8 @@ export interface Outward {
    * agents' calls first, so null is never answered by another board than the one meant.
    */
   ask(board: string | null, method: string, params: unknown, timeoutMs: number, chosen?: boolean): Promise<unknown>;
+  /** `CortexLink.fetch`: at the address its connection is open to, with the credential that opened it. */
+  fetch(path: string, init?: RequestInit): Promise<Response>;
   /** Holds an agent's call while the server is away for a short time: `CortexLink.ready`. */
   ready(startedAt: number, signal?: AbortSignal): Promise<boolean>;
   /** Which connection file it follows, counted: another one after `connect` or `connect stop`, not after a drop. */
@@ -184,7 +186,7 @@ export function createOutward(deps: OutwardDeps): Outward {
   /** The socket of a server on another protocol, which nothing is asked of until one of the two is updated. */
   let otherProtocol: WebSocket | null = null;
   /** The socket let in now, with the number its welcome gave it. */
-  let live: { ws: WebSocket; epoch: number | null } | null = null;
+  let live: { ws: WebSocket; epoch: number | null; origin: string; token: string } | null = null;
 
   /** In the order they came, which is the order they are let go in. */
   const held = new Set<Held>();
@@ -324,7 +326,7 @@ export function createOutward(deps: OutwardDeps): Outward {
             return checkFile();
           }
           pairing = pairingWith(head.board, head.epoch);
-          live = { ws, epoch: head.epoch ?? null };
+          live = { ws, epoch: head.epoch ?? null, origin, token: to.token };
           const compatible = machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, head.protocolVersion);
           // A server of another protocol may not say what it is the way this one reads it: what the machine knew of it
           // stands, never forgotten until its update.
@@ -529,6 +531,15 @@ export function createOutward(deps: OutwardDeps): Outward {
         const head: MachineFrame = { type: "ask", id, board, method, ...(chosen ? { chosen } : {}) };
         open.ws.send(encodeFrame(head, body));
       });
+    },
+    fetch(path, init = {}) {
+      if (live?.ws.readyState !== WebSocket.OPEN) {
+        return Promise.reject(new CortexUnreachableError(`${target?.url ?? "The server"} can't be reached right now`));
+      }
+      const headers = new Headers(init.headers);
+      headers.set("authorization", `Bearer ${live.token}`);
+      // The credential goes to the address that took it, and nowhere that sends it on to.
+      return fetch(`${live.origin}${path}`, { ...init, headers, redirect: "error" });
     },
     ready(startedAt, signal) {
       const now = Date.now();

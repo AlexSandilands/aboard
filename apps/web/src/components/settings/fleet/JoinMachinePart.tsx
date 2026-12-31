@@ -1,4 +1,12 @@
-import { SERVER_LAUNCHER_NAME, brandEnv, type FleetResponse, type Machine } from "@repo/contracts";
+import {
+  SERVER_LAUNCHER_NAME,
+  brandEnv,
+  canJoinAt,
+  joinCommands,
+  joinUrlFrom,
+  type FleetResponse,
+  type Machine,
+} from "@repo/contracts";
 import { useId, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -9,15 +17,7 @@ import { useHoldsDraft } from "~/lib/drafts";
 import type { JoinCode } from "~/state/joinCodes";
 import { InfoHover } from "~/components/shared/InfoHover";
 import { CommandSnippet, CopyButton, StatusDot } from "../shell/settingsLayout";
-import {
-  canJoinAt,
-  countdown,
-  joinCommands,
-  joinStep,
-  joinUrlFrom,
-  proxyPaths,
-  type JoinStep,
-} from "./joinMachine.logic";
+import { countdown, joinStep, proxyPaths, type JoinStep } from "./joinMachine.logic";
 import { Hint } from "./parts";
 import { RemoveMachineCallout } from "./RemoveMachine";
 import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
@@ -26,7 +26,6 @@ const Code = ({ children }: { children: ReactNode }) => <code className="font-mo
 
 /** Why no other computer can connect to this server yet, in a line, and the two ways to change it behind it. */
 function NotListening() {
-  const [connect, join] = proxyPaths(lastingBase());
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs text-warning-foreground">
       Other computers can&apos;t reach this server yet.
@@ -37,8 +36,15 @@ function NotListening() {
             <Code>{brandEnv("CORTEX_BIND")}=private</Code>.
           </li>
           <li>
-            <strong className="font-semibold">Over https:</strong> put a proxy in front of it that forwards only{" "}
-            <Code>{connect}</Code> and <Code>{join}</Code>, and enter its address here.
+            <strong className="font-semibold">Over https:</strong> put a proxy in front of it that sends{" "}
+            <Code>X-Forwarded-For</Code>, and enter its address here. Have it forward only:
+            <ul className="mt-1 flex flex-col gap-0.5">
+              {proxyPaths(lastingBase()).map((path) => (
+                <li key={path} className="wrap-anywhere">
+                  <Code>{path}</Code>
+                </li>
+              ))}
+            </ul>
           </li>
         </ul>
       </InfoHover>

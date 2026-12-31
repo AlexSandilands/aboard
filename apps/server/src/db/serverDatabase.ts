@@ -433,6 +433,10 @@ const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX command_runs_state ON command_runs (state);
   `,
+  // The SHA-256 of what an agent shows to be the one that ran it, for a command that gives a key, a code or a file.
+  `
+  ALTER TABLE command_runs ADD COLUMN claim_hash TEXT;
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

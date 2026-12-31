@@ -6,6 +6,11 @@ import {
   type TaskMovePreview,
   type TaskMoveRequest,
   type TaskMoveResult,
+  approvalLine,
+  movedNumbers,
+  taskMoveNotes,
+  taskMovesLine,
+  tasksMovedLine,
 } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRightLeftIcon } from "lucide-react";
@@ -30,19 +35,7 @@ import { clearSettledError, currentAnswer } from "~/lib/request.logic";
 import { cn } from "~/lib/utils";
 import { goToBoard } from "~/state/boards";
 import type { MovingTasks } from "~/state/ui";
-import {
-  allPlaced,
-  approvalLine,
-  movesLine,
-  movingName,
-  placed,
-  previewNotes,
-  resultLine,
-  resultNumbers,
-  skippedLine,
-  targetHint,
-  tooManyLine,
-} from "./moveTasks.logic";
+import { allPlaced, movingName, placed, skippedLine, targetHint, tooManyLine } from "./moveTasks.logic";
 
 /**
  * Moves one task or the picked cards to another board of the server, into projects that board has
@@ -249,24 +242,24 @@ function PreviewBody({
       <MoveRefusals refusals={preview.refusals} />
       <div aria-busy={asking} className={cn("flex flex-col gap-3 transition-opacity", asking && "opacity-60")}>
         <p>
-          <span className="font-medium">Moves {movesLine(preview)}</span>{" "}
+          <span className="font-medium">Moves {taskMovesLine(preview)}</span>{" "}
           <span className="text-muted-foreground">
             from &ldquo;{from.name}&rdquo;{to ? <> to &ldquo;{to.name}&rdquo;</> : null}.{" "}
             {approvalLine(preview.tasks.length)}
           </span>
         </p>
         {stays ? <p className="text-xs text-muted-foreground">{stays}</p> : null}
-        <MoveNotes notes={previewNotes(preview)} />
+        <MoveNotes notes={taskMoveNotes(preview)} />
       </div>
     </div>
   );
 }
 
 function MoveDone({ result, stays }: { result: TaskMoveResult; stays: string | null }) {
-  const numbers = resultNumbers(result);
+  const numbers = movedNumbers(result);
   return (
     <div className="flex flex-col gap-2">
-      <p>{resultLine(result)}</p>
+      <p>{tasksMovedLine(result)}</p>
       {numbers ? <MoveNotes notes={[numbers]} /> : null}
       {stays ? <p className="text-xs text-muted-foreground">{stays}</p> : null}
     </div>

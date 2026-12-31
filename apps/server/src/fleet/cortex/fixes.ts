@@ -39,6 +39,8 @@ export function fixError(error: unknown, machineName: string, fix: MachineFixId)
 export interface MachineFixes {
   /** The fixes asked of the machine, running or ended, newest first. */
   list(machineId: string): MachineFixProgress[];
+  /** What a fix would run there: its command, or null for one that is an agent's or the runner's own. Throws as `start` does. */
+  offered(machineId: string, input: StartMachineFixInput): string | null;
   /** Starts a fix and answers at once; follow it in `list`. Throws for one the card doesn't offer. */
   start(machineId: string, input: StartMachineFixInput): void;
   /** Stops a fix still running, or forgets one that ended. */
@@ -79,6 +81,9 @@ export function createMachineFixes(deps: {
 
   /** What the card offers for the fix now; throws, saying why, for what it doesn't. */
   const checkOffered = (machineId: string, input: StartMachineFixInput) => {
+    if (fixes.get(machineId)?.get(input.fix)?.state === "running") {
+      throw new AppError("CONFLICT", "That is being fixed there already");
+    }
     const machine = deps.fleet.machine(machineId);
     if (!machine) throw new AppError("NOT_FOUND", "That machine isn't connected to this board");
     if (!machine.fixes) {
@@ -98,7 +103,7 @@ export function createMachineFixes(deps: {
     if (input.mode === "agent" && !offer.agent) {
       throw new AppError("CONFLICT", offer.agentOff ?? `Fix with agent isn't offered for that on ${machine.name}`);
     }
-    return { machine, failedOutput: failed || null };
+    return { machine, failedOutput: failed || null, command: input.mode === "command" ? offer.command : null };
   };
 
   const run = async (machineId: string, machineName: string, entry: Entry, failedOutput: string | null) => {
@@ -142,11 +147,10 @@ export function createMachineFixes(deps: {
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     },
 
+    offered: (machineId, input) => checkOffered(machineId, input).command,
+
     start(machineId, input) {
       const entries = of(machineId);
-      if (entries.get(input.fix)?.state === "running") {
-        throw new AppError("CONFLICT", "That is being fixed there already");
-      }
       const { machine, failedOutput } = checkOffered(machineId, input);
       const entry: Entry = {
         fix: input.fix,

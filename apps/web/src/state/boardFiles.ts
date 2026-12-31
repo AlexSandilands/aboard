@@ -2,6 +2,8 @@ import {
   BOARD_FILES_PATH,
   OLD_BOARDS_PATH,
   OLD_BOARDS_SETTINGS_PATH,
+  partRange,
+  uploadParts,
   type BoardFilesView,
   type BoardUpload,
   type BringingSail,
@@ -20,7 +22,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
-import { bringBody, partRange, uploadParts } from "~/components/settings/boards/boardFiles.logic";
+import { bringBody } from "~/components/settings/boards/boardFiles.logic";
 import { api, ApiError, apiBytes } from "~/lib/api";
 import { toBoard } from "~/lib/boardAddress";
 import { currentAnswer } from "~/lib/request.logic";

@@ -146,6 +146,10 @@ export const MachineCapability = z.enum([
    * default branch, so it is sent none (`machineWait`).
    */
   "targetBranch",
+  /** `GET /fleet/log`: its latest log lines, for `logs --machine` (docs/features/fleet.md#logs). */
+  "logs",
+  /** It passes on what an agent shows to get the key, the code or the file of its own command (`COMMAND_CLAIM_HEADER`). */
+  "commandClaims",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
@@ -194,6 +198,17 @@ export type MachineSession = z.infer<typeof MachineSession>;
 // --- What a paired board asks a runner (docs/features/fleet.md#status-and-logins) ---
 
 export const FLEET_STATUS_PATH = "/fleet/status";
+/** The most lines of its log a server keeps to show, Cortex or runner, and so the most `logs` gives. */
+export const LOG_LINES_KEPT = 2000;
+/** `GET`: the latest lines of the machine's log, as it masked them (MachineLog). */
+export const FLEET_LOG_PATH = "/fleet/log";
+export const MachineLogQuery = z.object({
+  lines: z.coerce.number().int().min(1).max(LOG_LINES_KEPT),
+  /** Only lines with this text, in any case. */
+  search: z.string().max(200).optional(),
+});
+export const MachineLog = z.object({ lines: z.array(z.string()) });
+export type MachineLog = z.infer<typeof MachineLog>;
 /**
  * `DELETE /fleet/stores/:boardId`: the server deleted that board, so the machine removes its store of it (ADR 0038).
  * The machine's, not a board's: sent without a board in front. 409 while the store still holds a task of the board.
@@ -755,7 +770,7 @@ export const Machine = z.object({
 });
 export type Machine = z.infer<typeof Machine>;
 
-const MachineDisplayName = z.string().trim().min(1).max(100);
+export const MachineDisplayName = z.string().trim().min(1).max(100);
 
 export const MACHINE_NOTE_MAX = 120;
 

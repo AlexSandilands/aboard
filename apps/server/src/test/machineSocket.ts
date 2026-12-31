@@ -225,6 +225,8 @@ export function machineLine(
         downSince: () => downSince,
         // The test connects it when it wants to: nothing is waited for.
         ready: () => Promise.resolve(socket !== null && welcomed?.asks === true),
+        // Files go beside the connection, which a test of them opens for real.
+        fetch: () => Promise.reject(new CortexUnreachableError("https://cortex.test can't be reached right now")),
         connection: () => 0,
         choosesBoard: () => (socket && welcomed?.asks ? welcomed.choosesBoard : null),
         epoch: () => (socket ? (welcomed?.epoch ?? null) : null),

@@ -499,7 +499,7 @@ describe("a command from a computer's command line", () => {
     expect(await error({ command: "boards create", args: { name: "x", colour: 3 } })).toContain("colour");
     expect(await error({ command: "boards show", args: { board: "none" } })).toContain("none");
     expect(await error({ command: "sail limits", args: { max: "99" } })).toContain("from 1 to 10");
-    expect(await error({ command: "backup boards" })).toContain("Settings → Backups");
+    expect(await error({ command: "backup boards" })).toContain("`backup key <repository>`");
   });
 
   it("answers every command that only reads", async () => {
@@ -674,6 +674,24 @@ describe("what a command does", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(all.filter(({ body }) => body.run?.state === "waiting")).toHaveLength(waitingPerDevice);
     expect(all.filter(({ body }) => body.error?.message.includes("Too many commands wait"))).toHaveLength(5);
     expect(s.host.commands.waiting()).toHaveLength(waitingPerDevice);
+  });
+
+  it("says that a restart cut off one that ran", async () => {
+    const first = await start();
+    const { token } = keyOf(first);
+    vi.spyOn(first.host, "create").mockReturnValue(new Promise(() => {}));
+    const asked = await as(first, token)(COMMANDS_PATH, {
+      command: "boards create",
+      args: { name: "Slow" },
+      wait: false,
+    });
+    expect(asked.body.run?.state).toBe("running");
+    await first.stop();
+    const s = await boardsServer(first.config, { log: { warn: () => {}, info: () => {} } });
+    expect((await ended(s, as(s, token), asked.body.run!.id)).run).toMatchObject({
+      state: "failed",
+      error: "Cortex restarted while this ran",
+    });
   });
 
   it("answers a caller that doesn't wait while the command still runs", async () => {

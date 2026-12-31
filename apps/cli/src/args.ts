@@ -7,6 +7,7 @@ import {
   MAX_AGENT_NAME,
   NONE,
   type Command,
+  type CommandFlag,
   type CommandGroup,
 } from "@repo/contracts";
 import { z } from "zod";
@@ -36,7 +37,8 @@ export interface Arg {
   /** This flag is the path of a file, whose text is the argument of that name. */
   textOf: string | null;
   /** The path to save what the command gives at. Cortex doesn't hear of it. */
-  saveTo: boolean;
+  saveTo: CommandFlag["saveTo"] | null;
+  upload: boolean;
 }
 
 interface JsonArg {
@@ -101,7 +103,8 @@ export function argsOf(command: Command): readonly Arg[] {
       files: own?.files ?? false,
       nullable,
       textOf: null,
-      saveTo: own?.saveTo ?? false,
+      saveTo: own?.saveTo ?? null,
+      upload: own?.upload ?? false,
     };
     if (!own?.file) return [arg];
     const instead = positional ? `<${arg.value}>` : `--${flag}`;

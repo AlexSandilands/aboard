@@ -116,6 +116,22 @@ Decided with the owner on 31 December 2026 (#613), when settings, Sail's switche
 - **An agent's change of a setting may go ahead on the owner's yes in the chat**, on a machine where the owner lets agents pass one on
   ([0056](0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md#amended-a-change-of-a-setting)). That is no flag that skips `alwaysAsks`: what always waits still does.
 
+### Amended: secrets, files and lists that ask
+
+From 1 January 2027 (#612), when machines, devices, keys, board files and moving the server became commands.
+
+- **A command that only reads may ask too.** An agent's `devices list` and `boards export` wait for a yes: who can get in, and a copy of everything, aren't
+  an agent's to take unasked. Such a run is on the record, and so is every command that gives a file.
+- **A secret a command makes is given once**, to the terminal that asked, and is never written down: not in the record, nor in the result of the yes. It is kept in
+  memory for ten minutes. A result that is kept for a day would be a list of live keys.
+- **An agent shows a claim for such a secret, and for a file**, which only the answer to its own command had. Agents on a computer share its credential, and one could otherwise
+  wait for another's yes and take what came of it. The owner's own terminals need none: no agent sees their requests.
+- **What an agent may list only after a yes, no question or refusal tells it before.** The owner reads the whole question on the board.
+- **A file goes beside the command.** Sending one gives no right and does nothing; the command that names it asks. The file is closed before the question is made, so the
+  yes is for what is in it.
+- **A machine's credential opens the paths of those files**, beside its connection ([0027](0027-runners-connect-outward.md)), and no command. A file of gigabytes would hold up everything else on
+  the connection.
+
 ## What this can't prove
 
 - **An agent runs as the user**, so one that means to can take the variable away, or read the key from the keychain or its

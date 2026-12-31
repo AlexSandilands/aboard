@@ -1,8 +1,8 @@
-import type { BoardMoveRefusal } from "@repo/contracts";
+import { rowOf, type BoardMoveRefusal } from "@repo/contracts";
 import { toastManager } from "~/components/ui/toast";
 import { Callout } from "../fleet/parts";
 import { FoldedList } from "../shell/FoldedList";
-import { itemsLabel, rowOf } from "../shell/foldedList.logic";
+import { itemsLabel } from "../shell/foldedList.logic";
 
 // What the window that starts a move and the one that follows it share.
 

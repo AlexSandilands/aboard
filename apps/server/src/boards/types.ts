@@ -51,6 +51,8 @@ export interface Boards {
   defaultId(): string;
   /** The id of the board that the address of a page names, by its id or its name there; null for none. */
   atAddress(named: string): string | null;
+  /** The board whose name and settings are the server's own; null while there is none. */
+  firstId(): string | null;
   /** Whether the server has more boards that run than one, so that a board has to be named. */
   several(): boolean;
   create(input: CreateBoardInput): Promise<ListedBoard>;

@@ -107,6 +107,8 @@ export interface ServerMoveSender {
    * waiting for its owner that this one replaces; without it, a waiting move refuses the start.
    */
   start(target: ServerMoveTarget, ownAddress: string, replace: string | null): Promise<StartedServerMove>;
+  /** Throws why a move can't start now. `start` checks it again. */
+  checkStart(replace: string | null): void;
   /** The new Cortex's answer, as the owner's browser brings it back. Starts the move on a yes. */
   allowed(answer: { state?: string; code?: string; error?: string }): Promise<ServerMoveView | null>;
   current(): CurrentServerMove;
@@ -125,6 +127,9 @@ export interface ServerMoveSender {
   cancel(id: string): Promise<ServerMoveView>;
   /** The owner checked the new host: the move is done, and the old copy stays for a week. */
   finish(id: string): Promise<ServerMoveView>;
+  /** Throws why a move can't be finished now, or rolled back. Both check it again themselves. */
+  checkFinish(id: string): void;
+  checkRollback(id: string): void;
   /** The owner goes back: the new Cortex goes off and sends the runners back, and this one turns on again. */
   rollback(id: string): Promise<ServerMoveView>;
   dismiss(id: string): void;
@@ -1018,6 +1023,17 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }
   }
 
+  function finishBlock(data: SenderData): void {
+    if (data.stage !== "verifying") throw new AppError("CONFLICT", "The move isn't ready to finish");
+  }
+
+  function rollbackBlock(data: SenderData): void {
+    if (data.stage !== "verifying" && data.stage !== "waiting") {
+      throw new AppError("CONFLICT", "Only a move that switched can be rolled back");
+    }
+    if (!data.confirmed) throw new AppError("CONFLICT", "The move isn't confirmed yet: wait, or cancel it");
+  }
+
   // A start awaits the new Cortex's hello: a second one meanwhile is refused, so two can't both pass the checks.
   let starting = false;
 
@@ -1198,6 +1214,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     },
 
     start: (target, own, replace) => begin(target, own, replace),
+    checkStart: startBlock,
+    checkFinish: (id) => finishBlock(dataOf(recordOf(id))),
+    checkRollback: (id) => rollbackBlock(dataOf(recordOf(id))),
 
     async allowed({ state, code, error }) {
       const move = store.serverMoves
@@ -1315,7 +1334,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       const move = recordOf(id);
       const data = dataOf(move);
       if (data.stage === "done") return viewOf(move);
-      if (data.stage !== "verifying") throw new AppError("CONFLICT", "The move isn't ready to finish");
+      finishBlock(data);
       const keptUntil = new Date(now().getTime() + SERVER_MOVE_KEEP_MS).toISOString();
       save(id, { stage: "done", keptUntil, error: null });
       host.moving.finished();
@@ -1340,10 +1359,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     async rollback(id) {
       const data = dataOf(recordOf(id));
       if (data.stage === "rolled-back") return viewOf(recordOf(id));
-      if (data.stage !== "verifying" && data.stage !== "waiting") {
-        throw new AppError("CONFLICT", "Only a move that switched can be rolled back");
-      }
-      if (!data.confirmed) throw new AppError("CONFLICT", "The move isn't confirmed yet: wait, or cancel it");
+      rollbackBlock(data);
       save(id, { stage: "rolling-back", error: null });
       await drive(id);
       return viewOf(recordOf(id));

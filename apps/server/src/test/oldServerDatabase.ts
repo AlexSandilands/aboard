@@ -1,4 +1,4 @@
-/** Takes the server's database back to before the last migration that changed a table: there were no commands. */
+/** Takes the server's database back to before the last migrations that changed a table: there were no commands. */
 const BEFORE_COMMANDS = "DROP TABLE command_runs;";
 
 /** Back to when only whole projects moved too, the one before it. */

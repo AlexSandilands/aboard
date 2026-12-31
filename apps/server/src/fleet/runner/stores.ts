@@ -239,6 +239,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         downSince: () => outward.cortex()?.downSince ?? null,
         ask: (method, params, timeoutMs = ASK_WITHIN_MS) =>
           outward.ask(boardId, method, params, timeoutMs, outward.choosesBoard() !== false),
+        fetch: (path, init) => outward.fetch(path, init),
         ready: (startedAt, signal) => outward.ready(startedAt, signal),
         connection: () => outward.connection(),
         choosesBoard: () => outward.choosesBoard(),

@@ -1,18 +1,15 @@
-import type { ListedBoard, ProjectMovePreview, ProjectMoveResult } from "@repo/contracts";
+import {
+  type ListedBoard,
+  type ProjectMovePreview,
+  type ProjectMoveResult,
+  foldersLeft,
+  projectMoveNotes,
+  projectMovedLine,
+  projectMovesLine,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { moveTargets } from "~/components/boards/movePreview.logic";
-import {
-  canMoveProject,
-  firstTarget,
-  foldersLeft,
-  moveTo,
-  movesLine,
-  previewBoard,
-  previewNotes,
-  requiredInto,
-  resultLine,
-  shownRefusals,
-} from "./moveProject.logic";
+import { canMoveProject, firstTarget, moveTo, previewBoard, requiredInto, shownRefusals } from "./moveProject.logic";
 
 const board = (id: string, more: Partial<ListedBoard> = {}): ListedBoard =>
   ({
@@ -97,9 +94,9 @@ describe("where a project can go", () => {
 
 describe("the preview", () => {
   it("says what moves, with only what there is", () => {
-    expect(movesLine(preview())).toBe("3 tasks");
+    expect(projectMovesLine(preview())).toBe("3 tasks");
     expect(
-      movesLine(
+      projectMovesLine(
         preview({
           counts: {
             tasks: 7,
@@ -112,7 +109,9 @@ describe("the preview", () => {
         }),
       ),
     ).toBe("5 tasks and 2 epics (2 archived and 1 in the trash), 4 images and 1 recurring task");
-    expect(movesLine(preview({ counts: { ...preview().counts, tasks: 2, epics: 1 } }))).toBe("1 task and 1 epic");
+    expect(projectMovesLine(preview({ counts: { ...preview().counts, tasks: 2, epics: 1 } }))).toBe(
+      "1 task and 1 epic",
+    );
   });
 
   it("asks about a project there instead of refusing, and chooses one the tasks can only go into", () => {
@@ -139,8 +138,8 @@ describe("the preview", () => {
   });
 
   it("lists what else the move does, leaving out what doesn't happen", () => {
-    expect(previewNotes(preview())).toEqual([]);
-    const notes = previewNotes(
+    expect(projectMoveNotes(preview())).toEqual([]);
+    const notes = projectMoveNotes(
       preview({
         renumbered: [{ taskId: "t1", title: "Fix it", from: "#1", to: "#7", back: false }],
         lostLinks: [
@@ -178,7 +177,7 @@ describe("the preview", () => {
   });
 
   it("names a new board as the new board", () => {
-    const [note] = previewNotes(preview({ to: null, copied: { labels: ["ui"] } }));
+    const [note] = projectMoveNotes(preview({ to: null, copied: { labels: ["ui"] } }));
     expect(note?.title).toBe("The new board is given 1 label colour it doesn't have.");
   });
 });
@@ -198,11 +197,11 @@ describe("the result", () => {
   };
 
   it("says what moved, and each machine's folder", () => {
-    expect(resultLine(result)).toBe(
+    expect(projectMovedLine(result)).toBe(
       "Moved 12 tasks to “Personal”; 2 tasks got new numbers. 1 image had no file to copy.",
     );
     expect(
-      resultLine({
+      projectMovedLine({
         ...result,
         renumbered: 0,
         images: { copied: 0, missing: 0 },

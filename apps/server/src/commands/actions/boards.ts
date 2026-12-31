@@ -1,14 +1,28 @@
-import { nextHue, TASK_STATUSES, type ListedBoard, type TaskStatus } from "@repo/contracts";
+import {
+  fileBoardLine,
+  nextHue,
+  pausesSail,
+  sizeLine,
+  TASK_STATUSES,
+  type BoardFileHeader,
+  type BroughtBoards,
+  type ListedBoard,
+  type TaskStatus,
+} from "@repo/contracts";
 import { AppError, notFound } from "../../errors.ts";
 import { boardUrlOf } from "../../config.ts";
 import { findBoard, listedLine } from "../../mcp/boardRouting.ts";
 import { refusedBoard } from "../refusedBoard.ts";
 import { ago, columns, facts, lines, plural } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
+import { senderOf } from "../sentFiles.ts";
+import { currentRequester } from "../../services/requester.ts";
+import type { BoardBringing } from "../../oldBoards/service.ts";
+import { broughtLines } from "../../oldBoards/words.ts";
 import { serverOf } from "./server.ts";
 
 /** A board by its id, its name, or its name as an address has it, whatever state it is in. */
-function boardNamed(on: CommandOn, named: string): ListedBoard {
+export function boardNamed(on: CommandOn, named: string): ListedBoard {
   const { boards } = serverOf(on);
   const found = findBoard(boards, named);
   if (!found) throw notFound("Board", named);
@@ -16,8 +30,15 @@ function boardNamed(on: CommandOn, named: string): ListedBoard {
   return boards.list().find((b) => b.id === found.id)!;
 }
 
+/** Brings boards in and writes them to files; every Cortex has it. */
+function bringingOf(on: CommandOn): BoardBringing {
+  const it = serverOf(on).bringing();
+  if (!it) throw new AppError("NOT_FOUND", "This server doesn't bring boards in");
+  return it;
+}
+
 /** The address of its pages, for whoever opens them in a browser. */
-const urlOf = (on: CommandOn, board: Pick<ListedBoard, "path">): string =>
+export const urlOf = (on: CommandOn, board: Pick<ListedBoard, "path">): string =>
   boardUrlOf({ ...on.ctx.config, pagePath: () => board.path.replace(/\/$/, "") });
 
 const stateOf = ({ state, moved }: ListedBoard): string =>
@@ -198,4 +219,87 @@ export const boardActions = [
     },
     text: (b) => `Deleted the board ${b.name}.`,
   }),
+
+  action("boards export", {
+    prepare: ({ board, all }, on) => {
+      if ((board === undefined) === (all !== true)) {
+        throw new AppError("VALIDATION", "Name one board, or pass --all for every board");
+      }
+      const { boards, leftOut } = bringingOf(on).exportable(board === undefined ? null : [boardNamed(on, board).id]);
+      return { all: board === undefined, ids: boards.map((b) => b.id), leftOut };
+    },
+    ask: ({ all, ids, leftOut }, on) => {
+      const { boards } = bringingOf(on).exportable(ids);
+      return {
+        title: all ? "Save every board to a file?" : `Save the board “${boards[0]!.name}” to a file?`,
+        body: `${on.caller.name} gets a file with everything on ${boards.length === 1 ? "it" : "them"}: tasks, plans, notes, images and history. Nothing here changes.`,
+        facts: [
+          { label: boards.length === 1 ? "Board" : "Boards", value: boards.map((b) => b.name).join(", ") },
+          ...(leftOut.length > 0 ? [{ label: "Left out", value: `${leftOut.join(", ")}, which can't be read` }] : []),
+        ],
+        yes: "Save to a file",
+      };
+    },
+    run: ({ all, ids, leftOut }, on) => {
+      // Every board there is now, if that was asked for: the yes was for those it named.
+      const { boards } = bringingOf(on).exportable(all ? null : ids);
+      if (boards.length !== ids.length || boards.some((b) => !ids.includes(b.id))) {
+        throw new AppError("CONFLICT", "The boards here changed since this was asked. Run it again");
+      }
+      return { boards: boards.map((b) => ({ id: b.id, name: b.name })), leftOut };
+    },
+    // Those alone, also when a board came since.
+    file: ({ boards }, on) => bringingOf(on).export(boards.map((b) => b.id)),
+    text: ({ boards, leftOut }) =>
+      lines(
+        `The file has ${boards.map((b) => b.name).join(", ")}.`,
+        leftOut.length > 0 && `Left out, as they can't be read: ${leftOut.join(", ")}.`,
+      ),
+  }),
+
+  action("boards import", {
+    // The file is here already, sent ahead by the command line, and takes no more from here on.
+    prepare: async ({ file }, on): Promise<ImportedFile> => {
+      const { name, bytes, header } = await bringingOf(on).sealUpload(file, senderOf(on.caller));
+      return {
+        file,
+        name,
+        bytes,
+        boards: header.boards.map((b) => ({
+          line: `${b.name}${b.archived ? " (archived)" : ""}: ${fileBoardLine(b)}`,
+          ...(b.sail === undefined ? {} : { sail: b.sail }),
+        })),
+        written: header.createdAt,
+        computer: header.computer,
+      };
+    },
+    ask: ({ name, bytes, boards, written, computer }, on) => {
+      const one = boards.length === 1;
+      return {
+        title: `Add ${one ? "a board" : `${boards.length} boards`} from a file?`,
+        body: `${one ? "It is" : "They are"} added beside the boards here, with ${one ? "its" : "their"} history.${
+          pausesSail(bringingOf(on).sail(), boards) ? " Sail is paused on every board until you resume it." : ""
+        }`,
+        facts: [
+          { label: "File", value: `${name || "unnamed"}, ${sizeLine(bytes)}` },
+          { label: "Written", value: `${ago(written)}${computer ? ` on ${computer}` : ""}` },
+          ...boards.map(({ line }, i) => ({ label: one ? "Board" : `Board ${i + 1}`, value: line })),
+        ],
+        yes: one ? "Add board" : "Add boards",
+      };
+    },
+    run: ({ file }, on) => bringingOf(on).importUpload(file, currentRequester() ?? on.caller.requester),
+    unused: ({ file }, on) => bringingOf(on).dropUpload(file),
+    text: (brought: BroughtBoards) => broughtLines(brought).join("\n"),
+  }),
 ];
+
+/** A file that was sent, as it was when the yes was asked for. */
+interface ImportedFile {
+  file: string;
+  name: string;
+  bytes: number;
+  boards: Array<{ line: string; sail?: boolean }>;
+  written: BoardFileHeader["createdAt"];
+  computer: string | null;
+}

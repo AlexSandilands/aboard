@@ -91,12 +91,14 @@ own `Host`, its own `Origin` or none, and no proxy's header. The guard gives it
 A call that brings a credential is checked as that device, so a runner on this computer is still a runner.
 Host and Origin may name it `127.0.0.1`, `localhost` or `[::1]` at its port or at Vite's (`brandEnv("WEB_PORT")`): in
 development the page is Vite's, whose proxy passes its own Host and Origin on (`localHosts` in `publicGuard.ts`).
-The two paths a machine uses, `/fleet/join` and `/fleet/connect`, skip the Host and proxy checks, as the localhost
+The two paths a machine uses, `/fleet/join` and `/fleet/connect`, and with a machine's credential the
+[files](cli.md#files) of its agents' commands, skip the Host and proxy checks, as the localhost
 guard's did: a machine may reach this computer through an https proxy in front of it (Caddy, `tailscale serve`), under
-that proxy's name. What gets in there is a join code or a machine's credential, and neither path answers a browser.
+that proxy's name. What gets in there is a join code or a machine's credential, and none of them answers a browser.
 Everything else such a proxy forwards is refused for its Host or its forwarding headers, but only because it sends
 them: a proxy that sends this computer's Host and no forwarding header is this computer to the guard (below), so it
-must forward those two paths and nothing else.
+must forward those paths and nothing else, and send `X-Forwarded-For`: without that header a call for a command's file with
+no credential would be the owner's here.
 
 Every caller on this computer is the owner, agents included: whatever an agent starts counts as
 [approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the
@@ -241,7 +243,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | `browser`   | A browser the owner signed in with                                                     | The cookie                                                | The board, and the server's own settings and devices where it [can manage Cortex](#who-can-manage-cortex)                                                                                                                                       |
 | `client`    | An app or an agent                                                                     | `Authorization: Bearer`                                   | The board: REST, `/events` and `/mcp`, but not [what a start is made of](#what-only-the-owner-changes)                                                                   |
 | `connector` | The assistant the owner talks to, an app [connected by signing in](#connecting-an-app) | `Authorization: Bearer`: an access key that renews itself | `/mcp` alone, with [its own tools](#what-the-app-is-offered): `approve_task`, which passes on the owner's spoken yes ([Approval](#approval)), and `stop_task` among them |
-| `runner`    | A machine                                                                              | `Authorization: Bearer`                                   | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board                                                                             |
+| `runner`    | A machine                                                                              | `Authorization: Bearer`                                   | `GET /fleet/connect`, where [the machine connects](#machines), the [files](cli.md#files) of its agents' commands, and nothing else of the board                                                                             |
 | `cli`       | The command line on one of the owner's computers                                       | `Authorization: Bearer`                                   | [The commands](cli.md#signing-in) and whose key it is, and nothing else. It counts as the owner there, and never can manage Cortex. It ends 90 days after its last use |
 
 | Route                               | What it does                                                                                                                      |
@@ -493,7 +495,7 @@ computer's user can.
    [a machine trades a code for one](#machines). Everything else does, a path that doesn't exist included. A page goes to
    sign in; a program gets a 401, which on `/mcp` names the resource's metadata.
 6. A `connector` opens `/mcp` and nothing else, however it was made; a connected app's key, only at the address it was
-   issued for. A `runner` opens `/fleet/*` and `/api/session` only, and a `cli` the commands and `/api/session`.
+   issued for. A `runner` opens `/fleet/*`, `/api/session` and the [files of commands](cli.md#files) only, and a `cli` the commands and `/api/session`.
 
 A 401 means there is no valid credential, a 403 that this one, or this caller, may not.
 

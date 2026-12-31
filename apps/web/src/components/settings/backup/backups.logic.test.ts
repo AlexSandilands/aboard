@@ -1,17 +1,14 @@
-import type { BackedUpBoard, Backups, BucketStatus, DeployKeyCheck } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
 import {
-  agoWords,
-  backupNow,
-  bucketLeft,
-  foundWords,
   goneBoards,
   keyProblem,
   NEW_REPOSITORY_URL,
-  onlyPlace,
-  savedLine,
-  starterMakesWay,
-} from "./backups.logic";
+  type BackedUpBoard,
+  type Backups,
+  type BucketStatus,
+  type DeployKeyCheck,
+} from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { agoWords, backupNow, bucketLeft, foundWords, onlyPlace, savedLine, starterMakesWay } from "./backups.logic";
 
 const NOW = new Date("2026-12-24T15:00:00");
 const REFUSED = "git pull: git@github.com: Permission denied (publickey).";

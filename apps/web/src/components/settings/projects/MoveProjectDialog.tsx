@@ -7,6 +7,11 @@ import {
   type ProjectMovePreview,
   type ProjectMovePreviewInput,
   type ProjectMoveResult,
+  existingWhy,
+  foldersLeft,
+  projectMoveNotes,
+  projectMovedLine,
+  projectMovesLine,
 } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRightLeftIcon } from "lucide-react";
@@ -34,19 +39,7 @@ import { api } from "~/lib/api";
 import { clearSettledError, currentAnswer } from "~/lib/request.logic";
 import { goToBoard } from "~/state/boards";
 import { FoldedList } from "../shell/FoldedList";
-import {
-  existingWhy,
-  firstTarget,
-  foldersLeft,
-  moveTo,
-  movesLine,
-  previewBoard,
-  previewNotes,
-  requiredInto,
-  resultLine,
-  shownRefusals,
-  type MoveTarget,
-} from "./moveProject.logic";
+import { firstTarget, moveTo, previewBoard, requiredInto, shownRefusals, type MoveTarget } from "./moveProject.logic";
 
 const NEW = "new";
 
@@ -251,7 +244,7 @@ function PreviewBody({
   return (
     <div className="flex flex-col gap-3">
       <p>
-        <span className="font-medium">Moves {movesLine(preview)}</span>{" "}
+        <span className="font-medium">Moves {projectMovesLine(preview)}</span>{" "}
         <span className="text-muted-foreground">
           from &ldquo;{preview.from.name}&rdquo; to {board}.
         </span>
@@ -276,7 +269,7 @@ function PreviewBody({
         </div>
       ) : null}
       <MoveRefusals refusals={shownRefusals(preview, into)} />
-      <MoveNotes notes={previewNotes(preview)} />
+      <MoveNotes notes={projectMoveNotes(preview)} />
     </div>
   );
 }
@@ -285,7 +278,7 @@ function MoveDone({ result }: { result: ProjectMoveResult }) {
   const folders = foldersLeft(result);
   return (
     <div className="flex flex-col gap-2">
-      <p>{resultLine(result)}</p>
+      <p>{projectMovedLine(result)}</p>
       {folders ? <FoldedList label={folders.title} groups={[{ rows: folders.rows }]} /> : null}
     </div>
   );

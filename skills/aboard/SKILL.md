@@ -435,8 +435,8 @@ hovering a card draws green lines to the tasks it unblocks and red lines to its 
 
 ## When no tool does it
 
-The MCP tools leave out most of what is about the board's server rather than its tasks: backups, the boards themselves,
-pausing Sail, the server's version, update and log, and every setting. They also leave out what is seldom needed: custom automations, suggested
+The MCP tools leave out most of what is about the board's server rather than its tasks: backups, the boards themselves (moving a project or
+tasks to another one too), machines, devices and keys, pausing Sail, the server's version, update and log, and every setting. They also leave out what is seldom needed: custom automations, suggested
 changes, and how a task's Claude Code session went (`aboard sessions show 42`). The command line, `aboard`, has all of it
 where it is installed (`command -v aboard`). Run it in your shell:
 
@@ -445,7 +445,8 @@ where it is installed (`command -v aboard`). Run it in your shell:
   for a yes or still runs, 4 not signed in or Cortex can't be reached.
 - Some commands wait for the user's yes when an agent runs them, and a few whoever does. The command prints the request's id
   and waits a minute. Tell the user what you asked for and that it is at the top of **Needs attention** on the board, then
-  go on with `aboard requests wait <id>`. A no is their answer: don't ask again, and never look for a way round it.
+  go on with the `aboard requests wait <id>` line it printed. Copy that id whole: for a new key, a join line or an exported
+  file it is longer than the one in `aboard requests list`, and only the longer one gets you that. A no is their answer: don't ask again, and never look for a way round it.
 - Don't sign in for the user (`aboard login`) or use a key you find: through the runner on a machine you need neither.
 
 ### Changing settings

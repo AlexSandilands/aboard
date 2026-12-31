@@ -1,4 +1,11 @@
-import type { ServerMoveMachine } from "@repo/contracts";
+import {
+  beforeTheMove,
+  namesOf,
+  noTailscaleOn,
+  platformName,
+  serverCounts,
+  type ServerMoveMachine,
+} from "@repo/contracts";
 import { ExternalLinkIcon, ServerIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
@@ -24,14 +31,9 @@ import { Hint } from "../fleet/parts";
 import { SettingsRow } from "../shell/settingsLayout";
 import { Refusals } from "./moveParts";
 import {
-  beforeTheMove,
   defaultSignIn,
   httpsAddress,
   machineChoices,
-  noTailscaleOn,
-  namesOf,
-  platformName,
-  serverCounts,
   startBlock,
   startChecked,
   startGate,

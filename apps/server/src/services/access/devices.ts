@@ -64,6 +64,8 @@ export interface DevicesService {
   /** The credentials this board made for that install, oldest first. */
   ofInstance(instanceId: string): Device[];
   rename(id: string, name: string): Device;
+  /** Throws what `setCanManage` would, and changes nothing. */
+  checkCanManage(id: string, canManage: boolean): void;
   /**
    * Gives a browser "Can manage Cortex" (ADR 0051), or takes it away, and answers its ask either way. Throws CONFLICT for
    * the last one that can, VALIDATION for another kind of device, which never can.
@@ -162,6 +164,18 @@ export function createDevicesService(
           (sessionMark === null || d.sessionMark === null || d.sessionMark === sessionMark),
       );
   const managers = () => signedIn().filter((d) => d.canManage);
+  /** The browser that is to manage Cortex, or not any more. Throws when that can't be. */
+  const managing = (id: string, canManage: boolean): DeviceRecord => {
+    const record = repo.get(id);
+    if (!current(record)) throw notFound("Device", id);
+    if (record.kind !== "browser") {
+      throw new AppError("VALIDATION", "Only a browser or the desktop app can manage Cortex");
+    }
+    if (!canManage && record.canManage && !managers().some((d) => d.id !== id)) {
+      throw new AppError("CONFLICT", `${record.name} is the last device that can manage Cortex. Allow another first`);
+    }
+    return record;
+  };
 
   return {
     add({ kind, name, instanceId, inUse = false, replaces = null, before = null, canManage = false, ...from }) {
@@ -267,19 +281,11 @@ export function createDevicesService(
       return deviceOf({ ...record, name });
     },
 
+    checkCanManage: (id, canManage) => void managing(id, canManage),
+
     setCanManage(id, canManage) {
       const device = write(() => {
-        const record = repo.get(id);
-        if (!current(record)) throw notFound("Device", id);
-        if (record.kind !== "browser") {
-          throw new AppError("VALIDATION", "Only a browser or the desktop app can manage Cortex");
-        }
-        if (!canManage && record.canManage && !managers().some((d) => d.id !== id)) {
-          throw new AppError(
-            "CONFLICT",
-            `${record.name} is the last device that can manage Cortex. Allow another first`,
-          );
-        }
+        const record = managing(id, canManage);
         repo.setCanManage(id, canManage);
         return deviceOf({ ...record, canManage });
       });

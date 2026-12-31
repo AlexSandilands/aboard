@@ -45,6 +45,11 @@ export interface CortexLink {
    */
   ask(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
   /**
+   * Calls Cortex at a path of its own with this machine's credential, which opens the files of commands alone
+   * (`isRunnerPath`). For what is too large for the connection. Rejects while the connection is down.
+   */
+  fetch(path: string, init?: RequestInit): Promise<Response>;
+  /**
    * Resolves true once Cortex can be asked: at once while the connection is up, else when it is back, which this has the
    * runner try sooner. False when it isn't worth waiting for any longer: too long since `startedAt` or since the
    * connection went down, `signal` aborted, or a refusal that waiting doesn't change. For agents' calls (`askHeld`).

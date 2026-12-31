@@ -1,4 +1,12 @@
-import { BOARD_FILE_EXTENSION, type BoardFileHeader } from "@repo/contracts";
+import {
+  BOARD_FILE_EXTENSION,
+  fileBoardLine,
+  fileProblem,
+  pausesSail,
+  readBoardFileHeader,
+  sizeLine,
+  type BoardFileHeader,
+} from "@repo/contracts";
 import { UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -17,7 +25,7 @@ import { useBackups } from "~/state/backups";
 import { useBringingSail, useImportBoardFile } from "~/state/boardFiles";
 import { useBoards } from "~/state/boards";
 import { Callout } from "../fleet/parts";
-import { backupsLeft, fileBoardLine, fileProblem, pausesSail, readBoardFileHeader, sizeLine } from "./boardFiles.logic";
+import { backupsLeft } from "./boardFiles.logic";
 import { BroughtList, ComingBoard, ComingBoards, SailWillPause } from "./boardsComing";
 
 /** A file as chosen: what it says is in it, or why it can't be added; neither while it is read. */
@@ -26,6 +34,12 @@ interface Chosen {
   header: BoardFileHeader | null;
   problem: string | null;
 }
+
+const toRead = (file: File) => ({
+  size: file.size,
+  read: async (start: number, end: number) => new Uint8Array(await file.slice(start, end).arrayBuffer()),
+  text: (blocks: readonly Uint8Array[]) => new Blob([...blocks] as BlobPart[]).text(),
+});
 
 const boardsCount = (n: number) => (n === 1 ? "1 board" : `${n} boards`);
 
@@ -39,7 +53,7 @@ export function AddFromFile() {
     const refused = fileProblem(file);
     setChosen({ file, header: null, problem: refused });
     if (refused) return;
-    const read = await readBoardFileHeader(file).then(
+    const read = await readBoardFileHeader(toRead(file)).then(
       (header) => ({ header, problem: null }),
       (error: unknown) => ({ header: null, problem: error instanceof Error ? error.message : "It can't be read." }),
     );

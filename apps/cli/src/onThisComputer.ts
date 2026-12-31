@@ -1,4 +1,11 @@
-import { AGENT_HARNESSES, BRAND, T3_THREAD_ENV_VAR, type CommandName, type CommandArgs } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  BRAND,
+  claimOf,
+  T3_THREAD_ENV_VAR,
+  type CommandName,
+  type CommandArgs,
+} from "@repo/contracts";
 import { CliError, EXIT, usageError, type Cli, type ExitCode } from "./cli.ts";
 import { createClient, healthOf, unreachable, whyOf } from "./client.ts";
 import { completionScript } from "./completion.ts";
@@ -302,10 +309,11 @@ export const OWN: Own = {
     return show({ url, opened }, opened ? `Opened ${url}` : url);
   },
 
-  async "requests wait"({ id }, { cli, globals, asked }) {
+  async "requests wait"({ id, output }, { cli, globals, asked }) {
     const target = await findTarget(cli, asked);
     const client = createClient(cli, target);
-    return follow(cli, client, target, await client.look(id), globals);
+    const shown = { ...globals, ...(output === undefined ? {} : { output }) };
+    return follow(cli, client, target, await client.look(id), shown, claimOf(id).claim);
   },
 
   help({ words = [] }, { cli, show }) {

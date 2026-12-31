@@ -1,7 +1,7 @@
-import type { BoardFilesView, BroughtBoards, OldBoardsView } from "@repo/contracts";
+import { pausesSail, type BoardFilesView, type BroughtBoards, type OldBoardsView } from "@repo/contracts";
 import { focusManager, MutationObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { oldBoardsState, pausesSail } from "~/components/settings/boards/boardFiles.logic";
+import { oldBoardsState } from "~/components/settings/boards/boardFiles.logic";
 import { EVENT_REFETCHES } from "./liveSync.logic";
 import { bringingSailQuery, bringOldBoards, oldBoardsQuery, readNow, sailNow } from "./boardFiles";
 

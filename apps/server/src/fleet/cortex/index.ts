@@ -44,6 +44,8 @@ import {
   type UpdateMachineInput,
   type UpdateMachineRequest,
   type TaskTarget,
+  FLEET_LOG_PATH,
+  MachineLog,
   type WaitMachine,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
@@ -141,17 +143,23 @@ export interface FleetIntegration {
    * gone (fleet.md#replacing-a-machine). Throws CONFLICT, with what to do, when it can't.
    */
   replace(id: string, fresh: { id: string; instanceId: string }, actor: string): Machine;
+  /** Why the machine `freshId` can't take the place of `id` now, as `replace` would refuse it; null when it can. */
+  replaceRefusal(id: string, freshId: string): string | null;
   /** Tries every route now, whatever their waits. */
   check(id: string): Promise<Machine>;
   /** Checks again now what the machine is ready for: reads its status again. */
   checkReadiness(id: string): Promise<Machine>;
-  /** Asks the machine to update to this board's version; `now` doesn't wait for its runs. */
+  /** Why the machine can't be asked to update to this board's version; null when it can. */
+  updateRefusal(id: string): string | null;
+  /** Asks the machine to update to this board's version; `now` doesn't wait for its runs. Throws `updateRefusal`. */
   requestUpdate(id: string, now: boolean): Promise<Machine>;
   /**
    * Connects the machine's own T3 Code with a pairing link or token made there, then reads its status again. The
    * value is passed on and kept nowhere here.
    */
   connectT3(id: string, value: string): Promise<ConnectMachineT3Response>;
+  /** The latest lines of the machine's own log. CONFLICT for one that isn't connected, or too old to say. */
+  log(id: string, asked: { lines: number; search?: string }): Promise<string[]>;
   /**
    * A request to a connected machine's API, over the route in use. Throws CONFLICT unless the machine is connected:
    * nothing is exchanged with one that is unreachable, revoked or on another protocol version.
@@ -473,6 +481,19 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       return { state: "revoked", descriptor };
     }
     return { state: "connected", descriptor };
+  }
+
+  function updateRefusal(id: string): string | null {
+    const { machine, entry } = entryOf(id);
+    if (!releaseAvailable) return `Version ${BRAND.version} of this board has no release to update a machine to.`;
+    // Migrations only go forward: old code on a database a newer version has migrated may not even start.
+    if (machine.version !== null && compareReleaseVersions(machine.version, BRAND.version) > 0) {
+      return `${machine.name} runs ${machine.version}, newer than this board (${BRAND.version}). Update the board; a machine is never moved back a version.`;
+    }
+    if (entry.updatesWithApp) {
+      return `${machine.name} runs tasks inside ${BRAND.name} there, which updates itself: update ${BRAND.name} on ${machine.name}.`;
+    }
+    return null;
   }
 
   async function sendUpdate(machine: MachineRecord, url: string, now: boolean): Promise<MachineUpdateState> {
@@ -966,6 +987,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       return compose(machine);
     },
 
+    replaceRefusal: (id, freshId) => replaceRefusal(fleet().get(id), fleet().get(freshId)),
+
     async check(id) {
       const { entry } = entryOf(id);
       await entry.link.check();
@@ -978,29 +1001,30 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       return compose(fleet().get(id));
     },
 
+    updateRefusal,
+
     async requestUpdate(id, now) {
       const { machine, entry } = entryOf(id);
-      if (!releaseAvailable) {
-        throw new AppError("CONFLICT", `Version ${BRAND.version} of this board has no release to update a machine to.`);
-      }
-      // Migrations only go forward: old code on a database a newer version has migrated may not even start.
-      if (machine.version !== null && compareReleaseVersions(machine.version, BRAND.version) > 0) {
-        throw new AppError(
-          "CONFLICT",
-          `${machine.name} runs ${machine.version}, newer than this board (${BRAND.version}). Update the board; a machine is never moved back a version.`,
-        );
-      }
-      if (entry.updatesWithApp) {
-        throw new AppError(
-          "CONFLICT",
-          `${machine.name} runs tasks inside ${BRAND.name} there, which updates itself: update ${BRAND.name} on ${machine.name}.`,
-        );
-      }
+      const refused = updateRefusal(id);
+      if (refused) throw new AppError("CONFLICT", refused);
       await sendUpdate(machine, reachableUrl(machine, entry), now);
       // Its next answer may say what it said before this, which isn't what the pages show by then.
       toldOf.delete(id);
       changed();
       return compose(fleet().get(id));
+    },
+
+    async log(id, { lines, search }) {
+      const { machine, entry } = entryOf(id);
+      if (entry.capabilities && !entry.capabilities.includes("logs")) {
+        throw new AppError("CONFLICT", `${machine.name} runs a version that can't show its log here; update it first`);
+      }
+      const query = new URLSearchParams({ lines: String(lines), ...(search ? { search } : {}) });
+      const res = await request(id, `${FLEET_LOG_PATH}?${query.toString()}`);
+      const read = MachineLog.safeParse(await res.json().catch(() => null));
+      if (!res.ok || !read.success)
+        throw new AppError("CONFLICT", `${machine.name} didn't give its log (${res.status})`);
+      return read.data.lines;
     },
 
     async connectT3(id, value) {

@@ -234,12 +234,20 @@ needs its `ports`, as Caddy reaches it inside Docker. A Caddy you already run wo
 
 Any proxy that serves https will do. Set `ABOARD_PROXY=caddy`, and have the proxy send the same headers as Caddy: the `Host`
 the browser asked for, the client's address alone in `X-Forwarded-For` (in place of what the client sent, not added to it),
-`https` in `X-Forwarded-Proto`, and no `X-Real-IP` or `Forwarded`. In nginx's `server` block:
+`https` in `X-Forwarded-Proto`, and no `X-Real-IP` or `Forwarded`. It must also pass WebSockets on, which is how machines
+stay connected. For nginx, the `map` goes beside the `server` block and the `location` inside it:
 
 ```nginx
+map $http_upgrade $connection_upgrade {
+  default upgrade;
+  '' close;
+}
+
 location / {
   proxy_pass http://127.0.0.1:4319;
   proxy_http_version 1.1;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection $connection_upgrade;
   proxy_set_header Host $http_host;
   proxy_set_header X-Forwarded-For $remote_addr;
   proxy_set_header X-Forwarded-Proto https;

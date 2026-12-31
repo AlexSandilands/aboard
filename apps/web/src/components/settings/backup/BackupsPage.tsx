@@ -1,4 +1,4 @@
-import type { Backups } from "@repo/contracts";
+import { PUBLIC_REPOSITORY, type Backups } from "@repo/contracts";
 import { DownloadIcon } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
@@ -17,7 +17,7 @@ import { useSessionInfo } from "~/state/queries";
 import { leftOutLine } from "../boards/boardFiles.logic";
 import { ListRow, ListRows } from "../shell/listRows";
 import { SettingsNote, SettingsRow, SettingsSection } from "../shell/settingsLayout";
-import { backupNow, bucketLeft, bucketProblem, onlyPlace, PUBLIC_REPOSITORY } from "./backups.logic";
+import { backupNow, bucketLeft, bucketProblem, onlyPlace } from "./backups.logic";
 import { ConnectBackupDialog } from "./ConnectBackupDialog";
 import { FoundBoardsDialog } from "./FoundBoardsDialog";
 import { RestoreDialog } from "./RestoreDialog";

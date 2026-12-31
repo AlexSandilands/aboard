@@ -30,6 +30,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
+import { setMachineTrust, tellBoards } from "../../fleet/cortex/trust.ts";
 import { ownerAtBrowser } from "../caller.ts";
 import { forbidden } from "../guard.ts";
 import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
@@ -42,11 +43,6 @@ import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts
 export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
   const { integrations, services } = ctx;
   const { fleet } = integrations;
-  /** What the machine's credential allows is shown on every board of the server, an archived one too. */
-  const tellBoards = () => {
-    const boards = ctx.server?.boards.readable().map((board) => board.ctx) ?? [ctx];
-    for (const { bus } of boards) bus.publish({ type: "fleet.changed" });
-  };
   // How far the owner trusts the machine's agents (ADR 0046). Only the owner's browser writes under /api/fleet
   // (publicGuard's OWNERS_WRITES), and an agent can't make itself trusted from there.
   app.put(
@@ -54,15 +50,7 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
     handle(async (c) => {
       const id = idParam(c);
       const { trust } = await parseBody(c, SetMachineTrustInput);
-      const { before } = services.machineTrust.set(id, trust);
-      // Whatever the level was: a sweep a board failed last time is done again now, as setting the same level again
-      // is how the owner retries (M40). Each board is swept on its own, and an archived one when it is restored.
-      if (ctx.server) ctx.server.boards.trustLowered();
-      else services.approvals.recheckTrust();
-      if (before !== trust) {
-        console.info(`[fleet] ${services.fleet.get(id).name} is trusted ${trust} (was ${before})`);
-        tellBoards();
-      }
+      setMachineTrust(ctx, id, trust);
       return c.json(fleet.machine(id));
     }),
   );
@@ -76,7 +64,7 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
       if (before !== passesOnYes) {
         const { name } = services.fleet.get(id);
         console.info(`[fleet] agents on ${name} may ${passesOnYes ? "now" : "no longer"} pass on the user's yes`);
-        tellBoards();
+        tellBoards(ctx);
         // So the machine lists the tool, or stops, now rather than at the next round. Cortex goes by its own either way.
         void integrations.remoteWork.syncSettings(id).catch(() => {});
       }

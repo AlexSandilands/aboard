@@ -40,6 +40,14 @@ export const projectRefField = z
   .max(500)
   .describe("The project, by its name, repository or id. `projects list` has them.");
 
+/** A machine as people name it. Cortex finds it (`machineNamed`). */
+export const machineRefField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .describe("The machine, by name or id. `machines list` has them.");
+
 /** What a tool's text says in place of linking the agent's own session or thread, for an agent calling Cortex itself. */
 export const NO_SELF_LINK_ON_CORTEX =
   "Don't link your own session or T3 thread here: this server can't tell which one is yours. Link it through the " +

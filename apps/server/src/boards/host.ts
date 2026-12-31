@@ -938,6 +938,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     scope,
     defaultId,
     first: firstRecord,
+    firstId: () => firstRecord()?.id ?? null,
     serverMovedTo() {
       if (store.boards.all().some((board) => board.archivedAt === null)) return null;
       const last = store.serverMoves
@@ -1220,6 +1221,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     runGit: overrides?.runGit ?? defaultRunGit,
     ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
     ...(overrides?.bringCrash ? { crash: overrides.bringCrash } : {}),
+    ...(overrides?.freeSpace ? { freeSpace: overrides.freeSpace } : {}),
   });
   if (config.role === "cortex") {
     host.backup = createCortexBackup(host, {

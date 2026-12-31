@@ -1,21 +1,23 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
+  COMMAND_CLAIM_HEADER,
+  COMMAND_FILES_PATH,
   commandAnswerPath,
+  commandFilePartPath,
+  commandFilePath,
   commandRunPath,
   COMMANDS_PATH,
-  DEVICES_PATH,
-  type AddDeviceResult,
+  type BoardUpload,
   type CommandReply,
   type CommandRight,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
-import { startServer, type RunningServer } from "../server.ts";
-import { withoutProcesses } from "../test/harness.ts";
+import type { RunningServer } from "../server.ts";
+import { CAPABILITIES } from "../http/routes/fleetApi.ts";
+import { installLogStamp } from "../logging.ts";
+import { cleanups, cli, connected, endMachines, pair, start } from "../test/joinedMachine.ts";
 import { ownFetch } from "../test/ownFetch.ts";
-import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
+import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
 
 // An agent's command line on a joined machine (ADR 0061): its runner passes the command on, and Cortex runs it.
@@ -23,63 +25,7 @@ import { createConnectionFile } from "./runner/connectionFile.ts";
 type Args = Record<string, unknown>;
 const skill = (name: string, says: string) => `---\nname: ${name}\ndescription: Looks\n---\n\n${says}\n`;
 
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
-});
-
-async function start(config: Partial<Config>): Promise<RunningServer> {
-  const homeDir = config.homeDir ?? mkdtempSync(join(tmpdir(), "commands-"));
-  const server = await startServer(
-    serverConfig({ ...config, homeDir }),
-    withoutProcesses({
-      log: { warn: () => {}, info: () => {} },
-      runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
-    }),
-  );
-  cleanups.push(async () => {
-    await server.close();
-    rmSync(homeDir, { recursive: true, force: true });
-  });
-  return server;
-}
-
-/** Sends as a command line does, to the runner here: no key, and nothing of a browser's. */
-async function cli(runner: RunningServer, path: string, json?: unknown, headers: Record<string, string> = {}) {
-  const res = await ownFetch(`${runner.url}${path}`, {
-    ...(json === undefined ? {} : { method: "POST", body: JSON.stringify(json) }),
-    headers: { ...(json === undefined ? {} : { "content-type": "application/json" }), ...headers },
-  });
-  return {
-    status: res.status,
-    body: (await res.json()) as CommandReply & { error?: { code: string; message: string } },
-  };
-}
-
-async function pair() {
-  const cortex = await start({ signIn: LOCAL_SIGN_IN });
-  const runner = await start({ role: "runner" });
-  const own = (path: string, json: unknown) =>
-    ownFetch(`${cortex.url}${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: cortex.url },
-      body: JSON.stringify(json),
-    });
-  const added = (await (await own(DEVICES_PATH, { kind: "runner", name: "engine" })).json()) as AddDeviceResult;
-  const link = () =>
-    createConnectionFile((runner.ctx.config as Config).homeDir).write({
-      url: cortex.url,
-      token: added.token,
-      board: { instanceId: cortex.ctx.instanceId, name: "board" },
-    });
-  return { cortex, runner, own, link };
-}
-
-const connected = (runner: RunningServer) =>
-  vi.waitFor(async () => expect((await cli(runner, COMMANDS_PATH, { command: "status" })).status).toBe(200), {
-    timeout: 10_000,
-    interval: 25,
-  });
+afterEach(endMachines);
 
 describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () => {
   it("runs on Cortex under an agent's rights, and what waits runs once the owner says yes", async () => {
@@ -158,6 +104,119 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     const { events } = services.tasks.detail(task.id);
     const actors = events.filter((e) => e.type !== "approved").map((e) => e.actor);
     expect(new Set(actors)).toEqual(new Set([expect.stringMatching(/^claude-code on /)]));
+  });
+
+  it("passes the files of commands on, both ways, for an agent here alone", async () => {
+    const { cortex, runner, own, link } = await pair();
+    const begin = (url: string, headers: Record<string, string> = {}, bytes = 2) =>
+      ownFetch(`${url}${COMMAND_FILES_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify({ bytes, name: "x.boards" }),
+      });
+    expect((await begin(runner.url)).status).toBe(409);
+    link();
+    await connected(runner);
+    const agent = "claude-code";
+    const run = async (command: string, args: Args) =>
+      (await cli(runner, COMMANDS_PATH, { command, args, agent })).body;
+    const agreed = async ({ run: asked }: CommandReply) => {
+      expect(asked?.state).toBe("waiting");
+      expect((await own(commandAnswerPath(asked!.id), { yes: true })).status).toBe(200);
+      return vi.waitFor(async () => {
+        const { body } = await cli(runner, commandRunPath(asked!.id));
+        expect(body.run?.endedAt).not.toBeNull();
+        return body;
+      });
+    };
+
+    const exported = await run("boards export", { all: true });
+    const get = (claim?: string) =>
+      ownFetch(`${runner.url}${commandFilePath(exported.run!.id)}`, {
+        headers: claim ? { [COMMAND_CLAIM_HEADER]: claim } : {},
+      });
+    expect((await get(exported.claim)).status).toBe(409);
+    await agreed(exported);
+    // Another agent here has the same credential, and may know the request's id.
+    expect([(await get()).status, (await get("guessed")).status]).toEqual([404, 404]);
+    const file = await get(exported.claim);
+    const bytes = Buffer.from(await file.arrayBuffer());
+    expect([file.status, bytes.length]).toEqual([200, Number(file.headers.get("content-length"))]);
+    expect(file.headers.get("content-disposition")).toMatch(/\.boards"$/);
+
+    const sent = (await (await begin(runner.url, {}, bytes.length)).json()) as BoardUpload;
+    const part = await ownFetch(`${runner.url}${commandFilePartPath(sent.id, 0)}`, { method: "PUT", body: bytes });
+    expect(await part.json()).toMatchObject({ id: sent.id, missing: [] });
+    const added = await agreed(await run("boards import", { file: sent.id }));
+    expect(added).toMatchObject({ run: { state: "done" }, result: { text: expect.stringMatching(/^Added 1 board/) } });
+    expect(cortex.boards!.list()).toHaveLength(2);
+
+    const made = await run("keys create", { name: "codex" });
+    expect((await agreed(made)).result?.data).toMatchObject({ key: null });
+    const mine = await ownFetch(`${runner.url}${commandRunPath(made.run!.id)}`, {
+      headers: { [COMMAND_CLAIM_HEADER]: made.claim! },
+    });
+    expect(await mine.json()).toMatchObject({ result: { data: { key: expect.stringContaining(".") } } });
+
+    // The credential opens the files, and no command: those come over the connection, with the agent's name.
+    const { token } = createConnectionFile((runner.ctx.config as Config).homeDir).read()!;
+    const headers = { authorization: `Bearer ${token}` };
+    expect((await ownFetch(`${cortex.url}${COMMANDS_PATH}/abc`, { headers })).status).toBe(403);
+    expect((await begin(cortex.url, headers)).status).toBe(201);
+    // A page isn't an agent.
+    expect((await begin(runner.url, { origin: runner.url })).status).toBe(403);
+  });
+
+  it("begins nothing whose key or file an older runner would lose", async () => {
+    const at = CAPABILITIES.indexOf("commandClaims");
+    CAPABILITIES.splice(at, 1);
+    cleanups.push(() => void CAPABILITIES.splice(at, 0, "commandClaims"));
+    const { cortex, runner, link } = await pair();
+    link();
+    await connected(runner);
+    const run = async (command: string, args: Args) =>
+      (await cli(runner, COMMANDS_PATH, { command, args, agent: "codex" })).body;
+    for (const [command, args] of [
+      ["keys create", { name: "codex" }],
+      ["machines add", {}],
+      ["boards export", { all: true }],
+    ] as const) {
+      expect([command, (await run(command, args)).error?.message]).toEqual([
+        command,
+        expect.stringContaining("Update the runner first"),
+      ]);
+    }
+    expect(cortex.ctx.server?.commands().waiting()).toEqual([]);
+    // What gives neither goes on.
+    expect((await run("devices list", {})).run?.state).toBe("waiting");
+  });
+
+  it("shows its machine's own log, masked, and says so when its runner is too old for that", async () => {
+    const line = `one line ${Date.now()}`;
+    const quiet = (..._line: unknown[]) => {};
+    const target = { log: quiet, info: quiet, warn: quiet, error: quiet, debug: quiet };
+    const undo = installLogStamp(target);
+    cleanups.push(undo);
+    target.info(`[git] ${line}, Bearer abcdef0123456789`);
+    const { cortex, runner, link } = await pair();
+    link();
+    await connected(runner);
+    const { integrations, services } = cortex.ctx;
+    const [machine] = services.fleet.list();
+    const logs = async (args: Args) =>
+      (await cli(runner, COMMANDS_PATH, { command: "logs", args, agent: "codex" })).body;
+    await vi.waitFor(async () =>
+      expect((await logs({ machine: machine!.name, search: line })).result?.data).toEqual({
+        lines: [expect.stringContaining(`[git] ${line}, Bearer ***`)],
+      }),
+    );
+    expect((await logs({ machine: "nuc" })).error?.message).toContain("There is no machine nuc");
+
+    const at = CAPABILITIES.indexOf("logs");
+    CAPABILITIES.splice(at, 1);
+    cleanups.push(() => void CAPABILITIES.splice(at, 0, "logs"));
+    await integrations.fleet.check(machine!.id);
+    expect((await logs({ machine: machine!.id })).error?.message).toContain("update it first");
   });
 
   it("has an automation it wrote switched on by the owner's yes, for the version they were asked about", async () => {

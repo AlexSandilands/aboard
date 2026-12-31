@@ -6,11 +6,15 @@ import type { AnyAction } from "../types.ts";
 import { automationFileActions } from "./automationFiles.ts";
 import { automationActions } from "./automations.ts";
 import { backupActions } from "./backup.ts";
+import { boardMoveActions } from "./boardMoves.ts";
 import { boardActions } from "./boards.ts";
 import { cortexActions } from "./cortex.ts";
+import { cortexMoveActions } from "./cortexMoves.ts";
+import { deviceActions } from "./devices.ts";
 import { epicActions } from "./epics.ts";
 import { linkActions } from "./links.ts";
 import { lookActions } from "./look.ts";
+import { machineActions } from "./machines.ts";
 import { planActions } from "./plans.ts";
 import { projectActions } from "./projects.ts";
 import { recurringActions } from "./recurring.ts";
@@ -32,6 +36,8 @@ export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName,
   ...startActions,
   ...lookActions,
   ...projectActions,
+  ...machineActions,
+  ...deviceActions,
   ...settingsActions,
   ...modelActions,
   ...accountActions,
@@ -50,11 +56,13 @@ export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName,
   ...suggestionActions,
   ...skillActions,
   ...boardActions,
+  ...boardMoveActions,
   ...backupActions,
   ...sailActions,
   ...sailRunActions,
   ...sailSetActions,
   ...cortexActions,
+  ...cortexMoveActions,
 ]);
 
 export function actionOf(name: CommandName): AnyAction {

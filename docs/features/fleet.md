@@ -323,6 +323,12 @@ still fits.
 The PR poller's `[git] polled N of M PRs in R reads` is at debug, and written only when the number of PRs it polls
 (M) changes: an idle runner polling the same PR every 20 seconds used to fill its journal with it.
 
+#### Reading a machine's log
+
+Each running server keeps the last 2000 lines it wrote in memory, masked. `GET /fleet/log` (`FLEET_LOG_PATH`, behind the `logs` capability) gives a runner's, over the machine's connection, for
+[`logs --machine`](cli.md#logs) on the command line. The runner masks them itself, so what leaves it has no secret in it. This computer's runner shares its Cortex's process and log, so
+for it that is Cortex's log, with the runner's own lines marked `[runner]`. A runner from before this is asked to update first.
+
 #### What each side records
 
 Each step of machine work is one `info` line, on both sides, so a run on a machine can be followed from the two logs
@@ -369,6 +375,7 @@ Every call but the descriptor comes over the connection the runner opened ([belo
 | `GET /fleet/session`            | Which board the call came from, since when, and the descriptor                                                            |
 | `DELETE /fleet/session`         | Cortex letting go of the machine: it stops connecting                                                                     |
 | `GET /fleet/status`             | Version, platform, runs in flight, logins, readiness, checkouts, and where an update is ([below](#status-and-logins))     |
+| `GET /fleet/log`                | The last lines the runner wrote, masked ([Reading a machine's log](#reading-a-machines-log))                              |
 | `POST /machine/update`          | Cortex asking the runner to update to a version ([below](#updates))                                                       |
 | `GET /fleet/changes`            | Cortex's read of the machine's log ([below](#the-change-log))                                                             |
 | `POST /fleet/jobs`              | Cortex starting work: a run, a command, a script, or an operation with no task ([below](#work-on-the-machine))            |
@@ -723,7 +730,7 @@ session's transcript and a pasted image, stay far below it.
   beside one still linked to the task and not known to be done, and Sail still wanting the start, [Sail](sail.md)),
   only for a run it sent that machine, and refuses one whose task was moved or taken from it since; `startGrant`,
   a job's [start lease](#the-start-lease); and `runCommand` and `followCommand`, a [command](cli.md#agents) an agent there runs in a
-  terminal, and how it is doing, which the server answers for whichever board it is about. The runner gives each ask a time limit (a minute, ten for the long tools) and
+  terminal, and how it is doing, which the server answers for whichever board it is about. The [files](cli.md#files) of such a command go over HTTP with the machine's credential. The runner gives each ask a time limit (a minute, ten for the long tools) and
   fails every ask waiting on a socket that drops (`CortexUnreachableError`, `fleet/runner/cortexLink.ts`), noting
   since when Cortex is out of reach.
 
@@ -742,8 +749,9 @@ connection unless both its ends are loopback, a private range or the tailnet (`a
 Another computer then gets in only with a device's credential, or to `/fleet/join` (`http/publicGuard.ts`,
 [Cortex](cortex.md#local-sign-in)).
 
-A reverse proxy for https on Cortex's computer reaches it over loopback, so have it forward `/fleet/connect` and
-`/fleet/join` **only** (under the board's `/b/<id>`, which the window's hint adds: `proxyPaths` in `joinMachine.logic.ts`). Cortex lets those two through under the proxy's name and headers (`http/publicGuard.ts`). It
+A reverse proxy for https on Cortex's computer reaches it over loopback, so have it forward `/fleet/connect`,
+`/fleet/join` and the paths of [command files](cli.md#files) (`/api/commands/files*`, `/api/commands/*/file`) **only** (under the board's `/b/<id>`, which the window's hint adds: `proxyPaths` in `joinMachine.logic.ts`). Without the last two a machine works, but its
+agents can't import or export a board file. Cortex lets those through under the proxy's name and headers (`http/publicGuard.ts`). It
 refuses anything else a proxy forwards with its own Host or forwarding headers, but one that sends neither (nginx's
 plain `proxy_pass`) looks like this computer, whose callers are the owner ([Cortex](cortex.md#local-sign-in)).
 

@@ -38,6 +38,7 @@ import {
   type BoardUpload,
   type BroughtBoards,
   type OldBoardsView,
+  type BoardFileHeader,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, serviceConfigs } from "../config.ts";
@@ -2539,11 +2540,33 @@ describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
       );
 
       const line = bytes.indexOf(10);
-      const header = JSON.parse(bytes.subarray(0, line).toString("utf8")) as {
-        version: number;
-      };
+      const header = JSON.parse(bytes.subarray(0, line).toString("utf8")) as BoardFileHeader;
       const newer = Buffer.concat([Buffer.from(JSON.stringify({ ...header, version: 2 })), bytes.subarray(line)]);
       await expect(read(copy("newer.boards", newer))).rejects.toThrow(/newer version .* wrote this file/);
+
+      // What a yes to the import is given to is checked against what is in it.
+      const entry = header.boards[0]!;
+      const { tasks, projects } = entry.counts!;
+      for (const wrong of [
+        { counts: { tasks: tasks + 1, projects } },
+        { counts: { tasks, projects: projects + 1 } },
+        { sail: !entry.sail },
+      ]) {
+        const said = { ...header, boards: header.boards.map((b, i) => (i === 0 ? { ...b, ...wrong } : b)) };
+        const lying = Buffer.concat([Buffer.from(JSON.stringify(said)), bytes.subarray(line)]);
+        await expect(read(copy("lying.boards", lying))).rejects.toThrow(/isn't what its header says it is/);
+      }
+      // One from before it said these.
+      const silent = {
+        ...header,
+        boards: header.boards.map((b) => ({
+          ...b,
+          counts: undefined,
+          sail: undefined,
+        })),
+      };
+      const older = Buffer.concat([Buffer.from(JSON.stringify(silent)), bytes.subarray(line)]);
+      expect((await read(copy("older.boards", older))).boards).toHaveLength(silent.boards.length);
 
       await expect(read(copy("other.boards", Buffer.from("PK\u0003\u0004 a zip")))).rejects.toThrow(
         /isn't a board file/,

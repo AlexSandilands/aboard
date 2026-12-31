@@ -1,4 +1,4 @@
-import { typedPathMatches, type OldBoard, type OldBoardsView } from "@repo/contracts";
+import { holdsLine, pausesSail, typedPathMatches, type OldBoard, type OldBoardsView } from "@repo/contracts";
 import { useLocation } from "@tanstack/react-router";
 import { FolderInputIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -26,14 +26,7 @@ import {
 import { useBoards } from "~/state/boards";
 import { Callout } from "../fleet/parts";
 import { LineCard } from "../shell/listRows";
-import {
-  holdsLine,
-  oldBoardsLeft,
-  oldBoardsOffer,
-  oldBoardsState,
-  openedByFirstRun,
-  pausesSail,
-} from "./boardFiles.logic";
+import { oldBoardsLeft, oldBoardsOffer, oldBoardsState, openedByFirstRun } from "./boardFiles.logic";
 import { BroughtList, combinedLines, ComingBoard, ComingBoards, SailWillPause, UnreadableBoards } from "./boardsComing";
 
 type FoundOldBoards = Extract<OldBoardsView, { found: true }>;
