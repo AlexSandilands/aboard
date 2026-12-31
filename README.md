@@ -148,6 +148,7 @@ working directory, so there's nothing to set up per repo.
 | [Importing issues](docs/guide/importing-issues.md)          | Create a task from a ticket, GitHub issue or milestone URL             |
 | [Connecting agents](docs/guide/connect-agents.md)           | MCP setup for Claude Code, Codex, VS Code and Antigravity              |
 | [Connecting an assistant app](docs/guide/connect-an-app.md) | Claude, ChatGPT or another app you talk to, on a board in the cloud    |
+| [The command line](docs/guide/command-line.md)              | Manage the server from a terminal: boards, backups, updates, Sail      |
 | [Local review](docs/guide/local-review.md)                  | Have agents' work reviewed on the board before they open a PR          |
 | [Sail](docs/guide/sail.md)                                  | Let the board act on its own: switch automations on, set limits, pause |
 | [Fleet](docs/guide/fleet.md)                                | Connect another computer with a code, and choose where tasks run       |

@@ -58,6 +58,7 @@ files under each app.
 - [T3 Code](guide/t3-code.md): thread links, pairing, starting threads
 - [Configuration](guide/configuration.md): data folders, ports, the desktop tray
 - [Notifications](guide/notifications.md): the inbox, pop-ups, taskbar badge and what you're told about
+- [The command line](guide/command-line.md): getting it, signing in, finding a command, what waits for your yes, scripts
 - [Stats](guide/stats.md): the weekly charts of work, reviews, PRs and Sail
 
 ### Features
@@ -67,6 +68,7 @@ files under each app.
 - [Epics](features/epics.md): grouping a feature's tasks, derived status, bands on the board
 - [Task relations](features/relations.md): blocks / blocked by, the card lock, dependency lines
 - [MCP](features/mcp.md): the agent API, its tools and how they're written
+- [The command line](features/cli.md): the one list of commands behind it and MCP, rights, the yes on the board, signing a computer in, how it is installed
 - [Live sync](features/live-sync.md): server-sent events and the web app's cache
 - [Labels](features/labels.md): task labels, colours, filtering, and asking agents to suggest them
 - [Appearance](features/appearance.md): themes (T3 Code's palettes, custom themes, the editor, import), contrast, glass, panel animations, fonts, the boot paint

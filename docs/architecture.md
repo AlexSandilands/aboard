@@ -23,6 +23,7 @@ computer included.
 | `apps/server`        | Hono on Node 24: REST, SSE, MCP, services, `node:sqlite`, and the GitHub, T3 Code and review integrations                         |
 | `apps/cortex`        | Starts `apps/server` in the cortex role as a cloud host runs it, and its image. See [features/cortex.md](features/cortex.md) |
 | `apps/web`           | React 19 + Vite. Server state in the TanStack Query cache, kept fresh by SSE; UI-only state in zustand                            |
+| `apps/cli`           | The command line: a thin client for the commands Cortex runs. See [features/cli.md](features/cli.md) |
 | `apps/desktop`       | Electron shell that runs or attaches to this computer's Cortex (or runner) and shows the web app. See [features/desktop.md](features/desktop.md) |
 | `skills/`            | The skills and `AGENTS.md` snippet shipped to agents that use the board. Not loaded by the app, except that a test keeps `skills/aboard-review/SKILL.md` identical to the built-in review skill and `skills/aboard/` and `skills/aboard-automations/` identical to the texts embedded in contracts. |
 
@@ -120,6 +121,9 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("SANDBOX_LIVE")` | off                        | `1`, set by `pnpm sandbox --live`: Vite sends the server its own Host (`changeOrigin`), so a sandbox page can read the user's real Cortex; its Origin still keeps it from writing |
 | `brandEnv("DEV_URL")`     | none                        | Desktop only: load this URL (Vite) and attach to this computer's Cortex instead of spawning it |
 | `brandEnv("USER_HOME")`   | the OS home folder          | Where global skills are read and installed (`.claude/skills`, …). The sandbox points it at its own folder, and then the board skills ignore `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` and `CODEX_HOME` |
+| `brandEnv("SERVER")`, `brandEnv("KEY")` | none                 | The command line: the server commands go to, and a key for that server alone (features/cli.md#where-a-command-goes) |
+| `brandEnv("CLI_HOME")`    | `~/.<id>-cli`               | The command line's folder: `profiles.json`, readable by the user only (features/cli.md#profiles) |
+| `brandEnv("RUNNER_URL")`  | `http://127.0.0.1:4318`     | The command line: this computer's runner, which agents' commands go through |
 | `T3CODE_HOME`             | `~/.t3`                     | Where to find T3 Code's runtime file                               |
 | `CLAUDE_CONFIG_DIR`       | `~/.claude`                 | Where Claude Code keeps running sessions, for session status        |
 | `COPILOT_HOME`            | `~/.copilot`                | The same for Copilot CLI                                            |
@@ -156,8 +160,12 @@ which serve always sets there; only on that socket is serve's login header belie
   `/mcp` alone. A `runner`'s opens the machine paths alone: `/fleet/*`, with `GET /fleet/connect` where a machine opens
   its connection, and `/api/session`, which says whose credential it is
   ([ADR 0027](decisions/0027-runners-connect-outward.md), [Fleet](features/fleet.md#a-machine-that-connects-by-itself)).
+  A `cli`'s, the key of a computer's command line, opens the commands and `/api/session` alone
+  ([ADR 0061](decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md), [the command line](features/cli.md#signing-in)).
   A machine without one swaps a short code for it at `/fleet/join`
   ([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
+- **Commands** (`POST /api/commands`) are open to every credential but a machine's and a connected app's. What each caller may run is decided there,
+  per command, and some wait for the owner's yes on the board ([rights](features/cli.md#rights)).
 - **Which of the owner's devices manage Cortex:** the machines, devices, boards, backups and Sail's automations take a
   browser with that permission, asked at each request (`http/managePaths.ts`,
   [who can manage Cortex](features/cortex.md#who-can-manage-cortex), [ADR 0051](decisions/0051-one-permission-says-which-devices-manage-cortex.md)).
@@ -319,6 +327,7 @@ Of it, a board's backup has only what every board shares: the settings, automati
 | `passkeys`, `passkey_setup_codes` | The owner's passkeys, and the one-time links that add one ([sign-in](features/cortex.md#sign-in-and-devices)) |
 | `machines` | The machines connected to the server, each working for all of its boards: instance id, name, prefix, `share_sessions`, `takes_work`, its `color` and its Sail limits ([ADR 0038](decisions/0038-a-machine-works-for-every-board-of-one-server.md)) |
 | `project_moves` | The journal of the moves of projects and tasks between boards, which a start reads to finish or undo a move a crash cut short ([ADR 0040](decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md), [0059](decisions/0059-tasks-move-to-another-board-without-their-project.md)) |
+| `command_runs` | Each command that changed something, or waits for a yes: its arguments, who asked, who answered and how it ended ([the record](features/cli.md#the-record)) |
 | `server_moves` | Each side's record of a move of the whole server to another host ([server moves](features/server-moves.md), [ADR 0043](decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)) |
 | `secrets` | Credentials every board shares, such as the GitHub App ([Cortex](features/cortex.md#github)), sealed as a board's are |
 | `settings` | The settings every board shares (`SHARED_SETTINGS` in `services/settingOwners.ts`), and those that describe the process or this computer (`SERVER_SETTINGS`, the time zone among them) |
