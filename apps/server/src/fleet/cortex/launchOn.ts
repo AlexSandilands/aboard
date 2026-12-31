@@ -11,6 +11,8 @@ import {
   movesForCode,
   taskLabel,
   type MachinePick,
+  type PlannedPick,
+  type PlannedPicks,
   type MoveCheck,
   type T3LaunchOptions,
   type TaskDetail,
@@ -57,6 +59,8 @@ export interface LaunchHandOver {
    * with a machine of its own, or one that isn't waiting to start.
    */
   pickNow(taskId: string): MachinePick | null;
+  /** The same for every Planned task that has one, with the choice it follows. The machines are read once for them all. */
+  picksNow(): PlannedPicks["picks"];
   /**
    * Why a session started on the task now has no machine to go to when it is on Any machine and none can take it
    * (`No machine can take #7 now: …`); null otherwise.
@@ -112,13 +116,13 @@ export interface LaunchHandOver {
 
 export function createLaunchHandOver(deps: {
   services: () => Services;
-  fleet: () => Pick<FleetIntegration, "list" | "can" | "checkouts" | "request">;
+  fleet: () => Pick<FleetIntegration, "machine" | "can" | "checkouts" | "request">;
   sync: () => Pick<FleetSync, "handOver" | "handingOver" | "release">;
   remote: () => Pick<RemoteWork, "t3Before">;
   /** Reads the board's checkout when the task's code is here. */
   runGit: RunGit;
-  /** A cloud server's pick for a task on Any machine (picking.ts, fleet.md#any-machine). */
-  pick?: (taskId: string) => MachinePick;
+  /** A cloud server's picks for tasks on Any machine, as things are now (picking.ts, fleet.md#any-machine). */
+  picker?: () => (taskId: string) => MachinePick;
   log?: Logger;
 }): LaunchHandOver {
   const log = deps.log ?? console;
@@ -154,12 +158,24 @@ export function createLaunchHandOver(deps: {
    * The pick for a task on Any machine that a session started now would hand over, with the latest word of each
    * machine; null for a task with a machine of its own, or none to hand over.
    */
-  const pickNow = (taskId: string): MachinePick | null => {
-    if (!deps.pick) return null;
-    const s = deps.services();
-    if (!handsOverAtLaunch(s.tasks.summary(taskId))) return null;
-    const where = taskRunsOn(s, taskId);
-    return where.any && !where.machineId ? deps.pick(taskId) : null;
+  const pickNow = (taskId: string): MachinePick | null =>
+    deps.picker ? (pickWith(deps.picker(), deps.services().tasks.summary(taskId))?.pick ?? null) : null;
+
+  const pickWith = (pick: (taskId: string) => MachinePick, task: TaskSummary): PlannedPick | null => {
+    if (!handsOverAtLaunch(task)) return null;
+    const where = taskRunsOn(deps.services(), task.id);
+    return where.any && where.chosen && !where.machineId ? { by: where.chosen, pick: pick(task.id) } : null;
+  };
+
+  const picksNow = (): PlannedPicks["picks"] => {
+    if (!deps.picker) return {};
+    const pick = deps.picker();
+    const picks: PlannedPicks["picks"] = {};
+    for (const task of deps.services().tasks.summaries({ status: "planned" })) {
+      const picked = pickWith(pick, task);
+      if (picked) picks[task.id] = picked;
+    }
+    return picks;
   };
 
   const unpickedOf = (taskId: string, picked: MachinePick | null): string | null =>
@@ -196,11 +212,7 @@ export function createLaunchHandOver(deps: {
     checkMachine(task, machine, kind);
   };
 
-  const liveMachine = (id: string) =>
-    deps
-      .fleet()
-      .list()
-      .machines.find((m) => m.id === id);
+  const liveMachine = (id: string) => deps.fleet().machine(id);
 
   /** Throws when the project's folder on `machine` is known not to be there. */
   const checkFolder = (task: TaskSummary, machine: { id: string; name: string }): void => {
@@ -371,6 +383,7 @@ export function createLaunchHandOver(deps: {
     target,
     move,
     pickNow,
+    picksNow,
     unpicked: (taskId) => unpickedOf(taskId, pickNow(taskId)),
     check,
     startsOn(taskId, kind, holder) {
@@ -509,6 +522,7 @@ export const noLaunchHandOver: LaunchHandOver = {
   target: () => null,
   move: () => null,
   pickNow: () => null,
+  picksNow: () => ({}),
   unpicked: () => null,
   check: () => {},
   startsOn: () => null,

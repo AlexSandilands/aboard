@@ -7,7 +7,7 @@ import {
 } from "@repo/contracts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { OpenRoute, RouteHandle } from "./tunnel.ts";
-import { LINK_RETRY_MAX_MS, retryDelayMs } from "../shared/retry.ts";
+import { LINK_RETRY_MAX_MS, outOfStep, retryDelayMs } from "../shared/retry.ts";
 
 // One machine's connection (docs/features/fleet.md#routes): its routes tried in order, the first that
 // works used, a failed one retried with a growing wait, and a better one moved back to when it returns.
@@ -53,7 +53,7 @@ export interface LinkDeps {
   log?: Logger;
 }
 
-/** How often a working connection is checked, and a better route than the one in use is tried. */
+/** How often at least a working connection is checked, and a better route than the one in use is tried. */
 export const LINK_CHECK_INTERVAL_MS = 30_000;
 const REVOKED = "Its credential was revoked. Add it again with a new code from Add machine.";
 const NEEDS_UPDATE = "It runs a version this board can't talk to until it is updated.";
@@ -131,7 +131,7 @@ export function createMachineLink(deps: LinkDeps): MachineLink {
   const schedule = () => {
     if (closed) return;
     if (timer) clearTimeout(timer);
-    let delay = LINK_CHECK_INTERVAL_MS;
+    let delay = outOfStep(LINK_CHECK_INTERVAL_MS);
     if (!active) {
       const next = Math.min(...retryAt.map((at) => at));
       delay = Math.max(1_000, Math.min(next - now(), LINK_RETRY_MAX_MS));

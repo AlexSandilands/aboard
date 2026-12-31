@@ -23,12 +23,12 @@ export const startOfDay = (now: Date): string =>
   new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
 
 /** Agent runs going now: this server's own, or a machine's. */
-const activeRuns = (s: Services, at: Date, machineId: string | null = null): number => {
+const activeRuns = (s: Services, machineId: string | null = null): number => {
   const agents = s.sail
     .automations()
     .filter((a) => a.needsAgent)
     .map((a) => a.key);
-  return s.sail.usage(agents, at.toISOString(), machineId).active;
+  return s.sail.agentsGoing(agents, machineId);
 };
 
 /**
@@ -36,7 +36,7 @@ const activeRuns = (s: Services, at: Date, machineId: string | null = null): num
  * Agents the server's other boards have at work fill this board's slots too: they run on the same computer (ADR 0033).
  */
 export function agentsFull(s: Services, engine: SailEngineSettings, at: Date): boolean {
-  const active = activeRuns(s, at);
+  const active = activeRuns(s);
   if (active + s.sail.agentsElsewhere() >= engine.maxConcurrent) return true;
   return roomOnMachine(s.sail.machineShare(at), active) <= 0;
 }
@@ -49,7 +49,7 @@ export function agentsFull(s: Services, engine: SailEngineSettings, at: Date): b
  */
 export function freeSlots(s: Services, engine: SailEngineSettings, at: Date, working = 0): number {
   if (s.sail.status().paused) return 0;
-  const atWork = activeRuns(s, at) + working;
+  const atWork = activeRuns(s) + working;
   const own = engine.maxConcurrent - atWork - s.sail.agentsElsewhere();
   return Math.max(0, Math.min(own, roomOnMachine(s.sail.machineShare(at), atWork)));
 }
@@ -115,7 +115,7 @@ const machineThreadsSeen = (task: Pick<TaskSummary, "links">, at: Date): Pick<Ta
  * at work in T3 threads, or what the other boards it works for have taken of it leaves no room.
  */
 export function machineAgentsFull(s: Services, machineId: string, at: Date): boolean {
-  const active = activeRuns(s, at, machineId) + machineWorkingAgents(s, machineId, at);
+  const active = activeRuns(s, machineId) + machineWorkingAgents(s, machineId, at);
   if (active >= s.sail.machineLimits(machineId).limits.maxConcurrent) return true;
   return roomOnMachine(s.sail.machineShareOn(machineId, at), active) <= 0;
 }

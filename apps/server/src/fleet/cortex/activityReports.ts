@@ -43,7 +43,7 @@ export interface ActivityReports {
 
 export function createActivityReports(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "list" | "can" | "checkouts">;
+  fleet: Pick<FleetIntegration, "list" | "machine" | "can" | "checkouts">;
   work: Pick<RemoteWork, "taskless">;
   bus: Pick<EventBus, "publish">;
   log?: Logger;
@@ -187,7 +187,7 @@ export function createActivityReports(deps: {
 
   return {
     connected(machineId) {
-      const machine = machines().find((m) => m.id === machineId);
+      const machine = deps.fleet.machine(machineId);
       if (!machine || !readable(machine) || seen.has(machineId)) return;
       seen.add(machineId);
       void read(machineId, projectsOn(machineId));

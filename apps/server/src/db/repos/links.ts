@@ -150,6 +150,15 @@ export function createLinksRepo(sql: Sql) {
         instanceId,
       );
     },
+    /** The machines (their installs) any session or thread link names. */
+    machinesNamed(): string[] {
+      return sql
+        .all<{ id: string | null }>(
+          `SELECT DISTINCT json_extract(ref_json, '$.machine.id') AS id FROM task_links
+           WHERE kind IN ('agent_session', 't3_thread')`,
+        )
+        .flatMap(({ id }) => (id === null ? [] : [id]));
+    },
     /** Session and thread links nothing was ever read of, those of archived tasks too. */
     unreadAgents(): LinkRow[] {
       return sql.all<LinkRow>(

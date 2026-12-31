@@ -709,10 +709,12 @@ describe("what stands in the way of a task's move", () => {
         routes: [{ kind: "socket", deviceId: "d" }],
       });
       createRepos(A.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: now() });
-      const connection = (value: "connected" | "disconnected") =>
-        vi
-          .spyOn(A.integrations.fleet, "list")
-          .mockReturnValue({ machines: [{ ...machine, connection: value }] } as never);
+      const connection = (value: "connected" | "disconnected") => {
+        vi.spyOn(A.integrations.fleet, "list").mockReturnValue({
+          machines: [{ ...machine, connection: value }],
+        } as never);
+        vi.spyOn(A.integrations.fleet, "isConnected").mockReturnValue(value === "connected");
+      };
       vi.spyOn(A.integrations.fleet, "request").mockImplementation(async (_id, path) =>
         path.endsWith("/give-up")
           ? Response.json({ id: "g", stopped: [], left: [], pushed: [], branches: [], kept: [] })

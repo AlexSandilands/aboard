@@ -360,6 +360,8 @@ export interface SailService {
     since: string,
     machineId?: string | null,
   ): { started: number; spendUsd: number; active: number };
+  /** `usage`'s `active` alone, which reads no run that has ended: what is asked for each machine's room. */
+  agentsGoing(agentAutomations: readonly string[], machineId?: string | null): number;
   /**
    * The machine a run works on: the one it was replayed from or sent to, and on Cortex, for a run of a task on a machine,
    * that machine, where it went with the task (ADR 0042). Null for this server's own.
@@ -960,30 +962,32 @@ export function createSailService(
     // Its command or script runs where its task is, and nothing records that.
     (customAutomationId(run.automation) === null ? null : workedOn(run));
 
-  const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => {
+  const agentsGoing = (agentAutomations: readonly string[], machineId: string | null = null): number => {
     const agents = new Set(agentAutomations);
-    return {
-      // A run a runner keeps for its board is an agent's, whatever automation sent it (`adopt`).
-      started: repos.sailRuns.startedSince(agentAutomations, since, machineId, ADOPTED_PREFIX),
-      spendUsd: repos.sailRuns.spendSince(since, machineId),
-      active: repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter(
-        (r) =>
-          // Each machine's limits count its own runs: one replayed from a machine, or sent to it, is that machine's. On
-          // Cortex one of a task on a machine is that machine's too, by where the task is now, as the run goes on there;
-          // its agent runs nowhere else, so Cortex's own limit leaves it out. What it started and spent goes by `ran_on_id` (startedSince),
-          // which stays with the run once the task has left the machine.
-          workedOn(r) === machineId &&
-          !r.dryRun &&
-          // A run a runner keeps for its board is an agent's, whatever automation sent it: the runner knows none of the
-          // board's custom automations (`adopt`).
-          (agents.has(r.automation) || r.dedupeKey.startsWith(ADOPTED_PREFIX)) &&
-          !r.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX) &&
-          !r.dedupeKey.startsWith(FIX_RESOLVE_KEY_PREFIX) &&
-          !r.dedupeKey.startsWith(FIX_VERDICT_KEY_PREFIX) &&
-          !r.dedupeKey.startsWith(CHECK_FAILED_KEY_PREFIX),
-      ).length,
-    };
+    return repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter(
+      (r) =>
+        // Each machine's limits count its own runs: one replayed from a machine, or sent to it, is that machine's. On
+        // Cortex one of a task on a machine is that machine's too, by where the task is now, as the run goes on there;
+        // its agent runs nowhere else, so Cortex's own limit leaves it out. What it started and spent goes by `ran_on_id` (startedSince),
+        // which stays with the run once the task has left the machine.
+        workedOn(r) === machineId &&
+        !r.dryRun &&
+        // A run a runner keeps for its board is an agent's, whatever automation sent it: the runner knows none of the
+        // board's custom automations (`adopt`).
+        (agents.has(r.automation) || r.dedupeKey.startsWith(ADOPTED_PREFIX)) &&
+        !r.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX) &&
+        !r.dedupeKey.startsWith(FIX_RESOLVE_KEY_PREFIX) &&
+        !r.dedupeKey.startsWith(FIX_VERDICT_KEY_PREFIX) &&
+        !r.dedupeKey.startsWith(CHECK_FAILED_KEY_PREFIX),
+    ).length;
   };
+
+  const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => ({
+    // A run a runner keeps for its board is an agent's, whatever automation sent it (`adopt`).
+    started: repos.sailRuns.startedSince(agentAutomations, since, machineId, ADOPTED_PREFIX),
+    spendUsd: repos.sailRuns.spendSince(since, machineId),
+    active: agentsGoing(agentAutomations, machineId),
+  });
 
   /** Whose pull requests, beyond the board's own, Review PRs reviews in a project; none while it is off there. */
   const othersReviewedIn = (projectId: string): string[] => {
@@ -1572,6 +1576,7 @@ export function createSailService(
     settingChangedAt,
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
     usage,
+    agentsGoing,
     workedOn,
     runningOnMachines: () =>
       repos.sailRuns.withStatus(["running"]).flatMap((run) => {

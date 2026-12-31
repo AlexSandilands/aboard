@@ -73,7 +73,7 @@ export const agentKeys = (services: Services) =>
 
 /** Every agent Sail has at work on this server for a board: its runs, and the threads they started that still work. */
 export const agentsAtWork = (services: Services, now: Date): number =>
-  services.sail.usage(agentKeys(services), new Date(0).toISOString()).active + workingAgents(services, now);
+  services.sail.agentsGoing(agentKeys(services)) + workingAgents(services, now);
 
 /** Why Start planned itself starts nothing for the task: off, in Preview, or paused by itself in its project. */
 export function startPlannedOff(services: Services, task: TaskSummary): string | null {
@@ -100,6 +100,45 @@ export const wouldStart = (services: Services, task: TaskSummary): boolean =>
   startPlannedOff(services, task) === null &&
   liveAgent(services, task.id) === null;
 
+/** A Planned task on a machine: held by it, or set or picked to run there and held by none. */
+interface PlannedThere {
+  task: TaskSummary;
+  held: boolean;
+  /** Cortex's own start of it is going, whose hand-over is still to come. */
+  starting: boolean;
+}
+
+const plannedAt = new WeakMap<Services, { stamp: string; by: ReadonlyMap<string, PlannedThere[]> }>();
+
+/**
+ * The Planned tasks of each machine. Kept until something is written: a page that shows every machine's room asks for
+ * each of them, on every board the machine works for, and where each task runs takes several reads.
+ */
+function plannedByMachine(services: Services): ReadonlyMap<string, PlannedThere[]> {
+  const stamp = services.tasks.stamp();
+  const kept = plannedAt.get(services);
+  if (kept && kept.stamp === stamp) return kept.by;
+  const by = new Map<string, PlannedThere[]>();
+  for (const task of services.tasks.summaries({ status: "planned" })) {
+    const holder = services.holds.get(task.id)?.machineId ?? null;
+    const machineId = holder ?? taskRunsOn(services, task.id).machineId;
+    if (!machineId) continue;
+    const starting =
+      !holder &&
+      services.sail
+        .runsForTask(task.id, 20)
+        .some(
+          (r) =>
+            r.automation === SAIL_START_PLANNED && !r.machine && !r.dryRun && SAIL_ACTIVE_STATUSES.includes(r.status),
+        );
+    const there = by.get(machineId) ?? [];
+    there.push({ task, held: holder !== null, starting });
+    by.set(machineId, there);
+  }
+  if (stamp !== null) plannedAt.set(services, { stamp, by });
+  return by;
+}
+
 /**
  * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it
  * that haven't started, and those on their way to it. `wanting` says whether it has more of its tasks to start there.
@@ -112,33 +151,18 @@ export function machineTaken(
   now: Date,
   starting: ReadonlySet<string> = new Set(),
 ): { taken: number; wanting: boolean; pending: number } {
-  const { sail, tasks, holds } = services;
-  const planned = tasks.summaries({ status: "planned" });
+  const { sail } = services;
+  const planned = plannedByMachine(services).get(machineId) ?? [];
   // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
-  const held = planned.filter((task) => holds.get(task.id)?.machineId === machineId && wouldStart(services, task));
+  const held = planned.flatMap((p) => (p.held && wouldStart(services, p.task) ? [p.task] : []));
   const waiting = held.filter((task) => !starting.has(task.id));
   // Cortex's own start of a task set to run on the machine is one too, until the hand-over that comes with it. Once the
   // machine holds the task, the start counts as its active run (`sail.usage`, ADR 0042), in Planned or out of it.
-  const onTheWay = planned.filter(
-    (task) =>
-      !holds.get(task.id) &&
-      taskRunsOn(services, task.id).machineId === machineId &&
-      sail
-        .runsForTask(task.id, 20)
-        .some(
-          (r) =>
-            r.automation === SAIL_START_PLANNED && !r.machine && !r.dryRun && SAIL_ACTIVE_STATUSES.includes(r.status),
-        ),
-  );
-  const { active } = sail.usage(agentKeys(services), new Date(0).toISOString(), machineId);
+  const onTheWay = planned.filter((p) => p.starting);
+  const active = sail.agentsGoing(agentKeys(services), machineId);
   const taken = active + machineWorkingAgents(services, machineId, now) + waiting.length + onTheWay.length;
   // Only a task Start planned would start takes a turn: one that is blocked, say, would hold the other boards back.
-  const wanting =
-    held.length > 0 ||
-    planned.some(
-      (task) =>
-        !holds.get(task.id) && taskRunsOn(services, task.id).machineId === machineId && wouldStart(services, task),
-    );
+  const wanting = held.length > 0 || planned.some((p) => !p.held && wouldStart(services, p.task));
   return { taken, wanting, pending: waiting.length + onTheWay.length };
 }
 

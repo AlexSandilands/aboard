@@ -381,16 +381,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
     const launchOn = createLaunchHandOver({
       services: () => s,
       fleet: () => ({
-        list: () =>
-          ({
-            machines: [
-              {
-                id: engine.id,
-                connection: "connected",
-                t3: { state: "connected", detail: null },
-              },
-            ],
-          }) as never,
+        machine: () => ({ connection: "connected", t3: { state: "connected", detail: null } }) as never,
         can: () => true,
         checkouts: () => [{ projectId: project.id, state: notSetUp ? "not-set-up" : "ready" }] as never,
         request: async () => new Response(null, { status: 404 }),
@@ -460,10 +451,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
           },
         }) as never,
       fleet: () => ({
-        list: () =>
-          ({
-            machines: [{ id: engine.id, connection: "connected", t3: null }],
-          }) as never,
+        machine: () => ({ connection: "connected", t3: null }) as never,
         can: () => true,
         checkouts: () => null,
         request: async () => new Response(null, { status: 404 }),

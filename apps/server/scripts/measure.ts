@@ -132,7 +132,8 @@ async function openWindows(url: string, count: number): Promise<() => Promise<vo
   const browser = await chromium.launch();
   for (let i = 0; i < count; i++) {
     const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
-    await page.goto(url);
+    // Not until everything has loaded: a busy server may take longer than that for some of it.
+    await page.goto(url, { waitUntil: "commit", timeout: 120_000 });
   }
   // Until what each asks for as it opens has come.
   await sleep(10_000);
@@ -149,7 +150,10 @@ function watchHealth(serverPort: number): () => Promise<number> {
   const done = (async () => {
     while (!stopped.signal.aborted) {
       const from = performance.now();
-      await fetch(`http://127.0.0.1:${serverPort}/api/health`).then((res) => res.text());
+      // One it dropped took as long as it took: a server too busy to answer is what this is to show.
+      await fetch(`http://127.0.0.1:${serverPort}/api/health`)
+        .then((res) => res.text())
+        .catch(() => {});
       slowest = Math.max(slowest, performance.now() - from);
       await sleep(HEALTH_EVERY_MS);
     }

@@ -76,6 +76,7 @@ describe("where a task runs, on the board", () => {
       machineName: null,
       source: "board",
       any: false,
+      chosen: null,
       picked: null,
     });
     board.services.projects.update(project.id, { runOn: machine.id });

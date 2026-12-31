@@ -43,6 +43,8 @@ export interface FleetService {
   list(): MachineRecord[];
   /** Throws NOT_FOUND. */
   get(id: string): MachineRecord;
+  /** Null for one the board doesn't have. */
+  find(id: string): MachineRecord | null;
   byInstance(instanceId: string): MachineRecord | null;
   /**
    * Records a machine the board has just paired with. The prefix is the one asked for, or one suggested from the
@@ -245,6 +247,7 @@ export function createFleetService(
   return {
     list: () => repo.all(),
     get,
+    find: (id) => repo.get(id),
     byInstance: (instanceId) => repo.byInstance(instanceId),
 
     add({ instanceId, name, prefix, routes }) {

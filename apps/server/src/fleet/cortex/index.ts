@@ -43,6 +43,7 @@ import {
   type UpdateMachineInput,
   type UpdateMachineRequest,
   type TaskTarget,
+  type WaitMachine,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
@@ -109,6 +110,10 @@ export interface FleetDeps {
 
 export interface FleetIntegration {
   list(): FleetResponse;
+  /** One of the list's machines, without making the others; null for one the board doesn't have. */
+  machine(id: string): Machine | null;
+  /** Whether the machine is connected and works for this board. What to ask of one, over `list` and `machine`. */
+  isConnected(id: string): boolean;
   /** Takes over a WebSocket a machine opened with the credential of `device`, which the guard has checked. */
   acceptConnection(device: ConnectingDevice, socket: WebSocket): void;
   /** Throws the sentence to refuse a machine with that connects with a credential that isn't for it. */
@@ -301,9 +306,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   /** What an automation can go by of each machine, as it was when the machine last answered. */
   const toldOf = new Map<string, string>();
   /**
-   * After a machine answered, every half minute. The pages always read it again, for when it was last heard from; Sail
-   * only looks at the whole board when there is something else to tell: what a pick goes by of its load included, but not
-   * the load itself, which is another one each time.
+   * After a machine answered, every half minute. Only told when there is something new but when it was last heard from:
+   * each telling has every open page read the machines again, and there may be a hundred of them. What a pick goes by
+   * of its load is something new, but not the load itself, which is another one each time.
    */
   const heardFrom = (entry: Live, { lastSeenAt: _shown, ...record }: MachineRecord) => {
     const last = readings.get(record.id);
@@ -318,9 +323,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       entry.link.state().connection,
       fresh && [fresh.freeSlots, overloadOf(fresh)],
     ]);
-    const same = toldOf.get(record.id) === now;
+    if (toldOf.get(record.id) === now) return;
     toldOf.set(record.id, now);
-    deps.bus.publish({ type: "fleet.changed", ...(same ? { onlyShown: true } : {}) });
+    changed();
   };
   const targetOf = (machine: MachineRecord, url: string): MachineTarget => ({ instanceId: machine.instanceId, url });
 
@@ -330,8 +335,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     ((live.get(fresh.id)?.status?.runsInFlight ?? 0) > 0
       ? `${fresh.name} has a run going. Wait until it has finished.`
       : null);
-  const replacesOf = (record: MachineRecord): Machine["replaces"] => {
-    const old = deps.services().replacements.candidate(record);
+  type Candidate = ReturnType<Services["replacements"]["candidates"]>;
+  const replacesOf = (record: MachineRecord, candidate: Candidate): Machine["replaces"] => {
+    const old = candidate(record);
     return old && { id: old.id, name: old.name, refusal: replaceRefusal(old, record) };
   };
 
@@ -372,7 +378,39 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     );
   };
 
-  const compose = (record: MachineRecord, agents: AllAgents = allAgents()): Machine => {
+  /** Connected, but not for this board, which needs a version that keeps a store for each: why, for the user. */
+  const tooOldFor = (record: MachineRecord, connection: LinkState["connection"]): string | null =>
+    connection === "connected" ? notForThisBoard(record) : null;
+  const connectionOf = (record: MachineRecord): Machine["connection"] => {
+    const connection = live.get(record.id)?.link.state().connection ?? "connecting";
+    return tooOldFor(record, connection) ? "needs-update" : connection;
+  };
+  /** What decides whether it can take a task now (machineWait), which is asked of every machine for every task. */
+  const waitPart = (record: MachineRecord) => {
+    const entry = live.get(record.id);
+    return {
+      id: record.id,
+      name: record.name,
+      connection: connectionOf(record),
+      logins: record.logins,
+      t3: entry?.status?.t3 ?? null,
+      readiness: entry?.status?.readiness ?? null,
+      runsSail: entry?.capabilities?.includes("sail") ?? null,
+      knowsTargetBranches: entry?.capabilities?.includes("targetBranch") ?? null,
+      // A project it never had isn't in its report, and isn't set up there either. A board's own runner clones instead.
+      projectsSetUp: clonesProjects(entry)
+        ? null
+        : (entry?.status?.checkouts?.filter((c) => c.state === "ready").map((c) => c.projectId) ?? null),
+      takesWork: fleet().takesWork(record.id),
+      heldForUpdate: fleet().heldForUpdate(record.id),
+    } satisfies WaitMachine;
+  };
+
+  const compose = (
+    record: MachineRecord,
+    agents: AllAgents = allAgents(),
+    candidate: Candidate = deps.services().replacements.candidates(),
+  ): Machine => {
     const entry = live.get(record.id);
     const trust = deps.services().machineTrust.of(record);
     const state: LinkState = entry?.link.state() ?? {
@@ -383,31 +421,24 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     };
     const update = entry?.status?.update ?? entry?.update ?? null;
     const order = record.version === null ? null : compareReleaseVersions(record.version, BRAND.version);
-    // Connected, but not for this board, which needs a version that keeps a store for each.
-    const tooOld = state.connection === "connected" ? notForThisBoard(record) : null;
     return {
-      id: record.id,
+      ...waitPart(record),
       instanceId: record.instanceId,
-      name: record.name,
       prefix: record.prefix,
       prefixFixed: record.prefixFixed,
       routes: record.routes,
-      connection: tooOld ? "needs-update" : state.connection,
-      error: tooOld ?? state.error,
+      error: tooOldFor(record, state.connection) ?? state.error,
       activeRoute: state.activeRoute,
       routeStates: state.routeStates,
       version: record.version,
       protocolVersion: record.protocolVersion,
       platform: record.platform,
-      logins: record.logins,
       runsInFlight: entry?.status?.runsInFlight ?? null,
       agentsAtWork: agentsAtWork(record, entry?.status ?? null, agents),
       selfUpdate: entry?.status?.selfUpdate ?? null,
-      t3: entry?.status?.t3 ?? null,
       pushes: entry?.status?.pushes ?? null,
       os: entry?.status?.os ?? null,
       kind: record.kind,
-      readiness: entry?.status?.readiness ?? null,
       fixes: entry?.capabilities?.includes("prerequisiteFixes") ? { sudo: entry.status?.sudo ?? null } : null,
       updatesWithApp: entry?.updatesWithApp ?? false,
       clonesProjects: clonesProjects(entry),
@@ -415,24 +446,16 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",
       note: record.note,
       color: fleet().color(record.id),
-      runsSail: entry?.capabilities?.includes("sail") ?? null,
-      knowsTargetBranches: entry?.capabilities?.includes("targetBranch") ?? null,
-      // A project it never had isn't in its report, and isn't set up there either. A board's own runner clones instead.
-      projectsSetUp: clonesProjects(entry)
-        ? null
-        : (entry?.status?.checkouts?.filter((c) => c.state === "ready").map((c) => c.projectId) ?? null),
       timeZone: record.timeZone,
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
-      replaces: replacesOf(record),
-      takesWork: fleet().takesWork(record.id),
+      replaces: replacesOf(record, candidate),
       shareSessions: fleet().sharesSessions(record.id),
       // The machine's own switch, as it last reported it: only its owner sets it, so nothing here writes it.
       machineSharesSessions: entry?.status?.sharesSessions ?? null,
       trust: trust.level,
       passesOnYes: deps.services().machineTrust.passesOnYes(record),
       thisComputer: trust.thisComputer,
-      heldForUpdate: fleet().heldForUpdate(record.id),
       ...demoReports.get(record.id),
     };
   };
@@ -522,9 +545,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   /** After each pass in which the machine answered: keep what it says, and ask it to update when it is behind. */
   async function reached(id: string, found: LinkProbe, url: string): Promise<void> {
     const entry = live.get(id);
-    const machine = fleet()
-      .list()
-      .find((m) => m.id === id);
+    const machine = fleet().find(id);
     if (!entry || !machine) return;
     deps.onHeard?.(id);
     const { descriptor } = found;
@@ -824,10 +845,11 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   return {
     list() {
       const agents = allAgents();
+      const candidate = deps.services().replacements.candidates();
       return {
         machines: fleet()
           .list()
-          .map((machine) => compose(machine, agents)),
+          .map((machine) => compose(machine, agents, candidate)),
         version: BRAND.version,
         installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
         releaseUrl: deps.releaseUrl,
@@ -836,6 +858,15 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         joinAddress: deps.joinAddress(),
         cortexOn: deps.cortexOn(),
       };
+    },
+
+    machine(id) {
+      const record = fleet().find(id);
+      return record && compose(record);
+    },
+    isConnected(id) {
+      const record = fleet().find(id);
+      return record !== null && connectionOf(record) === "connected";
     },
 
     acceptConnection(device, socket) {
@@ -881,9 +912,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     },
 
     dropHere(id) {
-      const machine = fleet()
-        .list()
-        .find((m) => m.id === id);
+      const machine = fleet().find(id);
       if (!machine) return;
       closeLink(live.get(id));
       live.delete(id);
@@ -910,9 +939,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     },
 
     machinesChanged(id) {
-      const machine = fleet()
-        .list()
-        .find((m) => m.id === id);
+      const machine = fleet().find(id);
       if (!machine) return;
       const entry = live.get(id);
       // Also of a board that runs without its pollers, whose links start as they are asked for: the one it has is to where
@@ -924,9 +951,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     replace(id, fresh, actor) {
       const old = fleet().get(id);
-      const joining = fleet()
-        .list()
-        .find((m) => m.id === fresh.id);
+      const joining = fleet().find(fresh.id);
       const busy = joining && replaceRefusal(old, joining);
       if (busy) throw new AppError("CONFLICT", busy);
       const here = () => deps.services().replacements.replace(id, fresh, actor);
@@ -1034,16 +1059,19 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       return compose(fleet().get(id));
     },
     waitFor: (id, project, providers, target) =>
-      machineWait(compose(fleet().get(id)), project, providers ?? providersInUse(deps.services()), target),
+      machineWait(
+        { ...waitPart(fleet().get(id)), ...demoReports.get(id) },
+        project,
+        providers ?? providersInUse(deps.services()),
+        target,
+      ),
     reading(id) {
       const last = readings.get(id);
       return last ? { reading: last.reading, ageMs: Math.max(0, clock() - last.at) } : null;
     },
 
     can(id, capability) {
-      const machine = fleet()
-        .list()
-        .find((m) => m.id === id);
+      const machine = fleet().find(id);
       if (machine && notForThisBoard(machine)) return false;
       return live.get(id)?.capabilities?.includes(capability) ?? null;
     },

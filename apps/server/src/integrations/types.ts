@@ -44,6 +44,7 @@ import type {
   TaskLink,
   TerminalInfo,
   MachinePick,
+  PlannedPicks,
   NotStarting,
   MoveCheck,
   StoppedWork,
@@ -286,6 +287,8 @@ export interface Integrations {
    * it (fleet.md#any-machine); null for any other task.
    */
   machinePickNow(taskId: string): MachinePick | null;
+  /** The same for every Planned task that has one (launchOn.ts). */
+  machinePicksNow(): PlannedPicks["picks"];
   /** Why Start planned isn't starting a Planned task flagged for it, or null (sail.md#why-a-task-isnt-starting). */
   whyNotStarting(taskId: string): NotStarting | null;
   /** Saves where the task runs (ADR 0029); with `place`, puts a started task no machine has there at once. */

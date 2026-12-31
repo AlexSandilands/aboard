@@ -640,6 +640,9 @@ describe("a moved task a machine is still to be told it lost", () => {
           { ...laptop, connection: "connected" },
         ],
       } as never);
+      vi.spyOn(ctx.integrations.fleet, "isConnected").mockImplementation(
+        (id) => id !== machine.id || engine !== "away",
+      );
       vi.spyOn(ctx.integrations.fleet, "request").mockImplementation(async (id, path) => {
         sent.push({ board, machine: id === machine.id ? "engine" : "laptop", path });
         if (id === machine.id && engine === "fails") throw new Error("engine didn't answer");

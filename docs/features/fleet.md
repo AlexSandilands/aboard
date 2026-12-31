@@ -1541,6 +1541,10 @@ task goes, instead of the user naming one
   refused (CONFLICT) with "No machine can take #N now: <reason>" (`noMachine` in `integrations/cortex.ts`).
 - **What the user sees.** Before it goes, the chip says Any machine, and the hand-off window's strip previews the pick
   ("Any machine: devbox", `GET /api/tasks/:id/machine-pick`, `useMachinePickPreview`, refreshed on `fleet.changed`, and read anew for each choice).
+  The cards ask once for all of them, however many are in Planned (`GET /api/machine-picks`, `usePlannedPick`): the server
+  reads each machine once and picks for each task from that (`pickerNow`), as it would for that task alone, and says
+  which choice each pick was made by, so a card never shows the pick of a choice it no longer has. A card's closed
+  hand-off menu asks for nothing of its own until the pointer or the focus is on it.
   The hand-off menu offers that machine's T3 Code and CLIs (`sessionMachine(placement, preview)`), or says why no
   machine can take it. Once picked, the chip says "Going to devbox", then the held chip, whose title says why Cortex
   picked it and whose choice Any machine was.
@@ -1548,6 +1552,20 @@ task goes, instead of the user naming one
 Work without a task (Orchestrate, custom automations, other people's pull requests) follows a project's Any machine too,
 and can be set to it, or to a [list](#several-machines), on the Automations page: each run picks a machine with the same rule as it is recorded
 ([work without a task](cortex.md#work-without-a-task), ADR 0044).
+
+### Many machines
+
+With 50 machines, one of them says something about twice a second, and after an update they all come back at once. So
+what follows each word of a machine may grow with their number, and never faster (`fleet/manyMachines.test.ts` counts it):
+
+- **Ask about one machine, not for the list.** `fleet.machine(id)` and `fleet.isConnected(id)` answer for one;
+  `fleet.list()` composes them all, so never look one up in it.
+- **The records are kept as read** until something is written (`db/repos/fleet.ts`), so never change one you were given.
+- **A machine that only checked in tells nobody.** `heardFrom` publishes `fleet.changed` only when something shown or
+  picked by changed. The pages say when a machine was last heard from only once it is offline, which is an event.
+- **What is on each machine is worked out once** for all of them (`plannedByMachine` in `sail/capacity.ts`), as is a
+  machine's room for all the picks of one request.
+- **The pages read once for a burst** ([live sync](live-sync.md#web-app)).
 
 ### Several machines
 

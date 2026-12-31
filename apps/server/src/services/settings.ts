@@ -386,7 +386,15 @@ export function createSettingsService(
   },
 ): SettingsService {
   const { repos, server } = core;
-  const load = (): StoredSettings => ({ ...loadSettings(repos), timeZone: storedTimeZone(server) });
+  let kept: { stamp: string; settings: StoredSettings } | null = null;
+  /** The stored settings, read and checked again once something was written: every machine's every round asks for them. */
+  const load = (): StoredSettings => {
+    const stamp = repos.changes();
+    if (kept && kept.stamp === stamp) return { ...kept.settings };
+    const settings = { ...loadSettings(repos), timeZone: storedTimeZone(server) };
+    kept = stamp === null ? null : { stamp, settings };
+    return { ...settings };
+  };
 
   const timeZoneIs = (zone: string, moved: boolean): void =>
     core.write((fx) => {

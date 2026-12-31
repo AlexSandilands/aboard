@@ -57,7 +57,7 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
         console.info(`[fleet] ${services.fleet.get(id).name} is trusted ${trust} (was ${before})`);
         ctx.bus.publish({ type: "fleet.changed" });
       }
-      return c.json(fleet.list().machines.find((m) => m.id === id) ?? null);
+      return c.json(fleet.machine(id));
     }),
   );
   // Whether the machine's agents may pass on the owner's yes to a task (ADR 0056): the owner's alone, as the trust is.
@@ -74,7 +74,7 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
         // So the machine lists the tool, or stops, now rather than at the next round. Cortex goes by its own either way.
         void integrations.remoteWork.syncSettings(id).catch(() => {});
       }
-      return c.json(fleet.list().machines.find((m) => m.id === id) ?? null);
+      return c.json(fleet.machine(id));
     }),
   );
   app.get(

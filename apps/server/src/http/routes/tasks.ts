@@ -1,4 +1,5 @@
 import {
+  type PlannedPicks,
   SetRunOnInput,
   type AddLinkResult,
   AttentionDismissalInput,
@@ -230,6 +231,11 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
   app.get(
     "/api/tasks/:id/machine-pick",
     handle((c) => c.json({ pick: integrations.machinePickNow(taskId(c)) })),
+  );
+  // The same for every Planned task that has one: a board shows them on its cards, and asks once for them all.
+  app.get(
+    "/api/machine-picks",
+    handle((c) => c.json({ picks: integrations.machinePicksNow() } satisfies PlannedPicks)),
   );
   // Why Sail isn't starting a Planned task flagged for it (sail.md#why-a-task-isnt-starting).
   app.get(
