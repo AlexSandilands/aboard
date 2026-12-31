@@ -1,7 +1,7 @@
 // Cortex's version, whether a newer one is out, and how to install it on the kind of host it runs on.
 import { type AppSettings, BRAND, type CortexUpdate, isPrereleaseVersion, updateSteps } from "@repo/contracts";
 import { ChevronRightIcon, DownloadIcon, ExternalLinkIcon, RotateCwIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { updateStatusView } from "~/components/desktop/desktopUpdate.logic";
 import { UpdateButton, UpdateStatus } from "~/components/desktop/DesktopAppSection";
 import { useDesktopUpdate } from "~/components/desktop/useDesktopUpdate";
@@ -12,7 +12,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { useNow } from "~/hooks/useNow";
-import { cortexIsAway, useCancelCortexUpdate, useCortexUpdate } from "~/state/cortexUpdate";
+import { cortexIsAway, useCancelCortexUpdate, useCheckCortexUpdate, useCortexUpdate } from "~/state/cortexUpdate";
 import { useUpdateSettings } from "~/state/mutations";
 import { useSettingsSelect } from "~/state/queries";
 import { DetailSection } from "../agents/SplitCard";
@@ -22,6 +22,7 @@ import { asSentence } from "../fleet/fleet.logic";
 import { UpdateNowDialog } from "./UpdateNowDialog";
 import {
   appUpdateOffer,
+  canCheckNow,
   cortexUpdateView,
   imageNote,
   isHosted,
@@ -42,17 +43,24 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
   const app = useDesktopUpdate();
   const on = useSettingsSelect(checksOf) ?? true;
   const save = useUpdateSettings("Couldn't save Check for new versions");
+  const check = useCheckCortexUpdate();
+  const checkedAt = update?.checkedAt;
+  // GitHub has answered since, to the daily check or another window: that it didn't is no longer so.
+  const forgetFailure = check.reset;
+  useEffect(() => forgetFailure(), [checkedAt, forgetFailure]);
   const now = useNow(60_000).getTime();
   // A build from source has no version to compare, and nothing here to say.
   if (!update || update.runBy === "source") return null;
   const byApp = update.runBy === "desktop" && here ? app : null;
   const appView = byApp && updateStatusView(byApp.state, now);
   const appOffer = byApp && appUpdateOffer(byApp.state);
-  const { release } = on ? update : { release: null };
+  const { release, upcoming } = on ? update : { release: null, upcoming: null };
+  const notes = release ?? upcoming;
   const progress = updateProgressView(update, cortexIsAway(query));
   const outcome = updateOutcomeView(update, now);
   const way = on ? updateWay(update) : null;
   const itself = way?.button ? release : null;
+  const canCheck = canCheckNow(update, on);
   return (
     <div id="server.updates" className="scroll-mt-4">
       <DetailSection title="Updates">
@@ -94,16 +102,25 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
                   <UpdateButton update={byApp} button={appView.button} />
                 </>
               )
-            ) : release ? (
+            ) : notes || canCheck ? (
               <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  render={<a href={release.url} target="_blank" rel="noreferrer" aria-label="Release notes" />}
-                >
-                  <ExternalLinkIcon />
-                  Release notes
-                </Button>
+                {canCheck ? (
+                  <EditingControls ofServer>
+                    <Button size="sm" variant="outline" busy={check.isPending} onClick={() => check.mutate()}>
+                      {check.isPending ? "Checking…" : "Check now"}
+                    </Button>
+                  </EditingControls>
+                ) : null}
+                {notes ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    render={<a href={notes.url} target="_blank" rel="noreferrer" aria-label="Release notes" />}
+                  >
+                    <ExternalLinkIcon />
+                    Release notes
+                  </Button>
+                ) : null}
                 {itself && !progress ? (
                   <EditingControls ofServer>
                     <Button size="sm" onClick={() => setAsking(true)}>
@@ -125,6 +142,11 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
             </div>
           ) : (
             <>
+              {canCheck && check.error ? (
+                <div className="mt-3 max-w-2xl" role="alert">
+                  <Callout tone="warning">{asSentence(check.error.message)}</Callout>
+                </div>
+              ) : null}
               {progress ? <Progress view={progress} /> : null}
               {outcome ? (
                 <div className="mt-3 max-w-2xl">

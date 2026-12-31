@@ -41,7 +41,7 @@ estimate what agents' tokens would cost at API prices. Nothing about you or your
 is kept in `~/.aboard-cortex/model-prices.json`, so being offline still has prices; until there is one, estimates use
 the prices built into the board.
 
-Once a day Cortex also asks GitHub which versions of it are out, so that **Settings → Cortex** can say when there is a newer
+Once a day, and when you press **Check now**, Cortex also asks GitHub which versions of it are out, so that **Settings → Cortex** can say when there is a newer
 one. The request says nothing about you, your boards or the version you run. Switch it off with **Check for new
 versions** on that page. A Cortex that the desktop app runs doesn't ask, as the app looks for its own updates, and
 neither does one built from source.

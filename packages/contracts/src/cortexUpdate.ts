@@ -30,8 +30,17 @@ export const CortexRelease = z.object({
 });
 export type CortexRelease = z.infer<typeof CortexRelease>;
 
+/** One that is out, but too new to install yet: its files and image may still be on their way. */
+export const UpcomingCortexRelease = CortexRelease.extend({
+  /** From when it is offered, ISO 8601. */
+  installableAt: z.string(),
+});
+export type UpcomingCortexRelease = z.infer<typeof UpcomingCortexRelease>;
+
 /** `GET /api/cortex-update`: `?insiders=1` counts pre-releases too, for a desktop app that takes them. */
 export const CORTEX_UPDATE_PATH = "/api/cortex-update";
+/** `POST`: asks GitHub for new versions now, and answers as `GET` on the path above does, with the same query. */
+export const CORTEX_UPDATE_CHECK_PATH = `${CORTEX_UPDATE_PATH}/check`;
 /**
  * `GET`: what Cortex itself is in the middle of that a restart would cut off, for the desktop app that is about to hand it over
  * (ADR 0058). What runs on this computer's machine is `RUNNER_HOLD_PATH`'s to say.
@@ -98,6 +107,8 @@ export const CortexUpdate = z.object({
   checkedAt: z.string().nullable(),
   /** The newer version; null when there is none, or Check for new versions is off. */
   release: CortexRelease.nullable(),
+  /** One newer than `release`, or than the running version without it, that can't be installed yet; null when there is none. */
+  upcoming: UpcomingCortexRelease.nullable(),
   /** With `service`, the command that installs `release`, with the settings the service was installed with. */
   installCommand: z.string().nullable(),
   /** Whether it can update itself (Update now): a background service the install script installed, or the image with a volume. */
