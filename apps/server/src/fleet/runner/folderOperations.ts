@@ -9,11 +9,13 @@ import {
   type ProjectIconCandidate,
   type ProjectIconsResult,
 } from "@repo/contracts";
-import { browseDirectory } from "../../fs.ts";
+import { AppError } from "../../errors.ts";
+import { browseDirectory, browsedFolder } from "../../fs.ts";
 import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts";
 import { defaultRunGit, stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
-import { checkoutRepository } from "./projectFolders.ts";
+import { checkoutRepository, shortenHome } from "./projectFolders.ts";
+import { didntOpen, folderGate, asksBeyond, type FolderGate } from "./folderReads.ts";
 import { insideRepository, withRepositories } from "./folderRepositories.ts";
 
 // The machine's side of the board's folder and icon pickers (docs/features/fleet.md#projects-on-a-machine): Cortex has
@@ -54,20 +56,35 @@ export async function iconCandidatesWithBytes(
   return found;
 }
 
-export function folderOperations(deps: { runGit: RunGit; platform?: NodeJS.Platform }): MachineOperation[] {
+export function folderOperations(deps: {
+  runGit: RunGit;
+  platform?: NodeJS.Platform;
+  /** Opens a folder before it is read; the runner's own unless a test sets it. */
+  gate?: FolderGate;
+}): MachineOperation[] {
+  const platform = deps.platform ?? process.platform;
   return [
     defineOperation({
       spec: FS_BROWSE_OPERATION,
       // `cwd` is the home folder of the user the runner runs as: where an empty path and `~` start.
       run: async ({ args, cwd, signal }): Promise<FsBrowseResult> => {
-        const listing = browseDirectory(args.path, deps.platform ?? process.platform, cwd);
+        const folder = browsedFolder(args.path, platform, cwd);
+        const waitsFor = folder === null ? null : await (deps.gate ?? folderGate)(folder);
+        if (folder !== null && waitsFor !== null) {
+          throw new AppError(
+            "VALIDATION",
+            didntOpen(folder, waitsFor, (path) => shortenHome(path, cwd), platform),
+          );
+        }
+        const { links, ...listing } = browseDirectory(args.path, platform, cwd);
+        const leaveClosed = (path: string) => asksBeyond(listing.path, path, cwd, platform);
         // A folder git can't read is still one to pick.
         const repository = await checkoutRepository(listing.path, stoppableGit(deps.runGit, signal)).catch(() => null);
         return {
           ...listing,
           repository,
           git: insideRepository(listing.path),
-          entries: await withRepositories(listing, signal),
+          entries: await withRepositories({ ...listing, links }, { signal, leaveClosed }),
         };
       },
     }),

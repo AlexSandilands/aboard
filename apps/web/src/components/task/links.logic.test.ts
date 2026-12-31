@@ -1,4 +1,4 @@
-import { classifyLink, type PrSnapshot, type T3ThreadSnapshot, type TaskLink } from "@repo/contracts";
+import { classifyLink, type PrSnapshot, T3_NOT_ANSWERING, type T3ThreadSnapshot, type TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   checkedAgoLabel,
@@ -145,9 +145,10 @@ describe("adding a pasted T3 thread id", () => {
   });
 
   it("says why an id isn't recognised only when T3 isn't detected", () => {
-    expect(unrecognisedLinkHint(id, { detected: false })).toContain("T3 Code isn't running");
-    expect(unrecognisedLinkHint(id, { detected: true })).toContain("Not recognised");
-    expect(unrecognisedLinkHint("nonsense", { detected: false })).toContain("Not recognised");
+    expect(unrecognisedLinkHint(id, { detected: false, error: null })).toContain("T3 Code isn't running");
+    expect(unrecognisedLinkHint(id, { detected: false, error: T3_NOT_ANSWERING })).toContain("isn't answering");
+    expect(unrecognisedLinkHint(id, { detected: true, error: null })).toContain("Not recognised");
+    expect(unrecognisedLinkHint("nonsense", { detected: false, error: null })).toContain("Not recognised");
   });
 });
 

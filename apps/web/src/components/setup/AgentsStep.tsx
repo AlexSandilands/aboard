@@ -28,6 +28,7 @@ import { useUpdateProviders } from "~/state/mutations";
 import { useLetInLocally, useSettingsSelect } from "~/state/queries";
 import { type Action, Frame } from "./Frame";
 import { useGuide } from "./guide";
+import { offersT3 } from "./setup.logic";
 
 const selectProviders = (settings: AppSettings) => settings.providers;
 const NO_PROVIDERS: ProviderSetting[] = [];
@@ -259,7 +260,7 @@ function T3Part({ standings, on, onUse }: { standings: Standings; on: boolean; o
         }
         primary={false}
         other={
-          machine.t3?.state === "not-running" ? (
+          offersT3(machine) ? (
             <GetIt id="t3-code" machines={standings.machines} />
           ) : ready && on ? (
             <CheckIcon aria-hidden className="size-4 text-success" />

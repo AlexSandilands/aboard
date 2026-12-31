@@ -10,6 +10,7 @@ import {
   type MachineProjectT3,
   type MachineProjectView,
   type MachineT3State,
+  t3Trouble,
 } from "@repo/contracts";
 
 export type BadgeTone = "success" | "warning" | "error" | "info";
@@ -116,7 +117,9 @@ export function t3Line(machine: Machine): T3Line {
       connect: false,
     };
   }
-  const badge = T3_BADGES[machine.t3.state];
+  // One that runs but can't be used is a `not-running` with a detail.
+  const trouble = t3Trouble(machine.t3);
+  const badge = trouble ? { tone: "warning" as const, label: trouble.label } : T3_BADGES[machine.t3.state];
   if (shared) return { badge, text: shared, connect: false };
   const detail = machine.t3.detail ? asSentence(machine.t3.detail) : null;
   // T3 Code there is often only the desktop app's SSH environment, so point at that, not at an app on the machine.
@@ -125,7 +128,9 @@ export function t3Line(machine: Machine): T3Line {
     connected: `Threads of the tasks ${name} holds start in its own T3 Code.`,
     "read-only": `${detail ?? "This connection can only read threads."} Pair a link that allows “Operate tasks”.`,
     "not-connected": `${name} has no connection to its T3 Code yet. Create a pairing link ${where}, and paste it here.`,
-    "not-running": `Start it on ${name} to connect it.`,
+    "not-running": trouble
+      ? `T3 Code is running on ${name} but ${trouble.says}. Restart it there if this stays.`
+      : `Start it on ${name} to connect it.`,
     // T3 Code's own sentence already says to pair again.
     error: `${detail ?? "T3 Code refused the connection."} Make one ${where}.`,
   };

@@ -1084,6 +1084,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         ...folderOperations({ runGit: folders.runGit }),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
+      ...(overrides.runnerHost?.folderGate ? { folderGate: overrides.runnerHost.folderGate } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     bridge,
@@ -1135,6 +1136,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       mcpUrl: () => boardMcpUrl(deps.config),
       // The desktop app's server has a token, and so does a runner beside it.
       mcpToken: () => deps.config.token ?? null,
+      ...(overrides.runnerHost?.folderGate ? { folderGate: overrides.runnerHost.folderGate } : {}),
       ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
     }),
   };

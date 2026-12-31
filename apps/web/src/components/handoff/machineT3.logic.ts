@@ -1,7 +1,7 @@
 // The hand-off's T3 Code entry for a task a machine holds (docs/features/fleet.md#its-project-in-t3-code):
 // its thread starts in that machine's T3 Code, in the project's checkout there, so what decides the entry is that
 // machine and its T3 Code, never the board's own.
-import { type AppSettings, type Machine, type MachineProjectT3, type TaskHold } from "@repo/contracts";
+import { type AppSettings, type Machine, type MachineProjectT3, t3StoppedOn, type TaskHold } from "@repo/contracts";
 
 /**
  * Whether T3 Code is in the hand-off menus at all: not hidden from them. The server has no apps of its own to add as
@@ -33,7 +33,7 @@ export function heldT3Entry(
     case "read-only":
       return off(`T3 Code on ${name} is connected read-only; pair a link that allows “Operate tasks”`);
     case "not-running":
-      return off(`T3 Code isn't running on ${name}`);
+      return off(t3StoppedOn(name, machine.t3));
     case "not-connected":
     case "error":
       return off(`T3 Code on ${name} isn't connected; connect it under Settings › Cortex › ${name}`);

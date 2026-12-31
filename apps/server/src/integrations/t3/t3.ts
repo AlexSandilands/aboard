@@ -24,6 +24,8 @@ import {
   type TaskSummary,
   type T3ModelCatalog,
   type T3ProjectCandidate,
+  T3_NOT_ANSWERING,
+  t3OddAnswer,
   type T3ThreadRef,
   type T3ThreadSnapshot,
   type TaskLink,
@@ -227,9 +229,21 @@ export interface Discovery {
   origin: string | null;
   environmentId: string | null;
   label: string | null;
+  /** Not detected because it didn't answer in time: something runs at its address, so it isn't called not running. */
+  silent: boolean;
 }
 
-const NOT_DETECTED: Discovery = { detected: false, origin: null, environmentId: null, label: null };
+const NOT_DETECTED: Discovery = { detected: false, origin: null, environmentId: null, label: null, silent: false };
+
+/** Whether a request was given up by its own `AbortSignal.timeout`, as opposed to refused. */
+const timedOut = (error: unknown): boolean => error instanceof Error && error.name === "TimeoutError";
+
+/** A response's JSON, or null when it isn't any. One that stops coming halfway is `late()`'s to tell. */
+const jsonOf = (response: Response, late: () => Error): Promise<unknown> =>
+  response.json().catch((error: unknown) => {
+    if (timedOut(error)) throw late();
+    return null;
+  });
 
 /** Reads `<t3Home>/userdata/server-runtime.json` and probes the unauthenticated environment descriptor. */
 export async function discoverT3(t3Home: string, fetchFn: FetchFn): Promise<Discovery> {
@@ -255,9 +269,11 @@ export async function discoverT3(t3Home: string, fetchFn: FetchFn): Promise<Disc
       origin,
       environmentId: descriptor.data.environmentId,
       label: descriptor.data.label ?? null,
+      silent: false,
     };
-  } catch {
-    return NOT_DETECTED;
+  } catch (error) {
+    // A T3 Code that has quit leaves its runtime file, but its address then refuses the connection at once.
+    return timedOut(error) ? { ...NOT_DETECTED, silent: true } : NOT_DETECTED;
   }
 }
 
@@ -307,13 +323,13 @@ export async function fetchShell(origin: string, token: string, fetchFn: FetchFn
       signal: AbortSignal.timeout(SHELL_TIMEOUT_MS),
     });
   } catch (error) {
-    throw new ShellError(`T3 Code unreachable: ${messageOf(error)}`, true);
+    throw new ShellError(timedOut(error) ? T3_NOT_ANSWERING : `T3 Code unreachable: ${messageOf(error)}`, true);
   }
   if (response.status === 401) throw new ShellError(T3_TOKEN_REVOKED);
   if (response.status === 403) throw new ShellError(T3_TOKEN_SCOPE);
-  if (!response.ok) throw new ShellError(`T3 Code returned HTTP ${response.status}`);
-  const parsed = ShellSnapshot.safeParse(await response.json().catch(() => null));
-  if (!parsed.success) throw new ShellError("Unexpected response from T3 Code");
+  if (!response.ok) throw new ShellError(t3OddAnswer(`HTTP ${response.status}`));
+  const parsed = ShellSnapshot.safeParse(await jsonOf(response, () => new ShellError(T3_NOT_ANSWERING, true)));
+  if (!parsed.success) throw new ShellError(t3OddAnswer());
   return parsed.data;
 }
 
@@ -389,7 +405,7 @@ export async function exchangePairingCode(
       signal: AbortSignal.timeout(SHELL_TIMEOUT_MS),
     });
   } catch (error) {
-    throw new AppError("VALIDATION", `T3 Code unreachable: ${messageOf(error)}`);
+    throw new AppError("VALIDATION", timedOut(error) ? T3_NOT_ANSWERING : `T3 Code unreachable: ${messageOf(error)}`);
   }
   if (response.status === 401) {
     // The same answer for each, so it can't say which.
@@ -399,7 +415,7 @@ export async function exchangePairingCode(
         `In T3 Code, open Settings → Sharing & access, pick ${computer} there and create a new link`,
     );
   }
-  const body: unknown = await response.json().catch(() => null);
+  const body = await jsonOf(response, () => new AppError("VALIDATION", T3_NOT_ANSWERING));
   if (response.status === 400 && (body as { reason?: unknown } | null)?.reason === "scope_not_granted") {
     throw new AppError(
       "VALIDATION",
@@ -736,7 +752,13 @@ export function createT3Integration(deps: {
     }
   };
 
-  const current = (): T3IntegrationStatus => ({ ...discovery, ...live });
+  const current = (): T3IntegrationStatus => {
+    const { silent: _, ...found } = discovery;
+    return { ...found, ...live };
+  };
+
+  /** Why there is no T3 Code to act on, while none is detected. */
+  const undetected = (): string => (discovery.silent ? T3_NOT_ANSWERING : "T3 Code is not running");
 
   /** Applies a state change and publishes integrations.changed when the visible status changed. */
   const commit = (next: { discovery?: Discovery; live?: typeof live }) => {
@@ -744,7 +766,8 @@ export function createT3Integration(deps: {
     if (next.discovery) discovery = next.discovery;
     if (next.live) live = next.live;
     // Without a token or a detected server there is no live status to report.
-    if (!discovery.detected || !token()) live = { liveStatus: "off", error: null };
+    if (!discovery.detected || !token())
+      live = { liveStatus: "off", error: discovery.silent ? T3_NOT_ANSWERING : null };
     const after = current();
     if (JSON.stringify(after) !== before) deps.bus.publish({ type: "integrations.changed", t3: after });
   };
@@ -881,7 +904,7 @@ export function createT3Integration(deps: {
   /** T3 Code's live shell and where it is, for an action that needs it now; a clear reason when it can't be had. */
   const liveShell = async () => {
     await ensureDetected();
-    if (!discovery.detected) throw t3Unavailable("T3 Code is not running");
+    if (!discovery.detected) throw t3Unavailable(undetected());
     const bearer = token();
     if (!bearer) throw new AppError("VALIDATION", "No T3 Code token configured");
     let { shell, unreachable } = await fetchLive();
@@ -892,7 +915,7 @@ export function createT3Integration(deps: {
     }
     const { origin, environmentId } = discovery;
     if (!shell || !origin || !environmentId) {
-      const reason = discovery.detected ? (live.error ?? "T3 Code is unavailable") : "T3 Code is not running";
+      const reason = discovery.detected ? (live.error ?? "T3 Code is unavailable") : undetected();
       throw discovery.detected && !unreachable ? new AppError("VALIDATION", reason) : t3Unavailable(reason);
     }
     return { shell, origin, environmentId, bearer };
@@ -965,7 +988,7 @@ export function createT3Integration(deps: {
       // The ticket, the WebSocket and server.getConfig don't depend on the shell, so they start now and run while the
       // shell loads. A failure waits in the promise until the context is known, so its errors keep their priority.
       await timed("discovery", ensureDetected);
-      if (!discovery.detected) throw t3Unavailable("T3 Code is not running");
+      if (!discovery.detected) throw t3Unavailable(undetected());
       const bearer = token();
       const earlyOrigin = bearer ? discovery.origin : null;
       const early =
@@ -1050,7 +1073,7 @@ export function createT3Integration(deps: {
   const modelCatalog = async (): Promise<T3ModelCatalog> => {
     await ensureDetected();
     const { origin } = discovery;
-    if (!discovery.detected || !origin) throw t3Unavailable("T3 Code is not running");
+    if (!discovery.detected || !origin) throw t3Unavailable(undetected());
     const bearer = token();
     if (!bearer) throw new AppError("VALIDATION", "No T3 Code token configured");
     return withRpc(origin, bearer, async (rpc) => {
@@ -1267,7 +1290,7 @@ export function createT3Integration(deps: {
   const threadAccess = async (link: Pick<ThreadLink, "ref">) => {
     await ensureDetected();
     const { origin, environmentId } = discovery;
-    if (!discovery.detected || !origin) throw t3Unavailable("T3 Code is not running");
+    if (!discovery.detected || !origin) throw t3Unavailable(undetected());
     if (link.ref.environmentId !== environmentId) {
       throw new AppError("VALIDATION", "This thread belongs to a different T3 Code environment");
     }
@@ -1363,8 +1386,9 @@ export function createT3Integration(deps: {
     if (!discovery.detected && isT3ThreadId(value)) {
       throw new AppError(
         "VALIDATION",
-        "T3 Code isn't running, so the board can't tell which environment this thread ID belongs to. " +
-          "Start T3 Code, or link the thread with its t3code:// link",
+        `${discovery.silent ? T3_NOT_ANSWERING : "T3 Code isn't running"}, so the board can't tell which environment ` +
+          `this thread ID belongs to. ${discovery.silent ? "Try again" : "Start T3 Code"}, or link the thread with its ` +
+          "t3code:// link",
       );
     }
     const ref = discovery.detected ? parseT3ThreadInput(value, discovery) : null;
@@ -1509,7 +1533,7 @@ export function createT3Integration(deps: {
       // A thread in a connected machine's T3 Code: that machine reads it, and its status comes with the task's changes.
       if (link.ref.machine && link.ref.machine.id !== deps.machine?.().id) return true;
       await ensureDiscovered();
-      if (!discovery.detected) throw new AppError("VALIDATION", "T3 Code is not running");
+      if (!discovery.detected) throw new AppError("VALIDATION", undetected());
       if (link.ref.environmentId !== discovery.environmentId) {
         throw new AppError("VALIDATION", "This thread belongs to a different T3 Code environment");
       }
@@ -1538,7 +1562,7 @@ export function createT3Integration(deps: {
       let access: T3Access = null;
       if (code) {
         await discover();
-        if (!discovery.detected || !discovery.origin) throw new AppError("VALIDATION", "T3 Code is not running");
+        if (!discovery.detected || !discovery.origin) throw new AppError("VALIDATION", undetected());
         const exchanged = await exchangePairingCode(discovery.origin, code, fetchFn, deps.machine?.().name);
         bearer = exchanged.token;
         // T3 grants whichever requested scopes the link allows, so a read-only link still pairs.
