@@ -1,12 +1,21 @@
 import {
   backupFailure,
   backupTaskNumber,
+  githubRepositoryOf,
+  goneBoards,
+  keyProblem,
+  NEW_REPOSITORY_URL,
+  OPEN_REPOSITORY,
+  openTo,
   type BackedUpBoard,
   type BackupDiff,
   type BackupHistory,
   type Backups,
   type BackupTaskNumber,
   type CommandArgs,
+  type DeployKey,
+  type DeployKeyCheck,
+  type OpenRepository,
   type RestoreBoardResult,
   type RestoreTasksResult,
 } from "@repo/contracts";
@@ -34,7 +43,7 @@ function repositoryOf(on: CommandOn): CortexBackup {
   if (!backup.view().repository) {
     throw new AppError(
       "CONFLICT",
-      `No GitHub repository is connected for backups. Connect one on the board, in ${WHERE}`,
+      "No GitHub repository is connected for backups. `backup key <repository>` starts connecting one",
     );
   }
   return backup;
@@ -108,17 +117,19 @@ function comingText(on: CommandOn, count: number, replaceStarter: boolean): stri
 const label = (number: BackupTaskNumber): string => `#${number}`;
 
 function statusText({ repository, bucket, status, unread, boards, waiting }: Backups): string {
-  if (!repository && !bucket) return `Nothing is backed up. Connect a GitHub repository on the board, in ${WHERE}.`;
+  if (!repository && !bucket) {
+    return "Nothing is backed up. `backup key <repository>` starts connecting a GitHub repository.";
+  }
   return lines(
     facts([
-      ["GitHub", repository ? repository.name : `not connected (${WHERE} on the board)`],
+      ["GitHub", repository ? repository.name : "not connected (`backup key <repository>` starts it)"],
       ["Boards", repository && `${plural(boards, "board")}${waiting ? `, ${waiting} not saved yet` : ""}`],
       ["Last backup", repository && (status.lastSuccessAt ? ago(status.lastSuccessAt) : "none yet")],
       ["Running now", repository && status.running && "yes"],
       ["Failing", status.failingSince && `for a while: first ${ago(status.failingSince)}`],
       ["Problem", status.lastError && backupFailure(status.lastError)],
       ["Held", repository?.held && `until you say in ${WHERE} that the repository may be public`],
-      ["Key", repository && !repository.keyReadable && `can't be read any more. Replace it in ${WHERE}`],
+      ["Key", repository && !repository.keyReadable && "can't be read any more. `backup key` makes a new one"],
       ["Bucket", bucket?.name],
       [
         "Bucket copy",
@@ -132,6 +143,48 @@ function statusText({ repository, bucket, status, unread, boards, waiting }: Bac
     ]),
     ...unread.map((b) => `${b.name} couldn't be read, so its last backup stays: ${b.error}`),
   );
+}
+
+/** What a yes to backing up to a repository is for: that key, and what was said of the repository. */
+type ConnectAsked = CommandArgs<"backup connect"> & {
+  publicKey: string;
+  evenIf: OpenRepository | null;
+  content: DeployKeyCheck["content"];
+  /** The repository backups go to now. */
+  before: string | null;
+};
+
+const REPOSITORY_HOLDS: Record<NonNullable<DeployKeyCheck["content"]>, string> = {
+  empty: "nothing yet",
+  backup: "backups already, which stay",
+  other: "other files",
+};
+
+/** Refuses a repository whose key can't be used yet, and says what to do on GitHub. */
+async function checkedKey(on: CommandOn, typed: string): Promise<ConnectAsked> {
+  const backup = backupOf(on);
+  const { owner, repo } = githubRepositoryOf(typed)!;
+  const repository = `${owner}/${repo}`;
+  const key = backup.waitingKey();
+  if (key?.repository.toLowerCase() !== repository.toLowerCase()) {
+    throw new AppError(
+      "CONFLICT",
+      `There is no new key for ${repository} yet. Run \`backup key ${repository}\` first, and add the key it gives on GitHub`,
+    );
+  }
+  const found = await backup.check();
+  const problem = keyProblem(found);
+  if (problem) {
+    const where = found.content === "other" ? "" : ` The key and where it goes: \`backup key ${key.repository}\``;
+    throw new AppError("CONFLICT", `${key.repository} can't be backed up to yet. ${problem.message}${where}`);
+  }
+  return {
+    repository: key.repository,
+    publicKey: key.publicKey,
+    evenIf: openTo(found.public),
+    content: found.content,
+    before: backup.view().repository?.name ?? null,
+  };
 }
 
 /** What a yes to a restore is for: the whole commit, and where it goes (`Agreed`). */
@@ -374,6 +427,115 @@ export const backupActions = [
     run: ({ boards, replaceStarter = false, agreed }, on) =>
       repositoryOf(on).bringBack({ folders: boards, replaceStarter }, requesterNow(on), agreed),
     text: ({ boards }) => `Brought back ${boards.map((b) => `${b.name} (${b.id})`).join(", ")}.`,
+  }),
+
+  action("backup key", {
+    prepare: ({ repository }, on): { repository: string } => {
+      const connected = backupOf(on).view().repository?.name;
+      const wanted = repository ?? connected;
+      if (!wanted) {
+        throw new AppError(
+          "VALIDATION",
+          `Name the GitHub repository to back up to, as in \`backup key you/board-backup\`. A new private one: ${NEW_REPOSITORY_URL}`,
+        );
+      }
+      return { repository: wanted };
+    },
+    ask: ({ repository }, on) => {
+      const found = githubRepositoryOf(repository)!;
+      const name = `${found.owner}/${found.repo}`;
+      const connected = backupOf(on).view().repository?.name;
+      return {
+        title: `Make a key to back up to ${name}?`,
+        body: `Cortex makes a key that opens only that repository, once you add it there on GitHub. ${
+          connected ? `Backups go on to ${connected} as before` : "Nothing is backed up there"
+        } until you say yes to connecting it.`,
+        facts: [{ label: "Repository", value: name }],
+        yes: "Make key",
+      };
+    },
+    run: ({ repository }, on): DeployKey => backupOf(on).deployKey(repository),
+    text: ({ repository, publicKey, keysUrl }) =>
+      lines(
+        `Cortex signs in to ${repository} with a key of its own, which opens nothing else. Add it there once:`,
+        "",
+        "1. Copy this key:",
+        "",
+        `   ${publicKey}`,
+        "",
+        `2. Add it as a deploy key, and tick Allow write access: ${keysUrl}/new`,
+        `3. Run \`backup connect ${repository}\``,
+        "",
+        `No such repository yet? Make a private one first: ${NEW_REPOSITORY_URL}`,
+      ),
+  }),
+
+  action("backup connect", {
+    prepare: ({ repository }, on) => checkedKey(on, repository),
+    ask: ({ repository, evenIf, content, before }) => {
+      const replaces = before === repository;
+      return {
+        title: replaces ? `Back up to ${repository} with the new key?` : `Back up every board to ${repository}?`,
+        body: [
+          ...(evenIf ? [OPEN_REPOSITORY[evenIf]] : []),
+          replaces
+            ? "The new key takes over from the one in use now, which you can then delete on GitHub."
+            : "Every board goes there, with its settings and history, now and every hour.",
+          ...(before && !replaces ? [`Nothing more goes to ${before}. The backups there stay.`] : []),
+        ].join(" "),
+        facts: [
+          { label: "Repository", value: repository },
+          { label: "Private", value: evenIf === "public" ? "no, anybody can read it" : evenIf ? "not known" : "yes" },
+          { label: "It holds", value: REPOSITORY_HOLDS[content ?? "empty"] },
+        ],
+        yes: evenIf ? "Back up anyway" : replaces ? "Use the new key" : "Back up there",
+      };
+    },
+    async run({ repository, publicKey, evenIf, before }, on) {
+      const backup = backupOf(on);
+      const view = await backup.connect({ publicKey, evenIf });
+      // It is connected, whatever came of the first backup.
+      const found = view.status.lastError ? [] : goneBoards(await backup.boards().catch(() => []));
+      return {
+        repository,
+        replacedKey: before === repository,
+        boards: view.boards - view.unread.length,
+        error: view.status.lastError && backupFailure(view.status.lastError),
+        notHere: found.map(({ folder, name }) => ({ folder, name })),
+      };
+    },
+    text: ({ repository, replacedKey, boards, error, notHere }) =>
+      lines(
+        error
+          ? `Connected to ${repository}, but the first backup didn't work. ${error} It is tried again every hour, and by \`backup run\`.`
+          : `Backed up ${plural(boards, "board")} to ${repository}. That goes on every hour.`,
+        replacedKey && "The old key isn't used any more: delete it on GitHub.",
+        notHere.length > 0 &&
+          `It has ${plural(notHere.length, "board")} that ${notHere.length === 1 ? "isn't" : "aren't"} on Cortex: ${named(notHere.map((b) => b.folder))}. \`backup bring-back\` adds them.`,
+      ),
+  }),
+
+  action("backup disconnect", {
+    prepare: (_args, on): { repository: string } => ({ repository: repositoryOf(on).view().repository!.name }),
+    ask: ({ repository }, on) => ({
+      title: "Disconnect GitHub?",
+      body: `Cortex stops backing up there and forgets its key. The backups already there stay.${
+        backupOf(on).view().bucket ? "" : " Nothing is backed up after that."
+      }`,
+      facts: [{ label: "Repository", value: repository }],
+      yes: "Disconnect",
+    }),
+    async run({ repository }, on) {
+      const backup = repositoryOf(on);
+      const now = backup.view().repository!;
+      if (now.name !== repository) {
+        throw new AppError("CONFLICT", `Backups go to ${now.name} now, not to ${repository} any more`);
+      }
+      await backup.disconnect();
+      return { repository, keysUrl: now.keysUrl };
+    },
+    text: ({ repository, keysUrl }) =>
+      `Nothing more is backed up to ${repository}. The backups there stay. Its key can be deleted: ${keysUrl}`,
   }),
 ];
 

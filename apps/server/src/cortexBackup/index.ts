@@ -61,6 +61,8 @@ export interface CortexBackup extends Restoring {
   run(evenIf?: OpenRepository | null): Promise<Backups>;
   /** Makes the next key for a repository, or returns the one that waits to be used there. */
   deployKey(repository: string): DeployKey;
+  /** The key made last, while it waits to be used; null when there is none. */
+  waitingKey(): DeployKey | null;
   /** Whether the next key can push to its repository. */
   check(): Promise<DeployKeyCheck>;
   /**
@@ -464,6 +466,12 @@ export function createCortexBackup(
     void track("backup to GitHub", backUp);
   };
 
+  /** A key as its owner is shown it: never the private half. */
+  const shownKey = ({ repository, publicKey }: { repository: string; publicKey: string }): DeployKey => ({
+    repository,
+    publicKey,
+    keysUrl: keysUrlOf(repository),
+  });
   const nextKey = () => {
     const key = keys.next();
     if (!key) throw new AppError("CONFLICT", "There is no new key to check: choose the repository again");
@@ -541,8 +549,12 @@ export function createCortexBackup(
     deployKey(text) {
       const found = githubRepositoryOf(text);
       if (!found) throw new AppError("VALIDATION", "Paste the address of a repository on GitHub");
-      const repository = `${found.owner}/${found.repo}`;
-      return { repository, publicKey: keys.nextFor(repository).publicKey, keysUrl: keysUrlOf(repository) };
+      return shownKey(keys.nextFor(`${found.owner}/${found.repo}`));
+    },
+
+    waitingKey() {
+      const key = keys.next();
+      return key && shownKey(key);
     },
 
     check,

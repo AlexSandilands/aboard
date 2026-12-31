@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BackupTaskNumber } from "../backup.ts";
+import { BackupTaskNumber, DeployKeyInput } from "../backup.ts";
 import { command } from "./define.ts";
 
 const source = z
@@ -16,6 +16,7 @@ const replaceStarter = z
   .boolean()
   .optional()
   .describe("Take the place of the empty board Cortex started with, and of its settings.");
+const repository = DeployKeyInput.shape.repository;
 /** A number as it is typed: `42`, `#42`, or `E7` for one a machine numbered. */
 const taskNumber = z
   .string()
@@ -117,6 +118,48 @@ export const BACKUP_COMMANDS = [
     keywords: ["deleted", "recover", "undelete"],
     input: { boards: z.array(source).min(1).max(100).describe("The backed up boards to add."), replaceStarter },
     positionals: ["boards"],
+    right: "alwaysAsks",
+    changes: true,
+  }),
+  command({
+    name: "backup key",
+    group: "backup",
+    summary: "Make the key Cortex backs up to a GitHub repository with, and show how to add it there",
+    details:
+      "The first step of backing up to GitHub, and of replacing the key there. It gives the public half of a key that opens that one repository, to add on GitHub. Then `backup connect` checks it and starts backing up. Until that is done the backup goes on as it was. Run again for the same repository, it shows the same key.",
+    keywords: ["github", "deploy key", "set up", "replace key"],
+    examples: [
+      { run: "backup key you/board-backup", does: "Make the key for a repository" },
+      { run: "backup key", does: "Make a new key for the repository that is connected" },
+    ],
+    input: {
+      repository: repository
+        .optional()
+        .describe("The GitHub repository, by its address or as owner/name. The connected one unless set."),
+    },
+    positionals: ["repository"],
+    right: "agentAsks",
+    changes: true,
+  }),
+  command({
+    name: "backup connect",
+    group: "backup",
+    summary: "Back up every board to a GitHub repository from now on, once its key is added there",
+    details:
+      "Run `backup key` first, and add the key it gives to the repository on GitHub. This checks the key, asks for the yes and makes the first backup. Every board goes there, now and every hour, so use a private repository of your own.",
+    keywords: ["github", "set up", "repository", "replace key"],
+    examples: [{ run: "backup connect you/board-backup", does: "Back up there from now on" }],
+    input: { repository: repository.describe("The GitHub repository, by its address or as owner/name.") },
+    positionals: ["repository"],
+    right: "alwaysAsks",
+    changes: true,
+  }),
+  command({
+    name: "backup disconnect",
+    group: "backup",
+    summary: "Stop backing up to GitHub and forget the key",
+    details: "The backups on GitHub stay.",
+    keywords: ["github", "stop", "remove"],
     right: "alwaysAsks",
     changes: true,
   }),

@@ -1,3 +1,4 @@
+import { goneBoards } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
@@ -18,7 +19,7 @@ import { useNow } from "~/hooks/useNow";
 import { backedUpBoardsQuery, useBringBack } from "~/state/backups";
 import { useBringingSail } from "~/state/boardFiles";
 import { SailWillPause } from "../boards/boardsComing";
-import { foundWords, goneBoards, savedLine, starterMakesWay } from "./backups.logic";
+import { foundWords, savedLine, starterMakesWay } from "./backups.logic";
 
 /**
  * Offers the boards of the repository that aren't on Cortex: deleted ones, or another computer's. After `connecting` the

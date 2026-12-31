@@ -3,11 +3,16 @@ import {
   BACKUPS_PATH,
   backupFailure,
   githubRepositoryOf,
+  goneBoards,
+  keyProblem,
+  NEW_REPOSITORY_URL,
+  OPEN_REPOSITORY,
   openTo,
   type Backups,
   type ConnectBackupInput,
   type DeployKey,
   type DeployKeyCheck,
+  type KeyProblem,
 } from "@repo/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
@@ -22,7 +27,6 @@ import { useCopy } from "~/hooks/useCopy";
 import { api } from "~/lib/api";
 import { backedUpBoardsQuery, forgetRepository } from "~/state/backups";
 import { queryKeys } from "~/state/queries";
-import { goneBoards, keyProblem, NEW_REPOSITORY_URL, OPEN_REPOSITORY, type Verdict } from "./backups.logic";
 
 const post = <T,>(path: string, body: unknown) => api<T>(`${BACKUPS_PATH}/${path}`, { method: "POST", body });
 
@@ -279,7 +283,7 @@ function PublicKey({ text }: { text: string }) {
   );
 }
 
-function Problem({ tone, message }: Verdict) {
+function Problem({ tone, message }: KeyProblem) {
   return (
     <Alert variant={tone}>
       <AlertDescription className="break-words">{message}</AlertDescription>

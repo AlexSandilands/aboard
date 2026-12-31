@@ -1,4 +1,10 @@
-import { BACKUPS_PATH, PROJECT_MOVES_PATH, type CommandReply, type RunCommandInput } from "@repo/contracts";
+import {
+  BACKUPS_PATH,
+  PROJECT_MOVES_PATH,
+  type CommandReply,
+  type DeployKey,
+  type RunCommandInput,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BoardHost } from "../boards/host.ts";
 import { backupServer, endBackups, REPO } from "../test/backups.ts";
@@ -354,5 +360,102 @@ describe("the backup commands", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await b.connect();
     await b.s.request(`${BACKUPS_PATH}/repository`, { method: "DELETE" });
     await expect(run(b.s.host, { command: "backup run" })).rejects.toThrow("No GitHub repository is connected");
+  });
+});
+
+describe("connecting GitHub from the terminal", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  const key = async (host: BoardHost, repository?: string) =>
+    (await run(host, { command: "backup key", args: repository ? { repository } : {} })).result as {
+      data: DeployKey;
+      text: string;
+    };
+  const connect = (host: BoardHost, repository = REPO) =>
+    host.commands.run({ command: "backup connect", args: { repository } }, TERMINAL);
+
+  it("goes from the key to the first backup, and says what is still to do on GitHub", async () => {
+    const b = await backupServer();
+    const { host } = b.s;
+    b.github.createRepository(REPO);
+    await expect(run(host, { command: "backup key" })).rejects.toThrow("Name the GitHub repository");
+    await expect(connect(host)).rejects.toThrow(`Run \`backup key ${REPO}\` first`);
+
+    const made = await key(host, `https://github.com/${REPO}`);
+    expect(made.text).toContain(made.data.publicKey);
+    expect(made.text).toContain(`https://github.com/${REPO}/settings/keys/new`);
+    expect(JSON.stringify(made)).not.toContain("PRIVATE KEY");
+    expect((await key(host, REPO)).data.publicKey).toBe(made.data.publicKey);
+    await expect(connect(host)).rejects.toThrow("GitHub doesn't know this key yet");
+    b.github.addKey(REPO, made.data.publicKey, { readOnly: true });
+    await expect(connect(host)).rejects.toThrow("Allow write access");
+    b.github.addKey(REPO, made.data.publicKey);
+
+    const asked = await connect(host);
+    expect(asked.run).toMatchObject({
+      state: "waiting",
+      question: {
+        title: `Back up every board to ${REPO}?`,
+        facts: expect.arrayContaining([{ label: "Private", value: "yes" }]),
+        yes: "Back up there",
+      },
+    });
+    expect((await b.view()).repository).toBeNull();
+    const done = await run(host, { command: "backup connect", args: { repository: REPO } });
+    expect(done.result?.text).toContain(`Backed up 1 board to ${REPO}.`);
+    expect(b.folders()).toEqual(["main"]);
+
+    const next = await key(host);
+    expect(next.data).toMatchObject({ repository: REPO });
+    expect(next.data.publicKey).not.toBe(made.data.publicKey);
+    b.github.addKey(REPO, next.data.publicKey);
+    expect((await connect(host)).run!.question).toMatchObject({ title: `Back up to ${REPO} with the new key?` });
+    const replaced = await run(host, { command: "backup connect", args: { repository: REPO } });
+    expect(replaced.result?.text).toContain("The old key isn't used any more");
+  });
+
+  it("says that a repository is public, and holds the yes to what was said", async () => {
+    const b = await backupServer();
+    const { host } = b.s;
+    b.github.createRepository(REPO);
+    b.github.addKey(REPO, (await key(host, REPO)).data.publicKey);
+    // Private as it was asked, and public by the time of the yes.
+    const asked = await connect(host);
+    b.github.makePublic(REPO);
+    host.commands.answer(asked.run!.id, true, { kind: "owner", id: null, name: "Phone" });
+    await vi.waitFor(async () => {
+      const { run: now } = await host.commands.look(asked.run!.id, TERMINAL);
+      expect(now).toMatchObject({ state: "failed" });
+      expect(JSON.stringify(now)).toContain("anybody could read your boards");
+    }, PROCESS_WAIT);
+    expect((await b.view()).repository).toBeNull();
+
+    const { question } = (await connect(host)).run!;
+    expect(question).toMatchObject({ yes: "Back up anyway" });
+    expect(question!.body).toContain("anybody can read your boards");
+    await run(host, { command: "backup connect", args: { repository: REPO } });
+    expect((await b.view()).repository?.name).toBe(REPO);
+  });
+
+  it("names the boards that only the repository has, and disconnects after a yes", async () => {
+    const one = await backupServer();
+    one.github.createRepository(REPO);
+    await one.connect();
+    await one.s.add("Home");
+    await run(one.s.host, { command: "backup run" });
+
+    const two = await backupServer({ github: one.github });
+    const { host } = two.s;
+    await expect(host.commands.run({ command: "backup disconnect", args: {} }, TERMINAL)).rejects.toThrow(
+      "No GitHub repository is connected",
+    );
+    one.github.addKey(REPO, (await key(host, REPO)).data.publicKey);
+    const done = await run(host, { command: "backup connect", args: { repository: REPO } });
+    expect(done.result?.text).toContain("aren't on Cortex: home, main. `backup bring-back` adds them.");
+
+    const asked = await host.commands.run({ command: "backup disconnect", args: {} }, TERMINAL);
+    expect(asked.run?.question).toMatchObject({ facts: [{ label: "Repository", value: REPO }], yes: "Disconnect" });
+    expect(asked.run!.question!.body).toContain("Nothing is backed up after that.");
+    expect((await run(host, { command: "backup disconnect" })).result?.text).toContain("The backups there stay.");
+    expect((await two.view()).repository).toBeNull();
+    expect(one.folders()).toEqual(["home", "main"]);
   });
 });

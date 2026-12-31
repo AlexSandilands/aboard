@@ -53,6 +53,7 @@ export * from "./providers/modelProfiles.ts";
 export * from "./operations.ts";
 export * from "./requestShapes.ts";
 export * from "./backup.ts";
+export * from "./backupWords.ts";
 export * from "./providers/agentSessions.ts";
 export * from "./selfLink.ts";
 export * from "./providers/sessionLaunch.ts";
