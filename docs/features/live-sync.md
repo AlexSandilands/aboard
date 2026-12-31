@@ -60,8 +60,9 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   isn't rendered. Anything on every card or lane, or always mounted, reads only its part of the board (`useBoardSelect`,
   `useBoardTask`, `useBoardProject`), never `useBoard()`, which renders on every change to any task.
 - **Hidden pages** put most of this off: see [below](#hidden-pages).
-- **Reconnect:** EventSource retries by itself; if it gives up, the hook reconnects with backoff (500 ms
-  doubling to 5 s), at once when the page is shown again, and refetches the boards list, so a page whose board was deleted or archived shows it closed. On a
+- **Reconnect:** the hook opens a lost stream again itself, after [a short delay](#offline) and at once when the page is
+  shown again, rather than leave it to the browser's `EventSource`, which waits 3 seconds. After an error response it also
+  refetches the boards list, so a page whose board was deleted or archived shows it closed. On a
   `ready` after a reconnect, however short, it invalidates `RECONNECT_REFETCHES`: the board, the settings, every task
   query and every query an event refetches. After [going offline](#offline), or when the stream was last heard over 30
   seconds ago, it invalidates every query. There's no replay ([ADR 0005](../decisions/0005-sse-without-replay.md)).
@@ -136,9 +137,22 @@ Hiding the page stops the wait. When it is shown again, a stream that broke, or 
 opened again at once with a whole new wait; a healthy one is left alone. That goes by the clock, since a hidden page's
 timers are slowed or stopped. A board that was offline already stays so until the next `ready`.
 
-**An attempt that hangs** is given up after 10 seconds without a `ready`, and another is made: after a change of
-network the browser itself can wait minutes. The first one after the page is shown or the network changed gets 4 seconds,
-so that a second fits in the wait.
+**The stream also drops while the server and the internet are fine.** Chromium closes its HTTP/2 connections whenever the
+computer's network interfaces or addresses change, and Docker changes them each time a container or network starts or
+stops. A burst of containers drops the stream every second or two, and can interrupt the next attempts as well. A host may
+also end long requests: Railway does after 15 minutes. So several attempts have to fit in the 8 seconds:
+
+| What happened                     | Next attempt                                                                       |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| An open stream was lost           | After 500 ms, doubling to 2 s while streams keep lasting under 2 seconds (`reopenDelay`) |
+| An attempt failed                 | After 500 ms, doubling to 5 s until the next `ready` (`reconnectDelay`)            |
+| An attempt hangs without a `ready` | At once, after 4 seconds while another still fits in the wait, else after 10 (`connectTimeout`) |
+
+The first row's delay grows so that a server that accepts streams and ends them at once isn't asked twice a second for
+ever. Each reconnect cancels the reads the one before it started, so drops in a row don't pile them up.
+
+A sandbox speaks HTTP/1.1, whose open streams Chromium leaves alone: to see these drops, put an HTTP/2 proxy in front of
+it.
 
 A page whose board never came shows its ordinary errors instead: there is no last board to keep. One whose board came
 [before the stream opened](#the-first-load) goes offline like any other when the stream then can't open, with the 8 seconds

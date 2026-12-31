@@ -31,10 +31,13 @@ class FakeSource {
   static readonly OPEN = 1;
   static readonly CLOSED = 2;
   static opened: FakeSource[] = [];
+  /** What a new one connects to; without it, the test says itself what each does. */
+  static network: ((source: FakeSource) => void) | null = null;
   readyState = FakeSource.CONNECTING;
   private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
   constructor(readonly url: string) {
     FakeSource.opened.push(this);
+    FakeSource.network?.(this);
   }
   addEventListener(type: string, listener: (event: unknown) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
@@ -62,6 +65,7 @@ const json = (body: unknown, status = 200) =>
 async function openPage(pathname: string) {
   vi.resetModules();
   FakeSource.opened = [];
+  FakeSource.network = null;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("location", { pathname, origin: "http://127.0.0.1:4317", search: "", hash: "" });
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
@@ -168,7 +172,7 @@ describe("the page's event stream", () => {
     // The board may be gone or archived: the list says so.
     await vi.waitFor(() => expect(boards()).toBe(true));
     expect(settings()).toBe(false);
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(FakeSource.opened).toHaveLength(2);
     expect(source().url).toBe("/b/k3f9x2ab/events");
     source().emit("ready");
@@ -382,22 +386,119 @@ describe("a board that loses its stream", () => {
     expect(isOffline()).toBe(false);
   });
 
-  it("gives up on a later attempt that gets no answer in 10 seconds, the browser's own included", async () => {
+  it("gives up on a later attempt that gets no answer in 10 seconds", async () => {
     const { source, pass } = await start();
     network.get("online")!();
     await pass(4_500);
     expect(FakeSource.opened).toHaveLength(3);
-    await pass(5_000);
-    expect(FakeSource.opened).toHaveLength(3);
-    // Not closed: the browser tries again by itself.
-    source().emit("error");
-    await pass(9_500);
+    await pass(9_000);
     expect(FakeSource.opened).toHaveLength(3);
     await pass(1_000);
     expect(FakeSource.opened).toHaveLength(4);
     source().emit("ready");
     await pass(20_000);
     expect(FakeSource.opened).toHaveLength(4);
+  });
+
+  it("opens a dropped stream again by itself, without asking whether the board or the session is gone", async () => {
+    const { source, isOffline, pass } = await start();
+    const boards = cached(["boards"]);
+    const dropped = source();
+    await pass(2_500);
+    fetched.mockClear();
+    // Not closed: the browser would ask again by itself, 3 seconds later.
+    dropped.readyState = FakeSource.CONNECTING;
+    dropped.emit("error");
+    expect(dropped.readyState).toBe(FakeSource.CLOSED);
+    await pass(600);
+    expect(FakeSource.opened).toHaveLength(2);
+    expect(boards()).toBe(false);
+    expect(fetched).not.toHaveBeenCalled();
+    source().emit("ready");
+    expect(isOffline()).toBe(false);
+    expect(boards()).toBe(true);
+  });
+
+  it("goes offline after 8 seconds when the server is gone, and then asks every 5 seconds", async () => {
+    const { source, isOffline, pass } = await start();
+    await pass(2_500);
+    const startedAt = Date.now();
+    const asked: number[] = [];
+    FakeSource.network = (asking) => {
+      asked.push(Date.now() - startedAt);
+      setTimeout(() => asking.emit("error"), 0);
+    };
+    source().emit("error");
+    await pass(7_900);
+    expect(isOffline()).toBe(false);
+    await pass(200);
+    expect(isOffline()).toBe(true);
+    await pass(15_000);
+    expect(asked.map((at) => Math.round(at / 500) * 500)).toEqual([
+      500, 1_000, 2_000, 4_000, 8_000, 13_000, 18_000, 23_000,
+    ]);
+
+    FakeSource.network = null;
+    await pass(5_000);
+    source().emit("ready");
+    expect(isOffline()).toBe(false);
+  });
+
+  it("asks a server that accepts streams and ends them at once every 2 seconds at most", async () => {
+    const { source, pass } = await start();
+    FakeSource.network = (asking) =>
+      void setTimeout(() => {
+        asking.emit("ready");
+        asking.emit("error");
+      }, 0);
+    source().emit("error");
+    await pass(60_000);
+    expect(FakeSource.opened.length).toBeLessThan(35);
+
+    // One that then stays open clears that: the next loss is retried at once.
+    FakeSource.network = null;
+    await pass(5_000);
+    source().emit("ready");
+    await pass(2_500);
+    const before = FakeSource.opened.length;
+    source().emit("error");
+    await pass(600);
+    expect(FakeSource.opened).toHaveLength(before + 1);
+  });
+
+  it("has one read of the board under way however often the stream drops, and ends with a new one", async () => {
+    const { source, pass } = await start();
+    let underWay = 0;
+    let most = 0;
+    const read = vi.fn<(context: { signal: AbortSignal }) => Promise<string>>(
+      ({ signal }) =>
+        new Promise((resolve, reject) => {
+          most = Math.max(most, ++underWay);
+          const landing = setTimeout(() => {
+            underWay--;
+            resolve("board");
+          }, 4_000);
+          signal.addEventListener("abort", () => {
+            underWay--;
+            clearTimeout(landing);
+            reject(new Error("aborted"));
+          });
+        }),
+    );
+    client.setQueryData(["board"], "from before");
+    const observer = new QueryObserver(client, { queryKey: ["board"], queryFn: read, staleTime: Infinity });
+    cleanups.push(observer.subscribe(() => {}));
+    for (let i = 0; i < 4; i++) {
+      source().emit("error");
+      await pass(600);
+      source().emit("ready");
+      await pass(2_100);
+    }
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(most).toBe(1);
+    await pass(4_000);
+    expect(client.getQueryData(["board"])).toBe("board");
+    expect(read).toHaveBeenCalledTimes(4);
   });
 
   it("stays offline through being hidden and shown, until the stream is back", async () => {
@@ -411,6 +512,73 @@ describe("a board that loses its stream", () => {
     expect(isOffline()).toBe(true);
     source().emit("ready");
     expect(isOffline()).toBe(false);
+  });
+});
+
+/**
+ * A server that answers `CONNECT_MS` after it is asked, reached as Chromium does: when the computer's addresses change, an
+ * open stream ends with an error and the browser asks again 3 seconds later. A request not yet answered hangs or fails.
+ */
+describe("a computer whose addresses keep changing", () => {
+  const CONNECT_MS = 600;
+  const start = async (unanswered: "hangs" | "fails") => {
+    vi.useFakeTimers();
+    fetched.mockImplementation(() => Promise.resolve(json({})));
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { isOffline, useConnection } = await import("./connection");
+    source().emit("ready");
+    let answers: ReturnType<typeof setTimeout> | undefined;
+    let asked = false;
+    const ask = (asking: FakeSource) => {
+      clearTimeout(answers);
+      asked = true;
+      answers = setTimeout(() => {
+        asked = false;
+        if (asking.readyState === FakeSource.CONNECTING) asking.emit("ready");
+      }, CONNECT_MS);
+    };
+    FakeSource.network = ask;
+    const addressesChange = () => {
+      clearTimeout(answers);
+      const dropped = source();
+      const fails = dropped.readyState === FakeSource.OPEN || (asked && unanswered === "fails");
+      asked = false;
+      if (!fails) return;
+      dropped.readyState = FakeSource.CONNECTING;
+      dropped.emit("error");
+      if (dropped.readyState === FakeSource.CONNECTING) answers = setTimeout(() => ask(dropped), 3_000);
+    };
+    let wentOffline = false;
+    cleanups.push(useConnection.subscribe(() => (wentOffline ||= isOffline())));
+    return {
+      source,
+      addressesChange,
+      wentOffline: () => wentOffline,
+      pass: (ms: number) => vi.advanceTimersByTimeAsync(ms),
+    };
+  };
+
+  it("never goes offline while containers start every few seconds", async () => {
+    const { source, addressesChange, wentOffline, pass } = await start("hangs");
+    for (const gap of [3_100, 2_400, 2_000, 3_000, 2_200, 2_700, 2_500, 2_900]) {
+      addressesChange();
+      await pass(gap);
+    }
+    await pass(10_000);
+    expect(wentOffline()).toBe(false);
+    expect(source().readyState).toBe(FakeSource.OPEN);
+  });
+
+  // As measured in Chromium with a container started and removed in turn: hardly a stream lasts 2 seconds.
+  it("never goes offline while the addresses change every second and a half for a minute", async () => {
+    const { source, addressesChange, wentOffline, pass } = await start("fails");
+    for (let i = 0; i < 40; i++) {
+      addressesChange();
+      await pass(i % 2 ? 1_350 : 1_500);
+    }
+    await pass(10_000);
+    expect(wentOffline()).toBe(false);
+    expect(source().readyState).toBe(FakeSource.OPEN);
   });
 });
 

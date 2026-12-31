@@ -8,11 +8,18 @@ import type { BoardList } from "@repo/contracts";
  */
 export const OFFLINE_GRACE_MS = 8_000;
 
-/** How long an attempt to open the stream may go without its `ready` before another is made. */
-export const CONNECT_TIMEOUT_MS = 10_000;
+const CONNECT_TIMEOUT_MS = 10_000;
+const SHORT_CONNECT_TIMEOUT_MS = 4_000;
 
-/** The same for the first attempt after the page is shown or the network changed, so a second fits in the grace. */
-export const FIRST_CONNECT_TIMEOUT_MS = 4_000;
+/**
+ * How long an attempt to open the stream may go without its `ready` before another is made. `downFor` is how long ago
+ * the stream was lost, null when it never was. The limit is short while another attempt still fits in the grace after
+ * it, and long from then on, for a server that is slow to answer.
+ */
+export const connectTimeout = (downFor: number | null): number =>
+  downFor !== null && downFor + SHORT_CONNECT_TIMEOUT_MS < OFFLINE_GRACE_MS
+    ? SHORT_CONNECT_TIMEOUT_MS
+    : CONNECT_TIMEOUT_MS;
 
 /**
  * Longer than the 25 seconds between the server's pings: a page shown again after hearing nothing for this long doesn't
@@ -23,11 +30,22 @@ export const QUIET_MS = 30_000;
 /** The server pings every 25 seconds, so a stream this quiet is dead even when the browser hasn't noticed. */
 export const SILENCE_MS = 60_000;
 
-/** Delay before reopening a stream the browser gave up on; doubles per failure up to the cap. */
+/** Delay before the next attempt to open the stream after one that failed; doubles per failure up to the cap. */
 const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 5_000;
 export const reconnectDelay = (failures: number): number =>
   Math.min(RECONNECT_BASE_MS * 2 ** failures, RECONNECT_MAX_MS);
+
+/** A stream lost sooner than this after it opened was a short one. */
+export const STEADY_MS = 2_000;
+
+/**
+ * Delay before reopening a stream that was open. It grows with each short one before it, so a server that accepts
+ * streams and ends them at once isn't asked twice a second for ever. The cap is low because containers that start one
+ * after another make short streams too: a longer delay would leave too few attempts in the grace.
+ */
+const REOPEN_MAX_MS = 2_000;
+export const reopenDelay = (shortStreams: number): number => Math.min(reconnectDelay(shortStreams), REOPEN_MAX_MS);
 
 /**
  * `opening`: there is no board yet, nor a connection. `live`: the board is there, and its updates come in or are about
