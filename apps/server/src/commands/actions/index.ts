@@ -1,3 +1,6 @@
+import { accountActions } from "./accounts.ts";
+import { insightActions } from "./insight.ts";
+import { modelActions } from "./models.ts";
 import type { CommandName } from "@repo/contracts";
 import type { AnyAction } from "../types.ts";
 import { automationFileActions } from "./automationFiles.ts";
@@ -29,6 +32,9 @@ export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName,
   ...lookActions,
   ...projectActions,
   ...settingsActions,
+  ...modelActions,
+  ...accountActions,
+  ...insightActions,
   ...taskActions,
   ...taskReadingActions,
   ...taskChangingActions,

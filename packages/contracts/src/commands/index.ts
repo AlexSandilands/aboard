@@ -1,9 +1,11 @@
 import type { z } from "zod";
+import { ACCOUNT_COMMANDS } from "./accounts.ts";
 import { APP_COMMANDS } from "./app.ts";
 import { AUTOMATION_COMMANDS } from "./automations.ts";
 import { BACKUP_COMMANDS } from "./backup.ts";
 import { BOARD_COMMANDS } from "./boards.ts";
 import { COMMAND_GROUPS, type Command, type CommandTool } from "./define.ts";
+import { INSIGHT_COMMANDS } from "./insight.ts";
 import { LOOK_COMMANDS } from "./look.ts";
 import { PLAN_COMMANDS } from "./plans.ts";
 import { PROJECT_COMMANDS } from "./projects.ts";
@@ -44,6 +46,8 @@ const LIST = [
   ...BACKUP_COMMANDS,
   ...SAIL_COMMANDS,
   ...SETTINGS_COMMANDS,
+  ...ACCOUNT_COMMANDS,
+  ...INSIGHT_COMMANDS,
   ...SERVER_COMMANDS,
   ...APP_COMMANDS,
 ] as const;
