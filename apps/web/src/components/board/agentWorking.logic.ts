@@ -1,5 +1,6 @@
 import {
   hasSessionBeside,
+  SAIL_FIX_PRS,
   type Machine,
   type SailActiveRun,
   type SessionLink,
@@ -49,6 +50,19 @@ export const isSailWorking = (
   runs: ReadonlyArray<Pick<SailActiveRun, "taskId" | "status">>,
   offlineMachines: ReadonlyArray<OfflineMachine>,
 ): boolean => !isAway(task, offlineMachines) && runs.some((run) => run.taskId === task.id && run.status === "running");
+
+/**
+ * Whether Sail's fix of the task's pull request isn't going yet, or can't be told to be: its run is queued, or the task's machine
+ * is offline. A fix handed to a thread has no run left, and goes on there.
+ */
+export function isFixStill(
+  task: Pick<TaskSummary, "id"> & Partial<Pick<TaskSummary, "hold">>,
+  runs: ReadonlyArray<Pick<SailActiveRun, "taskId" | "status" | "automation">>,
+  offlineMachines: ReadonlyArray<OfflineMachine>,
+): boolean {
+  const fixes = runs.filter((run) => run.taskId === task.id && run.automation === SAIL_FIX_PRS);
+  return isAway(task, offlineMachines) || (fixes.length > 0 && fixes.every((run) => run.status === "queued"));
+}
 
 /**
  * The thread or session of the task an agent is at work in: any of them, not only the one the card shows. What a machine that is

@@ -100,7 +100,7 @@ user has its warning icon and no outline either.
   pinned priority lane has no session badge, so the session is always marked there, and Sail's badge is at the right.
 - **On an epic's header** the epic's own sessions spin on their badges, or on the **+N** they are hidden behind. The header ends in a tile with a
   robot (`needsEpicMark`, `useEpicWorking`) when an agent works on a task folded away in it, or on the epic in no session it lists.
-- **Fix in** has the tile round its wrench, in Sail's blue, while Sail fixes the pull request; still, too, until the run starts.
+- **Fix in** has the tile round its wrench, in Sail's blue, while Sail fixes the pull request; still, too, until its run starts, and while the task's machine is offline.
 - The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
 - A full line never leaves off the one badge that says something works: the session badge that spins, else Sail's (`keptParts`).
 - The tile is no taller than a badge, as a card's line clips what is outside. It only turns a layer that is painted once, and pauses off

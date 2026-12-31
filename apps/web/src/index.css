@@ -392,6 +392,10 @@
   width: 12px;
   height: 12px;
 }
+/* A "+12" keeps clear of the ring. */
+.working-tile:not(:has(> svg)) {
+  padding-inline: 3px;
+}
 /* Sail's run that hasn't started, or whose machine is away. */
 .working-tile[data-still] {
   border: 1.5px dashed color-mix(in srgb, var(--working) 65%, transparent);

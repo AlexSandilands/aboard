@@ -105,7 +105,7 @@ function EpicLinks({ epic }: { epic: TaskSummary }) {
               chipClassName,
               "cursor-pointer justify-center tabular-nums data-popup-open:bg-accent",
               // The tile and the dot fill the chip.
-              hiddenWorking && "px-0",
+              hiddenWorking && "gap-0.5 px-0",
             )}
             style={{ width: `${EPIC_CHIP_REM}rem` }}
           >

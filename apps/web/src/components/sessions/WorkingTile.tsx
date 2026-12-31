@@ -7,7 +7,7 @@ import type { StatusLook } from "./statusLook.logic";
 
 /**
  * The one mark of something at work on a card or an epic's header: a ring that turns round the icon of what works, in the theme's
- * colour for an agent and in Sail's blue for Sail. `still` is for a run of Sail's that isn't going.
+ * colour for an agent and in Sail's blue for Sail. What it is on has the words for a screen reader. `still` is for a run of Sail's that isn't going.
  */
 export function WorkingTile({
   by = "agent",
@@ -21,9 +21,9 @@ export function WorkingTile({
   children: ReactNode;
 }) {
   return (
-    <span className="working-tile" data-by={by} data-still={still || undefined} title={title}>
+    <span aria-hidden className="working-tile" data-by={by} data-still={still || undefined} title={title}>
       {children}
-      {still ? null : <span aria-hidden className="working-tile-ring" />}
+      {still ? null : <span className="working-tile-ring" />}
     </span>
   );
 }

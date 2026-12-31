@@ -1,15 +1,17 @@
-import type {
-  AgentHarness,
-  AgentSessionStatus,
-  SailActiveRun,
-  T3ThreadSnapshot,
-  TaskLink,
-  TaskSummary,
+import {
+  type AgentHarness,
+  type AgentSessionStatus,
+  SAIL_FIX_PRS,
+  type SailActiveRun,
+  type T3ThreadSnapshot,
+  type TaskLink,
+  type TaskSummary,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { STATUS_LOOK } from "~/components/sessions/statusLook.logic";
 import {
   isAgentWorking,
+  isFixStill,
   keptParts,
   needsEpicMark,
   type OfflineMachine,
@@ -155,6 +157,24 @@ describe("workingLink", () => {
     const other = session("busy", undefined, true, "antigravity");
     expect(workingLink({ links: [asking, busy, other] }, [])).toBe(other);
     expect(workingLink({ links: [asking, busy] }, [])).toBeNull();
+  });
+});
+
+describe("isFixStill", () => {
+  const fix = (status: SailActiveRun["status"]) => ({ ...run(status), automation: SAIL_FIX_PRS });
+  const task = { id: "t", hold: heldBy("engine") };
+
+  it("is still while the fix is queued, whatever else runs on the task", () => {
+    expect(isFixStill(task, [fix("queued"), { ...run("running"), automation: "other" }], [])).toBe(true);
+    expect(isFixStill(task, [fix("running")], [])).toBe(false);
+  });
+
+  it("turns for a fix handed to a thread, whose run is over", () => {
+    expect(isFixStill(task, [], [])).toBe(false);
+  });
+
+  it("is still when the task's machine is offline", () => {
+    expect(isFixStill(task, [fix("running")], [{ id: "engine", instanceId: "engine-instance" }])).toBe(true);
   });
 });
 

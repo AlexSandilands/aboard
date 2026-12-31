@@ -36,9 +36,11 @@ import { cn } from "~/lib/utils";
 import { useChecksWait } from "~/hooks/useChecksWait";
 import { useTaskActiveRuns } from "~/state/queries";
 import { useAppearance, useDialogs } from "~/state/ui";
+import { isFixStill } from "./agentWorking.logic";
 import { useBoardContext } from "./BoardContext";
 import { cardPrAction, type ActivityLink, type PrLink } from "./cardLinks.logic";
 import { CardRun } from "./CardRun";
+import { useOfflineMachines } from "./useAgentWorking";
 
 // PR state colours from T3 Code's pullRequestIcons.tsx (MIT) — see NOTICE.
 const PR_STATE: Record<PrSnapshot["state"], { label: string; tone: string; Icon: LucideIcon }> = {
@@ -214,7 +216,7 @@ function FixChip({
   const openMergePr = useDialogs((s) => s.openMergePr);
   const sail = slot.primary?.kind === "sail" ? slot.primary.state : null;
   const runs = useTaskActiveRuns(task.id);
-  const queued = runs.length > 0 && runs.every((run) => run.status === "queued");
+  const still = isFixStill(task, runs, useOfflineMachines());
   const label = fixChipLabel(sail, number);
   return (
     <Menu>
@@ -234,7 +236,7 @@ function FixChip({
           }
         >
           {sail === "fixing" ? (
-            <WorkingTile by="sail" still={queued}>
+            <WorkingTile by="sail" still={still}>
               <WrenchIcon aria-hidden />
             </WorkingTile>
           ) : sail === "gave_up" ? (
