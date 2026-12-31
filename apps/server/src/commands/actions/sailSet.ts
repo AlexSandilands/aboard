@@ -18,7 +18,7 @@ import { lines, toType } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
 import { changes, setting, shownValue, skillNamed, typedValue } from "../values.ts";
 
-// Sail's switches and settings (docs/features/sail.md#scopes), as the board's settings page changes them.
+// Sail's switches and settings (docs/features/sail.md#switches-and-scopes), as the board's settings page changes them.
 
 /** How an automation's switch is worded. */
 const MODES: Record<SailMode, string> = { on: "on", preview: "in Preview", off: "off", inherit: "as inherited" };

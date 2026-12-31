@@ -556,8 +556,11 @@ connects to the board again, so start a new one if the agent says it can't.
 - The agent tells you which tasks, where each came from and which may merge by themselves, and records your yes to them. Sail
   then starts the ones that are planned and flagged for it.
 - What it approves is the task it read to you. One that changed since is refused, and it asks you about that one again.
-- You get a notification each time, with the tasks, the agent and the machine. The task's Logbook says it too.
-- To take one back, go by where it is. The notification says it too, and for several tasks it opens a list of them all:
+- It works for settings too: "switch auto-review on" is done at once, through [the command line](command-line.md#agents). What
+  can't be undone, runs a program or decides what every agent does, such as deleting a project or changing a skill, still waits for your click.
+- You get a notification each time, with the tasks or the setting, the agent and the machine. The task's Logbook says it too.
+- To take back a setting, set it as it was: the notification has both values.
+- To take back a task, go by where it is. The notification says it too, and for several tasks it opens a list of them all:
   - **Not started:** turn **Sail** off for it.
   - **In Progress or Review:** turn **Sail** off, move it back to **Backlog**, then stop any thread or session still at work on it.
     Turning Sail off isn't enough here: Sail still reviews, fixes and merges the pull request of a task that has started. It leaves

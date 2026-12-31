@@ -1051,6 +1051,8 @@ computer's too, whatever its trust.
   keeps it from starting. One that has started goes back to Backlog too, as Review PRs, Fix PRs and the merges go by its status and not by
   the flag, and its agent is stopped apart. One for several tasks opens a window that lists them all
   (`ApprovedTasksDialog`), each with that.
+- **A change of settings** can be passed on too, with `--said-yes` on the command line ([a yes said in chat](cli.md#a-yes-said-in-chat)): for the
+  commands an agent has to ask for that change how the board is set up, never for those that always wait. It sends the same notification, with the value before and after.
 - **Switching it off** stops new ones only. What was approved stays, also when the credential is revoked or the trust lowered: it was
   the owner's yes.
 

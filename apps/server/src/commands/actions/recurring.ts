@@ -13,7 +13,7 @@ import { projectNamed } from "../projects.ts";
 import { columns, inTime, lines } from "../text.ts";
 import { action } from "../types.ts";
 
-// The rules that make tasks on a schedule (docs/features/sail.md#recurring-tasks).
+// The rules that make tasks on a schedule (docs/features/sail.md#recurring-rules-api).
 
 interface ListedRule {
   rule: RecurringRuleView;

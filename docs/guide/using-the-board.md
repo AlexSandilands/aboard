@@ -207,7 +207,7 @@ Each task has a **Sail may start it** switch in the panel's Sail section. Under 
 local review opens when it moves to Review is the **Auto-review** switch in its Reviews section.
 Sail only starts tasks you turn **Sail may start it** on for, so a task without it is never started. When Start planned tasks is switched on for a
 project, agents that plan a task ask you whether to flag it, and only set it after you answer. They can
-flag tasks but never change Sail's own settings.
+flag tasks, but a change to Sail's own settings waits for [your yes](command-line.md#agents).
 
 ## Check with me
 

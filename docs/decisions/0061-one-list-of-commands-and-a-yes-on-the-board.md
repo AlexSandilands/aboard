@@ -105,6 +105,17 @@ for: what was done to the server.
 - **What the owner can do at once in a terminal isn't always what they can do on the board.** A task added there still waits for a
   yes, since a key on a computer is within an agent's reach.
 
+### Amended: settings
+
+Decided with the owner on 31 December 2026 (#613), when settings, Sail's switches, projects and skills became commands.
+
+- **An action may ask for more than its entry says, never for less.** `settings set` and `sail set` are one command each, for things that
+  weigh differently: a setting that runs a program, or an automation the owner wrote, always waits.
+- **What says nothing about who may change it always waits.** A new setting is listed by itself, and stays closed until somebody decides.
+- **Skills always wait**, the owner's own change too, as does accepting a suggestion: both change what every agent is told.
+- **An agent's change of a setting may go ahead on the owner's yes in the chat**, on a machine where the owner lets agents pass one on
+  ([0056](0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md#amended-a-change-of-a-setting)). That is no flag that skips `alwaysAsks`: what always waits still does.
+
 ## What this can't prove
 
 - **An agent runs as the user**, so one that means to can take the variable away, or read the key from the keychain or its

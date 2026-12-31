@@ -1,6 +1,6 @@
 # The command line
 
-`aboard` in a terminal does what the board does: tasks, plans and epics, and your server's boards, backups, updates and Sail. It works the same with a server in
+`aboard` in a terminal does what the board does: tasks, plans and epics, projects, Sail and settings, and your server's boards, backups and updates. It works the same with a server in
 the cloud and one on your own computer.
 
 ## Get it
@@ -82,6 +82,24 @@ A task is named by its number, without the `#`. Long text can come from a file, 
 A task you add in a terminal needs your approval on the board before anything starts on it, as an agent on your computer could
 have typed it. On the computer your server itself runs on it doesn't, when you don't sign in there.
 
+## Projects, Sail and settings
+
+| Command | What it does |
+| --- | --- |
+| `aboard projects set Shop --machine engine` | Changes a project: its name, repository, machine, branch, skills or reviewer |
+| `aboard projects checks run Shop` | Runs a project's checklist on its machines. `projects checks show` prints it |
+| `aboard automations list` | Every automation of Sail's and your own, and whether each is on |
+| `aboard sail set "Review PRs" on --project Shop` | Switches an automation on or off, or changes its settings with `--set` |
+| `aboard sail runs --outcome failed` | What Sail did. `sail retry` lets it try a run again |
+| `aboard recurring add "Audit" --project Shop --title "Audit the shop" --every 7 --at 09:00` | Has a task made on a schedule |
+| `aboard settings list` | Every setting, its value and who may change it. `settings set auto-review on` changes one, and says what it was |
+| `aboard models set pr-review deep` | Which model a kind of work runs on. `models list` shows them all |
+| `aboard skills edit review --file SKILL.md` | Changes one of the board's skills, once you have said yes to it on the board |
+| `aboard suggestions accept review` | Accepts a change an agent suggested, after the same yes |
+| `aboard providers list`, `github status`, `t3 status` | Whether each program and connection works |
+| `aboard usage`, `aboard limits`, `aboard stats` | Tokens used, what is left of your plans, and how the last weeks went |
+| `aboard notifications list --unread` | What you haven't read. `notifications read --all` marks it read |
+
 ## Complete with Tab
 
 To complete commands with Tab, add one of these to your shell:
@@ -118,7 +136,8 @@ These control the desktop app on the same computer, while it runs:
 
 ## When a command waits for your yes
 
-Some commands can't be undone, such as deleting a board or restoring one from a backup, and approving a task lets work start. They wait for your yes on the board, also when
+Some commands can't be undone, such as deleting a board or restoring one from a backup. Approving a task lets work start, and a skill decides
+what every agent does. All of these wait for your yes on the board, also when
 you run them yourself. The terminal says what will happen, and the board shows the request under **Needs attention** and in
 the bell, on your devices that can manage Cortex. Open it, read it, and say yes or no. The terminal goes on by itself.
 
@@ -129,7 +148,10 @@ A request lasts an hour. **Ctrl-C** in the terminal takes it back, and `aboard r
 Your agents can use the same commands for what their board tools don't do, such as "restore task 42 from yesterday's backup" or
 "write me an automation for this".
 Nothing needs setting up on a computer that runs tasks. An agent may read and do small things at once. For anything that
-changes how your server works, such as archiving a board, updating or letting Sail go on, it waits for your yes too.
+changes how your server works, such as archiving a board, updating, letting Sail go on or changing a setting, it waits for your yes too.
+
+To have a setting changed by saying so in the chat, switch on **Agents here can pass on your yes** for that machine
+([what it can't check](hosting.md#saying-yes-in-a-chat)). The commands that always wait still do.
 
 A command counts as an agent's when it runs in an agent's session. That guards against mistakes. It can't stop a program on
 your computer that sets out to pass for you, but such a program still can't get past the commands that always wait.
