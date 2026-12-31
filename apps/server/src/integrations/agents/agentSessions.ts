@@ -449,7 +449,15 @@ export function createSessionStatusReader(deps: {
     if (family === null) return true;
     if (family === "no log") return !(await isLockedAWhile(other));
     const own = await codexTurns.family(ref.sessionId);
-    return own === null || own === "no log" || mayWorkFor(ref.sessionId, own, family);
+    if (own === null || own === "no log") return true;
+    // A subagent of a thread that may be at work for the session is too, also once that thread's own turn has ended.
+    const above = new Set([other]);
+    for (const threadId of above) {
+      const its = threadId === other ? family : await codexTurns.family(threadId);
+      if (its === null || its === "no log" || mayWorkFor(ref.sessionId, own, its)) return true;
+      for (const id of [its.root, ...its.parents]) above.add(id);
+    }
+    return false;
   };
 
   /** Codex writes a thread's log at its first turn, so one that was only just opened may be about to have it. */

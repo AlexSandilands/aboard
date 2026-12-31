@@ -235,7 +235,8 @@ polling until the server restarted.
   | it has no log: Codex writes that at a thread's first turn                                    | for its first minute (`FIRST_TURN_MS`), by its lock file's age |
   | it has the same root thread, or was spawned by the session or is attached to it              | yes                              |
   | it isn't the user's and names no parent, as the subagents T3 Code starts                     | yes                              |
-  | its first line can't be read, or its log may be where the board couldn't look, or compressed | yes                              |
+  | it was spawned by, or below, a thread that one of the two rows above is about, whose own turn may be over | yes |
+  | its first line, or that of a thread above it, can't be read, or its log may be where the board couldn't look, or compressed | yes                              |
 
   Which it is comes from the first line of its log, a `session_meta` (`CodexTurnReader.family`; checked on 0.180.0):
   `session_id` is the root thread's id, `parent_thread_id` (also under `source.subagent.thread_spawn`) the thread that

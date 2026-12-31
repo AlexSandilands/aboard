@@ -737,6 +737,18 @@ describe("Codex session status", () => {
       ["one that only names it as its parent works", { [B]: [threadMeta(B, { parent_thread_id: A }), started] }],
       ["a fork attached to it works", { [B]: [threadMeta(B, { forked_from_id: A, attached_thread: true }), started] }],
       ["a subagent that names no parent works", { [B]: [threadMeta(B, { thread_source: "subagent" }), started] }],
+      [
+        "a subagent of one that names no parent works",
+        { [B]: [threadMeta(B, { thread_source: "subagent" }), started, ended], [C]: [spawnedMeta(C, B), started] },
+      ],
+      [
+        "a subagent of a fork attached to it works",
+        {
+          [B]: [threadMeta(B, { forked_from_id: A, attached_thread: true }), started, ended],
+          [C]: [spawnedMeta(C, B), started],
+        },
+      ],
+      ["a subagent of one whose log isn't there works", { [C]: [spawnedMeta(C, B), started] }],
       ["one with a damaged first line works", { [B]: ['{"type":"session_meta", oops', started] }],
       [
         "one of its two neighbours is its subagent",

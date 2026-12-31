@@ -47,7 +47,10 @@ export interface ThreadFamily {
   orphan: boolean;
 }
 
-/** Whether a thread may be working for `threadId`, whose family is `own`: a subagent of it, or of one of its subagents. */
+/**
+ * Whether a thread's own first line says it may be working for `threadId`, whose family is `own`. What it doesn't say is
+ * whether the threads above it may.
+ */
 export const mayWorkFor = (threadId: string, own: ThreadFamily, other: ThreadFamily): boolean =>
   other.orphan || other.root === own.root || other.parents.includes(threadId);
 
