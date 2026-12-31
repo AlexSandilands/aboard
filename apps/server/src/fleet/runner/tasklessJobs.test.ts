@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { defineMachineOperation, heldForUpdateReason } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -65,7 +65,8 @@ const OPERATIONS: MachineOperation[] = [
     run: async ({ args, cwd, exec }) => {
       const got = await exec(process.execPath, [
         "-e",
-        "console.log(process.argv[1]); console.error(process.cwd())",
+        // The folder's name alone: the whole path of a Mac's temp folder can look like a key, and is then redacted.
+        "console.log(process.argv[1]); console.error(path.basename(process.cwd()))",
         args.text,
       ]);
       return { cwd, ...got };
@@ -153,7 +154,7 @@ describe("a job on a machine without a task", () => {
       expect(out.exitCode).toBe(0);
       expect(out.stdout).toMatch(/^hello /);
       expect(out.stdout).not.toContain(token);
-      expect(out.output).toContain(home);
+      expect(out.output).toContain(basename(home));
       // The board read it to its end and told the machine it may forget it.
       expect(net.sent.some((r) => r.method === "DELETE" && r.path.startsWith("/fleet/jobs/operation-"))).toBe(true);
     },

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -71,6 +71,19 @@ describe("board_logbook over MCP", () => {
     expect(text).toContain("Alpha task");
     expect(text).toContain("Beta task");
     expect(text).toContain("Drill into a task with get_task.");
+  });
+
+  it("counts a task finished in the very millisecond it is asked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1000 });
+    try {
+      const project = h.services.projects.create({ title: "Gamma", repository: "github.com/acme/gamma" });
+      const plan = { phases: [{ title: "Build", steps: [{ title: "a" }] }] };
+      const task = h.services.tasks.create({ projectId: project.id, title: "Gamma task", plan });
+      h.services.tasks.move(task.id, { status: "done" }, "agent");
+      expect((await call(agent, { since: "7d" })).text).toContain("Gamma task");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("limits to one project by repository or projectId", async () => {
