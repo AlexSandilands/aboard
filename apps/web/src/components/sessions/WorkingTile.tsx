@@ -1,6 +1,7 @@
 import { BotIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ActivityLink } from "~/components/board/cardLinks.logic";
+import { CardRun } from "~/components/board/CardRun";
 import { SailIcon } from "~/components/sail/SailIcon";
 import { HarnessIcon, StatusMark, T3Icon } from "./SessionParts";
 import type { StatusLook } from "./statusLook.logic";
@@ -61,14 +62,21 @@ export function WorkingMark({ by }: { by: ActivityLink | "sail" | "agent" }) {
   );
 }
 
-/** Sail's badge: its tile, and a word beside it. */
-export function SailTile({ state }: { state: "working" | "queued" | "away" }) {
+/** Sail's badge: its tile, and a word beside it, which on a full one-line card goes (`wordGoes`). */
+export function SailTile({ state, wordGoes = false }: { state: "working" | "queued" | "away"; wordGoes?: boolean }) {
+  const word = state === "queued" ? "Queued" : "Sail";
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-medium text-info-foreground">
+    <span className="inline-flex min-w-0 items-center gap-1 text-2xs font-medium text-info-foreground">
       <WorkingTile by="sail" still={state !== "working"}>
         <SailIcon aria-hidden />
       </WorkingTile>
-      {state === "queued" ? "Queued" : "Sail"}
+      {wordGoes ? (
+        <CardRun>
+          <span>{word}</span>
+        </CardRun>
+      ) : (
+        word
+      )}
     </span>
   );
 }

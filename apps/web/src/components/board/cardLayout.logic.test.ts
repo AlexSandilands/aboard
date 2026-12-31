@@ -5,6 +5,7 @@ import {
   type CardItem,
   type CardLayout,
   type CardPart,
+  compactShrink,
   DEFAULT_CARD_LAYOUT,
   lineBoxes,
   linesOf,
@@ -209,6 +210,20 @@ describe("shownLines", () => {
     const { layout } = addSpace(standard, { area: "middle", newLine: 0 });
     expect(drawn(layout, "number", "progress")).toEqual(["number", "blank", "progress"]);
     expect(drawn(layout, "progress")).toEqual(["blank", "progress"]);
+  });
+});
+
+describe("compactShrink", () => {
+  it("leaves off the screenshots first and the lock last", () => {
+    const parts = ["blocked", "project", "sailWord", "screenshots", "pr"] as const;
+    expect(parts.toSorted((a, b) => compactShrink(b) - compactShrink(a))).toEqual([
+      "screenshots",
+      "sailWord",
+      "project",
+      "pr",
+      "blocked",
+    ]);
+    expect(compactShrink("blocked")).toBeGreaterThan(0);
   });
 });
 

@@ -31,7 +31,8 @@ import { blockedLabel } from "./dependencies.logic";
 import { Elapsed } from "./Elapsed";
 import { CardAutomation } from "./CardAutomation";
 import { showsCardAutomation } from "./cardAutomation.logic";
-import { isOff } from "./cardLayout.logic";
+import { compactShrink, isOff } from "./cardLayout.logic";
+import { CardRun } from "./CardRun";
 import { CardLines, type CardPartNodes } from "./CardLines";
 import { pickOnClick } from "./pickPress";
 import { PICKED_CARD, PICKED_OPEN_CARD, PickMark } from "./PickBox";
@@ -183,29 +184,51 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
   );
 }
 
-/** A card on one line: number, project, title and the cues that matter at a glance (a PR, blocked, needs attention). */
+/**
+ * A card on one line: number, project, title and the cues that matter at a glance (a PR, blocked, needs attention). A full line
+ * leaves cues off whole, as on a full card (`compactShrink`), so the title keeps some of its text.
+ */
 function CompactCardLine({ task, showProject = false }: Omit<TaskCardContentProps, "compact">) {
   const { named: project, placement } = useCardPlace(task, showProject);
   const attention = topAttention(task.attention);
   const blocked = blockedLabel(task);
   const pr = task.links.find((link) => link.kind === "pr");
-  // It has no session badge, but Sail's always fits.
   const atWork = useAtWork(task);
   return (
-    <div className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
+    <div className="card-line h-7 px-2 text-xs">
       <MachineNumber task={task} placement={placement} />
       {atWork.link ? <WorkingMark by={atWork.link} /> : null}
       {project ? (
-        <span title={project.title} className="flex shrink-0 items-center">
-          <ProjectFavicon title={project.title} icon={project.icon} className="size-3.5" />
-          <span className="sr-only">{project.title}</span>
-        </span>
+        <CardRun style={{ flexShrink: compactShrink("project") }}>
+          <span title={project.title}>
+            <ProjectFavicon title={project.title} icon={project.icon} className="size-3.5" />
+            <span className="sr-only">{project.title}</span>
+          </span>
+        </CardRun>
       ) : null}
-      <span className="min-w-0 flex-1 truncate font-medium text-foreground/90">{task.title}</span>
-      <SailBadge task={task} working={atWork.sail} />
-      {pr ? <PrStatusChip link={pr} /> : null}
-      <ScreenshotsMark task={task} />
-      {blocked ? <BlockedMark label={blocked} /> : null}
+      <span className="shrink-0 grow basis-14 truncate font-medium text-foreground/90">{task.title}</span>
+      <SailBadge task={task} working={atWork.sail} wordShrink={compactShrink("sailWord")} />
+      {pr ? (
+        <CardRun style={{ flexShrink: compactShrink("pr") }}>
+          <span>
+            <PrStatusChip link={pr} />
+          </span>
+        </CardRun>
+      ) : null}
+      {screenshotsLabel(task) ? (
+        <CardRun style={{ flexShrink: compactShrink("screenshots") }}>
+          <span>
+            <ScreenshotsMark task={task} />
+          </span>
+        </CardRun>
+      ) : null}
+      {blocked ? (
+        <CardRun style={{ flexShrink: compactShrink("blocked") }}>
+          <span>
+            <BlockedMark label={blocked} />
+          </span>
+        </CardRun>
+      ) : null}
       {attention ? <AttentionMark attention={attention} /> : null}
     </div>
   );

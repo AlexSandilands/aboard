@@ -310,6 +310,15 @@ export interface LineBox {
 const STEP = 1e5;
 /** As many as fit in the 32-bit float a browser keeps them in. */
 const STEPS = 6;
+/** The flex-shrink of the box that is the last but `at` to go. */
+const shrinkOf = (at: number): number => STEP ** Math.min(at, STEPS);
+
+/** What a one-line card leaves off when it is full, the first to go first. The number, the marks and some of the title stay. */
+const COMPACT_GOES = ["screenshots", "sailWord", "project", "pr", "blocked"] as const;
+
+/** The flex-shrink of a part of a one-line card, for its `.card-run`. */
+export const compactShrink = (part: (typeof COMPACT_GOES)[number]): number =>
+  shrinkOf(COMPACT_GOES.length - 1 - COMPACT_GOES.indexOf(part));
 
 /**
  * A line as boxes that give up their room one at a time when it is full, so the browser decides what fits without
@@ -343,7 +352,7 @@ export function lineBoxes(layout: CardLayout, items: readonly CardItem[], kept: 
     // The current step's words end in an ellipsis, where labels would be cut through a chip: it gets its room after them.
     const grow = kind === "fill" ? 1 : kind !== "text" ? 0 : on[0] === "progress" ? STEP : STEP ** 2;
     const at = lastToGo.indexOf(box);
-    return { kind, items: on, grow, shrink: at < 0 ? 0 : STEP ** Math.min(at, STEPS) };
+    return { kind, items: on, grow, shrink: at < 0 ? 0 : shrinkOf(at) };
   });
 }
 

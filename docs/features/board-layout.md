@@ -97,7 +97,9 @@ user has its warning icon and no outline either.
 - **A Sail run that isn't going** has a still, dashed tile: **Queued** until it starts, and "Sail" when the card's machine is offline.
 - **Beside the number** the tile shows only when no badge says it (`workingMark`): the session that works (`workingLink`), when the user took
   the session badge off or it is of another session, which waits for them; or Sail, when they took Sail's badge off. A one-line card in the
-  pinned priority lane has no session badge, so the session is always marked there, and Sail's badge is at the right.
+  pinned priority lane has no session badge, so the session is always marked there, and Sail's badge is at the right. When that line is full it leaves off the screenshots,
+  the word beside Sail's mark, the project, the pull request and the lock, in that order (`compactShrink`): the number, the marks, the "needs you"
+  icon and the start of the title stay.
 - **On an epic's header** the epic's own sessions spin on their badges, or on the **+N** they are hidden behind. The header ends in a tile with a
   robot (`needsEpicMark`, `useEpicWorking`) when an agent works on a task folded away in it, or on the epic in no session it lists.
 - **Fix in** has the tile round its wrench, in Sail's blue, while Sail fixes the pull request; still, too, until its run starts, and while the task's machine is offline.
