@@ -6,7 +6,6 @@ import {
   deviceGroups,
   deviceIcon,
   deviceView,
-  isWaiting,
   passkeyLine,
   pipedConnectCommand,
   revokeQuestion,
@@ -14,6 +13,7 @@ import {
   signInView,
   signOutOthersQuestion,
 } from "./devices.logic";
+import { isWaiting } from "./waitingDevice";
 
 const NOW = new Date("2026-12-15T12:00:00.000Z");
 // A day is the browser's own, so these are made in whatever time zone the test runs in.

@@ -8,7 +8,7 @@ import {
   type ListedBoard,
 } from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
-import { dayLabel } from "../settings/devices/devices.logic";
+import { dayLabel } from "~/lib/timestampFormat";
 
 export interface PageBoard {
   /** The board this page was opened on; null for one the server hasn't got. */

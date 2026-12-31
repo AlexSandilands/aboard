@@ -1,5 +1,5 @@
 // Adapted from T3 Code (apps/web/src/timestampFormat.ts), MIT — see NOTICE.
-// Relative-time helpers only; wall-clock formatting is not needed here.
+// Relative times, and a day.
 
 export type RelativeTimeParts = { value: string; suffix: string | null };
 
@@ -54,3 +54,7 @@ export function formatElapsedDurationLabel(isoDate: string, nowMs: number = Date
   const days = Math.floor(hours / 24);
   return `${days}d`;
 }
+
+/** "14 Dec 2026", in the browser's own way of writing it. */
+export const dayLabel = (iso: string, locale?: string): string =>
+  new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });

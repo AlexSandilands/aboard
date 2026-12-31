@@ -25,7 +25,6 @@ import {
   deviceGroups,
   deviceIcon,
   deviceView,
-  isWaiting,
   revokeQuestion,
   shortList,
   signedInCounts,
@@ -33,6 +32,7 @@ import {
   type DeviceIcon,
   type Question,
 } from "./devices.logic";
+import { isWaiting } from "./waitingDevice";
 import { ManageAskRow } from "./ManageAskRow";
 import { RenameDialog } from "./RenameDialog";
 import { PasskeysPart, SignInPart } from "./SignInPart";

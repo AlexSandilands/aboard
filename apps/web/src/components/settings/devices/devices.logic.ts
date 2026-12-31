@@ -13,15 +13,9 @@ import {
   type ProviderId,
   type SignInKind,
 } from "@repo/contracts";
-import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { dayLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { countdown } from "../fleet/joinMachine.logic";
-
-/**
- * A new credential of an agent or a machine that nothing has used yet. It stops working when its time is up. A command
- * line's key also has a day it ends, which each use moves on.
- */
-export const isWaiting = (device: Pick<Device, "kind" | "expiresAt">): boolean =>
-  device.kind !== "browser" && device.kind !== "cli" && device.expiresAt !== null;
+import { isWaiting } from "./waitingDevice";
 
 export interface DeviceGroups {
   /** Where the owner is signed in: this browser first, then the ones used last. */
@@ -81,10 +75,6 @@ export function deviceIcon(device: Pick<ListedDevice, "kind" | "name" | "app" | 
   if (device.appOf !== null || / app on /i.test(device.name)) return "app";
   return /phone|iPad|Android|Pixel|Galaxy/i.test(device.name) ? "phone" : "browser";
 }
-
-/** "14 Dec 2026", in the browser's own way of writing it. */
-export const dayLabel = (iso: string, locale?: string): string =>
-  new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
 
 export interface DeviceView {
   tag: { tone: "info" | "warning" | "outline"; label: string } | null;
