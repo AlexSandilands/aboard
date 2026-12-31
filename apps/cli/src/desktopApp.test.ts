@@ -51,13 +51,14 @@ const THEME: AppResult<"app theme"> = {
   ],
 };
 
+const windows = process.platform === "win32";
+
 /** An app that answers every request the same, and what it was asked. */
 async function withApp(answer: AppAnswer | string, dir?: string, platform = process.platform) {
   const t = testCli({ platform });
   const place = appPlaceIn(dir ? `${t.home}/${dir}` : appHome(t.home));
   if (dir) t.cli.env[APP_HOME_ENV] = place.dir;
   mkdirSync(place.dir, { recursive: true });
-  const windows = process.platform === "win32";
   const address = windows ? `\\\\.\\pipe\\${randomUUID()}` : place.socket;
   if (windows) writeFileSync(place.pipeFile, address);
   const asked: AppRequest[] = [];
@@ -135,7 +136,8 @@ describe("app status", () => {
   });
 
   it("shows the app at a glance", async () => {
-    const { type } = await withApp(running, undefined, "linux");
+    // A Mac has its own words, below. Windows stays itself, as its app is reached another way.
+    const { type } = await withApp(running, undefined, windows ? "win32" : "linux");
     expect((await type("app", "status")).out).toBe(
       [
         `${BRAND.name} v1.0.0 runs, in the tray.`,
@@ -154,7 +156,8 @@ describe("app status", () => {
     );
   });
 
-  it("calls the tray the menu bar on a Mac", async () => {
+  // A Mac's app listens on a socket file, which a test on Windows can't.
+  it.skipIf(windows)("calls the tray the menu bar on a Mac", async () => {
     const { type } = await withApp(running, undefined, "darwin");
     const { out } = await type("app", "status");
     expect(out).toContain(`${BRAND.name} v1.0.0 runs, in the menu bar.`);
