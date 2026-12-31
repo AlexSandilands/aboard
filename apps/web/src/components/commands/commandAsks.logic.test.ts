@@ -59,6 +59,16 @@ describe("the window", () => {
     ]);
   });
 
+  it("leaves a text out of the command where it is shown in full below", () => {
+    const args = { skill: "look", body: "---\nname: look\n---\nLook twice." };
+    const command = (question: CommandRun["question"]) =>
+      askFacts(ask({ command: "skills edit", args, question }), NOW).find(({ code }) => code)?.value;
+    const { question } = ask();
+    const texts = [{ label: "look", before: null, after: args.body }];
+    expect(command({ ...question!, texts })).toBe('aboard skills edit look --body "…"');
+    expect(command(question)).toContain("Look twice.");
+  });
+
   it("still shows a command this version doesn't know", () => {
     expect(askFacts(ask({ command: "boards fly", question: null }), NOW)[1]?.value).toBe("aboard boards fly");
   });

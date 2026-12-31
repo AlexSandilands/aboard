@@ -17,10 +17,21 @@ export interface AskFact {
   code?: true;
 }
 
+/** What was typed, without a text that the window shows in full below it. */
+const argsBeside = ({ args, question }: CommandRun): CommandRun["args"] =>
+  question?.texts?.length
+    ? Object.fromEntries(
+        Object.entries(args).map(([key, value]) => [
+          key,
+          typeof value === "string" && value.includes("\n") ? "…" : value,
+        ]),
+      )
+    : args;
+
 /** What the window lists of a request: what it is about, then who asks, what they typed and how long it waits. */
 export function askFacts(ask: CommandRun, now: Date): AskFact[] {
   const known = commandNamed(ask.command);
-  const typed = known ? typedCommand(known, ask.args) : ask.command;
+  const typed = known ? typedCommand(known, argsBeside(ask)) : ask.command;
   return [
     ...(ask.question?.facts ?? []),
     { label: "Asked by", value: askedBy(ask) },
