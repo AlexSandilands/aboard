@@ -493,6 +493,22 @@ function parseArgs(argv: string[], scenarios: readonly string[]) {
   return { live, seed, desktop, prod, runner, standIn, boards, pollers, inspect, bundle, machines, numbered };
 }
 
+/**
+ * Renames the machine that just joined by this computer's name with a number after it, which the Cortex takes for a new
+ * install of the same machine. Machines elsewhere have names of their own.
+ */
+async function giveOwnName(serverUrl: string, name: string): Promise<void> {
+  const { machines } = FleetResponse.parse(await (await fetch(`${serverUrl}/api/fleet`)).json());
+  const machine = machines.findLast((m) => / \d+$/.test(m.name));
+  if (!machine) return;
+  const res = await fetch(`${serverUrl}/api/fleet/${machine.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Origin: serverUrl },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) throw new Error(`couldn't rename ${machine.name} (${res.status}: ${await res.text()})`);
+}
+
 /** Runs a command of this checkout's server to its end, with its output prefixed like the children's. */
 function runToEnd(name: string, args: string[], env: NodeJS.ProcessEnv): Promise<number> {
   return new Promise((resolveCode) => {
@@ -817,7 +833,11 @@ async function start(argv: string[]): Promise<void> {
       const { code } = NewJoinCode.parse(await res.json());
       await waitFor(`${runnerUrl}/api/health`, isOurs("runner"), who);
       const command = bundle ? [serverMain] : [tsxBin, serverMain];
-      const exit = await runToEnd("connect", [...command, "connect", serverUrl, code], connectEnv);
+      let exit = 1;
+      // A Cortex busy with many machines may take longer to answer than the command waits.
+      for (let tries = 0; tries < 5 && exit !== 0; tries++) {
+        exit = await runToEnd("connect", [...command, "connect", serverUrl, code], connectEnv);
+      }
       if (exit !== 0) throw new Error(`${who} didn't connect (code ${exit})`);
       await waitFor(`${runnerUrl}${CONNECTION_PATH}`, isConnected, `the connection of ${who}`);
     };
@@ -825,20 +845,7 @@ async function start(argv: string[]): Promise<void> {
     // One after another: the Cortex keeps one code at a time.
     for (const [i, machine] of many.entries()) {
       await joinRunner(`http://127.0.0.1:${machine.port}`, `machine ${i + 1}`, machine.env);
-    }
-    if (many.length > 0 && !numbered) {
-      // All of them join by this computer's name with a number after it, which the Cortex takes for new installs of one
-      // machine. Machines elsewhere have names of their own.
-      const { machines: joined } = FleetResponse.parse(await (await fetch(`${serverUrl}/api/fleet`)).json());
-      const toName = joined.filter((machine) => / \d+$/.test(machine.name));
-      for (const [i, machine] of toName.entries()) {
-        const res = await fetch(`${serverUrl}/api/fleet/${machine.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json", Origin: serverUrl },
-          body: JSON.stringify({ name: `build-${i + 1}` }),
-        });
-        if (!res.ok) throw new Error(`couldn't rename ${machine.name} (${res.status}: ${await res.text()})`);
-      }
+      if (!numbered) await giveOwnName(serverUrl, `build-${i + 1}`);
     }
     if (webPort !== null) {
       await waitFor(url, async (res) => res.ok, "Vite");
