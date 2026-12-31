@@ -183,9 +183,12 @@ polling until the server restarted.
     the holder's name doesn't matter (agy's process is `antigravity` there). `lsof` says who has a file open, not who
     locks it; both CLIs keep theirs open only while they hold the lock. The board never tries the lock itself, as the CLI
     could be refused its own session in that moment. `lsof` exits with 1 whenever one of the files isn't open, so that is
-    an answer. A call that takes over 5 seconds, or ends any other way, leaves these sessions `unknown`, never
-    `not_running`, and no other is started while a hung one is still there. The reason is in the runner's log,
-    once until it changes or a read works again.
+    an answer, and so is what it says of a file that isn't there. A call that takes over 5 seconds, or ends any other
+    way, leaves these sessions `unknown`, never `not_running`, and no other is started while a hung one is still there.
+    The reason is in the runner's log, once until it changes or a read works again.
+  - The lock files' folders are looked up without holding the runner (`integrations/agents/lockReads.ts`), for 5 seconds at
+    most and one at a time, as a CLI's home may be on a drive that doesn't answer. Only a folder or file that isn't there
+    means nobody has it open: one that can't be read leaves its sessions `unknown`.
   - **Windows** has nothing the board reads yet, so these sessions are `unknown` there (#187).
 - While agy holds the lock, `readAntigravityState` (`integrations/agents/antigravityState.ts`) says what the conversation is
   doing from agy's SQLite files, opened read-only with a busy timeout and never written. It reads them only then: a
@@ -579,8 +582,9 @@ the board says where it is (`startDetachedOnMachine` in `sessionLaunch.ts`, `fle
 process is found by what the status reader uses: Claude Code's session file, or who holds the session's lock. A Codex or
 Antigravity process counts as the session's only when it runs in the session's folder, as an app's server may have other
 sessions open; that folder is read from `/proc` on Linux and with `lsof` on macOS; on Windows, where nothing says who
-holds the lock, such a session is taken for not running. When macOS couldn't be asked, the session is named as left
-instead. A `codex app-server`, told by its arguments, never counts: codex-cli 0.180.0 runs a terminal's thread in a shared
+holds the lock, such a session is taken for not running. On macOS any program may have the file open, so the process's
+name has to be the CLI's too (`codex`, or `antigravity` for agy). When macOS couldn't be asked, the session is named as
+left instead. A `codex app-server`, told by its arguments, never counts: codex-cli 0.180.0 runs a terminal's thread in a shared
 one unless started with `--no-daemon`, and that keeps the folder of whichever CLI started it. Such a session is left. One
 that T3 Code or the Agent SDK runs is never ended this way. Nothing in the UI ends a session.
 

@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
-import { basename } from "node:path";
+import { realpath } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import type { LockHolders, ProcessAbout, ProcessProbe } from "./agentSessions.ts";
+import { readLocks, unlessMissing, type ReadLocks } from "./lockReads.ts";
 
 // What macOS says of the processes behind CLI sessions, which has no /proc: `lsof` for who has a file open and the
 // folder a process runs in, `ps` for its parent, start time, name and arguments. A call that fails or takes too long rejects, so
@@ -111,17 +112,19 @@ const answered = ({ code, stderr }: ToolResult): boolean =>
 const failed = (tool: string, { code, stderr }: ToolResult): Error =>
   new Error(`${tool} exited with ${code}: ${stderr.trim().slice(0, 200)}`);
 
-export function createMacProbe(run: RunTool): Pick<ProcessProbe, "lockHolders" | "about" | "cwd" | "args"> {
+export function createMacProbe(
+  run: RunTool,
+  read: ReadLocks = readLocks,
+): Pick<ProcessProbe, "lockHolders" | "about" | "cwd" | "args"> {
   return {
     async lockHolders(files): Promise<LockHolders> {
       // lsof names a file by its real path, whichever way it was asked for.
       const asked = new Map<string, string>();
-      for (const { path } of files) {
-        try {
-          asked.set(realpathSync.native(path), path);
-        } catch {
-          // Not there, so nobody has it open.
-        }
+      for (const dir of new Set(files.map(({ path }) => dirname(path)))) {
+        const real = await read(() => unlessMissing(realpath(dir)));
+        // Not there, so nobody has a file in it open. Of a file that isn't there lsof says so itself.
+        if (real === null) continue;
+        for (const { path } of files) if (dirname(path) === dir) asked.set(join(real, basename(path)), path);
       }
       const holders = new Map<string, number[]>();
       if (asked.size === 0) return holders;
@@ -146,6 +149,7 @@ export function createMacProbe(run: RunTool): Pick<ProcessProbe, "lockHolders" |
         about.set(pid, {
           underT3: underT3(pid, rows),
           startedAt: rows.get(pid)?.startedAt ?? null,
+          name: rows.get(pid)?.name ?? null,
         });
       return about;
     },

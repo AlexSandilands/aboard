@@ -24,6 +24,7 @@ import {
   type LockHolders,
   type ProcessProbe,
 } from "./agentSessions.ts";
+import { createLockReads } from "./lockReads.ts";
 import { DEEP_SEARCH_MS } from "./codexState.ts";
 import { shQuote, type LaunchSpec, type TerminalHost } from "../terminal.ts";
 
@@ -129,6 +130,11 @@ function fakeProbe(
 /** Locks on these files, each held by pid 1000; null as it comes. */
 const heldBy = (files: readonly string[] | null, pid = 1000): LockHolders | null =>
   files ? new Map(files.map((file) => [file, [pid]])) : null;
+
+const named =
+  (name: string): ProcessProbe["about"] =>
+  async (pids) =>
+    new Map(pids.map((pid) => [pid, { underT3: false, startedAt: null, name }]));
 
 const claude = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "claude-code", sessionId, cwd });
 const copilot = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "copilot-cli", sessionId, cwd });
@@ -499,6 +505,7 @@ describe("Codex session status", () => {
               {
                 underT3: false,
                 startedAt: startedAt ? Date.parse(startedAt) : null,
+                name: "codex",
               },
             ]),
           ),
@@ -568,6 +575,35 @@ describe("Codex session status", () => {
     expect(await statuses({ about: failing })).toEqual(["unknown", "not_running"]);
   });
 
+  it("is unknown when Codex's lock folder can't be listed or doesn't answer, and agy isn't", async () => {
+    const home = tempHome();
+    home.codexThreadLock(A);
+    const agyLock = home.antigravityConversation(B);
+    const warn = vi.fn<(line: string) => void>();
+    let list: () => Promise<never> = () => Promise.reject(Object.assign(new Error("EACCES"), { code: "EACCES" }));
+    let answers = false;
+    const bounded = createLockReads(50);
+    const reader = createSessionStatusReader({
+      dirs: home.dirs,
+      probe: fakeProbe([], null, [agyLock]).probe,
+      readAntigravity: () => null,
+      readLocks: (read) => bounded(answers ? read : list),
+      log: { warn },
+    });
+    const poll = async () => [...(await reader.read([codex(A), antigravity(B)])).values()].map((s) => s.status);
+    expect(await poll()).toEqual(["unknown", "running"]);
+    expect(warn).toHaveBeenLastCalledWith("[sessions] couldn't read Codex's lock files: EACCES");
+    let giveUp!: (error: Error) => void;
+    list = vi.fn<() => Promise<never>>(() => new Promise((_, reject) => (giveUp = reject)));
+    expect(await poll()).toEqual(["unknown", "running"]);
+    // The one that hangs is still out, so no other is started.
+    expect(await poll()).toEqual(["unknown", "running"]);
+    expect(list).toHaveBeenCalledTimes(1);
+    giveUp(new Error("gone"));
+    answers = true;
+    await vi.waitFor(async () => expect(await poll()).toEqual(["not_running", "running"]));
+  });
+
   it("logs why the locks couldn't be read once, and again after a read that worked", async () => {
     const home = tempHome();
     let error: string | null = null;
@@ -612,7 +648,7 @@ describe("Codex session status", () => {
         [inTerminal, [1000]],
       ]);
     const about = vi.fn<ProcessProbe["about"]>(
-      async (pids) => new Map(pids.map((pid) => [pid, { underT3: pid === 2000, startedAt: null }])),
+      async (pids) => new Map(pids.map((pid) => [pid, { underT3: pid === 2000, startedAt: null, name: "codex" }])),
     );
     const probe = { ...fakeProbe([]).probe, lockHolders, about };
     const out = await createSessionStatusReader({ dirs: home.dirs, probe }).read([codex(A), codex(B)]);
@@ -689,7 +725,7 @@ describe.runIf(process.platform === "linux")("the real Linux probe", () => {
       expect(await systemProcessProbe.cwd(child.pid!)).toBe(home.root);
       expect(await systemProcessProbe.args(child.pid!)).toEqual(["sleep", "30"]);
       const about = (await systemProcessProbe.about([child.pid!])).get(child.pid!);
-      expect(about?.underT3).toBe(false);
+      expect(about).toMatchObject({ underT3: false, name: "sleep" });
       expect(Math.abs(about!.startedAt! - Date.now())).toBeLessThan(60_000);
     } finally {
       child.kill("SIGKILL");
@@ -1128,6 +1164,7 @@ describe("the background poll", () => {
           lockHolders: async () => heldBy([lock]),
           cwd: async () => cwd,
           args: async () => ["codex", "resume", C],
+          about: named("codex"),
         });
       // An app server that has the thread open runs elsewhere, and where nothing says it stays.
       for (const cwd of [home.root, null]) {
@@ -1142,6 +1179,27 @@ describe("the background poll", () => {
       expect(ended).toEqual([[1000, false]]);
     });
 
+    it("leaves another program that has the lock file open in the session's folder", async () => {
+      const home = tempHome();
+      const locks = [home.codexThreadLock(C), home.antigravityConversation(B)];
+      const endWith = async (name: string, ref: AgentSessionRef) => {
+        const { probe, ended } = probeOf([1000], {
+          lockHolders: async () => heldBy(locks),
+          cwd: async () => home.root,
+          args: async () => [name],
+          about: named(name),
+        });
+        const { integration, add } = pollWith(home, { probe });
+        return [await endOf(integration, add(ref)), ended.length];
+      };
+      for (const ref of [codex(C, home.root), antigravity(B, home.root)])
+        expect(await endWith("python3", ref)).toEqual(["in_app", 0]);
+      expect(await endWith("codex", codex(C, home.root))).toEqual(["stopped", 1]);
+      // agy's process on Linux and on macOS.
+      for (const name of ["agy", "antigravity"])
+        expect(await endWith(name, antigravity(B, home.root))).toEqual(["stopped", 1]);
+    });
+
     it("leaves Codex's own service, even one that runs in the session's folder", async () => {
       const home = tempHome();
       const lock = home.codexThreadLock(C);
@@ -1151,6 +1209,7 @@ describe("the background poll", () => {
           lockHolders: async () => heldBy([lock]),
           cwd: async () => home.root,
           args: async () => args,
+          about: named("codex"),
         });
         const { integration, add } = pollWith(home, { probe });
         expect(await endOf(integration, add(codex(C, home.root)))).toBe("in_app");
@@ -1169,6 +1228,7 @@ describe("the background poll", () => {
           lockHolders: async () => heldBy([lock]),
           cwd: async () => home.root,
           args: async () => ["codex"],
+          about: named("codex"),
           ...own,
         });
         const { integration, add } = pollWith(home, { probe });

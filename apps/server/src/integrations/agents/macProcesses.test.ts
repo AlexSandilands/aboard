@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSessionStatusReader, type LockFile } from "./agentSessions.ts";
+import { createLockReads } from "./lockReads.ts";
 import { createMacProbe, createToolRunner, parseLsof, parsePs, type RunTool, type ToolResult } from "./macProcesses.ts";
 
 const A = "01a2cdc0-e29c-7eb3-9b7a-da841ab838ce";
@@ -85,17 +86,33 @@ describe("the macOS probe", () => {
     // It exits with 1 here, as one of the files isn't open.
     expect(await createMacProbe(run).lockHolders(files)).toEqual(new Map([[join(root, "link", "one.lock"), [7]]]));
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0]![1].slice(-3)).toEqual([
+    expect(run.mock.calls[0]![1].slice(-4)).toEqual([
       "--",
       join(root, "real", "one.lock"),
       join(root, "real", "two.lock"),
+      join(root, "real", "gone.lock"),
     ]);
   });
 
-  it("doesn't start lsof when none of the files exist", async () => {
+  it("doesn't start lsof when the folder doesn't exist", async () => {
     const run = vi.fn<RunTool>();
-    expect(await createMacProbe(run).lockHolders([lockFile(join(tempFolder(), "gone.lock"))])).toEqual(new Map());
+    expect(await createMacProbe(run).lockHolders([lockFile(join(tempFolder(), "gone", "a.lock"))])).toEqual(new Map());
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of the files when their folder can't be resolved, or doesn't answer in time", async () => {
+    const run = vi.fn<RunTool>(async () => said("", 1));
+    const files = [lockFile(join(tempFolder(), "a.lock"))];
+    const denied = () => Promise.reject(Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }));
+    await expect(createMacProbe(run, denied).lockHolders(files)).rejects.toThrow("EACCES");
+    const reads = createLockReads(50);
+    let answer!: () => void;
+    const hung = createMacProbe(run, (read) => reads(() => new Promise<void>((done) => (answer = done)).then(read)));
+    await expect(hung.lockHolders(files)).rejects.toThrow("doesn't answer");
+    await expect(createMacProbe(run, reads).lockHolders(files)).rejects.toThrow("doesn't answer");
+    expect(run).not.toHaveBeenCalled();
+    answer();
+    await vi.waitFor(async () => expect(await createMacProbe(run, reads).lockHolders(files)).toEqual(new Map()));
   });
 
   it("takes exit 1 for an answer, and any other trouble for none", async () => {
@@ -123,7 +140,8 @@ describe("the macOS probe", () => {
       [4, false],
     ]);
     expect(about.get(6857)?.startedAt).toBe(Date.parse("2026-12-31T19:10:56Z"));
-    expect(about.get(4)?.startedAt).toBeNull();
+    expect(about.get(6857)?.name).toBe("codex");
+    expect(about.get(4)).toMatchObject({ startedAt: null, name: null });
     await expect(createMacProbe(async () => said("", 1)).about([1])).rejects.toThrow("ps exited with 1");
   });
 
@@ -233,7 +251,8 @@ describe.runIf(process.platform === "darwin")("the real tools", () => {
     } finally {
       closeSync(fd);
     }
-    expect(await probe.lockHolders([open, free].map(lockFile))).toEqual(new Map());
+    // One that isn't there at all is nobody's either.
+    expect(await probe.lockHolders([open, free, join(root, "gone.lock")].map(lockFile))).toEqual(new Map());
     expect(await probe.cwd(process.pid)).toBe(realpathSync.native(process.cwd()));
     expect((await probe.args(process.pid))?.length).toBeGreaterThan(0);
     const startedAt = (await probe.about([process.pid])).get(process.pid)?.startedAt;
