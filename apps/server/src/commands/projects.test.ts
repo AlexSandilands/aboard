@@ -136,6 +136,21 @@ describe("the other project commands", () => {
     expect((await own("projects checks set", { projectId: "App", accept: ["nope"] })).error).toContain("no check nope");
   });
 
+  it("tells the owner what the checks were when an agent changes them on a yes it passes on", async () => {
+    const { services, own, onMachine, machineId } = await start();
+    const checks = [{ label: "pnpm 11", program: "pnpm", args: ["--version"], expect: { minVersion: "11" } }];
+    await own("projects checks set", { projectId: "App", checks });
+    services.devices.setPassesOnYes(machineId, true);
+    const did = await onMachine("projects checks set", { projectId: "App", checks: [] }, { saidYes: true });
+    expect(did).toMatchObject({ state: "done", error: null });
+    const [told] = services.notifications.list({ kind: "yes_passed_on" }).items;
+    expect(told!.body).toMatch(/Checks: Checks are on pnpm 11: pnpm --version, 11 or later → Checks are on/);
+    const kept = await own("history", { id: did.run!.id });
+    expect(kept.text).toContain("Checks, before:\nChecks are on\npnpm 11: pnpm --version, 11 or later");
+    // The list leaves it out, however long it is.
+    expect((await own("history")).text).not.toContain("or later");
+  });
+
   it("refuses a check that would run something", async () => {
     const { own } = await start();
     const checks = [{ label: "Tests", program: "make", args: ["test"] }];
