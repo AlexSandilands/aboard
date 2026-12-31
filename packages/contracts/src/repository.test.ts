@@ -106,6 +106,11 @@ describe("originAddressOf", () => {
     ["ssh://git@ssh.github.com:443/acme/app.git"],
     ["github.com:acme/app.git"],
     [" https://github.com/acme/app.git\n"],
+    // A password with an `@` in it, as git takes it.
+    ["https://me:pass@word@github.com/acme/app.git"],
+    ["https://me:p@ss@w@rd@github.com:443/acme/app"],
+    ["ssh://me:pass@word@github.com/acme/app.git"],
+    ["me:pass@word@github.com:acme/app.git"],
   ])("reads %s as the address it is", (origin) => {
     expect(originAddressOf(origin)).toBe("github.com/acme/app");
   });

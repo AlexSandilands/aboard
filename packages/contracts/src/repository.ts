@@ -3,12 +3,13 @@
 
 /**
  * The host and repository an `origin` URL names (`https://github.com/acme/app.git`, `git@github.com:acme/app`),
- * lower-cased, or null for anything else (a local path): then there is nothing to compare a PR's repository with.
+ * lower-cased, or null for anything else (a local path): then there is nothing to compare a PR's repository with. A login
+ * ends at the last `@` before the path, as git reads it, so no part of a password with an `@` is taken for the host.
  */
 export function remoteRepo(url: string): { host: string; repo: string } | null {
   const match =
-    /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i.exec(url) ??
-    /^[^@/\s]+@([^:/\s]+):(.+?)(?:\.git)?\/?$/.exec(url);
+    /^(?:https?|ssh|git):\/\/(?:[^/]*@)?([^@/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i.exec(url) ??
+    /^[^/\s]+@([^@:/\s]+):(.+?)(?:\.git)?\/?$/.exec(url);
   return match ? { host: match[1]!.toLowerCase(), repo: match[2]!.toLowerCase() } : null;
 }
 

@@ -320,6 +320,28 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
     for (const text of [...sent, kept, lost.said]) expect(text).not.toContain("t0ken");
   });
 
+  it("send no part of a password that is in the folder's remote, with an @ in it too", async () => {
+    const { s, services, t } = await setup(false);
+    t.cli.gitOrigin = async () => "https://me:pass@w0rd@github.com/acme/fresh.git";
+    const sent: string[] = [];
+    const real = t.cli.fetch;
+    t.cli.fetch = async (url, init) => {
+      if (typeof init?.body === "string") sent.push(init.body);
+      return real(url, init);
+    };
+    expect((await t.type("projects", "add")).exit).toBe(0);
+    const failed = await t.type("tasks", "add", "One", "--epic", "99");
+    expect(failed.exit).toBe(1);
+    expect(services.projects.list().map((p) => p.repository)).toContain("github.com/acme/fresh");
+    const runs = s.host.commands.history({ limit: 50 }, OWNER);
+    expect(runs.map((run) => [run.command, run.state, run.args.repository])).toEqual([
+      ["tasks add", "failed", "github.com/acme/fresh"],
+      ["projects add", "done", "github.com/acme/fresh"],
+    ]);
+    expect(sent).toHaveLength(2);
+    for (const text of [...sent, JSON.stringify(runs), failed.said]) expect(text).not.toMatch(/pass|w0rd/);
+  });
+
   it("print a plan as the Markdown they take", async () => {
     const { services, t } = await setup(false);
     writeFileSync(
