@@ -25,19 +25,28 @@ interface MachineReads {
   /** Its room, and how many of the tasks that takes it hasn't started (machineRoomOf). */
   base: { room: number; pending: number };
   alwaysOn: boolean;
+  takesWork: ReturnType<Services["fleet"]["takesWork"]>;
+  /** What it hasn't said yet that the board has to know first; null when it has. */
+  unsaid: { detail: string } | null;
   /** Why it can't take a task of the project with this target branch. */
   waitFor: (project: Project, target: TaskTarget) => { detail: string } | null;
 }
 
-function machineReads(services: Services, fleet: PickFleet, now: Date): (machineId: string) => MachineReads {
+function machineReads(
+  services: Services,
+  fleet: PickFleet,
+  now: Date,
+): (machine: { id: string; name: string }) => MachineReads {
   const kept = new Map<string, MachineReads>();
-  return (id) => {
+  return ({ id, name }) => {
     let reads = kept.get(id);
     if (!reads) {
       reads = {
         load: fleet.reading(id),
         base: machineRoomOf(services, id, now),
         alwaysOn: services.fleet.alwaysOn(id, now),
+        takesWork: services.fleet.takesWork(id),
+        unsaid: unsaidBy(fleet, id, name),
         waitFor: waitsOf(fleet, id),
       };
       kept.set(id, reads);
@@ -75,12 +84,17 @@ export function pickCandidates(
   const lettingGo = new Set(services.holds.stillToTell(taskId));
   return machinesFor(services, chosen).map((machine) => {
     const { id, name } = machine;
-    const { load, base, alwaysOn, waitFor } = readsOf(id);
+    const { load, base, alwaysOn, takesWork, unsaid, waitFor } = readsOf(machine);
     const room = roomOf ? roomOf(id) : base.room;
     return {
       id,
       name,
-      wait: leftOut(services, machine, chosen) ?? waitFor(project, target) ?? waitOf(fleet, id, name, lettingGo),
+      wait:
+        leftOut(services, machine, chosen, takesWork) ??
+        waitFor(project, target) ??
+        unsaid ??
+        // It lost the task and still has its copy: it gets it back once it has let go.
+        (lettingGo.has(id) ? { detail: `${name} hasn't let go of this task yet` } : null),
       freeSlots: Math.max(0, Math.min(room, saidFree(load, base.pending + Math.max(0, base.room - room)))),
       load,
       alwaysOn,
@@ -98,21 +112,12 @@ function saidFree(load: ReturnType<PickFleet["reading"]>, given: number): number
   return said === undefined ? Number.POSITIVE_INFINITY : said - given;
 }
 
-function waitOf(
-  fleet: PickFleet,
-  machineId: string,
-  name: string,
-  lettingGo: ReadonlySet<string>,
-): { detail: string } | null {
+function unsaidBy(fleet: PickFleet, machineId: string, name: string): MachineReads["unsaid"] {
   // As canTakeNow asks of a pinned task: a hand-over would only be refused.
   if (fleet.can(machineId, "sail") === null) return { detail: `${name} hasn't said yet what it can do` };
   const choosesFolders = fleet.can(machineId, "checkouts") !== false && !fleet.clonesProjects(machineId);
   if (choosesFolders && fleet.checkouts(machineId) === null) {
     return { detail: `${name} hasn't said yet which projects it has` };
-  }
-  // It lost the task and still has its copy: it gets it back once it has let go.
-  if (lettingGo.has(machineId)) {
-    return { detail: `${name} hasn't let go of this task yet` };
   }
   return null;
 }

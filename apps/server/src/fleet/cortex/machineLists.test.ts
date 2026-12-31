@@ -174,8 +174,16 @@ describe("the picks of several tasks at once", () => {
     const tasks = Array.from({ length: 12 }, () => add());
     for (const id of tasks) runOn(id, ANY_MACHINE);
     const reading = vi.fn<PickFleet["reading"]>(() => null);
-    tasks.map(pickerNow(s, { ...fleet, reading }, new Date()));
-    expect(reading).toHaveBeenCalledTimes(3);
+    const checkouts = vi.fn<PickFleet["checkouts"]>(() => []);
+    const can = vi.fn<PickFleet["can"]>(() => true);
+    const takesWork = vi.spyOn(s.fleet, "takesWork");
+    const asked = { ...fleet, reading, checkouts, can };
+    pickerNow(s, asked, new Date())(tasks[0]!);
+    const once = [reading, checkouts, can, takesWork].map((read) => read.mock.calls.length);
+    expect(once).toEqual([3, 3, 6, 3]);
+    for (const read of [reading, checkouts, can, takesWork]) read.mockClear();
+    tasks.map(pickerNow(s, asked, new Date()));
+    expect([reading, checkouts, can, takesWork].map((read) => read.mock.calls.length)).toEqual(once);
   });
 });
 
