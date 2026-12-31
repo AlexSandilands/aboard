@@ -75,6 +75,7 @@ describe("the check for new versions", () => {
         url: "https://github.com/o/r/releases/tag/v1.6.0",
         publishedAt: new Date(T0 - 24 * HOUR).toISOString(),
       },
+      upcoming: null,
       installCommand: null,
       hostUrl: null,
       image: null,
@@ -127,9 +128,13 @@ describe("the check for new versions", () => {
     s.respond = () => Response.json([release("1.6.0", { published_at: new Date(T0).toISOString() })]);
     const check = s.make();
     await check.refresh();
-    expect(check.state().release).toBeNull();
+    vi.setSystemTime(T0 + RELEASE_SETTLES_MS - 1);
+    expect(check.state()).toMatchObject({
+      release: null,
+      upcoming: { version: "1.6.0", installableAt: new Date(T0 + RELEASE_SETTLES_MS).toISOString() },
+    });
     vi.setSystemTime(T0 + RELEASE_SETTLES_MS);
-    expect(check.state().release?.version).toBe("1.6.0");
+    expect(check.state()).toMatchObject({ release: { version: "1.6.0" }, upcoming: null });
     expect(s.calls).toHaveLength(1);
   });
 
@@ -143,6 +148,54 @@ describe("the check for new versions", () => {
     vi.setSystemTime(T0 + UPDATE_CHECK_TTL_MS);
     await check.refresh();
     expect(check.state().release?.version).toBe("1.6.0");
+  });
+
+  it("asks at once when told to, however fresh the answer is, and at most once a minute", async () => {
+    const s = setup();
+    const check = s.make();
+    await check.refresh();
+    s.respond = () => Response.json([release("1.7.0")]);
+    // The answer of a moment ago is as good as a new one.
+    vi.setSystemTime(T0 + 59_000);
+    expect(await check.askNow()).toBe(true);
+    // A restart doesn't make it ask sooner.
+    expect(await s.make().askNow()).toBe(true);
+    expect(s.calls).toHaveLength(1);
+    vi.setSystemTime(T0 + 60_000);
+    expect(await check.askNow()).toBe(true);
+    expect(s.calls).toHaveLength(2);
+    expect(check.state()).toMatchObject({
+      checkedAt: new Date(T0 + 60_000).toISOString(),
+      release: { version: "1.7.0" },
+    });
+    // The check by itself stays once a day.
+    vi.setSystemTime(T0 + 2 * HOUR);
+    await check.refresh();
+    expect(s.calls).toHaveLength(2);
+  });
+
+  it("shares a request in flight with whoever asks meanwhile", async () => {
+    const s = setup();
+    const check = s.make();
+    expect(await Promise.all([check.refresh(), check.askNow(), check.askNow()])).toEqual([undefined, true, true]);
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it("says when GitHub doesn't answer, keeps the last answer, and leaves it alone for a minute", async () => {
+    const s = setup();
+    const check = s.make();
+    await check.refresh();
+    const before = check.state();
+    s.respond = () => Response.json({ message: "API rate limit exceeded" }, { status: 403 });
+    vi.setSystemTime(T0 + HOUR);
+    expect(await check.askNow()).toBe(false);
+    expect(await check.askNow()).toBe(false);
+    expect(s.calls).toHaveLength(2);
+    expect(check.state()).toEqual(before);
+    s.respond = () => Response.json([release("1.7.0")]);
+    vi.setSystemTime(T0 + HOUR + 60_000);
+    expect(await check.askNow()).toBe(true);
+    expect(check.state().release?.version).toBe("1.7.0");
   });
 
   it.each([
@@ -179,6 +232,7 @@ describe("the check for new versions", () => {
     s.wanted = false;
     vi.setSystemTime(T0 + 2 * UPDATE_CHECK_TTL_MS);
     await check.refresh();
+    await check.askNow();
     expect(s.calls).toHaveLength(1);
     expect(check.state()).toMatchObject({ checkedAt: null, release: null });
   });
@@ -229,6 +283,7 @@ describe("what the request says", () => {
     check.start();
     await vi.advanceTimersByTimeAsync(3 * UPDATE_CHECK_TTL_MS);
     await check.refresh();
+    await check.askNow();
     check.stop();
     expect(s.calls).toHaveLength(0);
     expect(check.state()).toMatchObject({ checkedAt: null, release: null });

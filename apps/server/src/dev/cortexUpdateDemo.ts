@@ -5,6 +5,7 @@ import {
   type CortexRunBy,
   type CortexUpdate,
   type CortexUpdateOutcome,
+  RELEASE_SETTLES_MS,
   releaseNotesUrl,
   runnerInstallCommand,
 } from "@repo/contracts";
@@ -19,6 +20,8 @@ const NEWER = "1.5.0";
 
 export const DEMO_CORTEX_UPDATES = [
   "up-to-date",
+  "too-new",
+  "no-answer",
   "not-checked",
   "service",
   "service-updates-itself",
@@ -49,8 +52,13 @@ export const DEMO_CORTEX_UPDATES = [
 ] as const;
 export type DemoCortexUpdate = (typeof DEMO_CORTEX_UPDATES)[number];
 
-/** `refusal`: what pressing Update now is answered with. */
-export type DemoUpdate = CortexUpdate & { refusal?: string };
+/** `refusal`: what pressing Update now is answered with. `noAnswer`: Check now gets none from GitHub. */
+export type DemoUpdate = CortexUpdate & { refusal?: string; noAnswer?: boolean };
+
+/** What the sandbox does for Check now, which asks nobody; null when GitHub is not to have answered. */
+export function checkDemoUpdate(update: DemoUpdate, now: number): DemoUpdate | null {
+  return update.noAnswer ? null : { ...update, checkedAt: new Date(now).toISOString() };
+}
 
 /** What the sandbox does for Update now, which has nothing to update: it waits, for ever, for two runs. */
 export function startDemoUpdate(update: DemoUpdate, version: string): DemoUpdate {
@@ -77,6 +85,7 @@ export function demoCortexUpdate(example: DemoCortexUpdate, now: number): DemoUp
     image: hosted(runBy) ? { version: over.version ?? VERSION, volume: true } : null,
     checkedAt: ago(3),
     release: release(NEWER),
+    upcoming: null,
     installCommand: null,
     updatesItself: hosted(runBy),
     progress: null,
@@ -110,6 +119,17 @@ export function demoCortexUpdate(example: DemoCortexUpdate, now: number): DemoUp
   switch (example) {
     case "up-to-date":
       return on("docker", { release: null });
+    case "too-new":
+      return on("docker", {
+        release: null,
+        upcoming: {
+          ...release(NEWER),
+          publishedAt: ago(0.5),
+          installableAt: new Date(Date.parse(ago(0.5)) + RELEASE_SETTLES_MS).toISOString(),
+        },
+      });
+    case "no-answer":
+      return on("docker", { release: null, noAnswer: true });
     case "not-checked":
       return on("docker", { release: null, checkedAt: null });
     case "service":

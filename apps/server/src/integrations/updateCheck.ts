@@ -10,6 +10,7 @@ import {
   parseServerReleases,
   runnerInstallCommand,
   ServerRelease,
+  upcomingServerRelease,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { Config } from "../config.ts";
@@ -19,7 +20,8 @@ import { messageOf, type Logger } from "./util.ts";
 
 // Whether a newer version of Cortex is out (docs/features/cortex.md#new-versions): GitHub's list of releases, fetched
 // once a day for the whole server and kept on disk, as the price list is (usage/modelPrices.ts). What is offered is
-// worked out at each read, so an upgrade, a release's age and Insiders count at once. No page causes a request.
+// worked out at each read, so an upgrade, a release's age and Insiders count at once. Only
+// Check now, on its page, asks sooner.
 
 const RELEASES_URL = BRAND_REPOSITORY
   ? `https://api.github.com/repos/${BRAND_REPOSITORY.owner}/${BRAND_REPOSITORY.repo}/releases?per_page=100`
@@ -28,7 +30,7 @@ const RELEASES_URL = BRAND_REPOSITORY
 /** After the start, which has enough to do. */
 export const UPDATE_CHECK_DELAY_MS = 5 * 60_000;
 export const UPDATE_CHECK_TTL_MS = 24 * 60 * 60_000;
-/** At least this long after a failed fetch. */
+/** At least this long after the last request, whoever asks: GitHub answers an address 60 times an hour. */
 const FLOOR_MS = 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
 /** How often the timer checks whether the list is a day old; hourly, so a computer waking from sleep catches up. */
@@ -45,6 +47,11 @@ export interface UpdateCheck {
   state(options?: { insiders?: boolean }): ReleaseCheck | CortexUpdate;
   /** Fetches when the list is a day old and this server may ask; calls already in flight are shared. */
   refresh(): Promise<void>;
+  /**
+   * Fetches however fresh the list is, but at most once a minute, and only where this server may ask. False when GitHub
+   * didn't answer the last time it was asked.
+   */
+  askNow(): Promise<boolean>;
   /** Resolves once no fetch is in flight. */
   settled(): Promise<void>;
   start(): void;
@@ -130,34 +137,36 @@ export function createUpdateCheck(deps: {
     }
   };
 
-  const refresh = (): Promise<void> => {
+  /** A time ahead of the clock, which was set back since, says nothing about how long ago it was. */
+  const within = (at: number | null, ms: number): boolean => at !== null && now() >= at && now() - at < ms;
+
+  /** Fetches unless the list is younger than `maxAge`; calls already in flight are shared. */
+  const ask = (maxAge: number): Promise<void> => {
     if (inflight) return inflight;
     if (!RELEASES_URL || !asks()) return Promise.resolve();
     const list = read();
-    const age = list ? now() - Date.parse(list.fetchedAt) : null;
-    // A time ahead of the clock, which was set back since, says nothing about the list's age.
-    if (age !== null && age >= 0 && age < UPDATE_CHECK_TTL_MS) return Promise.resolve();
-    if (failedAt !== null && now() - failedAt < FLOOR_MS) return Promise.resolve();
+    if (within(list && Date.parse(list.fetchedAt), maxAge) || within(failedAt, FLOOR_MS)) return Promise.resolve();
     inflight = fetchNow(RELEASES_URL).finally(() => {
       inflight = null;
     });
     return inflight;
   };
+  const refresh = (): Promise<void> => ask(UPDATE_CHECK_TTL_MS);
 
   return {
     state({ insiders = false } = {}) {
-      if (demo) return deps.wanted() ? demo : { ...demo, checkedAt: null, release: null, installCommand: null };
+      if (demo)
+        return deps.wanted() ? demo : { ...demo, checkedAt: null, release: null, upcoming: null, installCommand: null };
       const list = asks() ? read() : null;
-      const release = newestServerRelease(list?.releases ?? [], {
-        current: version,
-        prereleases: insiders || isPrereleaseVersion(version),
-        now: now(),
-      });
+      const releases = list?.releases ?? [];
+      const by = { current: version, prereleases: insiders || isPrereleaseVersion(version), now: now() };
+      const release = newestServerRelease(releases, by);
       return {
         version,
         runBy,
         checkedAt: list?.fetchedAt ?? null,
         release,
+        upcoming: upcomingServerRelease(releases, by),
         installCommand:
           release && runBy === "service"
             ? runnerInstallCommand(release.version, { baseUrl: config.releaseUrl, env: config.serviceEnv })
@@ -167,6 +176,10 @@ export function createUpdateCheck(deps: {
       };
     },
     refresh,
+    async askNow() {
+      await ask(FLOOR_MS);
+      return !asks() || failedAt === null;
+    },
     settled: () => inflight ?? Promise.resolve(),
     start() {
       if (timer) return;

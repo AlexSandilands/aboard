@@ -1251,8 +1251,9 @@ It never installs one unasked.
 
 - **One check for the whole server** (`integrations/updateCheck.ts`, made in `boards/host.ts`): five minutes after the
   start, then once a day. GitHub's list of releases is kept, trimmed, in `cortex-releases.json` in the data dir, so a restart
-  asks nothing. No page or board causes a request, except that switching the setting on checks at once when the
-  list is a day old. A failure keeps the last list, is logged once and is tried again within the hour.
+  asks nothing. Opening a page causes no request. Switching the setting on checks at once when the
+  list is a day old, and **Check now** however old it is, but at most once a minute, as GitHub answers an address 60 times an
+  hour. A failure keeps the last list, is logged once and is tried again within the hour.
   The page then says that GitHub hasn't answered, instead of **Up to date**, once the last answer is two days old.
 - **The request says nothing about the user:** no token, version, id or address, and a User-Agent that is the same from every
   Cortex. `updateCheck.test.ts` compares the whole request.
@@ -1262,8 +1263,14 @@ It never installs one unasked.
 - **What is offered** (`newestServerRelease` in contracts) is worked out at each read: the newest release above the running
   version that lists `SHA256SUMS-server.txt` and is two hours old, so that its files and the image are there. Pre-releases
   count only when the running version is one, or when the page asking is in a desktop app with Insiders on (`?insiders=1`).
+- **One that is too new** (`upcomingServerRelease`) is in the answer as `upcoming`, with `installableAt`, when it is newer than what is
+  offered. With nothing to offer, the page says that it is out and from when it can be installed, instead of **Up to date**, and reads
+  again at that time. One that doesn't list `SHA256SUMS-server.txt` isn't named.
 - **`GET /api/cortex-update`** answers with that, and with how far an update is and how the last one ended, only for the owner
   at a device that can manage Cortex.
+- **`POST /api/cortex-update/check`** is **Check now**: it asks GitHub first and answers the same, for the same devices. When GitHub
+  doesn't answer it is a 409, which the page shows under the row, and the last answer stays. The button isn't there while the
+  setting is off, during an update, or for a Cortex the desktop app runs.
 - **Beside the steps** the page says to make a backup first, that there is no way back to an older version, and that connected
   machines [follow by themselves](fleet.md#updates).
 - **The image's version** (`image` in the answer) isn't always the one that runs, since an update runs from the volume. The page shows

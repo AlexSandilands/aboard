@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { GitHubRepository } from "./brand.ts";
 import { type DesktopRelease, splitReleaseNotes } from "./desktop.ts";
-import type { CortexRelease } from "./cortexUpdate.ts";
+import type { CortexRelease, UpcomingCortexRelease } from "./cortexUpdate.ts";
 import { SERVER_CHECKSUMS } from "./fleet/runnerInstall.ts";
 
 // The product's releases on GitHub, as the desktop app and Cortex both read them (docs/features/releases.md).
@@ -146,12 +146,31 @@ export function newestServerRelease(
   releases: readonly ServerRelease[],
   { current, prereleases, now }: { current: string; prereleases: boolean; now: number },
 ): CortexRelease | null {
-  for (const { complete, publishedAt, ...release } of releases) {
-    if (!complete || !publishedAt || (release.prerelease && !prereleases)) continue;
-    // An unreadable date is NaN, which is never old enough.
-    if (isNewerVersion(release.version, current) && now - Date.parse(publishedAt) >= RELEASE_SETTLES_MS) {
-      return { ...release, publishedAt };
-    }
-  }
-  return null;
+  return newerReleases(releases, { current, prereleases }).find(({ from }) => now >= from)?.release ?? null;
+}
+
+/**
+ * The release that is out but too new to offer yet, with when it can be installed: the newest one past `current`, and past
+ * what `newestServerRelease` offers. One that isn't `complete` doesn't count, as nothing says when it will be.
+ */
+export function upcomingServerRelease(
+  releases: readonly ServerRelease[],
+  { current, prereleases, now }: { current: string; prereleases: boolean; now: number },
+): UpcomingCortexRelease | null {
+  const newest = newerReleases(releases, { current, prereleases })[0];
+  if (!newest || now >= newest.from) return null;
+  return { ...newest.release, installableAt: new Date(newest.from).toISOString() };
+}
+
+/** The releases past `current` with all their files, newest first, each with when it is old enough to install. */
+function newerReleases(
+  releases: readonly ServerRelease[],
+  { current, prereleases }: { current: string; prereleases: boolean },
+): Array<{ release: CortexRelease; from: number }> {
+  return releases.flatMap(({ complete, publishedAt, ...release }) => {
+    if (!complete || !publishedAt || (release.prerelease && !prereleases)) return [];
+    const from = Date.parse(publishedAt) + RELEASE_SETTLES_MS;
+    if (Number.isNaN(from) || !isNewerVersion(release.version, current)) return [];
+    return [{ release: { ...release, publishedAt }, from }];
+  });
 }

@@ -2,7 +2,7 @@ import { type CortexUpdate, updateSteps } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { latestLines } from "../../logging.ts";
 import { cortexUpdate, startCortexUpdate } from "../../updates/ask.ts";
-import { ago, commandWord, lines, plural } from "../text.ts";
+import { ago, commandWord, inTime, lines, plural } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
 import { serverOf } from "./server.ts";
 
@@ -25,7 +25,7 @@ function progressText({ progress }: CortexUpdate): string | null {
 }
 
 function versionText(update: CortexUpdate, on: CommandOn): string {
-  const { version, release, runBy, checkedAt, outcome, updatesItself } = update;
+  const { version, release, upcoming, runBy, checkedAt, outcome, updatesItself } = update;
   const failed =
     outcome?.result === "failed" &&
     `The update to v${outcome.to} didn't work${outcome.why ? `: ${outcome.why}` : ""}. ${outcome.cameBack ? `v${outcome.from} came back.` : "Nothing has changed."}`;
@@ -41,9 +41,11 @@ function versionText(update: CortexUpdate, on: CommandOn): string {
       ? "It runs from source, so there is no release to update to."
       : runBy === "desktop"
         ? "It updates with the desktop app, on the computer it runs on."
-        : checkedAt
-          ? `No newer version is out. Checked ${ago(checkedAt)}.`
-          : "Whether a newer version is out isn't known: Check for new versions is off, or GitHub hasn't answered yet.";
+        : upcoming
+          ? `v${upcoming.version} is out: ${upcoming.url}\nIt can be installed ${inTime(upcoming.installableAt)}.`
+          : checkedAt
+            ? `No newer version is out. Checked ${ago(checkedAt)}.`
+            : "Whether a newer version is out isn't known: Check for new versions is off, or GitHub hasn't answered yet.";
   return lines(`Cortex v${version}`, progressText(update), failed, newer);
 }
 
