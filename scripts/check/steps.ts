@@ -17,7 +17,7 @@ export interface Scope {
   ci: boolean;
 }
 
-const isLinted = (path: string) => /\.(?:ts|tsx|js|mjs)$/.test(path);
+const isLinted = (path: string) => /\.(?:ts|tsx|js|mjs|cjs)$/.test(path);
 
 /** What a change to can't affect anything but the text checks. */
 const isText = (path: string) => path.endsWith(".md") && !path.startsWith("skills/");

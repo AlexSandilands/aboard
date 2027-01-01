@@ -3,7 +3,12 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
-      "entry": ["scripts/check-copies.ts", "scripts/check/record.ts", "scripts/check/recordSetup.ts"]
+      "entry": [
+        "scripts/check-copies.ts",
+        "scripts/check/errorsReporter.ts",
+        "scripts/check/record.ts",
+        "scripts/check/recordSetup.ts"
+      ]
     },
     "apps/server": {
       "entry": ["src/test/afterFile/*.case.ts"]

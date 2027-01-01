@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isGreen, STATUS } from "./github.ts";
-import { judgeRun, type Needs, nextState } from "./judging.ts";
+import { judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
 import { planRun } from "./planning.ts";
 import type { PartResult } from "./run.ts";
 import { EMPTY, type State } from "./state.ts";
@@ -83,6 +83,17 @@ describe("what the run remembers", () => {
     expect(lost.seconds.linux).toEqual(green.seconds.linux);
     // A release of an older commit is recorded, but main doesn't go back to it.
     expect(end(red, "old", {}, results, false).green).toMatchObject({ commit: "one" });
+  });
+
+  it("goes on from newer commits of main only", () => {
+    // Main is 1, 2, 3, with a branch from 2 and one from 1 whose commit was green once.
+    const before: Record<string, string[]> = { "2": ["1"], "3": ["1", "2"], branch: ["1", "2"], stray: ["1"] };
+    const isBehind = (commit: string, other: string) => commit === other || before[other]?.includes(commit) === true;
+    const over = (commit: string, green: string | null) => takesOver(commit, { green, main: "3", isBehind });
+    expect([over("1", null), over("3", "2"), over("2", "2")]).toEqual([true, true, true]);
+    expect([over("1", "2"), over("branch", "2"), over("branch", null)]).toEqual([false, false, false]);
+    // A green commit that main doesn't have, after a rewrite say, must not hold main's state for good.
+    expect(over("3", "stray")).toBe(true);
   });
 
   it("calls a test unsteady when it failed and then passed on the same commit", () => {

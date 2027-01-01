@@ -11,13 +11,14 @@ import { git, ROOT, tryGit } from "../check/git.ts";
 import { fetchStore, MAP_FILE, readStored, STATE_FILE, STORE_REF } from "../check/store.ts";
 import { buildMap, packMap, type Recorded } from "../check/testMap.ts";
 import { setStatus } from "./github.ts";
-import { judgeRun, type Needs, nextState } from "./judging.ts";
+import { judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
 import type { PartResult } from "./run.ts";
 import { readState } from "./state.ts";
 
 const [folder] = process.argv.slice(2);
 if (!folder) throw new Error("Usage: node scripts/full-run/verdict.ts <folder>");
 const needs = JSON.parse(process.env.NEEDS ?? "{}") as Needs;
+const MAIN_REF = "refs/full-run/main";
 const url = process.env.RUN_URL ?? "";
 const commit = git("rev-parse", "HEAD").trim();
 const at = new Date().toISOString();
@@ -60,9 +61,14 @@ process.exitCode = verdict.ok ? 0 : 1;
 
 function store(): boolean {
   fetchStore();
+  if (tryGit("fetch", "--quiet", "--no-tags", "origin", `+HEAD:${MAIN_REF}`) === null) return false;
   const old = tryGit("rev-parse", "--verify", "--quiet", STORE_REF)?.trim() ?? "";
   const state = readState(readStored(STATE_FILE)?.toString("utf8") ?? null);
-  const ahead = !state.green || tryGit("merge-base", "--is-ancestor", state.green.commit, commit) !== null;
+  const ahead = takesOver(commit, {
+    green: state.green?.commit ?? null,
+    main: MAIN_REF,
+    isBehind: (one, other) => tryGit("merge-base", "--is-ancestor", one, other) !== null,
+  });
   const next = nextState(state, { commit, at, url, verdict, needs, results, ahead });
   const map =
     verdict.ok && ahead ? packMap(buildMap(recorded, next.seconds.linux, { commit, at })) : readStored(MAP_FILE);

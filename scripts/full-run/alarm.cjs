@@ -51,9 +51,14 @@ if (git("ls-remote", "origin", store) === "") {
   const green = state.green?.commit ?? null;
   // A release runs older commits too, which say nothing about main as it is now.
   const ofMain = state.runs.filter(({ commit }) => isBehind(commit, main));
-  const since = ofMain.filter(({ commit }) => !green || commit === green || !isBehind(commit, green));
-  const firstGreen = since.findIndex(({ ok }) => ok);
-  const red = firstGreen === -1 ? since : since.slice(0, firstGreen);
+  // Newest first. Only a green run of the same commit or a later one answers a red one: a release's run of an older
+  // commit can end green after it.
+  const red = ofMain.filter(
+    ({ commit, ok }, i) =>
+      !ok &&
+      !(green && commit !== green && isBehind(commit, green)) &&
+      !ofMain.slice(0, i).some((later) => later.ok && isBehind(commit, later.commit)),
+  );
   if (red.length > 0) {
     const [{ commit, url, failures }] = red;
     const began = Date.parse(red.at(-1).at);

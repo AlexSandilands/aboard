@@ -41,6 +41,10 @@ export const ALSO_RUN: { changed: string[]; tests: string[] }[] = [
     ],
     tests: ["apps/web/"],
   },
+  // What a test starts as a process of its own, which the recorder doesn't see.
+  { changed: ["scripts/full-run/"], tests: ["scripts/full-run/"] },
+  { changed: ["apps/server/src/run.ts"], tests: ["apps/server/src/main.test.ts"] },
+  { changed: ["apps/server/src/test/afterFile/"], tests: ["apps/server/src/test/afterFile.test.ts"] },
   // Every test that opens a database reads the migrations, so a change to them runs the tests that are about them.
   {
     changed: ["apps/server/src/db/migrations/"],

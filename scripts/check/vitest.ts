@@ -34,6 +34,7 @@ export async function runTests(files: string[], env: Record<string, string> = {}
   if (files.length === 0) return { seconds: {}, tests: 0, failed: [] };
   const folder = mkdtempSync(join(tmpdir(), "check-"));
   const output = join(folder, "report.json");
+  const outside = join(folder, "errors.json");
   try {
     // As in CI, where a snapshot that nothing reads any more fails.
     const args = [
@@ -42,30 +43,34 @@ export async function runTests(files: string[], env: Record<string, string> = {}
       "--update=none",
       "--reporter=default",
       "--reporter=json",
+      "--reporter=./scripts/check/errorsReporter.ts",
       `--outputFile.json=${output}`,
     ];
     const code = await new Promise<number>((resolve, reject) => {
       const child = spawn(process.execPath, [vitest(), ...args], {
         cwd: ROOT,
         stdio: "inherit",
-        env: { ...process.env, ...env },
+        env: { ...process.env, ...env, ERRORS_TO: outside },
       });
       child.on("error", reject);
       child.on("close", (exit, signal) => resolve(signal ? 1 : (exit ?? 1)));
     });
     let report: Report;
+    let errors: string[];
     try {
       report = JSON.parse(readFileSync(output, "utf8")) as Report;
+      errors = JSON.parse(readFileSync(outside, "utf8")) as string[];
     } catch {
       return { seconds: {}, tests: 0, failed: [], problem: `Vitest ended with ${code} and left no report` };
     }
-    return judge(files, report, code);
+    return judge(files, report, code, errors);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 }
 
-export function judge(files: string[], report: Report, code: number): Ran {
+/** `errors` are those outside the tests: a run with one isn't trusted, also when a test failed beside it. */
+export function judge(files: string[], report: Report, code: number, errors: string[]): Ran {
   const results = report.testResults.map((result) => ({
     ...result,
     file: relative(ROOT, result.name).split(sep).join("/"),
@@ -83,9 +88,11 @@ export function judge(files: string[], report: Report, code: number): Ran {
   const problem =
     missing.length > 0
       ? `Vitest didn't run ${missing.join(", ")}`
-      : code !== 0 && failed.length === 0
-        ? `every test passed, but Vitest ended with ${code}: an error outside the tests, above`
-        : undefined;
+      : errors.length > 0
+        ? `an error outside the tests: ${errors.join("; ")}`
+        : code !== 0 && failed.length === 0
+          ? `every test passed, but Vitest ended with ${code}`
+          : undefined;
   return {
     seconds: Object.fromEntries(
       results.map(({ file, startTime, endTime }) => [file, Math.max(0, endTime - startTime) / 1000]),

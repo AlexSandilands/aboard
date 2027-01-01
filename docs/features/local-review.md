@@ -130,7 +130,7 @@ The reviewer follows a skill:
 
 - **aboard-review** (built in, the default). Its text ships in `packages/contracts/src/reviews/reviewPrompt.ts` and
   is included in the brief, so it works from the packaged app with nothing installed.
-  `skills/aboard-review/SKILL.md` is the same text as an installable skill; a test keeps the two identical.
+  `skills/aboard-review/SKILL.md` is the same text as an installable skill; `pnpm check` keeps the two identical.
   Besides code, it covers acceptance criteria (each judged on the evidence, a tick being a claim to check; one
   that asks for a person's decision in review is a blocking "Needs a person" finding, never waived: the implementer
   marks it `wont_fix` as waiting for the user and lists it in the PR, and the next reviewer accepts that) and changes that are mainly prose: a design doc, plan

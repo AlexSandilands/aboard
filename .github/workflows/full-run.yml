@@ -53,9 +53,13 @@ jobs:
           filter: blob:none
       - name: Check that the commit has the full run
         id: old
+        # Only a release can ask for a commit from before it. Anywhere else a missing file is a broken run, which is red.
+        if: inputs.commit
+        env:
+          COMMIT: ${{ inputs.commit }}
         run: |
-          if [ ! -e scripts/full-run/plan.ts ]; then
-            echo "::notice::${{ inputs.commit }} is from before the full run, so it can't be checked by it."
+          if [ ! -e .github/workflows/full-run.yml ]; then
+            echo "::notice::$COMMIT is from before the full run, so it can't be checked by it."
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

@@ -159,7 +159,7 @@ links, labels, review), update every place that tells them, in the same PR:
 
 - Keep them consistent: a tool renamed in one place and not another sends agents to a tool that doesn't
   exist. Beyond the self-link lookups and rules, which `skills.test.ts` checks against the registry, no test ties the
-  skill to the tools; it otherwise only checks the review and planning skills against their built-in bodies, and `skills/aboard/` and `skills/aboard-automations/` against the copies embedded in
+  skill to the tools. `pnpm check` compares the review and planning skills with their built-in bodies, and `skills/aboard/` and `skills/aboard-automations/` against the copies embedded in
   `packages/contracts/src/boardSkill.ts`, which the board installs into users' skill folders (`pnpm skill:embed`
   regenerates them).
 - If nothing an agent sees changes (UI-only work, refactors), none of these need touching.

@@ -173,6 +173,12 @@ describe("the tests of a change", () => {
       "reads",
     ]);
     expect(picked({ path: "notes/some.md", oldPath: "notes/some.md", deleted: false, hunks: [] })).toEqual([]);
+    // Started as a process, so the map knows nothing of it.
+    const alarm = "scripts/full-run/alarm.cjs";
+    const beside = { [alarm]: "", "scripts/full-run/alarm.test.ts": "" };
+    expect(picked({ path: alarm, oldPath: alarm, deleted: false, hunks: [] }, beside)).toEqual([
+      "scripts/full-run/alarm.test.ts",
+    ]);
   });
 
   it("always runs a test that the map doesn't know, and every test when the ground under them changes", () => {
@@ -182,6 +188,27 @@ describe("the tests of a change", () => {
     expect(picked({ path: "pnpm-lock.yaml", oldPath: "pnpm-lock.yaml", deleted: false, hunks: [] })).toBe(
       "pnpm-lock.yaml changed",
     );
+  });
+
+  it("adds the quick tests of a changed function to the best ones, but not the slow", () => {
+    const names = Array.from({ length: 10 }, (_, i) => `apps/server/src/other/t${i}`);
+    const many = names.map((name) => ran(name, { source: [FIRST] }));
+    const took = { [`${names[8]}.test.ts`]: 3 };
+    const [change, now] = edit("x + 1", "x + 2");
+    const files: Record<string, string> = {
+      ...FILES,
+      ...now,
+      ...Object.fromEntries(names.map((name) => [`${name}.test.ts`, ""])),
+    };
+    const { tests } = pick({
+      map: buildMap(many, took, { commit: "c", at: "" }),
+      changes: [change],
+      mapToBase: [],
+      mapToNow: [change],
+      files: Object.keys(files),
+      read: (path) => files[path]!,
+    });
+    expect(names.filter((name) => !tests.has(`${name}.test.ts`))).toEqual([names[8]]);
   });
 
   it("prefers the test written for a function, then quick and narrow ones, when many run it", () => {
@@ -207,9 +234,13 @@ describe("a run of tests", () => {
 
   it("isn't trusted when a file it was given didn't run, or Vitest ended badly with every test passing", () => {
     const report = { numTotalTests: 1, testResults: [passed("a.test.ts")] };
-    expect(judge(["a.test.ts"], report, 0).problem).toBeUndefined();
-    expect(judge(["a.test.ts", "b.test.ts"], report, 0).problem).toContain("b.test.ts");
-    expect(judge(["a.test.ts"], report, 1).problem).toContain("error outside the tests");
+    expect(judge(["a.test.ts"], report, 0, []).problem).toBeUndefined();
+    expect(judge(["a.test.ts", "b.test.ts"], report, 0, []).problem).toContain("b.test.ts");
+    expect(judge(["a.test.ts"], report, 1, []).problem).toContain("ended with 1");
+    // A failed test gives the same exit code, and may pass when it runs again: the error must not go with it.
+    const failed = { numTotalTests: 1, testResults: [{ ...passed("a.test.ts"), status: "failed" }] };
+    expect(judge(["a.test.ts"], failed, 1, []).problem).toBeUndefined();
+    expect(judge(["a.test.ts"], failed, 1, ["lost"]).problem).toContain("lost");
   });
 
   it("gives every file to exactly one machine, and the heaviest to different ones", () => {

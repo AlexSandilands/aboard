@@ -25,7 +25,7 @@ computer included.
 | `apps/web`           | React 19 + Vite. Server state in the TanStack Query cache, kept fresh by SSE; UI-only state in zustand                            |
 | `apps/cli`           | The command line: a thin client for the commands Cortex runs. See [features/cli.md](features/cli.md) |
 | `apps/desktop`       | Electron shell that runs or attaches to this computer's Cortex (or runner) and shows the web app. See [features/desktop.md](features/desktop.md) |
-| `skills/`            | The skills and `AGENTS.md` snippet shipped to agents that use the board. Not loaded by the app, except that a test keeps `skills/aboard-review/SKILL.md` identical to the built-in review skill and `skills/aboard/` and `skills/aboard-automations/` identical to the texts embedded in contracts. |
+| `skills/`            | The skills and `AGENTS.md` snippet shipped to agents that use the board. Not loaded by the app, except that `pnpm check` keeps `skills/aboard-review/SKILL.md` identical to the built-in review skill and `skills/aboard/` and `skills/aboard-automations/` identical to the texts embedded in contracts. |
 
 The product name, id and version come only from the root `package.json`, through `BRAND` in
 `packages/contracts/src/brand.ts`. Env vars (`brandEnv`), browser storage keys (`storageKey`), the

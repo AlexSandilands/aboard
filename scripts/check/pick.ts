@@ -23,13 +23,15 @@ export interface Picked {
 
 /** Tests run for each changed function. */
 const PER_FUNCTION = 6;
+/** The other tests the map has for it run too when they take less than this: they cost little, and can see more. */
+const QUICK_SECONDS = 2;
 /** Tests run for a changed constant or schema, which is used in many places, and for a file read at runtime. */
 const PER_NAME = 12;
 /** Of those, how many may be slow: a wide test runs half the server, and says little about one function. */
 const SLOW_ONES = 2;
 
 export const isTest = (path: string) => /\.test\.tsx?$/.test(path);
-const isCode = (path: string) => /\.(?:ts|tsx|mts|js|mjs)$/.test(path) && !path.endsWith(".d.ts");
+const isCode = (path: string) => /\.(?:ts|tsx|mts|js|mjs|cjs)$/.test(path) && !path.endsWith(".d.ts");
 const isProse = (path: string) => /\.(?:md|txt)$/.test(path);
 
 /** Blank, or only a comment. */
@@ -123,6 +125,8 @@ export function pick({ map, changes, mapToBase, mapToNow, files, read }: PickInp
       if (!places.some((place) => rule.changed.some((own) => under(place, own)))) continue;
       for (const test of testFiles) if (rule.tests.some((place) => under(test, place))) add(test, `${path} changed`);
     }
+    for (const test of testFiles)
+      if (places.some((place) => isOwnTest(test, place))) add(test, `is the test of ${path}`);
     const readers = places.flatMap((place) => map.reads[place] ?? []);
     // A file that came or went changes what a test that lists its folder sees.
     if (deleted || oldPath !== path) {
@@ -143,9 +147,6 @@ export function pick({ map, changes, mapToBase, mapToNow, files, read }: PickInp
       continue;
     }
 
-    for (const test of testFiles)
-      if (places.some((place) => isOwnTest(test, place))) add(test, `is the test of ${path}`);
-
     const before = inMap(toBase, oldPath ?? path);
     const names = new Set<string>();
     let whole = oldPath !== path && !deleted && oldPath !== null;
@@ -160,8 +161,11 @@ export function pick({ map, changes, mapToBase, mapToNow, files, read }: PickInp
       for (const line of changedLines(hunk)) {
         const at = before.line(line.at);
         const fn = before.entry && innermost(before.entry.functions, at, line.gap ? before.line(line.at + 1) : at);
-        if (fn) addBest(fn[2], PER_FUNCTION, `runs ${path}:${fn[0]}`);
-        else if (!line.quiet) {
+        if (fn) {
+          addBest(fn[2], PER_FUNCTION, `runs ${path}:${fn[0]}`);
+          for (const { file, seconds } of fn[2].map((id) => map.tests[id]!))
+            if (seconds < QUICK_SECONDS) add(file, `runs ${path}:${fn[0]}`);
+        } else if (!line.quiet) {
           const part = deleted ? LOOSE : topLevelPart(now, hunk.newStart + Math.min(line.index, hunk.newCount - 1));
           // A type has no effect as the code runs: `tsc` has checked it.
           if (part.kind === "type") continue;

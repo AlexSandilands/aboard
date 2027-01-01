@@ -53,8 +53,24 @@ export interface Ended {
   verdict: Verdict;
   needs: Needs;
   results: PartResult[];
-  /** Whether the commit has the last green one behind it. A release of an older commit doesn't take main's state back. */
+  /** What `takesOver` says of the commit. */
   ahead: boolean;
+}
+
+/**
+ * Whether main's state goes on from this commit. A run can be of any commit: an older one, which a release asks for,
+ * doesn't take the state back, and one of a branch never becomes it, as no commit of main would come after that.
+ */
+export function takesOver(
+  commit: string,
+  {
+    green,
+    main,
+    isBehind,
+  }: { green: string | null; main: string; isBehind: (commit: string, other: string) => boolean },
+): boolean {
+  if (!isBehind(commit, main)) return false;
+  return !green || isBehind(green, commit) || !isBehind(green, main);
 }
 
 export function nextState(state: State, { commit, at, url, verdict, needs, results, ahead }: Ended): State {

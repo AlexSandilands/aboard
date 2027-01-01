@@ -107,6 +107,18 @@ it("gives one red spell one key while the same things fail, whatever is merged, 
   expect(alarms()[0]!.key).not.toBe(first!.key);
 });
 
+it("stays red when a release's run of an older commit ends green, until a commit with a fix does", () => {
+  const good = merge(20);
+  const bad = merge(5);
+  const green = { commit: good, at: ago(19) };
+  const red = [run(bad, 4, { ok: false, failures: ["static: failure"] }), run(good, 19)];
+  publish({ green, runs: [run(good, 2), ...red] });
+  expect(alarms()).toMatchObject([{ kind: "red", commit: bad }]);
+  const fixed = merge(1);
+  publish({ green: { commit: fixed, at: ago(0) }, runs: [run(fixed, 0), run(good, 2), ...red] });
+  expect(alarms()).toEqual([]);
+});
+
 it("is red from the start, before any run was green", () => {
   const only = merge(2);
   publish({ runs: [run(only, 1, { ok: false, failures: ["mac: failure"] })] });

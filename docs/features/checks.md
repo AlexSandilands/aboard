@@ -40,7 +40,7 @@ most server tests start the whole app, which imports everything.
 | What changed                                       | What runs                                                                               |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | A test file                                        | That file                                                                               |
-| A line in a function                               | Up to 6 of the test files that run it: its own first, then quick ones about little else |
+| A line in a function                               | Up to 6 of the test files that run it: its own first, then quick ones about little else. Then those left of the 12 the map holds for it that take under 2 seconds |
 | A constant, schema or class at the top level       | Up to 12 of those that name it, and 12 that run a function using it                     |
 | Only a file's imports, or its loose statements     | Up to 6 of those that run anything in it                                                |
 | Any file with a test beside it (`x.ts`, `x.test.ts`) | Its own tests, always                                                                 |
@@ -53,15 +53,16 @@ most server tests start the whole app, which imports everything.
 | A test file the map doesn't know                   | It runs, whatever changed                                                                |
 
 Of the tests picked for one function or name, at most two are slow (6 seconds or more): a wide test runs half the
-server and says little about one function. Why each test was picked is in `pnpm check --plan`. Without a map, or with
+server and says little about one function. What a test starts as a process of its own isn't recorded, so such code is
+in the list of what always runs, below. Why each test was picked is in `pnpm check --plan`. Without a map, or with
 one written in a newer form, every test runs. The list of what always runs is `scripts/check/rules.ts`; a path in it
 that no longer exists fails the check, since it would guard nothing.
 
 The map's lines are those of the commit it was recorded at. Changes since then are followed through git's diffs, so a
 map that is some hours old still finds the right functions.
 
-**What it misses.** At most six tests for a function means that a test further away, which also runs it, may be left
-out. So does behaviour that differs on Windows. Both are the full run's to find.
+**What it misses.** The map holds 12 tests for a function. One that 70 tests run, such as `startServer`, can break in a
+way that only a test further away sees. So does behaviour that differs on Windows. Both are the full run's to find.
 
 ### A pull request
 
@@ -85,12 +86,13 @@ It is never cancelled: a commit whose run was cut short would have no answer.
 
 Its last job, the **verdict**, is the only one that says green. It asks that every job the plan wanted succeeded, and
 that every part of the tests left its result with every file in it. Anything skipped, cancelled, missing or silent is
-red (`scripts/full-run/judging.ts`). It then
+red (`scripts/full-run/judging.ts`), and so is an error outside the tests, whatever the tests beside it did. It then
 
 1. writes the commit status **`full run`**, which releases go by. Only a status written by GitHub Actions counts;
 2. writes the map and the **state** (the last green commit, the last 30 runs with what failed, each file's time) to
    `refs/full-run/latest`, a git ref outside the branches and tags. It always holds one commit, and `pnpm check`
-   fetches it with the access you have to the repository.
+   fetches it with the access you have to the repository. Only a commit of `main` that isn't behind the last green one
+   moves them on: a release can ask for an older commit, and anyone for one of a branch.
 
 A test file that fails runs once more by itself. If it passes then, the run stays green, and the file is listed as
 **unsteady** in the run's summary and the state. A commit that failed twice on the schedule isn't run again until
@@ -103,7 +105,7 @@ The board's automation **Main is red** looks at the state every 10 minutes and a
 
 | What                | When                                                                      |
 | ------------------- | ------------------------------------------------------------------------- |
-| Red                 | The newest full run of `main` failed                                      |
+| Red                 | A full run of `main` failed, and none of that commit or a later one has passed since |
 | Silence             | `main` moved three hours ago or more, and no full run has judged it: the runs themselves have stopped |
 | An unsteady test    | It failed and then passed in 3 of the last 20 runs                        |
 
@@ -164,7 +166,7 @@ add one, ask **what breaks for a user if this code is wrong, and what would tell
 Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-and-main-runs-everything.md).
 
 - **Six tests for a function, two of them slow.** Over the last 40 pull requests before this, that came to 7% of the
-  server tests' time in the middle and 58% at most. Every test that ran a function would be most of them, for code
+  server tests' time in the middle and 58% at most. The quick ones beyond the six add 3% to that. Every test that ran a function would be most of them, for code
   that each request goes through.
 - **The map is published only by a green run**, so it never comes from a run that stopped halfway.
 - **A ref, not an artifact or a cache.** An artifact can only be downloaded signed in, and runs out; a ref comes with
@@ -193,7 +195,7 @@ Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-a
 | `scripts/check/pick.ts`, `rules.ts`  | Which tests can see a change, and what the map can't know                             |
 | `scripts/check/record.ts`, `recordSetup.ts`, `recording.ts` | Record which functions a test file ran (`RECORD_TESTS_TO`)     |
 | `scripts/check/testMap.ts`, `store.ts` | The map, and the ref it is kept in                                                   |
-| `scripts/check/vitest.ts`            | Runs test files and makes sure each of them ran; splits them over machines            |
+| `scripts/check/vitest.ts`, `errorsReporter.ts` | Runs test files, and makes sure that each ran and nothing failed beside them; splits them over machines |
 | `scripts/check-copies.ts`            | Texts kept in two places                                                              |
 | `scripts/lint/plugin.ts`             | Our own lint rules; the import rules are in `.oxlintrc.json`                          |
 | `vitest.config.ts`                   | Every package's tests as one run                                                      |
