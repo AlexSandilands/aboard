@@ -69,17 +69,6 @@ export function automationReach(
   };
 }
 
-/** The Projects row's status: "On in storefront · Preview in docs", or "On in no project". */
-export function projectsStatus(reach: Pick<AutomationReach, "projects" | "previewProjects">): string {
-  const preview = new Set(reach.previewProjects);
-  const live = reach.projects.filter((title) => !preview.has(title));
-  const parts = [
-    ...(live.length > 0 ? [`On in ${live.join(", ")}`] : []),
-    ...(preview.size > 0 ? [`Preview in ${reach.previewProjects.join(", ")}`] : []),
-  ];
-  return parts.length > 0 ? parts.join(" · ") : "On in no project";
-}
-
 /** Off everywhere, on the server's other boards too: the row is dimmed, as a switched-off provider is. */
 export const isOffEverywhere = (reach: AutomationReach): boolean =>
   !reach.board && reach.projects.length === 0 && reach.elsewhere.length === 0;

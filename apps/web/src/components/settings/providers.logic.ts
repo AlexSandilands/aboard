@@ -69,10 +69,6 @@ export function providerNotes(id: ProviderId): string[] {
   return harness ? relaxedNotes(harness) : [];
 }
 
-/** The offered harnesses the user added and switched on: what the tier and custom-model pickers offer. */
-export const activeHarnesses = (settings: Pick<AppSettings, "providers"> | undefined): AgentHarness[] =>
-  OFFERED_HARNESSES.filter((harness) => settings?.providers.some((p) => p.id === harness && p.enabled));
-
 /** What the settings Ask runs on, or why it can't run, for its row in the settings search. */
 export interface AskStatus {
   /** Why it can't run, or null when it can (or it isn't known yet: a miss only shows once asked). */

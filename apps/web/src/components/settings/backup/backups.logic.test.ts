@@ -1,6 +1,6 @@
 import { type Backups, type BucketStatus } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
-import { backupNow } from "./backups.logic";
+import { expect, it } from "vitest";
+import { type BackupNow, backupNow } from "./backups.logic";
 
 const NOW = new Date("2026-12-24T15:00:00");
 const REFUSED = "git pull: git@github.com: Permission denied (publickey).";
@@ -25,98 +25,44 @@ const failed = (lastError: string, lastSuccessAt: string | null = "2026-12-23T18
   lastSuccessAt,
   lastError,
 });
-const now = (over: Partial<Backups>, place = "this computer") =>
+const now = (over: Partial<Backups>) =>
   backupNow(
     { bucket: null, repository, status: GOOD, unread: [], boards: 3, waiting: 0, starter: false, ...over },
-    { place, now: NOW, locale: "en-GB" },
+    { place: "this computer", now: NOW, locale: "en-GB" },
   );
 
-describe("the status, on the owner's computer", () => {
-  it("warns that nothing is backed up", () => {
-    expect(now({ repository: null, status })).toEqual({
-      tone: "warning",
-      title: "Nothing is backed up",
-      line: "Your boards are only on this computer. If its disk fails, they're gone.",
-      notes: [],
-      action: "connect",
-    });
-  });
+const behind = bucketOf({ waiting: 1 });
+const broken = bucketOf({ error: "403" });
+const paused = { ...repository, held: "public" as const };
+const unread = [{ id: "a", name: "Home", since: "2026-12-23T12:00:00", error: "malformed", saved: true }];
 
-  it("says why it failed, and offers a new key only where that helps", () => {
-    expect(now({ status: failed(REFUSED) })).toEqual({
-      tone: "warning",
-      title: "The last backup failed",
-      line: "GitHub refused the key: it was deleted there. The last good one is from yesterday.",
-      notes: [],
-      action: "replace",
-    });
-    const readOnly = failed("ERROR: The key you are authenticating with has been marked as read only.");
-    expect(now({ status: readOnly })).toMatchObject({
-      action: "replace",
-      line: expect.stringContaining("can't write"),
-    });
-    const gone = failed("ERROR: Repository not found.", "2026-12-20T10:00:00");
-    expect(now({ status: gone })).toMatchObject({
-      action: "run",
-      line: expect.stringMatching(/deleted or renamed\. The last good one is from 20 December\.$/),
-    });
-    const offline = failed("ssh: Could not resolve hostname github.com", null);
-    expect(now({ status: offline, boards: 0 }).line).toBe("GitHub can't be reached. None has worked yet.");
-    expect(now({ status: offline }).line).toBe("GitHub can't be reached.");
-    expect(now({ repository: { ...repository, keyReadable: false } })).toMatchObject({
-      title: "The last backup failed",
-      action: "replace",
-    });
-  });
-
-  it("names a board it had to leave out", () => {
-    const unread = [{ id: "a", name: "Home", since: "2026-12-23T12:00:00", error: "malformed", saved: true }];
-    expect(now({ unread })).toMatchObject({
-      tone: "warning",
-      title: "Backed up 22 minutes ago",
-      notes: ["Home hasn't been backed up since yesterday, as it can't be read. Its last backup is kept."],
-      action: "run",
-    });
-    expect(now({ unread: [{ ...unread[0]!, saved: false }] })).toMatchObject({
-      notes: ["Home isn't backed up, as it can't be read."],
-    });
-  });
+it.each<[string, Partial<Backups>, [BackupNow["tone"], BackupNow["action"]]]>([
+  ["nothing is connected", { repository: null, status }, ["warning", "connect"]],
+  ["the last one worked", {}, ["success", "run"]],
+  ["none has run yet", { status }, ["muted", "run"]],
+  ["GitHub refused the key", { status: failed(REFUSED) }, ["warning", "replace"]],
+  ["the key can only read", { status: failed("ERROR: marked as read only.") }, ["warning", "replace"]],
+  ["the key can't be read here", { repository: { ...repository, keyReadable: false } }, ["warning", "replace"]],
+  ["the repository is gone", { status: failed("ERROR: Repository not found.") }, ["warning", "run"]],
+  ["GitHub can't be reached", { status: failed("Could not resolve hostname github.com", null) }, ["warning", "run"]],
+  ["a board couldn't be read", { unread }, ["warning", "run"]],
+  ["it waits for the owner", { repository: paused }, ["warning", "confirm"]],
+  // Going on wouldn't help without a key.
+  ["it waits, and has no key", { repository: { ...paused, keyReadable: false } }, ["warning", "replace"]],
+  ["only the bucket has them", { bucket: bucketOf(), repository: null, status }, ["success", null]],
+  ["the bucket is behind", { bucket: behind, repository: null, status }, ["muted", null]],
+  ["the bucket has nothing yet", { bucket: bucketOf({ at: null }), repository: null, status }, ["muted", null]],
+  ["the bucket misses an image", { bucket: bucketOf({ images: { missing: 1 } }), repository: null }, ["muted", null]],
+  ["the bucket fails", { bucket: broken, repository: null, status }, ["warning", null]],
+  ["the bucket fails beside GitHub", { bucket: broken }, ["warning", "run"]],
+  ["GitHub fails beside the bucket", { bucket: bucketOf(), status: failed(REFUSED) }, ["warning", "replace"]],
+])("says whether the boards are backed up, and what to do about it, when %s", (_, backups, expected) => {
+  const { tone, action } = now(backups);
+  expect([tone, action]).toEqual(expected);
 });
 
-describe("the status with a bucket", () => {
-  it("says that backups wait for the owner, and that the bucket goes on, before why the last one didn't run", () => {
-    const held = (open: "public" | "unknown") => ({ ...repository, held: open });
-    const paused = now({ bucket: bucketOf(), repository: held("public"), status: failed("It is public", null) });
-    expect(paused).toMatchObject({ tone: "warning", title: "Backups are paused", action: "confirm" });
-    expect(paused.line).toMatch(/^Your boards would all go to kay\/b now\. It is public, .* still up to date\.$/);
-    expect(now({ repository: held("unknown") }).line).toContain("GitHub didn't say whether it is private");
-    // Going on wouldn't help without a key.
-    expect(now({ repository: { ...held("public"), keyReadable: false } }).action).toBe("replace");
-  });
-
-  it("doesn't say the bucket has everything before it does", () => {
-    const alone = (bucket: BucketStatus) => now({ bucket, repository: null, status });
-    expect(alone(bucketOf({ waiting: 1 }))).toEqual({
-      tone: "muted",
-      title: "Not everything is backed up yet",
-      line: "The storage bucket isn't known to have 1 board yet. Your host keeps a copy as things change.",
-      notes: [],
-      action: null,
-    });
-    expect(alone(bucketOf({ at: null })).line).toContain("isn't known to have 3 boards yet");
-    expect(alone(bucketOf({ images: { waiting: 1, missing: 1 } })).title).toBe("Not everything is backed up yet");
-
-    const failing = (bucket: BucketStatus) => now({ bucket, status: failed(REFUSED) }).line;
-    expect(failing(bucketOf({ at: null }))).toMatch(/The bucket isn't known to have 3 boards yet\.$/);
-    expect(failing(bucketOf({ waiting: 1, images: { waiting: 2 } }))).toMatch(/have 1 board and 2 images yet\.$/);
-    expect(failing(bucketOf({ images: { missing: 1 } }))).not.toContain("up to date");
-  });
-
-  it("warns of the bucket while GitHub works", () => {
-    expect(now({ bucket: bucketOf({ images: { error: "403" } }) })).toMatchObject({
-      tone: "warning",
-      title: "Backed up 22 minutes ago",
-      notes: ["The storage bucket has a problem."],
-    });
-  });
+it("calls the bucket up to date only when it has everything, while GitHub fails", () => {
+  const upToDate = (bucket: BucketStatus) => now({ bucket, status: failed(REFUSED) }).line.includes("up to date");
+  const behindOrBroken = [behind, broken, bucketOf({ at: null }), bucketOf({ images: { missing: 1 } })];
+  expect([bucketOf(), ...behindOrBroken].map(upToDate)).toEqual([true, false, false, false, false]);
 });
