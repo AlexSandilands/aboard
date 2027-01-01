@@ -116,10 +116,51 @@ describe("what a machine asks", () => {
 });
 
 describe("a machine of a server with several boards", { timeout: 30_000 }, () => {
-  it("starts nothing for any board while its app waits to hand it over, and goes on when that is over", async () => {
-    const server = await start({});
+  it("starts nothing for any board, nor Cortex itself, while its app waits to hand it over, and goes on after", async () => {
+    let own: string | null = null;
+    const due = new Set<string>();
+    const made: string[] = [];
+    let passes = 0;
+    // As Merge ready PRs: Cortex makes these itself.
+    const merges = defineAutomation({
+      key: SAIL_MERGE_EPIC_PRS,
+      title: "Merges",
+      description: "Merges.",
+      needsAgent: false,
+      schema: z.object({}),
+      fields: [],
+      defaults: {},
+      check: ({ projects }) => {
+        passes += 1;
+        const app = projects.filter(({ project }) => project.title === "App");
+        return app.flatMap(({ project }) =>
+          [...due].map((key) => ({ dedupeKey: key, summary: `merge ${key}`, projectId: project.id })),
+        );
+      },
+      act: (candidate) => {
+        made.push(candidate.dedupeKey);
+        return {};
+      },
+    });
+    const server = await start(
+      { pollers: true },
+      { cortexOwnRunner: () => own, automations: [merges], sailDebounceMs: 5 },
+    );
     const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const { sail, projects } = server.ctx.services;
+    asOwner(() => projects.create({ title: "App", repository: "github.com/acme/app" }));
+    asOwner(() => sail.setScope("board", null, SAIL_MERGE_EPIC_PRS, { mode: "on" }));
+    /** One more that is due, and what is made once whole passes have seen it. */
+    const merge = async (key: string) => {
+      due.add(key);
+      for (let n = 0; n < 2; n += 1) {
+        const before = passes;
+        sail.touch();
+        await until(() => expect(passes).toBeGreaterThan(before));
+      }
+    };
     const runner = await start({ role: "runner" });
+    own = runner.ctx.instanceId;
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
       token: (await credential(server)).token,
@@ -128,6 +169,8 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const held = () => [server.ctx, boardCtx(server, side)].map((ctx) => machinesOn(ctx)[0]?.heldForUpdate);
     await until(() => expect(machinesOn(boardCtx(server, side))[0]?.connection).toBe("connected"));
     expect(held()).toEqual([false, false]);
+    await merge("before");
+    await until(() => expect(made).toEqual(["before"]));
 
     const hold = (method: string) => ownFetch(`${runner.url}${RUNNER_HOLD_PATH}`, { method });
     const res = await hold("PUT");
@@ -141,7 +184,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     ] as const) {
       const { updater } = runner.ctx.integrations.runnerHost;
       const asked = vi.spyOn(updater, "state").mockReturnValue({ ...updater.state(), state });
-      expect(RunnerHoldReply.parse(await (await hold("PUT")).json()).updating).toBe(updating);
+      expect([state, RunnerHoldReply.parse(await (await hold("PUT")).json()).updating]).toEqual([state, updating]);
       asked.mockRestore();
     }
     await until(() => expect(held()).toEqual([true, true]));
@@ -149,79 +192,27 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const host = server.boards as BoardHost;
     const { machines } = host.scope(host.defaultId());
     machines.holdForUpdate(machinesOn(server.ctx)[0]!.id);
-    expect((await hold("DELETE")).status).toBe(204);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    machines.holdForUpdate(null);
     expect(held()).toEqual([true, true]);
+    await merge("meanwhile");
+    expect(made).toEqual(["before"]);
+    machines.holdForUpdate(machinesOn(server.ctx)[0]!.id);
+    expect((await hold("DELETE")).status).toBe(204);
+    // Answered over the connection the end of the hold went before it on.
+    await server.ctx.integrations.fleet.request(machinesOn(server.ctx)[0]!.id, "/fleet/status");
+    expect(held()).toEqual([true, true]);
+    // Taken back in the app, and let go of here: what waited goes by itself.
     machines.holdForUpdate(null);
     expect(held()).toEqual([false, false]);
+    await until(() => expect(made).toEqual(["before", "meanwhile"]));
 
     // Nobody renews it: the app that asked is gone.
     runner.ctx.outward!.hold(300);
     await until(() => expect(held()).toEqual([true, true]));
+    due.add("last");
+    sail.touch();
     await until(() => expect(held()).toEqual([false, false]));
-  });
-
-  it("makes nothing itself while its own computer is held, and goes on when it is let go", async () => {
-    let own: string | null = null;
-    const due = new Set<string>();
-    const made: string[] = [];
-    // As Merge ready PRs: Cortex makes these itself.
-    const merges = defineAutomation({
-      key: SAIL_MERGE_EPIC_PRS,
-      title: "Merges",
-      description: "Merges.",
-      needsAgent: false,
-      schema: z.object({}),
-      fields: [],
-      defaults: {},
-      check: ({ projects }) =>
-        projects.flatMap(({ project }) =>
-          [...due].map((key) => ({ dedupeKey: key, summary: `merge ${key}`, projectId: project.id })),
-        ),
-      act: (candidate) => {
-        made.push(candidate.dedupeKey);
-        return {};
-      },
-    });
-    const server = await start(
-      { pollers: true },
-      { cortexOwnRunner: () => own, automations: [merges], sailDebounceMs: 5 },
-    );
-    const { sail, projects } = server.ctx.services;
-    asOwner(() => projects.create({ title: "App", repository: "github.com/acme/app" }));
-    asOwner(() => sail.setScope("board", null, SAIL_MERGE_EPIC_PRS, { mode: "on" }));
-    const merge = (key: string) => {
-      due.add(key);
-      sail.touch();
-    };
-    const runner = await start({ role: "runner" });
-    own = runner.ctx.instanceId;
-    createConnectionFile((runner.ctx.config as Config).homeDir).write({
-      url: server.url,
-      token: (await credential(server)).token,
-      board: { instanceId: server.ctx.instanceId, name: "board" },
-    });
-    const held = () => machinesOn(server.ctx)[0]?.heldForUpdate;
-    await until(() => expect(machinesOn(server.ctx)[0]?.connection).toBe("connected"));
-    merge("before");
-    await until(() => expect(made).toEqual(["before"]));
-
-    const hold = (method: string) => ownFetch(`${runner.url}${RUNNER_HOLD_PATH}`, { method });
-    await hold("PUT");
-    await until(() => expect(held()).toBe(true));
-    merge("meanwhile");
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(made).toEqual(["before"]);
-    // Taken back in the app: what waited goes by itself.
-    await hold("DELETE");
-    await until(() => expect(made).toEqual(["before", "meanwhile"]));
-
-    // The app that asked is gone.
-    runner.ctx.outward!.hold(300);
-    await until(() => expect(held()).toBe(true));
-    merge("last");
     await until(() => expect(made).toEqual(["before", "meanwhile", "last"]));
-    expect(held()).toBe(false);
   });
 
   it("keeps a board whose store on a machine has a worktree with changes that aren't committed", async () => {
@@ -323,34 +314,6 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     for (const ctx of [main, other]) await ctx.integrations.fleetSync.pump(machine.id);
     await until(() => expect(inbox(main)).toEqual(["Home board's run failed"]));
     await until(() => expect(inbox(other)).toEqual(["Side board's run failed"]));
-  });
-
-  it("is followed to its new connection by a board that had tried the old one", async () => {
-    // Without the pollers, as a sandbox runs: each board's link starts the first time it is asked for.
-    const server = await start({ pollers: false });
-    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
-    const runner = await start({ role: "runner" });
-    const machine = server.ctx.services.fleet.add({
-      instanceId: runner.ctx.instanceId,
-      name: "engine",
-      routes: [{ kind: "socket", deviceId: "gone" }],
-    });
-    const boards = [server.ctx, boardCtx(server, side)];
-    for (const { integrations } of boards) {
-      await integrations.fleet.request(machine.id, "/fleet/status").catch(() => {});
-      await until(() =>
-        expect(integrations.fleet.list().machines[0]).toMatchObject({
-          connection: "unreachable",
-          error: expect.stringContaining("revoked"),
-        }),
-      );
-    }
-    createConnectionFile((runner.ctx.config as Config).homeDir).write({
-      url: server.url,
-      token: (await credential(server)).token,
-      board: { instanceId: server.ctx.instanceId, name: "board" },
-    });
-    for (const ctx of boards) await until(() => expect(machinesOn(ctx)[0]?.connection).toBe("connected"));
   });
 
   it("runs every board's projects while it is the only one, and those of a board that opens then", async () => {
@@ -694,91 +657,77 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await expect(server.boards!.archive(spare)).rejects.toThrow(`${machine.name} holds tasks of "Spare"`);
   });
 
-  it("goes on routing its agents' calls to the other boards once the board it first joined is archived", async () => {
-    const server = await start({});
+  it("is followed to its new connection, and its agents' calls routed to the boards that run, beside an archived one and one that can't be opened", async () => {
+    // Without the pollers, as a sandbox runs: each board's link starts the first time it is asked for.
+    const config = { ...serverConfig(), pollers: false };
+    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    const { homeDir, dbPath, pollers } = config;
+    let server = await start({ homeDir, dbPath, pollers });
     const home = server.boards!.defaultId();
     const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const broken = (await server.boards!.create({ name: "Broken", color: 4 })).id;
+    await server.close();
+    writeFileSync(join(homeDir, "boards", broken, "data.sqlite"), "not a database");
+    server = await start({ homeDir, dbPath, pollers });
+    expect(server.boards!.list().find((b) => b.id === broken)?.state).toBe("failed");
+
+    // Both boards had tried its old connection.
     const runner = await start({ role: "runner" });
+    const machine = server.ctx.services.fleet.add({
+      instanceId: runner.ctx.instanceId,
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "gone" }],
+    });
+    for (const id of [home, side]) {
+      const { fleet } = boardCtx(server, id).integrations;
+      await fleet.request(machine.id, "/fleet/status").catch(() => {});
+      await until(() =>
+        expect(fleet.list().machines[0]).toMatchObject({
+          connection: "unreachable",
+          error: expect.stringContaining("revoked"),
+        }),
+      );
+    }
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
       token: (await credential(server)).token,
       board: { instanceId: server.ctx.instanceId, name: "board" },
     });
-    const other = boardCtx(server, side);
-    await until(() => expect(machinesOn(other)[0]?.connection).toBe("connected"));
+    for (const id of [home, side]) {
+      await until(() => expect(machinesOn(boardCtx(server, id))[0]?.connection).toBe("connected"));
+    }
     await until(() => expect(storeOf(runner, side)).toBeDefined());
-    const project = other.services.projects.create({ title: "Errands" });
-    const task = asOwner(() => other.services.tasks.create({ projectId: project.id, title: "Side task", plan }));
-    const tool = async (name: string, args: Record<string, unknown>) => {
+
+    // Both numbered the same way.
+    const [homeTask, sideTask] = [home, side].map((id) => {
+      const { projects, tasks } = boardCtx(server, id).services;
+      const project = projects.create({ title: "Errands" });
+      const title = id === home ? "Home task" : "Side task";
+      return asOwner(() => tasks.create({ projectId: project.id, title, plan }));
+    });
+    expect(homeTask!.number).toBe(sideTask!.number);
+    const getTask = async (task: string) => {
       const res = await ownFetch(`${runner.url}/mcp`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }),
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 7,
+          method: "tools/call",
+          params: { name: "get_task", arguments: { task } },
+        }),
       });
       return JSON.stringify(await res.json());
     };
-    await server.boards!.archive(home);
-    for (const ref of [task.id, `#${task.number}`]) {
-      const got = await tool("get_task", { task: ref });
-      expect(got).not.toContain("CONFLICT");
-      expect(got).toContain("Side task");
-    }
-  });
-
-  it("goes on routing task numbers to the boards that run once another board is archived", async () => {
-    const server = await start({});
-    const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
-    const runner = await start({ role: "runner" });
-    createConnectionFile((runner.ctx.config as Config).homeDir).write({
-      url: server.url,
-      token: (await credential(server)).token,
-      board: { instanceId: server.ctx.instanceId, name: "board" },
-    });
-    const main = boardCtx(server, home);
-    await until(() => expect(machinesOn(boardCtx(server, side))[0]?.connection).toBe("connected"));
-    await until(() => expect(storeOf(runner, side)).toBeDefined());
-    const project = main.services.projects.create({ title: "Errands" });
-    const task = asOwner(() => main.services.tasks.create({ projectId: project.id, title: "Home task", plan }));
+    const number = `#${homeTask!.number}`;
+    // The machine keeps its store of an archived board, which has no tasks to find: the number is the other's.
     await server.boards!.archive(side);
-    // The machine keeps its store of the archived board, which has no tasks to find: the number is the home board's.
     expect(storeOf(runner, side)).toBeDefined();
-    const res = await ownFetch(`${runner.url}/mcp`, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 7,
-        method: "tools/call",
-        params: { name: "get_task", arguments: { task: `#${task.number}` } },
-      }),
-    });
-    const got = JSON.stringify(await res.json());
-    expect(got).not.toContain("CONFLICT");
-    expect(got).toContain("Home task");
-  });
-
-  it("goes on for the other boards while one can't be opened", async () => {
-    const config = serverConfig();
-    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
-    let server = await start({
-      homeDir: config.homeDir,
-      dbPath: config.dbPath,
-    });
-    const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
-    await server.close();
-    writeFileSync(join(config.homeDir, "boards", side, "data.sqlite"), "not a database");
-
-    server = await start({ homeDir: config.homeDir, dbPath: config.dbPath });
-    expect(server.boards!.list().find((b) => b.id === side)?.state).toBe("failed");
-    const runner = await start({ role: "runner" });
-    createConnectionFile((runner.ctx.config as Config).homeDir).write({
-      url: server.url,
-      token: (await credential(server)).token,
-      board: { instanceId: server.ctx.instanceId, name: "board" },
-    });
-    await until(() => expect(machinesOn(boardCtx(server, home))[0]?.connection).toBe("connected"));
+    expect(await getTask(number)).toContain("Home task");
+    // Also once that is the board it first joined.
+    await server.boards!.restore(side);
+    await server.boards!.archive(home);
+    for (const ref of [sideTask!.id, number]) expect(await getTask(ref)).toContain("Side task");
   });
 
   it("fills its limit for all boards with any board's work, and a board that wants more waits its turn", async () => {
@@ -910,24 +859,28 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
     return { server, home, side, main, other, put, make, a, b, approved, deviceId: added.device.id };
   }
 
-  it("is withdrawn on every board, an archived one once it is restored, and setting it again sweeps again", async () => {
-    const { server, home, other, put, a, b, approved } = await twoBoards();
+  it("is withdrawn on every board by a lowering or a revoke, an archived one once it is restored, and stays so", async () => {
+    const { server, home, side, put, make, a, b, approved, deviceId } = await twoBoards();
     await server.boards!.archive(home);
     expect((await put("ask")).status).toBe(200);
-    expect(approved(other, b.id)).toBe(false);
-    expect((await put("ask")).status).toBe(200);
-    await server.boards!.restore(home);
-    expect(approved(boardCtx(server, home), a.id)).toBe(false);
-  });
-
-  it("stays withdrawn on an archived board when the owner raises the level again before restoring it", async () => {
-    const { server, home, put, a } = await twoBoards();
-    await server.boards!.archive(home);
-    expect((await put("ask")).status).toBe(200);
+    expect(approved(boardCtx(server, side), b.id)).toBe(false);
+    // ADR 0046: a lower level cancels the approval; raising it again approves nothing after the fact.
     expect((await put("full")).status).toBe(200);
     await server.boards!.restore(home);
-    // ADR 0046: a lower level cancels the approval; raising it again approves nothing after the fact.
-    expect(() => boardCtx(server, home).services.approvals.assertApproved(a.id)).toThrow(/approv/i);
+    expect(approved(boardCtx(server, home), a.id)).toBe(false);
+    expect(approved(boardCtx(server, side), b.id)).toBe(false);
+
+    const [c, d] = [make(boardCtx(server, home), "C"), make(boardCtx(server, side), "D")];
+    expect([approved(boardCtx(server, home), c.id), approved(boardCtx(server, side), d.id)]).toEqual([true, true]);
+    await server.boards!.archive(home);
+    const res = await ownFetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
+      method: "DELETE",
+      headers: { origin: server.url },
+    });
+    expect(res.status).toBe(204);
+    expect(approved(boardCtx(server, side), d.id)).toBe(false);
+    await server.boards!.restore(home);
+    expect(approved(boardCtx(server, home), c.id)).toBe(false);
   });
 
   it("stays withdrawn on a task restored from the Trash, after a lowering or a revoke (R4)", async () => {
@@ -997,18 +950,5 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("is withdrawn on every board when its credential is revoked with an archived board first", async () => {
-    const { server, home, other, b, a, approved, deviceId } = await twoBoards();
-    await server.boards!.archive(home);
-    const res = await ownFetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
-      method: "DELETE",
-      headers: { origin: server.url },
-    });
-    expect(res.status).toBe(204);
-    expect(approved(other, b.id)).toBe(false);
-    await server.boards!.restore(home);
-    expect(approved(boardCtx(server, home), a.id)).toBe(false);
   });
 });
