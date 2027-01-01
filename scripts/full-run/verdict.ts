@@ -70,14 +70,14 @@ function store(): boolean {
   if (tryGit("fetch", "--quiet", "--no-tags", "origin", `+HEAD:${MAIN_REF}`) === null) return false;
   const old = tryGit("rev-parse", "--verify", "--quiet", STORE_REF)?.trim() ?? "";
   const state = readState(readStored(STATE_FILE)?.toString("utf8") ?? null);
-  const ahead = takesOver(commit, {
-    green: state.green?.commit ?? null,
+  const history = {
     main: MAIN_REF,
-    isBehind: (one, other) => tryGit("merge-base", "--is-ancestor", one, other) !== null,
-  });
-  const next = nextState(state, { commit, at, url, verdict, needs, results, ahead });
+    isBehind: (one: string, other: string) => tryGit("merge-base", "--is-ancestor", one, other) !== null,
+  };
+  const next = nextState(state, { commit, at, url, verdict, needs, results, history });
+  const isNewest = takesOver(commit, state.green?.commit ?? null, history);
   const map =
-    verdict.ok && ahead ? packMap(buildMap(recorded, next.seconds.linux, { commit, at })) : readStored(MAP_FILE);
+    verdict.ok && isNewest ? packMap(buildMap(recorded, next.seconds.linux, { commit, at })) : readStored(MAP_FILE);
   if (map) console.log(`Test map: ${Math.round(map.length / 1024)} KB`);
 
   const scratch = mkdtempSync(join(tmpdir(), "store-"));

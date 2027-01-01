@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { isGreen, STATUS } from "./github.ts";
-import { conclude, judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
+import { conclude, type History, judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
 import { planRun } from "./planning.ts";
+import { notReady } from "./readiness.ts";
 import type { PartResult } from "./run.ts";
 import { EMPTY, type State } from "./state.ts";
 
@@ -86,9 +87,12 @@ describe("the verdict", () => {
 });
 
 const at = "2027-01-01T12:00:00.000Z";
-const end = (state: State, commit: string, change: Needs = {}, left = results, ahead = true) => {
+const line = ["old", "one", "two", "three", "four"];
+/** Main is one line of commits. */
+const history: History = { main: "four", isBehind: (one, other) => line.indexOf(one) <= line.indexOf(other) };
+const end = (state: State, commit: string, change: Needs = {}, left = results, when = at) => {
   const verdict = judgeRun(needs(change), left);
-  return nextState(state, { commit, at, url: "", verdict, needs: needs(change), results: left, ahead });
+  return nextState(state, { commit, at: when, url: "", verdict, needs: needs(change), results: left, history });
 };
 
 describe("what the run remembers", () => {
@@ -105,18 +109,34 @@ describe("what the run remembers", () => {
     const lost = end(green, "two", { linux: { result: "cancelled" } }, results.slice(1));
     expect(lost.seconds.linux).toEqual(green.seconds.linux);
     // A release of an older commit is recorded, but main doesn't go back to it.
-    expect(end(red, "old", {}, results, false).green).toMatchObject({ commit: "one" });
+    expect(end(red, "old").green).toMatchObject({ commit: "one" });
   });
 
   it("goes on from newer commits of main only", () => {
     // Main is 1, 2, 3, with a branch from 2 and one from 1 whose commit was green once.
     const before: Record<string, string[]> = { "2": ["1"], "3": ["1", "2"], branch: ["1", "2"], stray: ["1"] };
     const isBehind = (commit: string, other: string) => commit === other || before[other]?.includes(commit) === true;
-    const over = (commit: string, green: string | null) => takesOver(commit, { green, main: "3", isBehind });
+    const over = (commit: string, green: string | null) => takesOver(commit, green, { main: "3", isBehind });
     expect([over("1", null), over("3", "2"), over("2", "2")]).toEqual([true, true, true]);
     expect([over("1", "2"), over("branch", "2"), over("branch", null)]).toEqual([false, false, false]);
     // A green commit that main doesn't have, after a rewrite say, must not hold main's state for good.
     expect(over("3", "stray")).toBe(true);
+  });
+
+  it("keeps one red spell until its newest red commit or a later one is green, and begins another after that", () => {
+    const fails: Needs = { static: { result: "failure" } };
+    const green = end(EMPTY, "one");
+    const red = end(green, "two", fails, results, "first");
+    expect(red.red).toMatchObject({ since: "first", first: "two", commit: "two" });
+    const later = end(red, "three", fails, results, "second");
+    expect(later.red).toMatchObject({ since: "first", first: "two", commit: "three" });
+    // A release's runs of older commits neither end it, nor change what it is about.
+    expect(end(later, "two").red).toEqual(later.red);
+    expect(end(later, "two", fails).red).toEqual(later.red);
+    const over = end(later, "three");
+    expect([over.red, end(later, "four").red, end(over, "two", fails).red]).toEqual([null, null, null]);
+    // The same commit can fail again the next day: that is another spell.
+    expect(end(over, "three", fails, results, "third").red).toMatchObject({ since: "third", first: "three" });
   });
 
   it("calls a test unsteady when it failed and then passed on the same commit", () => {
@@ -164,6 +184,12 @@ describe("the plan", () => {
     expect(plan({ state: { ...state, runs: [red] } }).run).toBe(true);
     const twice = { ...state, runs: [red, red] };
     expect(plan({ state: twice }).run).toBe(false);
+    // A green run in between starts the count again, so the daily builds go on.
+    const passed = { ...red, ok: true };
+    const recovered = { ...EMPTY, runs: [passed, red, red] };
+    expect(plan({ green: true, state: recovered })).toMatchObject({ run: true, mac: true });
+    expect(plan({ state: { ...recovered, runs: [red, ...recovered.runs] } }).run).toBe(true);
+    expect(plan({ state: { ...recovered, runs: [red, red, ...recovered.runs] } }).run).toBe(false);
     for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: twice, event }).run).toBe(true);
   });
 });
@@ -179,4 +205,17 @@ it("goes by the newest full-run status that the workflow itself wrote", () => {
   expect(isGreen([status("failure"), status("success")])).toBe(false);
   expect(isGreen([status("success", STATUS, { login: "someone" })])).toBe(false);
   expect(isGreen([])).toBe(false);
+});
+
+it("lets a draft out only when it is of one commit, whose newest full run is green", () => {
+  const sha = "a".repeat(40);
+  const draft = { tagName: "v1.2.3", isDraft: true, isPrerelease: false, targetCommitish: sha };
+  const why = (change: Partial<typeof draft>, tagged: string | null = null, green = true) =>
+    notReady({ ...draft, ...change }, { tagged, isGreen: (commit) => green && commit === sha });
+  expect([why({}), why({}, sha)]).toEqual([null, null]);
+  expect(why({}, null, false)).toContain("isn't green");
+  // What was green may not be what `main` is at once it is published.
+  expect(why({ targetCommitish: "main" })).toContain("moves");
+  expect(why({}, "b".repeat(40))).toContain("its tag is on");
+  expect(why({ isDraft: false })).toContain("published");
 });

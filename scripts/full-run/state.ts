@@ -3,6 +3,8 @@ export interface State {
   version: 1;
   /** The newest commit of main whose full run passed. */
   green: { commit: string; at: string } | null;
+  /** The red spell main is in, or null while it is green. */
+  red: Red | null;
   /** The commit each of these was last built at with success. */
   image: { commit: string; at: string } | null;
   mac: { commit: string; at: string } | null;
@@ -10,6 +12,17 @@ export interface State {
   seconds: { linux: Record<string, number>; windows: Record<string, number> };
   /** The last runs, newest first. */
   runs: Run[];
+}
+
+export interface Red {
+  /** When its first run ended: what tells one spell from the next, as the same commit can go red, green and red again. */
+  since: string;
+  /** The commit it began at. */
+  first: string;
+  /** The newest commit that failed, and its last run. */
+  commit: string;
+  url: string;
+  failures: string[];
 }
 
 export interface Run {
@@ -26,6 +39,7 @@ export interface Run {
 export const EMPTY: State = {
   version: 1,
   green: null,
+  red: null,
   image: null,
   mac: null,
   seconds: { linux: {}, windows: {} },

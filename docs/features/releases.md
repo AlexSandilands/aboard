@@ -24,15 +24,19 @@ By hand:
    workflow's own check can only stop what comes after.
 2. On GitHub, **Releases → Draft a new release**.
 3. **Choose a tag** and type the next version, `vMAJOR.MINOR.PATCH`: `v1.4.2`. As **Target**, pick that
-   commit under **Recent Commits**, not `main`, which may move before you publish. Which number to raise, from the last
-   release:
+   commit under **Recent Commits**, not `main`, which may move before you publish. Which number to raise, by the
+   commits between the last release and this one (`git log --first-parent v1.4.2..<sha>`), not by what merged since:
    - **patch** (`v1.4.2` → `v1.4.3`) for fixes only;
    - **minor** (`v1.5.0`) when it adds something;
    - **major** (`v2.0.0`) when it breaks something people or agents rely on: an MCP tool or argument removed, a
      setting that has to be redone.
 4. **Generate release notes**, put a `## Highlights` section above them and rename the generator's
-   `## What's Changed` to `## Details` ([release notes](#release-notes)), then **Publish release**. If the generator
-   offers the `pacman` release as the previous tag, pick the last version instead.
+   `## What's Changed` to `## Details` ([release notes](#release-notes)). If the generator
+   offers the `pacman` release as the previous tag, pick the last version instead. **Save draft**.
+5. Run `pnpm release:ready v1.4.2`. When it says that the draft can be published, **Publish release**, then
+   and not later. It checks that the draft is of one commit, that its tag isn't on another one, and that the newest full
+   run of that commit is green. A commit that was green when you drafted can have failed since, as a commit is tested
+   again every day `main` stands still.
 
 Publishing starts `.github/workflows/release.yml`. When it finishes, the release has:
 
@@ -108,14 +112,14 @@ ticked. It builds the same files as a normal release, but reaches only:
 Everyone else sees nothing of it: not in the update feed (which reads GitHub's latest release, never a
 pre-release), the app's release notes, the stable pacman package or the AUR.
 
-To cut one, draft it as in [Cutting a release](#cutting-a-release), with two differences: the tag is the version
+To cut one, draft and check it as in [Cutting a release](#cutting-a-release), with two differences: the tag is the version
 the normal release will have plus `-rc.N` (`v1.5.0-rc.1`, then `-rc.2` for the next try), and **Set as a
 pre-release** is ticked, with **Set as the latest release** unticked. The release skill does this when asked for an
 rc. Its notes are the same format; the app shows them to Insiders.
 
 To **promote** an rc once it has run well: draft the normal release, `v1.5.0`, targeting **the commit the last rc
 was built from** (`git rev-list -n 1 v1.5.0-rc.2`), not `main`, so what everyone gets is what Insiders ran. Untick
-**Set as a pre-release** and publish. Every Insiders install moves on to it by itself, since `1.5.0-rc.2 < 1.5.0`.
+**Set as a pre-release**, run the same check (`pnpm release:ready`) and publish. Every Insiders install moves on to it by itself, since `1.5.0-rc.2 < 1.5.0`.
 Keep the rc releases: Insiders installs list them in their release notes, and a board still on an rc installs its
 runners from that rc's files until it updates.
 

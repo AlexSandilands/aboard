@@ -89,7 +89,7 @@ that every part of the tests left its result with every file in it. Anything ski
 red (`scripts/full-run/judging.ts`), and so is an error outside the tests, whatever the tests beside it did, or a run
 that recorded no map. It then
 
-1. writes the map and the **state** (the last green commit, the last 30 runs with what failed, each file's time) to
+1. writes the map and the **state** (the last green commit, the red spell `main` is in, the last 30 runs with what failed, each file's time) to
    `refs/full-run/latest`, a git ref outside the branches and tags. It always holds one commit, and `pnpm check`
    fetches it with the access you have to the repository. Only a commit of `main` that isn't behind the last green one
    moves them on: a release can ask for an older commit, and anyone for one of a branch;
@@ -97,7 +97,7 @@ that recorded no map. It then
    one is written before the rest.
 
 A test file that fails runs once more by itself. If it passes then, the run stays green, and the file is listed as
-**unsteady** in the run's summary and the state. A commit that failed twice on the schedule isn't run again until
+**unsteady** in the run's summary and the state. A commit that failed twice since it last passed isn't run again until
 `main` moves; **Actions → Full run → Run workflow** still does, for the newest commit or the one whose sha you give. A
 green commit runs again only when `main` stood still for a day, or a release's run made it green: the Mac app or the
 image is due then, and what they stand on changes by itself.
@@ -114,8 +114,9 @@ The board's automation **Main is red** looks at the state every 10 minutes and a
 | An unsteady test    | It failed and then passed in 3 of the last 20 runs                        |
 
 An agent then makes one task with what failed, the runs and the commits since the last green one, flags it for Sail
-and for you. **One red spell is one task**, found by the `spell` the script gives: the last green commit, which stays the same
-whatever fails meanwhile. Other failures start another look (and so does every six hours), which puts them on that task
+and for you. **One red spell is one task**, found by the `spell` the script gives: when its first run failed. The verdict keeps
+that until the newest red commit, or a later one, passes. So it stays the same whatever fails meanwhile, and a commit that
+fails again after it passed starts another. Other failures start another look (and so does every six hours), which puts them on that task
 as a note. If the task was finished and `main` is still red, the look opens that task again rather than making another. Until the automation is switched on, GitHub's own mail about a
 failed scheduled run is all there is.
 
@@ -125,7 +126,8 @@ The automation holds a copy of the script. After a change to the file, propose i
 ### A release
 
 `release.yml` starts with the full run of the commit its tag names. When that commit has the green status, that takes
-seconds; else everything runs then, Windows included, and nothing is built or published unless it ends green
+seconds; else everything runs then, Windows included, and nothing is built or published unless it ends green. The release itself
+is out by then, so `pnpm release:ready` checks a draft just before it is published
 ([releases](releases.md#the-full-run-first)).
 
 ## Writing tests

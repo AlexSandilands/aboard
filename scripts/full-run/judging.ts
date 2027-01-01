@@ -1,5 +1,5 @@
 import type { PartResult } from "./run.ts";
-import { KEEP_RUNS, type State } from "./state.ts";
+import { KEEP_RUNS, type Red, type State } from "./state.ts";
 
 /** How each job of the workflow ended, by its id: what `toJSON(needs)` gives. */
 export type Needs = Record<string, { result: string; outputs?: Record<string, string> }>;
@@ -67,29 +67,50 @@ export interface Ended {
   verdict: Verdict;
   needs: Needs;
   results: PartResult[];
-  /** What `takesOver` says of the commit. */
-  ahead: boolean;
+  history: History;
+}
+
+/** How commits stand to each other, and the commit main is at. */
+export interface History {
+  main: string;
+  /** Whether a commit is the other one, or comes before it. */
+  isBehind: (commit: string, other: string) => boolean;
 }
 
 /**
  * Whether main's state goes on from this commit. A run can be of any commit: an older one, which a release asks for,
  * doesn't take the state back, and one of a branch never becomes it, as no commit of main would come after that.
  */
-export function takesOver(
-  commit: string,
-  {
-    green,
-    main,
-    isBehind,
-  }: { green: string | null; main: string; isBehind: (commit: string, other: string) => boolean },
-): boolean {
+export function takesOver(commit: string, green: string | null, { main, isBehind }: History): boolean {
   if (!isBehind(commit, main)) return false;
   return !green || isBehind(green, commit) || !isBehind(green, main);
 }
 
-export function nextState(state: State, { commit, at, url, verdict, needs, results, ahead }: Ended): State {
+/**
+ * The red spell main is in after a run. Only a green run of its newest red commit, or of a later one, ends it: a
+ * release's run of an older commit can end green meanwhile. Nor does an older commit that fails begin one.
+ */
+function redAfter({ red, green }: State, { commit, at, url, verdict, history: { main, isBehind } }: Ended): Red | null {
+  if (!isBehind(commit, main)) return red;
+  // One that main no longer has, after a rewrite say, mustn't hold it red for good.
+  const standing = red && isBehind(red.commit, main) ? red : null;
+  if (verdict.ok) return standing && isBehind(standing.commit, commit) ? null : standing;
+  if (standing && commit !== standing.commit && isBehind(commit, standing.commit)) return standing;
+  if (green && commit !== green.commit && isBehind(commit, green.commit)) return standing;
+  return {
+    since: standing?.since ?? at,
+    first: standing?.first ?? commit,
+    commit,
+    url,
+    failures: verdict.failures,
+  };
+}
+
+export function nextState(state: State, ended: Ended): State {
+  const { commit, at, url, verdict, needs, results, history } = ended;
   const here = { commit, at };
   const { ok, failures } = verdict;
+  const ahead = takesOver(commit, state.green?.commit ?? null, history);
   // Red and then green on the same commit is luck too, even when the rerun within a run didn't help.
   const before = ok ? state.runs.filter((run) => run.commit === commit && !run.ok).flatMap((run) => run.failures) : [];
   const lucky = before.flatMap((failure) => /^(?:linux|windows): (\S+\.test\.tsx?)/.exec(failure)?.[1] ?? []);
@@ -103,6 +124,7 @@ export function nextState(state: State, { commit, at, url, verdict, needs, resul
   return {
     version: 1,
     green: ok && ahead ? here : state.green,
+    red: redAfter(state, ended),
     image: built("image", state.image),
     mac: built("mac", state.mac),
     seconds: { linux: seconds("linux"), windows: seconds("windows") },

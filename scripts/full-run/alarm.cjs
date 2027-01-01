@@ -55,33 +55,24 @@ if (git("ls-remote", "origin", store) === "") {
   git("fetch", "--quiet", "--no-tags", "origin", `+${store}:${store}`);
   const state = JSON.parse(git("cat-file", "blob", `${store}:state.json`));
   const isBehind = (commit, other) => works("merge-base", "--is-ancestor", commit, other);
-  const green = state.green?.commit ?? null;
   // A release runs older commits too, which say nothing about main as it is now.
   const ofMain = state.runs.filter(({ commit }) => isBehind(commit, main));
-  // Newest first. Only a green run of the same commit or a later one answers a red one: a release's run of an older
-  // commit can end green after it.
-  const red = ofMain.filter(
-    ({ commit, ok }, i) =>
-      !ok &&
-      !(green && commit !== green && isBehind(commit, green)) &&
-      !ofMain.slice(0, i).some((later) => later.ok && isBehind(commit, later.commit)),
-  );
-  if (red.length > 0) {
-    const [{ commit, url, failures }] = red;
-    const began = Date.parse(red.at(-1).at);
+  // The verdict keeps the spell, from its first red run until a green one answers it (scripts/full-run/judging.ts).
+  if (state.red) {
+    const { since, first, commit, url, failures } = state.red;
     const same = createHash("sha256")
       .update(failures.toSorted((a, b) => (a < b ? -1 : 1)).join("\n"))
       .digest("hex")
       .slice(0, 8);
     print({
-      key: `red:${green?.slice(0, 12) ?? "never"}:${same}:${Math.floor((now - began) / (LOOK_AGAIN_HOURS * HOUR))}`,
+      key: `red:${since}:${same}:${Math.floor((now - Date.parse(since)) / (LOOK_AGAIN_HOURS * HOUR))}`,
       kind: "red",
       // The same for as long as main stays red, whatever else fails meanwhile: the one task is found by it.
-      spell: `red since ${green?.slice(0, 12) ?? "the start"}`,
-      what: `Main has been red since ${red.at(-1).at}`,
+      spell: `red since ${since}`,
+      what: `Main has been red since ${since}`,
       commit,
-      lastGreen: green,
-      firstRed: red.at(-1).commit,
+      lastGreen: state.green?.commit ?? null,
+      firstRed: first,
       url,
       failures,
     });
