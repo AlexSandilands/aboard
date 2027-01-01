@@ -208,7 +208,10 @@ the same context (no task), and decides whether an agent runs at all and for wha
 - **Printing nothing starts nothing**: a quiet run with no agent, no cost and no history entry. So a check can run every
   five minutes.
 - **Anything else on stdout fails the whole check** (a stray `Done!` is enough): send logs to stderr. A non-zero exit
-  fails it too, and the user sees one failed run.
+  fails it too, and the user sees one failed run, with the last error on stderr as its reason: end with the one that
+  stopped it, in its own words (git's, ssh's).
+- **Three failed checks in a row pause the automation** in that project until the user resumes it, or for 30 minutes
+  when each was only the network or a git lock. A check that works in between starts that count again.
 - **The board remembers, your script doesn't have to.** Each item is remembered by its key: a key that already has a
   run, going, done or failed, never starts again. So print everything that is still open every time, with **no state
   file**, and let the key decide what is new. **Keep keys stable**: a key built from something that changes every run

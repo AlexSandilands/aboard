@@ -152,7 +152,8 @@ request names in the task's links as a mockup (`links.addMockups`), and refuses 
 
 - If every polled PR of the task is merged or closed (at least one merged), the move goes straight on to
   Done, as actor `github`. Not when the task comes back from Done (a deliberate reopen), nor for an
-  archived task. See [github-prs.md](github-prs.md).
+  archived task. Once a task was reopened, only a PR merged after that counts as merged, whichever way it reaches Review
+  (`lastReopenedAt`, from the Logbook): what merged before wasn't enough. See [github-prs.md](github-prs.md).
 - If the task is still in Review and local review applies to it, a review round opens. See
   [local-review.md](local-review.md).
 
@@ -170,7 +171,7 @@ request names in the task's links as a mockup (`links.addMockups`), and refuses 
 - It can't be closed against itself, or against a task that is itself closed against it.
 - The other task's detail lists it under **Also resolved** (`detail.resolves`); this task's card shows
   "Done by #N" or "Duplicate of #N".
-- **Reopening:** any later status change clears the resolution and the link.
+- **Reopening:** any later status change clears the resolution and the link, and unarchives the task.
 - **An epic** can be closed the same way, not against one of its own tasks; its open tasks close with it as
   `wont_do` ([epics.md](epics.md#closing-an-epic)).
 - Deleting the other task keeps the resolution but drops the link, and logs `resolver_deleted` on this
@@ -180,6 +181,8 @@ request names in the task's links as a mockup (`links.addMockups`), and refuses 
 
 Archive clears a card away without resolving it. `archived_at` is set and the position kept. Archived
 tasks drop out of the board and lists unless asked for (`includeArchived`, **Show archived**).
+Moving an archived task out of Done unarchives it (`unarchived` logged with `reopened`), since it is open work again; moved between other
+columns it stays archived.
 Unarchiving puts the task at the end of its lane. Archiving an epic archives its Done tasks with it (same
 `archived_at`, `archived` logged with `withEpic`), and unarchiving the epic brings back the tasks archived with it,
 not ones archived on their own earlier. Unarchiving a task, or reopening one out of Done, inside an archived epic

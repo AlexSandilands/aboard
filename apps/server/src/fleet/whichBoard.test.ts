@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DEVICES_PATH, normalizeWorkspaceKey, type AddDeviceResult } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
@@ -23,6 +23,7 @@ beforeEach(() => {
   for (const level of ["info", "warn", "log"] as const) vi.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await stopServers();
   for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
   vi.restoreAllMocks();
@@ -432,6 +433,12 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     const listed = await tool("list_tasks", { workspacePath: app.main, board: "Side" });
     expect(listed.text).toContain("App at the side");
     expect(listed.text).not.toContain("App at home");
+    vi.stubEnv("HOME", dirname(app.main));
+    vi.stubEnv("USERPROFILE", dirname(app.main));
+    const short = { workspacePath: `~/${basename(app.main)}` };
+    expect(refusal(await tool("list_tasks", short))).toMatch(/on 2 boards: .*Pass board/);
+    expect((await tool("list_tasks", { ...short, board: "Side" })).text).toContain("App at the side");
+    vi.unstubAllEnvs();
 
     // Both boards number from 1, and the folder says nothing of which is meant.
     const { id, number } = ofSide.services.tasks.summaries({}).find((t) => t.title === "By name")!;

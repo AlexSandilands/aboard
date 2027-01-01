@@ -1,9 +1,26 @@
+import { homedir } from "node:os";
 import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { askGitTop, checkoutRootOf } from "../../services/projects.ts";
 import type { GitTop } from "../../services/types.ts";
 import { CallNotSentError, TOO_LATE } from "./cortexLink.ts";
 import type { FolderGate } from "./folderReads.ts";
-import { openProjectFolder } from "./projectFolders.ts";
+import { expandHome, openProjectFolder } from "./projectFolders.ts";
+
+/** The arguments of any tool that name a folder on this machine. */
+const FOLDER_ARGUMENTS = ["workspacePath", "moveToWorkspacePath"] as const;
+
+/**
+ * A call's arguments with `~` in the folders they name as this machine's home folder: the board shows a checkout as
+ * `~/…`, in an automation's prompt too, and an agent passes that on.
+ */
+export function withHomeFolders(args: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...args };
+  for (const name of FOLDER_ARGUMENTS) {
+    const path = out[name];
+    if (typeof path === "string" && path.trim().startsWith("~")) out[name] = expandHome(path, homedir());
+  }
+  return out;
+}
 
 export interface NamedFolder {
   /** Its checkout's root (a worktree's main checkout), or the folder itself when it isn't in a repository. */

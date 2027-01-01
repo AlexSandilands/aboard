@@ -6,7 +6,7 @@ import type { ZodRawShape } from "zod";
 import { CortexUnreachableError, beforeTheCall, unanswered, type CortexLink } from "../fleet/runner/cortexLink.ts";
 import type { AgentBoards } from "../fleet/runner/agentBoards.ts";
 import { askHeld, askInTime, callSignal } from "../fleet/runner/heldAsk.ts";
-import { namedFolder } from "../fleet/runner/namedFolder.ts";
+import { namedFolder, withHomeFolders } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../imageFile.ts";
 import { READ_TOOLS, boardField, endedWith } from "./boardRouting.ts";
@@ -173,7 +173,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
 
   /** The call as Cortex runs it, with the files it names on this machine and, for a link, the session's terminal. */
   const prepare = async (name: string, args: Args): Promise<Prepared> => {
-    let out: Args = { ...args };
+    let out: Args = withHomeFolders(args);
     const origins: Record<string, string> = {};
     for (const ids of FOLDER_ARGUMENTS) {
       const path = out[ids.folder];

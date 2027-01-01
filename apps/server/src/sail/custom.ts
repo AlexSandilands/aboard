@@ -49,6 +49,7 @@ import { InterpreterMissingError, type RunScript } from "../integrations/scriptR
 import { SHELL_OUTPUT_TAIL, type RunShell, type ShellResult } from "../integrations/shellCommand.ts";
 import type { Services } from "../services/types.ts";
 import { SAIL_BACKGROUND_MAX } from "./engine.ts";
+import { checkReason } from "./checkReason.ts";
 import { agentsFull, machineAgentsFull } from "./limits.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "./runnerOptions.ts";
 import { defineAutomation, type ActionResult, type Automation, type Candidate, type CheckContext } from "./types.ts";
@@ -306,7 +307,8 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       }
       if (ran.exitCode !== 0) {
         const code = ran.exitCode ?? "a signal";
-        return failed(`exited with ${code}`, `The check exited with ${code}`, ran);
+        const reason = checkReason(ran.stderr);
+        return failed(`exited with ${code}`, `The check exited with ${code}${reason ? `: ${reason}` : ""}`, ran);
       }
       if (ran.stdoutTruncated) return failed("printed too much", "The check printed more than the board reads", ran);
       const parsed = parseCheckOutput(ran.stdout);
@@ -376,6 +378,14 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
         run.state = state;
         // When it ended, not when it began: a check that runs for several intervals is still acted on.
         run.finishedSlot = slotStampAt(ctx.clock?.() ?? new Date());
+        if (state.kind === "done" && !dryRun) {
+          try {
+            services.sail.checkPassed(automationKey, project.id);
+          } catch (error) {
+            // The board may have closed meanwhile. What it printed still counts, and the next clean check says it again.
+            console.warn(`[sail] couldn't note that the check of "${custom.name}" passed: ${messageOf(error)}`);
+          }
+        }
         return ctx.wake?.();
       });
       return [];

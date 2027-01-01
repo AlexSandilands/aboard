@@ -117,8 +117,12 @@ An agent then makes one task with what failed, the runs and the commits since th
 and for you. **One red spell is one task**, found by the `spell` the script gives: when its first run failed. The verdict keeps
 that until the newest red commit, or a later one, passes. So it stays the same whatever fails meanwhile, and a commit that
 fails again after it passed starts another. Other failures start another look (and so does every six hours), which puts them on that task
-as a note. If the task was finished and `main` is still red, the look opens that task again rather than making another. Until the automation is switched on, GitHub's own mail about a
+as a note. A silence has its `spell` too, which lasts until a full run ends, and another look every day. If the task was finished and `main` is still red, the look opens that task again rather than making another. Until the automation is switched on, GitHub's own mail about a
 failed scheduled run is all there is.
+
+The script tries a git command that talks to GitHub again after 10 and after 30 seconds, unless trying again can't help.
+When it still fails the check fails, and three of those in a row pause the automation: for 30 minutes when it was only the network,
+else until you resume it ([auto-pause](sail.md#health-and-hints)).
 
 The automation holds a copy of the script. After a change to the file, propose it there (`draft_automation` with
 `replaces`).

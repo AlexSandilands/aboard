@@ -307,6 +307,11 @@ export interface SailService {
   dismissHint(id: string): void;
   /** Whether the automation paused itself in the project after failing there in a row. */
   isAutoPaused(automation: string, projectId: string): boolean;
+  /**
+   * An automation's check script ended cleanly in the project: its failed checks so far no longer count towards a
+   * pause. Its agents' failures do, as the check works before each of them too. Writes only when there are any to clear.
+   */
+  checkPassed(automation: string, projectId: string): void;
   /** Lifts an auto-pause; failures count again from now. Publishes sail.changed. */
   resumeAutoPause(automation: string, projectId: string): void;
   /** The automations paused in this project now, newest first. */
@@ -548,6 +553,10 @@ export interface MachineLimits {
   /** The machine works for several boards, so `limits` hold for all of them together. */
   shared: boolean;
 }
+
+/** Whether a run records a check script that failed, retried since or not. */
+const isFailedCheck = (run: Pick<SailRun, "dedupeKey">): boolean =>
+  unretiredKey(run.dedupeKey).startsWith(CHECK_FAILED_KEY_PREFIX);
 
 /** What the inbox entries about an automation pausing itself in a project have their dedupe keys start with. */
 const pauseKey = (automation: string, projectId: string) => `sail-paused:${automation}:${projectId}:`;
@@ -1203,6 +1212,15 @@ export function createSailService(
       ];
     });
 
+  /** The failures in a project that count towards a pause, newest first: failed checks only since one last passed. */
+  const countedFailures = (automation: string, projectId: string): SailRun[] => {
+    const state = repos.sailAutoPauses.get(automation, projectId);
+    const passedAt = state?.checkPassedAt ?? "";
+    return repos.sailRuns
+      .failedSinceSuccess(automation, projectId, state?.countedFrom ?? null)
+      .filter((run) => !isFailedCheck(run) || (run.finishedAt ?? "") > passedAt);
+  };
+
   /**
    * After a real run in a project fails: when it is the automation's SAIL_AUTO_PAUSE_FAILURES-th failure there in
    * a row (since it was last resumed), pauses the automation in that project and tells the user. A pause that only
@@ -1215,9 +1233,7 @@ export function createSailService(
     const { automation, projectId } = run;
     const current = repos.sailAutoPauses.get(automation, projectId);
     if (current?.pausedAt && !current.resumeAt) return;
-    const streak = failureStreak(
-      repos.sailRuns.failedSinceSuccess(automation, projectId, current?.countedFrom ?? null),
-    );
+    const streak = failureStreak(countedFailures(automation, projectId));
     const inARow = streak.count >= SAIL_AUTO_PAUSE_FAILURES;
     if (current?.pausedAt) {
       // A run that was still going when it paused for passing errors. Another one changes nothing; a lasting failure
@@ -1505,6 +1521,10 @@ export function createSailService(
       });
     },
     isAutoPaused: (automation, projectId) => !!repos.sailAutoPauses.get(automation, projectId)?.pausedAt,
+    checkPassed(automation, projectId) {
+      if (!countedFailures(automation, projectId).some(isFailedCheck)) return;
+      core.write(() => repos.sailAutoPauses.checkPassed(automation, projectId, core.stamp()));
+    },
     resumeAutoPause(automation, projectId) {
       if (!repos.projects.get(projectId)) throw new AppError("NOT_FOUND", `Project ${projectId} not found`);
       if (!repos.sailAutoPauses.get(automation, projectId)?.pausedAt) {
