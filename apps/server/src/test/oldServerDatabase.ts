@@ -5,16 +5,15 @@ const BEFORE_COMMANDS = "DROP TABLE command_runs;";
 const BEFORE_TASK_MOVES = [BEFORE_COMMANDS, "ALTER TABLE project_moves DROP COLUMN task_ids_json;"].join("\n");
 
 /** Back to when machines had no colours too, the one before it. */
-export const BEFORE_MACHINE_COLORS = [BEFORE_TASK_MOVES, "ALTER TABLE machines DROP COLUMN color;"].join("\n");
+const BEFORE_MACHINE_COLORS = [BEFORE_TASK_MOVES, "ALTER TABLE machines DROP COLUMN color;"].join("\n");
 
 /** Back to when no agent could pass on a yes too, the one before it. */
 const BEFORE_PASSES_ON_YES = [BEFORE_MACHINE_COLORS, "ALTER TABLE devices DROP COLUMN passes_on_yes;"].join("\n");
 
 /** Back to when a switch had when it went off too, the one before it. */
-export const BEFORE_NO_LAST_PLACES = [
-  BEFORE_PASSES_ON_YES,
-  "ALTER TABLE sail_settings ADD COLUMN last_on_at TEXT;",
-].join("\n");
+const BEFORE_NO_LAST_PLACES = [BEFORE_PASSES_ON_YES, "ALTER TABLE sail_settings ADD COLUMN last_on_at TEXT;"].join(
+  "\n",
+);
 
 /** Back to before a device could manage Cortex or not too, the one before it. */
 export const BEFORE_CAN_MANAGE = [
