@@ -5,6 +5,7 @@ interface Setups {
   include?: string[];
   setupFiles?: string | string[];
   globalSetup?: string | string[];
+  [option: string]: unknown;
 }
 
 /**
