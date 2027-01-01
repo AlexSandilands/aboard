@@ -132,8 +132,14 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    gh release create v<next> --draft --target <sha> --title "<displayName> v<next>" --notes-file <file>
    ```
 
-   For a draft that exists already, `gh release edit v<next> --target <sha> --notes-file <file>`: without `--target` it
-   keeps the commit it had, or even `main`. Then check the draft itself; it has to say that it can be published:
+   A draft that waits already is edited by the tag it has, which needn't be the version it gets now:
+
+   ```sh
+   gh release edit <its tag> --tag v<next> --prerelease=false --target <sha> --title "<displayName> v<next>" --notes-file <file>
+   ```
+
+   An rc takes `--prerelease` instead. Without `--target` the draft keeps the commit it had, or even `main`. Then check the
+   draft itself; it has to say that it can be published:
 
    ```sh
    pnpm release:ready v<next>
