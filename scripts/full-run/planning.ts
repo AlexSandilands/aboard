@@ -1,4 +1,4 @@
-import { failedRuns, type State } from "./state.ts";
+import { failedRuns, type Run, type State } from "./state.ts";
 
 /**
  * What the Cortex image and its tests are made of: a change to one of these builds it again. A path ending in `/` is a
@@ -47,6 +47,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** A commit that failed twice stays red: a third run of the same code would only hide that. */
 const TRIES = 2;
 
+/**
+ * Whether all that a run lacked was a machine: GitHub ends a job as abandoned when it found none for it. That is red
+ * like the rest, but says nothing about the commit, so it isn't one of its tries. A part of the tests that was
+ * abandoned also left no result, which could have other causes, so that run does count.
+ */
+const lackedOnlyMachines = ({ failures }: Run) =>
+  failures.length > 0 && failures.every((failure) => /^[\w-]+: abandoned$/.test(failure));
+
 export interface PlanInput {
   commit: string;
   /** What started the run: the schedule is the only one that may leave a red commit alone. */
@@ -74,7 +82,7 @@ export function planRun({ commit, event, state, green, now, changedSince }: Plan
   const due = event === "schedule" && (stale(state.image) || stale(state.mac));
   if (green && !due) return { ...nothing, why: "this commit passed the full run already" };
   // A green run in between starts the count again, or the daily builds would stop for good.
-  const failed = failedRuns(state, commit).length;
+  const failed = failedRuns(state, commit).filter((run) => !lackedOnlyMachines(run)).length;
   if (event === "schedule" && failed >= TRIES) {
     return { ...nothing, why: `this commit failed ${failed} full runs, and main hasn't moved since` };
   }
