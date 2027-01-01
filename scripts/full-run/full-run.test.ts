@@ -78,6 +78,9 @@ describe("what the run remembers", () => {
       ["two", false],
       ["one", true],
     ]);
+    // A machine that never answered leaves the times of its tests as they were, to split the next run by.
+    const lost = end(green, "two", { linux: { result: "cancelled" } }, results.slice(1));
+    expect(lost.seconds.linux).toEqual(green.seconds.linux);
     // A release of an older commit is recorded, but main doesn't go back to it.
     expect(end(red, "old", {}, results, false).green).toMatchObject({ commit: "one" });
   });

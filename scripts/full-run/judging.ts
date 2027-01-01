@@ -65,9 +65,9 @@ export function nextState(state: State, { commit, at, url, verdict, needs, resul
   const lucky = before.flatMap((failure) => /^(?:linux|windows): (\S+\.test\.tsx?)/.exec(failure)?.[1] ?? []);
   const unsteady = [...new Set([...verdict.unsteady, ...lucky])].sort();
   const seconds = (system: PartResult["system"]) => {
-    const ran = results.filter((result) => result.system === system);
-    // A part that is missing would leave its files without a time.
-    return ok ? Object.assign({}, ...ran.map((result) => result.seconds)) : state.seconds[system];
+    const ran = results.filter((result) => result.system === system).map((result) => result.seconds);
+    // A part that is missing from a red run keeps the times its files had.
+    return Object.assign({}, ...(ok ? ran : [state.seconds[system], ...ran])) as Record<string, number>;
   };
   const built = (job: string, old: State["mac"]) => (needs[job]?.result === "success" && ahead ? here : old);
   return {
