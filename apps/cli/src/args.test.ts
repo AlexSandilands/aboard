@@ -30,6 +30,18 @@ describe("the words typed", () => {
     expect(read("backup bring-back old older").args).toEqual({ boards: ["old", "older"] });
     expect(read("step 42 2.3 --notes=--dashes -- done").args).toMatchObject({ notes: "--dashes", status: "done" });
   });
+
+  it.each([
+    ["boards archive", /needs <board>/],
+    ["boards archive my old board", /"old board" is too much/],
+    ["boards archive x --yes", /no flag --yes/],
+    ["logs -n many", /takes a number/],
+    ["logs --search --json", /--search needs a value/],
+    ["logs --search a --search b", /takes one value/],
+    ["step 42 2.3 finished", /one of: todo, in_progress, done/],
+  ])("are refused when they make no command: %s", (line, why) => {
+    expect(() => read(line)).toThrow(why);
+  });
 });
 
 describe("every command of the list", () => {

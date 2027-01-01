@@ -58,6 +58,16 @@ describe("Use this computer", () => {
     expect(joined).toEqual([[CORTEX, "K7P4-9QXM"]]);
   });
 
+  it("says why when the runner refuses the code, or isn't running", async () => {
+    const refused = setup({ join: { ok: false, error: "That code has expired." }, answer: true });
+    expect(await refused.computer.use("K7P4-9QXM")).toEqual({ outcome: "failed", error: "That code has expired." });
+    const off = setup({
+      computer: computerOf({ status: "stopped", error: "The runner isn't running." }),
+      answer: true,
+    });
+    expect(await off.computer.use("K7P4-9QXM")).toEqual({ outcome: "failed", error: "The runner isn't running." });
+  });
+
   it("changes nothing when the user says no", async () => {
     const { computer, joined } = setup({ answer: false });
     expect(await computer.use("K7P4-9QXM")).toEqual({ outcome: "declined" });

@@ -1,6 +1,6 @@
 import { ServiceSwitches } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { runSetupCommand, type SetupDeps } from "./setup.ts";
+import { runSetupCommand, SETUP_USAGE, type SetupDeps } from "./setup.ts";
 
 /** A fake terminal and service: records what setup ran, answers questions in turn. */
 function fakeSetup(overrides: Partial<SetupDeps> & { answers?: string[]; connects?: number } = {}) {
@@ -41,6 +41,14 @@ function fakeSetup(overrides: Partial<SetupDeps> & { answers?: string[]; connect
 }
 
 describe("setup", () => {
+  it("asks nothing without a terminal", async () => {
+    const piped = fakeSetup({ ask: null });
+    expect(await runSetupCommand([], piped.deps)).toBe(2);
+    expect(piped.lines).toEqual([SETUP_USAGE]);
+    expect(await runSetupCommand(["elsewhere"], piped.deps)).toBe(2);
+    expect(piped.ran).toEqual([]);
+  });
+
   it("won't run Cortex here while this machine's runner works for a Cortex elsewhere", async () => {
     const { deps, ran, lines } = fakeSetup({
       connectedTo: () => ({ name: "Work", url: "https://cortex.example.com" }),
