@@ -32,10 +32,9 @@ const setup = (pr: FakePr, required: string[] | "fail" = REQUIRED, low = false) 
   github.prs.set("o/r#7", pr);
   github.requiredChecks.set("o/r@main", required === "fail" ? "fail" : { rulesets: required });
   const gh = createGhLogins({ runGh: github.runGh, status: createGhStatus(github.runGh) });
-  const allowance = { low };
   const login = (): GithubLogin => {
     const inUse = gh();
-    return allowance.low ? { ...inUse, rateLimits: { ...inUse.rateLimits, low: (_, kind) => kind === "rest" } } : inUse;
+    return low ? { ...inUse, rateLimits: { ...inUse.rateLimits, low: (_, kind) => kind === "rest" } } : inUse;
   };
   const host = createGithubHost({ login, fetch: github.fetch, log: { warn: () => {} } });
   const read = async () => {
@@ -44,7 +43,7 @@ const setup = (pr: FakePr, required: string[] | "fail" = REQUIRED, low = false) 
     return snapshot;
   };
   const lookups = () => github.requests.filter((r) => r.operation.startsWith("Branch")).length;
-  return { github, host, read, lookups, allowance };
+  return { github, host, read, lookups };
 };
 
 afterEach(() => vi.useRealTimers());

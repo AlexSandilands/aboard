@@ -21,12 +21,9 @@ function setup(
   opts: {
     headless?: boolean;
     thread?: T3ThreadSnapshot["status"];
-    /** A thread the user opened on the finished task, linked after the implementing one. */
-    followUp?: T3ThreadSnapshot["status"];
     review?: () => Promise<HeadlessReview>;
     /** Leaves the task as an agent made it: not approved by the owner yet. */
     unapproved?: boolean;
-    imagesMaxBytes?: number;
   } = {},
 ) {
   // Cortex decides when a round is nudged, reviewed or stalled; the board review runs on the machine with the task
@@ -52,12 +49,6 @@ function setup(
     const link = s.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th-1" } }, "agent");
     s.links.setSnapshot(link.id, snapshot(opts.thread));
   }
-  if (opts.followUp) {
-    const link = s.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th-ask" } }, "user", {
-      role: "followup",
-    });
-    s.links.setSnapshot(link.id, snapshot(opts.followUp));
-  }
   let clock = Date.now();
   const sent: Array<{ text: string; commandId: string; threadId: string }> = [];
   const jobs: Array<MachineReviewJob & { machineId: string; round: { id: string; images: ReviewImage[] } }> = [];
@@ -72,7 +63,6 @@ function setup(
     t3,
     now: () => clock,
     log: { warn: () => {} },
-    ...(opts.imagesMaxBytes ? { imagesMaxBytes: opts.imagesMaxBytes } : {}),
     reviewOn: (machineId, _task, job, round) => {
       jobs.push({ machineId, ...job, round });
       return opts.review ? opts.review() : Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1 });
@@ -164,7 +154,7 @@ describe("review fallbacks", () => {
     expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).toContain("review_unattended");
   });
 
-  it("sends a review cut short by a restart again under the same round, so the machine runs it once", async () => {
+  it("sends a review a restart cut short again at once, under the same round, and takes one answer for it", async () => {
     let finish!: (review: HeadlessReview) => void;
     const { s, task, fallbacks, round, jobs } = setup({
       headless: true,
@@ -173,29 +163,35 @@ describe("review fallbacks", () => {
     s.tasks.move(task.id, { status: "review" }, "user");
     await fallbacks.tick();
     expect(round()?.status).toBe("running");
-    // Cortex restarts: the round goes back in the queue and is sent again.
+    // A thread at work would hold an ordinary round back, but the machine may still be reviewing this one.
+    const thread = s.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th-1" } }, "agent");
+    s.links.setSnapshot(thread.id, snapshot("working"));
     const again = createReviewFallbacks({
       services: () => s,
       t3: { sendToThread: () => Promise.resolve() },
       log: { warn: () => {} },
       reviewOn: (machineId, _task, job, sent) => {
         jobs.push({ machineId, ...job, round: sent });
-        return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1 });
+        // As the dispatch does when the machine refuses below a higher count (a restore): the task hasn't moved.
+        const fence = s.holds.fence(task.id);
+        s.holds.catchUp(task.id, fence + 15, fence);
+        return Promise.resolve({ summary: "Clean", findings: [], costUsd: null });
       },
     });
     again.start();
     again.stop();
+    expect(round()).toMatchObject({ status: "pending", error: "The board restarted mid-review" });
     await again.tick();
     await again.idle();
     expect(jobs.map((j) => j.round.id)).toEqual([round()!.id, round()!.id]);
-    expect(round()?.status).toBe("submitted");
+    expect(round()).toMatchObject({ status: "submitted", error: null, summary: "Clean" });
     // The first send ends too, with the review the machine ran once: the round has its submission, so it is dropped.
-    finish({ summary: "Clean", findings: [], costUsd: 0.1 });
+    finish({ summary: "Clean, late", findings: [], costUsd: null });
     await fallbacks.idle();
-    expect(s.reviews.list(task.id)).toHaveLength(1);
-    // A round with a submission is never sent again.
     await again.tick();
     await again.idle();
+    expect(s.reviews.list(task.id)).toHaveLength(1);
+    expect(round()?.summary).toBe("Clean");
     expect(jobs).toHaveLength(2);
   });
 
@@ -219,73 +215,39 @@ describe("review fallbacks", () => {
     expect(round()).toMatchObject({ status: "submitted", targetBranch: "develop" });
   });
 
-  it("sends an agent's round a restart cut short at once, while the machine may still be reviewing it", async () => {
-    // A busy implementing thread and an agent's round would each hold an ordinary round back for a while.
-    const { s, task, fallbacks, round, jobs } = setup({ headless: true, thread: "working" });
-    s.tasks.move(task.id, { status: "review" }, "agent");
-    s.reviews.setRoundStatus(round()!.id, "running", { actor: BOARD_REVIEWER });
-    fallbacks.start();
-    fallbacks.stop();
-    await fallbacks.tick();
-    await fallbacks.idle();
-    expect(jobs.map((j) => j.round.id)).toEqual([round()!.id]);
-    expect(round()?.status).toBe("submitted");
-  });
-
-  it("drops a board review the previous machine finished after the task moved to another", async () => {
-    let finish!: (review: HeadlessReview) => void;
-    const { s, task, fallbacks, round, jobs, machine } = setup({
-      headless: true,
-      review: () => new Promise((resolve) => (finish = resolve)),
-    });
-    const other = s.fleet.add({ instanceId: "laptop-1", name: "laptop", routes: [{ kind: "socket", deviceId: "e" }] });
-    s.tasks.move(task.id, { status: "review" }, "user");
-    await fallbacks.tick();
-    expect(jobs.map((j) => j.machineId)).toEqual([machine.id]);
-    // Reassigned while engine reviews: what engine reviewed is no longer the task's work.
-    s.holds.place(task.id, other.id, "user", { from: machine.id });
-    finish({ summary: "Clean on engine", findings: [], costUsd: null });
-    await fallbacks.idle();
-    expect(round()).toMatchObject({ status: "pending", summary: null });
-    // The next pass reviews it on the machine that holds it now.
-    await fallbacks.tick();
-    finish({ summary: "Clean on laptop", findings: [], costUsd: null });
-    await fallbacks.idle();
-    expect(jobs.map((j) => j.machineId)).toEqual([machine.id, other.id]);
-    expect(round()).toMatchObject({ status: "submitted", summary: "Clean on laptop" });
-  });
-
-  it("puts a review back in the queue that the previous machine gave up when the task moved", async () => {
-    let fail!: (error: Error) => void;
-    const { s, task, fallbacks, round, machine } = setup({
-      headless: true,
-      review: () => new Promise((_resolve, reject) => (fail = reject)),
-    });
-    const other = s.fleet.add({ instanceId: "laptop-1", name: "laptop", routes: [{ kind: "socket", deviceId: "e" }] });
-    s.tasks.move(task.id, { status: "review" }, "user");
-    await fallbacks.tick();
-    // Reassigned: the previous machine is told to stop the review, which then fails there.
-    s.holds.place(task.id, other.id, "user", { from: machine.id });
-    fail(new Error("It was cancelled on engine"));
-    await fallbacks.idle();
-    expect(round()).toMatchObject({ status: "pending", error: "The task moved to another machine mid-review" });
-  });
-
-  it("keeps a review whose send caught the task's fence up with the machine's", async () => {
-    const { s, task, fallbacks, round } = setup({
-      headless: true,
-      review: () => {
-        // As the dispatch does when the machine refuses below a higher count (a restore): same hold, raised count.
-        const fence = s.holds.fence(task.id);
-        s.holds.catchUp(task.id, fence + 15, fence);
-        return Promise.resolve({ summary: "Clean", findings: [], costUsd: null });
-      },
-    });
-    s.tasks.move(task.id, { status: "review" }, "user");
-    await fallbacks.tick();
-    await fallbacks.idle();
-    expect([round()?.status, round()?.error, round()?.summary]).toEqual(["submitted", null, "Clean"]);
-  });
+  it.each(["finished", "gave up"])(
+    "reviews again on the new machine what the former one %s as the task moved",
+    async (how) => {
+      let settle!: { finish: (review: HeadlessReview) => void; fail: (error: Error) => void };
+      const { s, task, fallbacks, round, jobs, machine } = setup({
+        headless: true,
+        review: () => new Promise((finish, fail) => (settle = { finish, fail })),
+      });
+      const other = s.fleet.add({
+        instanceId: "laptop-1",
+        name: "laptop",
+        routes: [{ kind: "socket", deviceId: "e" }],
+      });
+      s.tasks.move(task.id, { status: "review" }, "user");
+      await fallbacks.tick();
+      expect(jobs.map((j) => j.machineId)).toEqual([machine.id]);
+      // Reassigned while engine reviews: what engine reviewed, or was told to stop, is no longer the task's work.
+      s.holds.place(task.id, other.id, "user", { from: machine.id });
+      if (how === "finished") settle.finish({ summary: "Clean on engine", findings: [], costUsd: null });
+      else settle.fail(new Error("It was cancelled on engine"));
+      await fallbacks.idle();
+      expect(round()).toMatchObject({
+        status: "pending",
+        summary: null,
+        error: "The task moved to another machine mid-review",
+      });
+      await fallbacks.tick();
+      settle.finish({ summary: "Clean on laptop", findings: [], costUsd: null });
+      await fallbacks.idle();
+      expect(jobs.map((j) => j.machineId)).toEqual([machine.id, other.id]);
+      expect(round()).toMatchObject({ status: "submitted", summary: "Clean on laptop" });
+    },
+  );
 
   it("fails a review its task's stop ended, and doesn't send it again", async () => {
     let fail!: (error: Error) => void;
@@ -341,14 +303,5 @@ describe("review fallbacks", () => {
     advance(PAST_GRACE);
     await fallbacks.tick();
     expect(round()?.status).toBe("pending");
-  });
-
-  it("puts a review interrupted by a restart back in the queue", () => {
-    const { s, task, fallbacks, round } = setup();
-    s.tasks.move(task.id, { status: "review" }, "agent");
-    s.reviews.setRoundStatus(round()!.id, "running", { actor: BOARD_REVIEWER });
-    fallbacks.start();
-    fallbacks.stop();
-    expect(round()).toMatchObject({ status: "pending", error: "The board restarted mid-review" });
   });
 });

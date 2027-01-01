@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { AgentHarness, AgentSessionRef, AgentSessionSnapshot, SailRun, TaskLink } from "@repo/contracts";
+import { basename, dirname, join } from "node:path";
+import type { AgentHarness, AgentSessionRef, AgentSessionSnapshot, TaskLink } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import {
@@ -18,6 +18,8 @@ import {
   type ProcessProbe,
 } from "./agentSessions.ts";
 import { type LaunchSpec, type TerminalHost } from "../terminal.ts";
+import type { ReadLocks } from "./lockReads.ts";
+import { createMacProbe, type ToolResult } from "./macProcesses.ts";
 
 const A = "b76a4a91-3196-48df-a421-9a32d5ac9978";
 const B = "709f26ed-ce2f-4449-b7eb-3bb01f89f268";
@@ -56,13 +58,6 @@ function tempHome() {
   const antigravityAppDir = join(root, ".gemini", "antigravity");
   mkdirSync(join(antigravityAppDir, "presence"), { recursive: true });
   mkdirSync(join(antigravityAppDir, "conversations"), { recursive: true });
-  /** A conversation the Antigravity desktop app keeps, with its presence file; that file's path. */
-  const antigravityAppConversation = (id: string): string => {
-    writeFileSync(join(antigravityAppDir, "conversations", `${id}.db`), "");
-    const lock = join(antigravityAppDir, "presence", `${id}.lock`);
-    writeFileSync(lock, "");
-    return lock;
-  };
   const codexHome = join(root, ".codex");
   mkdirSync(join(codexHome, "thread-writer-locks"), { recursive: true });
   /** Codex's writer lock file for thread `id`; its path, for a probe to hold. */
@@ -71,47 +66,31 @@ function tempHome() {
     writeFileSync(lock, "");
     return lock;
   };
-  /** The session log of Codex thread `id`, with these lines. */
-  const codexLog = (id: string, lines: string[]) => {
-    const folder = join(codexHome, "sessions", "2026", "03", "04");
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, `rollout-2026-03-04T10-00-00-${id}.jsonl`), lines.map((l) => `${l}\n`).join(""));
-  };
   return {
     root,
     dirs: { claudeDir, copilotDir, antigravityDir, antigravityAppDir, codexHome },
     claudeFile,
     copilotLock,
     antigravityConversation,
-    antigravityAppConversation,
     codexThreadLock,
-    codexLog,
   };
 }
 
 /**
- * Pids in `alive` are running; `starts` gives their start times (absent: unknown to the probe); `locked` the files
- * locks are held on, by pid 1000 (null: the probe can't tell). No process descends from another.
+ * Pids in `alive` are running; `starts` gives their start times (absent: unknown to the probe). Who holds a lock it
+ * can't tell, and no process descends from another.
  */
-function fakeProbe(
-  alive: number[],
-  starts: Record<number, string> | null = null,
-  locked: readonly string[] | null = null,
-) {
-  const calls: number[][] = [];
+function fakeProbe(alive: number[], starts: Record<number, string> | null = null) {
   const probe: ProcessProbe = {
     isAlive: (pid) => alive.includes(pid),
-    startTimes: (pids) => {
-      calls.push([...pids]);
-      return Promise.resolve(starts ? new Map(Object.entries(starts).map(([k, v]) => [Number(k), v])) : null);
-    },
-    lockHolders: async () => heldBy(locked),
+    startTimes: async () => (starts ? new Map(Object.entries(starts).map(([k, v]) => [Number(k), v])) : null),
+    lockHolders: async () => null,
     about: async () => new Map(),
     cwd: async () => null,
     args: async () => null,
     end: () => {},
   };
-  return { probe, calls };
+  return { probe };
 }
 
 /** Locks on these files, each held by pid 1000; null as it comes. */
@@ -227,27 +206,24 @@ const WT_SETTINGS = JSON.stringify({
   profiles: { list: [{ guid: "{bash}", name: "Git Bash", commandline: "C:\\Git\\bin\\bash.exe" }] },
 });
 
-function appWith(opts: { alive?: number[]; host?: Partial<TerminalHost>; spawnError?: Error } = {}) {
+function appWith() {
   const home = tempHome();
   const spawned: LaunchSpec[] = [];
-  /** The files a lock is held on: Antigravity's running sessions. */
-  const locked: string[] = [];
   const host: TerminalHost = {
     platform: "win32",
     env: { LOCALAPPDATA: "C:\\Local" },
     readFile: (path) => (path.includes("Microsoft.WindowsTerminal_") ? WT_SETTINGS : null),
     which: (name) => (name === "wt.exe" ? "C:\\WindowsApps\\wt.exe" : null),
-    ...opts.host,
   };
   // A terminal opens on the machine the session ran on, from its runner: Cortex has none (cortex.ts).
   const ctx = createTestHarness({
     role: "runner",
     integrations: {
-      processProbe: { ...fakeProbe(opts.alive ?? []).probe, lockHolders: async () => heldBy(locked) },
+      processProbe: fakeProbe([]).probe,
       terminalHost: () => host,
       spawnTerminal: (spec) => {
         spawned.push(spec);
-        return opts.spawnError ? Promise.reject(opts.spawnError) : Promise.resolve();
+        return Promise.resolve();
       },
     },
     sessionDirs: home.dirs,
@@ -257,7 +233,7 @@ function appWith(opts: { alive?: number[]; host?: Partial<TerminalHost>; spawnEr
   const task = s.tasks.create({ projectId: project.id, title: "Work" });
   const link = (ref: AgentSessionRef) => s.links.add(task.id, { agentSession: ref }, "claude-code");
   const post = (id: string, json: unknown) => ctx.request(`/api/links/${id}/resume`, { method: "POST", json });
-  return { ...ctx, home, spawned, locked, link, post, task };
+  return { ...ctx, home, spawned, link, post };
 }
 
 describe("resuming a session", () => {
@@ -276,42 +252,33 @@ describe("resuming a session", () => {
 });
 
 describe("the background poll", () => {
-  /** An integration over a fake link store and run table, so the poll can be driven without the app. */
-  function pollWith(
-    home: ReturnType<typeof tempHome>,
-    opts: { alive?: number[]; probe?: ProcessProbe; bus?: { size: number } } = {},
-  ) {
+  /** An integration over a fake link store, so the poll can be driven without the app. */
+  function pollWith(home: ReturnType<typeof tempHome>, { probe }: { probe: ProcessProbe }) {
     const links: TaskLink[] = [];
     const stored = new Map<string, AgentSessionSnapshot>();
-    const runs = new Map<string, Pick<SailRun, "status" | "finishedAt" | "updatedAt"> & { runner?: string }>();
-    const warnings: string[] = [];
-    let listError: Error | null = null;
     const integration = createAgentSessionsIntegration({
       services: () =>
         ({
           links: {
-            listByKind: () => {
-              if (listError) throw listError;
-              return links;
-            },
+            listByKind: () => links,
             setSnapshot: (id: string, snapshot: AgentSessionSnapshot) => void stored.set(id, snapshot),
             get: (id: string) => links.find((l) => l.id === id)!,
           },
           settings: { get: () => ({}) },
-          sail: { runForSession: (id: string) => runs.get(id) ?? null },
+          sail: { runForSession: () => null },
         }) as unknown as AgentSessionServices,
-      bus: opts.bus ?? { size: 1 },
+      bus: { size: 1 },
       dirs: home.dirs,
       userHome: home.root,
-      probe: opts.probe ?? fakeProbe(opts.alive ?? []).probe,
-      log: { warn: (m: string) => void warnings.push(m), error: () => {} } as never,
+      probe,
+      log: { warn: () => {}, error: () => {} } as never,
     });
     const add = (ref: AgentSessionRef) => {
       const link = { id: `link-${links.length}`, kind: "agent_session", ref } as unknown as TaskLink;
       links.push(link);
       return link;
     };
-    return { integration, add, stored, runs, warnings, failListing: (e: Error | null) => (listError = e) };
+    return { integration, add, stored };
   }
 
   describe("ending a session", () => {
@@ -420,6 +387,96 @@ describe("the background poll", () => {
         const { integration, add } = pollWith(home, { probe });
         await expect(endOf(integration, add(codex(C, home.root)))).rejects.toThrow("lsof took longer");
         expect(ended).toEqual([]);
+      }
+    });
+
+    it("on macOS, ends only the session's own CLI of all who have its lock open, and nobody when a tool fails", async () => {
+      const home = tempHome();
+      const folder = join(home.root, "my code");
+      mkdirSync(folder);
+      const lock = home.codexThreadLock(C);
+      // lsof names a file by its real path.
+      const named = join(realpathSync.native(dirname(lock)), basename(lock));
+      const said = (stdout: string, code = 0, stderr = ""): ToolResult => ({ code, stdout, stderr });
+      const gone = said("", 1);
+      // As macOS 27.3 prints them. Of the seven with the lock open only 100 is the session's own.
+      const holders = [
+        { pid: 100, parent: 1, program: "/opt/homebrew/bin/codex", cwd: folder, args: `codex resume ${C}` },
+        { pid: 200, parent: 1, program: "codex", cwd: home.root, args: "codex" },
+        { pid: 300, parent: 1, program: "/usr/local/bin/codex-monitor", cwd: folder, args: "codex-monitor" },
+        { pid: 400, parent: 1, program: "codex", cwd: folder, args: "/x/codex app-server --listen unix://" },
+        { pid: 500, parent: 51, program: "codex", cwd: folder, args: "codex" },
+        { pid: 600, parent: 61, program: "codex", cwd: folder, args: "codex" },
+        { pid: 700, parent: 1, program: "codex", cwd: null, args: "codex" },
+      ];
+      const row = (pid: number, parent: number, program: string) =>
+        `${String(pid).padStart(5)} ${String(parent).padStart(5)} Fri Jan  1 09:18:19 2027     ${program}\n`;
+      const table =
+        row(1, 0, "/sbin/launchd") +
+        row(50, 1, "/Users/me/.t3/runtime/versions/0.1.19/t3") +
+        row(51, 50, "/bin/zsh") +
+        row(61, 1, "/Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)") +
+        holders.map((h) => row(h.pid, h.parent, h.program)).join("");
+      const answers = {
+        locks: said(holders.map(({ pid }) => `p${pid}\nf41\nn${named}\nf42\nn${named}\n`).join("")),
+        ps: said(table),
+        cwd: (pid: number) => {
+          const at = holders.find((h) => h.pid === pid)?.cwd;
+          return at ? said(`p${pid}\nfcwd\nn${at}\n`) : gone;
+        },
+        args: (pid: number) => said(`${holders.find((h) => h.pid === pid)!.args}\n`),
+        read: (<T>(read: () => Promise<T>) => read()) as ReadLocks,
+      };
+      const withTools = (own: Partial<typeof answers> = {}) => {
+        const tools = { ...answers, ...own };
+        const mac = createMacProbe(async (exe, args) => {
+          const pid = Number(args.at(-1));
+          if (exe.endsWith("ps")) return args.includes("-axo") ? tools.ps : tools.args(pid);
+          return args.includes("cwd") ? tools.cwd(pid) : tools.locks;
+        }, tools.read);
+        const { probe, ended } = probeOf(
+          holders.map((h) => h.pid),
+          mac,
+        );
+        const { integration, add, stored } = pollWith(home, { probe });
+        const link = add(codex(C, folder));
+        return { end: () => endOf(integration, link), ended, refresh: () => integration.refresh(link), stored, link };
+      };
+
+      const ours = withTools();
+      expect(await ours.end()).toBe("stopped");
+      expect(ours.ended).toEqual([[100, false]]);
+
+      // Exit 1 with nothing said, or a file deleted since it was listed: nobody has it open.
+      for (const locks of [gone, said("", 1, `lsof: status error on ${named}: No such file or directory\n`)]) {
+        const closed = withTools({ locks });
+        expect(await closed.end()).toBe("not_running");
+        await closed.refresh();
+        expect(closed.stored.get(closed.link.id)?.status).toBe("not_running");
+      }
+      // The process went away between the looks.
+      for (const own of [{ cwd: () => gone }, { args: () => gone }]) {
+        const left = withTools(own);
+        expect(await left.end()).toBe("in_app");
+        expect(left.ended).toEqual([]);
+      }
+
+      const denied = said("", 1, "lsof: can't get PID byte count: Operation not permitted\n");
+      for (const [own, error] of [
+        [{ locks: denied }, "Operation not permitted"],
+        [{ locks: said("", 2) }, "lsof exited with 2"],
+        [{ locks: said("p100\nf3\nn/somewhere/else.lock\n") }, "wasn't asked for"],
+        [{ read: () => Promise.reject(new Error("EACCES: permission denied")) }, "EACCES"],
+        [{ ps: gone }, "ps exited with 1"],
+        [{ cwd: () => denied }, "Operation not permitted"],
+        [{ args: () => said("", 1, "ps: something new\n") }, "something new"],
+      ] as const) {
+        const failing = withTools(own);
+        await expect(failing.end()).rejects.toThrow(error);
+        expect({ error, ended: failing.ended }).toEqual({ error, ended: [] });
+        if (!("locks" in own || "read" in own)) continue;
+        await failing.refresh();
+        expect({ error, status: failing.stored.get(failing.link.id)?.status }).toEqual({ error, status: "unknown" });
       }
     });
 

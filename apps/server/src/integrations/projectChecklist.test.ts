@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
-import type { AgentJob, RunAgent } from "./agents/headlessAgent.ts";
 import { readProposal } from "./projectChecklist.ts";
 
 // The agent that reads a project's repository for its checklist (docs/features/fleet.md#a-projects-checklist): Cortex
@@ -63,33 +62,18 @@ function checkout(): string {
 }
 
 /**
- * Cortex and a machine with the project's checkout, signed in, its agent answering `answer` (once `gate` opens), or
- * as `runAgent` says.
+ * Cortex and a machine with the project's checkout, signed in, its agent answering `answer`.
  */
-async function setup(answer: unknown, opts: { runAgent?: RunAgent; provider?: "claude-code" | "codex" } = {}) {
-  const jobs: AgentJob[] = [];
-  const gate: { open: Promise<void>; release: () => void } = { open: Promise.resolve(), release: () => {} };
-  const hold = () => {
-    gate.open = new Promise<void>((resolve) => (gate.release = resolve));
-  };
-  const runAgent: RunAgent =
-    opts.runAgent ??
-    (async (job) => {
-      jobs.push(job);
-      await gate.open;
-      return typeof answer === "string" ? answer : cliResult(answer);
-    });
-  const warnings: string[] = [];
+async function setup(answer: unknown) {
   const pair = await createBoardAndRunner({
     boardRole: "cortex",
     autoSetUp: false,
-    board: { log: { warn: (m: string) => warnings.push(m) } },
-    runner: { runAgent, ...SIGNED_IN },
+    runner: { runAgent: () => Promise.resolve(cliResult(answer)), ...SIGNED_IN },
   });
   stops.push(pair.stop);
   const { board, runner } = pair;
   board.services.settings.update({
-    providers: [{ id: opts.provider ?? "claude-code", enabled: true, cliPath: null }],
+    providers: [{ id: "claude-code", enabled: true, cliPath: null }],
     modelTiers: { light: { description: null, t3: null, cli: { "claude-code": "haiku" } } },
   });
   const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
@@ -108,7 +92,7 @@ async function setup(answer: unknown, opts: { runAgent?: RunAgent; provider?: "c
     await vi.waitFor(() => expect(view().generation.state).not.toBe("running"));
     return view();
   };
-  return { ...pair, project, folder, jobs, hold, gate, warnings, setUp, view, generated, owner };
+  return { ...pair, folder, setUp, generated };
 }
 
 describe("a project's checklist from its repository", () => {

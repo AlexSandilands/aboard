@@ -20,8 +20,6 @@ const HERE = "here";
 function setup(
   links: unknown[] = [],
   own: {
-    ended?: "stopped" | "in_app";
-    interrupt?: () => Promise<boolean>;
     current?: (taskId: string) => Promise<readonly TaskLink[] | null>;
     looks?: FolderLooks;
   } = {},
@@ -41,14 +39,14 @@ function setup(
     t3: {
       interruptThread: async (link, reason) => {
         calls.push(`interrupt ${link.ref.threadId}: ${reason}`);
-        return own.interrupt ? own.interrupt() : true;
+        return true;
       },
     },
     ownThread: (link: ThreadLink) => link.ref.environmentId === "mine",
     sessions: () => ({
       end: async (link) => {
         calls.push(`end ${link.ref.sessionId}`);
-        return own.ended ?? "stopped";
+        return "stopped";
       },
     }),
     ...(own.current ? { currentLinks: own.current } : {}),

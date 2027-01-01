@@ -1,6 +1,10 @@
+import { reviewMarker } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { fakePr } from "../../test/fakeGithub.ts";
 import type { GithubApi } from "./githubApi.ts";
-import { createGithubRepoPrs, mapRepoPrChecks, type RepoPrData } from "./githubRepoPrs.ts";
+import { createGithubReads } from "./githubReads.ts";
+import { createGithubRepoPrs, mapRepoPr, mapRepoPrChecks, type RepoPrData } from "./githubRepoPrs.ts";
+import { mapPrSnapshot } from "./githubSnapshot.ts";
 
 const HEAD = "a".repeat(40);
 
@@ -213,6 +217,104 @@ describe("readRepoPr", () => {
     await expect(
       createGithubRepoPrs(api).readRepoPr({ host: "github.com", repo: "acme/app", number: 42 }),
     ).rejects.toThrow("HTTP 502");
+  });
+});
+
+// Sail acts on what trusted people ask for on a PR, and on its own earlier posts: each of the three reads of a PR says
+// whose a comment is, and none may take a stranger's for theirs.
+describe("whose word a comment on a PR is", () => {
+  const people = [
+    ["the owner", "User", "boss", "OWNER"],
+    ["a member", "User", "mate", "MEMBER"],
+    ["a collaborator", "User", "carol", "COLLABORATOR"],
+    ["someone who contributed before", "User", "past", "CONTRIBUTOR"],
+    ["a stranger", "User", "eve", "NONE"],
+    ["another bot", "Bot", "copilot", "NONE"],
+    ["the board's account", "User", "Board-Login", "NONE"],
+    ["the app's owner", "User", "Alex", "NONE"],
+    ["an app the server had", "Bot", "old-board", "NONE"],
+    ["a person with that app's name", "User", "old-board", "NONE"],
+    ["a deleted account", null, null, "NONE"],
+  ] as const;
+  // All of them carry Sail's own mark, which anyone can copy.
+  const posts = people.map(([, type, login, authorAssociation], i) => ({
+    databaseId: i + 1,
+    state: "COMMENTED",
+    submittedAt: "2026-11-07T07:00:00Z",
+    createdAt: "2026-11-07T07:00:00Z",
+    body: `${reviewMarker({ event: "escalated", head: HEAD })}\nOver to you`,
+    authorAssociation,
+    viewerDidAuthor: login === "Board-Login",
+    author: login === null ? null : { __typename: type, login },
+    path: "a.ts",
+    line: 1,
+  }));
+  const own = { users: new Set(["alex"]), bots: new Set(["old-board"]) };
+  const trusted = ["the owner", "a member", "a collaborator"];
+  /** The people whose posts, in the order above, pass. */
+  const who = <T>(list: readonly T[] | undefined, passes: (post: T) => boolean) =>
+    people.flatMap(([name], i) => (passes(list![i]!) ? [name] : []));
+
+  it("is trusted only with access to the repository, and the board's own only by its accounts, in the poll", () => {
+    const { reviews, conversationComments, reviewThreads, reviewComments } = mapPrSnapshot(
+      fakePr({
+        reviews: { nodes: posts },
+        comments: { nodes: posts },
+        reviewThreads: {
+          nodes: posts.map((post) => ({ id: `T${post.databaseId}`, isResolved: false, comments: { nodes: [post] } })),
+        },
+      }),
+      {},
+      own,
+    );
+    const ours = ["the board's account", "the app's owner", "an app the server had"];
+    const both: Array<Array<{ own: boolean; trusted: boolean }>> = [reviews!, conversationComments!];
+    for (const list of both) {
+      expect(list).toHaveLength(people.length);
+      expect(who(list, (c) => c.trusted)).toEqual(trusted);
+      expect(who(list, (c) => c.own)).toEqual(ours);
+    }
+    expect(who(reviewThreads, (t) => t.lastTrusted === true)).toEqual(trusted);
+    expect(who(reviewThreads, (t) => t.ownLast)).toEqual(ours);
+    // What the board answered last isn't asked for again.
+    expect(reviewComments!.filter((c) => c.trusted).map((c) => people[c.id - 1]![0])).toEqual(trusted);
+    expect(reviewComments!.map((c) => people[c.id - 1]![0])).toEqual(
+      people.map(([name]) => name).filter((name) => !ours.includes(name)),
+    );
+  });
+
+  it("is the same in the full read of a PR, where only the board's own posts count as the viewer's", () => {
+    const nodes = posts.map((post) => ({ ...post, id: `IC_${post.databaseId}`, url: "https://github.com/c" }));
+    const raw = {
+      ...recorded({
+        comments: { nodes },
+        reviewThreads: { nodes: [{ id: "T1", isResolved: false, viewerCanResolve: true, comments: { nodes } }] },
+      }),
+      viewer: { login: "Board-Login" },
+    };
+    const pr = mapRepoPr(raw, "acme/app", [], own);
+    const comments = pr.threads[0]!.comments;
+    const ours = ["the board's account", "the app's owner", "an app the server had"];
+    expect(who(comments, (c) => c.trusted)).toEqual(trusted);
+    expect(who(comments, (c) => c.own)).toEqual(ours);
+    expect(who(comments, (c) => c.bot)).toEqual(["another bot", "an app the server had"]);
+    expect(who(pr.comments, (c) => c.author === "board-login")).toEqual(ours);
+  });
+
+  it("is the same in the comments an agent reads", async () => {
+    const answer = posts.map((post, i) => ({
+      id: post.databaseId,
+      user: post.author && { login: post.author.login, type: people[i]![1] },
+      body: post.body,
+      created_at: post.createdAt,
+      author_association: post.authorAssociation,
+    }));
+    const rest: GithubApi["rest"] = async (_at, path) => (path.includes("/issues/42/comments") ? answer : []);
+    const reads = createGithubReads({ rest }, async () => ["board-login", "alex"]);
+    const comments = await reads.getComments({ host: "github.com", repo: "acme/app", number: 42 });
+    expect(who(comments, (c) => c.trusted)).toEqual(trusted);
+    expect(who(comments, (c) => c.own)).toEqual(["the board's account", "the app's owner"]);
+    expect(who(comments, (c) => c.bot)).toEqual(["another bot", "an app the server had"]);
   });
 });
 

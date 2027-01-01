@@ -92,9 +92,6 @@ export function trackSlow<T>(label: string, fn: () => T): T {
   }
 }
 
-/** Labels of the jobs running now, for tests. */
-export const activeJobs = (): string[] => [...active.keys()];
-
 export interface LoopMonitor {
   start(): void;
   stop(): void;

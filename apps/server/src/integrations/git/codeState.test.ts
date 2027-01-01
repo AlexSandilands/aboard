@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -37,114 +37,62 @@ function repo() {
 const task = { links: [], integrationBranch: null };
 
 describe("taskCodeState", () => {
-  it("finds commits on the task's branch that origin doesn't have, then nothing once pushed", async () => {
+  it("lets a task go only with its work committed and pushed, from its worktree or the project's own checkout", async () => {
     const { root, worktree } = repo();
+    const branch = "aboard/7-abc";
+    const pr = {
+      kind: "pr",
+      ref: { number: 9 },
+      snapshot: { headRef: branch, state: "open", isCrossRepository: false },
+      createdAt: "2026-11-01T00:00:00Z",
+    };
+    const read = async () => {
+      const state = await taskCodeState({
+        task: { links: [pr as never], integrationBranch: null },
+        root,
+        defaultBranch: "main",
+        runGit: defaultRunGit,
+        // A thread once worked in the project's own checkout too, here under two spellings.
+        worktrees: [worktree, root, `${root}${sep}`],
+      });
+      // As the system spells them: git's own listing has forward slashes on Windows.
+      const dirty = state.dirty.map((d) => ({ ...d, path: realpathSync.native(d.path) }));
+      return { state: { ...state, dirty }, refusal: codeStateRefusal(state, "engine") };
+    };
+    const at = { root: realpathSync.native(root), worktree: realpathSync.native(worktree) };
+    // The checkout is on main, with changes that aren't the task's.
+    writeFileSync(join(root, "unrelated.txt"), "not the task's\n");
+    // Branched and never pushed: nothing is left behind, and origin has no branch to carry on from either.
+    expect(await read()).toEqual({ state: { branch: null, unpushed: [], dirty: [] }, refusal: null });
+
     writeFileSync(join(worktree, "a.txt"), "a\n");
+    writeFileSync(join(worktree, "README.md"), "changed\n");
+    const dirty = await read();
+    expect(dirty.state).toEqual({ branch: null, unpushed: [], dirty: [{ path: at.worktree, branch, files: 2 }] });
+    expect(dirty.refusal).toMatchObject({
+      reason: "dirty",
+      headline: "engine has uncommitted changes on aboard/7-abc.",
+    });
+
     git(worktree, "add", ".");
     git(worktree, "commit", "-q", "-m", "work");
-    const state = await taskCodeState({
-      task,
-      root,
-      defaultBranch: "main",
-      runGit: defaultRunGit,
-      worktrees: [worktree],
-    });
-    expect(state).toEqual({ branch: null, unpushed: [{ branch: "aboard/7-abc", commits: 1 }], dirty: [] });
-    expect(codeStateRefusal(state, "engine")).toEqual({
+    const unpushed = await read();
+    expect(unpushed.state).toEqual({ branch: null, unpushed: [{ branch, commits: 1 }], dirty: [] });
+    expect(unpushed.refusal).toEqual({
       reason: "unpushed",
       headline: "1 commit on engine isn't pushed.",
       detail: "Push aboard/7-abc there first, then start again.",
     });
 
-    git(worktree, "push", "-q", "origin", "aboard/7-abc");
-    const pushed = await taskCodeState({
-      task,
-      root,
-      defaultBranch: "main",
-      runGit: defaultRunGit,
-      worktrees: [worktree],
-    });
-    expect(pushed.unpushed).toEqual([]);
-    expect(codeStateRefusal(pushed, "engine")).toBeNull();
-  });
+    git(worktree, "push", "-q", "origin", branch);
+    expect(await read()).toEqual({ state: { branch, unpushed: [], dirty: [] }, refusal: null });
 
-  it("finds changes that aren't committed in the task's worktree", async () => {
-    const { root, worktree } = repo();
-    writeFileSync(join(worktree, "a.txt"), "a\n");
-    writeFileSync(join(worktree, "README.md"), "changed\n");
-    const state = await taskCodeState({
-      task,
-      root,
-      defaultBranch: "main",
-      runGit: defaultRunGit,
-      worktrees: [worktree],
-    });
-    expect(state.dirty).toEqual([{ path: worktree, branch: "aboard/7-abc", files: 2 }]);
-    expect(codeStateRefusal(state, "this machine")).toMatchObject({
-      reason: "dirty",
-      headline: "This machine has uncommitted changes on aboard/7-abc.",
-    });
-  });
-
-  it("reads the project's own checkout only while it is on one of the task's branches", async () => {
-    const { root } = repo();
-    // A thread that once worked in the checkout, which is on main now with changes of its own.
-    writeFileSync(join(root, "unrelated.txt"), "not the task's\n");
-    const state = await taskCodeState({
-      task,
-      root,
-      defaultBranch: "main",
-      runGit: defaultRunGit,
-      worktrees: [root, `${root}${sep}`],
-      lastCommits: true,
-    });
-    expect(state).toEqual({ branch: null, unpushed: [], dirty: [], lastCommits: [] });
-
-    // On one of the task's branches, it is the task's: the next test.
-  });
-
-  it("finds changes in the project's own checkout while it has the task's branch checked out", async () => {
-    const { root } = repo();
-    git(root, "checkout", "-q", "-b", "aboard/7-root");
-    writeFileSync(join(root, "README.md"), "edited here\n");
-    const pr = {
-      kind: "pr",
-      ref: { number: 9 },
-      snapshot: { headRef: "aboard/7-root", state: "open", isCrossRepository: false },
-      createdAt: "2026-11-01T00:00:00Z",
-    };
-    const state = await taskCodeState({
-      task: { links: [pr as never], integrationBranch: null },
-      root,
-      defaultBranch: "main",
-      runGit: defaultRunGit,
-    });
-    // Not pushed, so not a branch to carry on from; its changes still count.
-    expect(state.branch).toBeNull();
-    expect(state.dirty).toEqual([{ path: root, branch: "aboard/7-root", files: 1 }]);
-  });
-
-  it("names only a branch origin has to carry on from", async () => {
-    const { root, worktree } = repo();
-    const pr = (headRef: string) => ({
-      kind: "pr",
-      ref: { number: 9 },
-      snapshot: { headRef, state: "open", isCrossRepository: false },
-      createdAt: "2026-11-01T00:00:00Z",
-    });
-    const read = () =>
-      taskCodeState({
-        task: { links: [pr("aboard/7-abc") as never], integrationBranch: null },
-        root,
-        defaultBranch: "main",
-        runGit: defaultRunGit,
-        worktrees: [worktree],
-      });
-    // Branched from main and never pushed: nothing unpushed, and nothing on origin to start from either.
-    expect(await read()).toEqual({ branch: null, unpushed: [], dirty: [] });
-    git(worktree, "push", "-q", "origin", "aboard/7-abc");
-    git(root, "fetch", "-q", "origin");
-    expect((await read()).branch).toBe("aboard/7-abc");
+    // With the task's branch checked out in the project's own checkout, what is changed there is the task's.
+    git(root, "worktree", "remove", "--force", worktree);
+    git(root, "checkout", "-q", branch);
+    const own = await read();
+    expect(own.state.dirty).toEqual([{ path: at.root, branch, files: 1 }]);
+    expect(own.refusal?.reason).toBe("dirty");
   });
 
   it("takes a checkout git can't read, with its .git still there, as unknown rather than a plain folder", async () => {
