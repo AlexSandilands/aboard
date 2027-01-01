@@ -617,8 +617,8 @@ describe("a runner's folder that a launcher names as the old board's", { timeout
     // Each is named, and nothing else: not the old board's own boards beside it.
     const before = inside.map(snapshot);
     const first = await shown();
-    expect(inside.filter((dir) => !first.refusal?.includes(dir))).toEqual([]);
-    expect(first.refusal?.split(old.dir)).toHaveLength(inside.length + 2);
+    const named = first.refusal!.slice(0, first.refusal!.indexOf(` inside ${old.dir} are`));
+    expect(named.split(", ").toSorted()).toEqual(inside.toSorted());
     expect(await remove(first.warnings)).toMatch(/are runners' folders, which removing it would delete/);
     expect(inside.map(snapshot)).toEqual(before);
 
