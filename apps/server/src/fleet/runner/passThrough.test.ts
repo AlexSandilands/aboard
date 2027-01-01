@@ -19,6 +19,7 @@ import { createConnectionFile } from "./connectionFile.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
 });
 
@@ -203,6 +204,14 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
       isError: false,
     });
     expect(services.tasks.summary(moving.id).projectId).toBe(other.id);
+    // By the home folder's short name too, as the board writes a checkout in an automation's prompt.
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    const back = await agent.call("update_task", { task: moving.id, moveToWorkspacePath: "~/app" });
+    expect(back).toMatchObject({ isError: false });
+    expect(services.tasks.summary(moving.id).projectId).toBe(app.id);
+    expect((await agent.call("list_tasks", { workspacePath: "~/app" })).text).toContain("Moving");
+    vi.unstubAllEnvs();
 
     const notes = join(home, "notes");
     mkdirSync(join(notes, "drafts"), { recursive: true });

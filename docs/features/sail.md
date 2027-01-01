@@ -448,13 +448,16 @@ How each automation is doing, on its detail in Settings → Automations and in N
   request at one head commit count once (`failureSubject`, read from the dedupe key): a pull request's reviewers start
   together, so one problem fails them all. A custom automation's tries on new commits (`pr_head:`) and on a merged pull
   request (`pr_merged:`) count so too. On failing checks, a conflict or a newly linked pull request each try counts by itself, as their
-  keys don't name the head. At
+  keys don't name the head. A [check script](#check-scripts) that ends cleanly takes the automation's failed checks so far
+  out of the count (`checkPassed` sets `check_passed_at`, migration 127), as a quiet one leaves no run to end the streak. Its agents' failures
+  still count: the check works before each of them too. It is written only when there is a failed check to take out, and
+  changes nothing about a pause that stands. At
   `SAIL_AUTO_PAUSE_FAILURES` (3) it pauses the automation in that project (`sail_auto_pauses`, migration 045)
   with a reason ("Failed 3 times in a row. The last: …"), publishes `sail.changed` and sends a
   `sail_failed` notification. The engine then leaves the project out of the automation's check (a custom
   automation's check script doesn't run there either) and drops its candidates; other projects go on. The overview
   lists the pauses (`autoPaused`): the list row's subline reads **Paused** (amber) "in storefront", the detail's Where it
-  runs a row per project with the reason and **Resume**, and Needs you the same. Resume
+  runs a row per project with the reason, when it resumes by itself if it does, and **Resume**, and Needs you the same. Resume
   (`POST /api/sail/auto-pauses/resume`, `{ automation, projectId }`; 409 when it isn't paused) lifts it, counts
   failures again only from then (`counted_from`), marks the notification read, and calls `onEnabled` as lifting Pause
   all does, so automations with a schedule of their own don't catch up. Board-wide runs (no project) never pause.
@@ -480,7 +483,7 @@ How each automation is doing, on its detail in Settings → Automations and in N
 
 `isPassingError` (`packages/contracts/src/sail/passingErrors.ts`) says which failures pass on their own: another git
 holding a lock or having moved a ref (`isLockedError`), and the network failing as git, ssh, Node and the git host's
-client word it. The list is short and strict on purpose, since a loose match could hide a real fault: anything not
+client word it, git's `502`, `503` and `504` from the host among them. The list is short and strict on purpose, since a loose match could hide a real fault: anything not
 listed is lasting, and so is a listed one said beside a cause that stays (a branch in the way of another, permissions, a
 full disk). A machine that can't be reached isn't on it either: its agent may still be working there, and how the run
 really ended is read once it can be ([Fleet](fleet.md#a-machine-that-couldnt-be-reached)). Three things go by it:
@@ -2188,7 +2191,11 @@ schedule takes one for now (`checkCustomDefinition`); task triggers would need a
   takes it from the same output (a finished agent run asks for a pass). Printing nothing is a quiet pass: no run.
 - **A failed check** (non-zero exit, timeout, a missing interpreter, output past `STDOUT_MAX`, a bad line) becomes one
   candidate `check-failed:<projectId>:<slot stamp>:<updatedAt>` (`CHECK_FAILED_KEY_PREFIX`) with `startsNoAgent`, which `act`
-  records as a failed run with the error, the tail of what it printed to stderr (or, with nothing there, of all its output) and the exit code. No task, so nothing is flagged; the
+  records as a failed run with the error (for a non-zero exit, with the reason read from the end of stderr by `checkReason`, so that
+  a network failure is known as a [passing error](#passing-errors); only what ended the script is taken, so a command that failed in silence or wrote to stderr itself has no cause from the
+  lines above it, which may be an earlier warning's; a failed command is named without its arguments, and below it only lines that start as a program's error are kept, as a
+  command of several lines and what it printed can't be told apart; credentials are masked; a lasting cause said anywhere in stderr
+  wins), the tail of what it printed to stderr (or, with nothing there, of all its output) and the exit code. No task, so nothing is flagged; the
   automation's run history shows it. `act` then forgets the failure, and that run's key keeps the slot's check from
   running again until it is retried (which retires the key), the automation is edited (a new `updatedAt`) or the next
   slot comes. Like Fix PRs' give-ups, these runs

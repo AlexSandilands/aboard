@@ -10,14 +10,14 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
-import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useAutomationWeek, useDismissHint, useResumeAutoPause } from "~/state/sailRunHistory";
 import { useUpdateTask } from "~/state/mutations";
 import { copyFixPrompt } from "./askAgent";
 import type { AutomationItem } from "./AutomationRows";
 import { formatCost, runStatusLabel, runStatusVariant, withConfigValue } from "./sail.logic";
-import { dayLabel, spendText, weekBars } from "./health.logic";
+import { dayLabel, pauseDetail, spendText, weekBars } from "./health.logic";
 import { RunHistoryLink } from "./RunHistoryLink";
 import { RunReviewerLabel } from "./RunReviewerLabel";
 
@@ -203,7 +203,7 @@ export function PausedRows({ pauses }: { pauses: readonly SailAutoPause[] }) {
           Paused in {pause.projectTitle}
         </span>
       }
-      description={`${pause.reason} · ${formatRelativeTimeLabel(pause.pausedAt)}`}
+      description={pauseDetail(pause)}
       control={
         <EditingControls>
           <Button

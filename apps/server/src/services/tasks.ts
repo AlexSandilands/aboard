@@ -1367,6 +1367,9 @@ export function createTasksService(
         const now = nowIso();
         // Reopening a closed task drops its resolution, so it reads as open work again.
         const reopened = statusChanged && current.resolution !== null;
+        // Out of Done it is open work, which an archived task would hide.
+        const leavesDone = statusChanged && current.status === "done";
+        const unarchived = leavesDone && current.archivedAt !== null;
         repos.tasks.update({
           ...current,
           status,
@@ -1374,6 +1377,7 @@ export function createTasksService(
           updatedAt: now,
           statusChangedAt: statusChanged ? statusChangeTime(repos, id, now) : current.statusChangedAt,
           ...(reopened ? { resolution: null, resolvedByTaskId: null } : {}),
+          ...(unarchived ? { archivedAt: null, movedTo: null } : {}),
           ...(status === "done" ? { attentionRequest: null } : {}),
         });
         if (status === "done" && current.attentionRequest) fx.log(id, actor, "attention_cleared", { finished: true });
@@ -1385,6 +1389,7 @@ export function createTasksService(
             to: status,
             ...(reopened ? { clearedResolution: current.resolution } : {}),
           });
+          if (unarchived) fx.log(id, actor, "unarchived", { reopened: true });
           // A merge seen before the task reached Review was used up then; finish it now. Coming back from Done
           // is a deliberate reopen, so it stays put. The follow-up is its own move, logged as "github".
           if (status === "review" && current.status !== "done") deps.links().completeIfPrsDone(id);
@@ -1393,9 +1398,7 @@ export function createTasksService(
             deps.reviews().openRoundIn(id, { trigger: "move", actor }, fx);
           }
           // Leaving Done inside an archived epic is a reopen: the epic comes back with it.
-          if (current.status === "done" && current.archivedAt === null) {
-            unarchiveEpicFor(current, true, actor, fx);
-          }
+          if (leavesDone) unarchiveEpicFor(current, true, actor, fx);
           if (current.parentId) syncEpic(current.parentId, actor, fx);
         } else fx.task(id);
       });

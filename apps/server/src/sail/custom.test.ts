@@ -1243,6 +1243,58 @@ describe("custom automations: an agent with a check script", () => {
     expect(runs[1]!.detail).toContain("Look at Beta item");
   });
 
+  const failedWith = (stderr: string): ScriptResult => ({ ...printed(), exitCode: 1, output: stderr, stderr });
+  const DOWN = "fatal: unable to access 'https://github.com/acme/alpha/': Could not resolve host: github.com";
+
+  it("pauses itself only on failed checks in a row, which a clean one ends without a run of its own", async () => {
+    const results = [failedWith("boom"), failedWith("boom"), printed(), failedWith("boom"), failedWith("boom")];
+    const { s, db, slot, runsOf, project, custom } = await checkSetup(() => results.shift() ?? failedWith("boom"));
+    const key = customAutomationKey(custom.id);
+    for (const n of [1, 2, 3]) await slot(n * SLOT);
+    expect(runsOf().map((r) => r.status)).toEqual(["failed", "failed"]);
+    expect(runsOf()[0]).toMatchObject({ error: "The check exited with 1: boom", detail: "boom" });
+    // In the board's file, so a restart between two failures keeps it.
+    const mark = () => db.prepare("SELECT check_passed_at AS at FROM sail_auto_pauses").get();
+    expect(mark()).toEqual({ at: expect.any(String) });
+    for (const n of [4, 5]) await slot(n * SLOT);
+    expect(s.sail.isAutoPaused(key, project.id)).toBe(false);
+    await slot(6 * SLOT);
+    expect(s.sail.autoPausesIn(project.id)).toMatchObject([
+      { reason: "Failed 3 times in a row. The last: The check exited with 1: boom", resumeAt: null },
+    ]);
+  });
+
+  it("writes nothing for a clean check with no failure to clear, nor for one in Preview", async () => {
+    let clean = true;
+    const { s, db, slot, project, custom } = await checkSetup(() => (clean ? printed() : failedWith("boom")));
+    const rows = () => db.prepare("SELECT check_passed_at FROM sail_auto_pauses").all();
+    await slot(SLOT);
+    expect(rows()).toEqual([]);
+    clean = false;
+    await slot(2 * SLOT);
+    clean = true;
+    s.sail.setScope("project", project.id, customAutomationKey(custom.id), { mode: "preview" });
+    await slot(3 * SLOT);
+    expect(rows()).toEqual([]);
+  });
+
+  it("lifts its pause by itself when only the network failed its checks", async () => {
+    const { s, slot, project } = await checkSetup(() => failedWith(`${DOWN}\n`));
+    for (const n of [1, 2, 3]) await slot(n * SLOT);
+    expect(s.sail.autoPausesIn(project.id)).toMatchObject([
+      { reason: expect.stringContaining(DOWN), resumeAt: expect.any(String) },
+    ]);
+  });
+
+  it("still pauses when its agents keep failing, though the check works before each of them", async () => {
+    let n = 0;
+    const { s, slot, project, custom } = await checkSetup(() => printed({ key: `item-${++n}` }), {
+      agent: () => Promise.reject(new Error("no such model")),
+    });
+    for (const at of [1, 2, 3]) await slot(at * SLOT);
+    expect(s.sail.isAutoPaused(customAutomationKey(custom.id), project.id)).toBe(true);
+  });
+
   it("gives trusted items' agents the usual access and the allowed tools", async () => {
     const { settle, define, project, pass, agentRuns } = await setup({ script: () => printed({ key: "a" }) });
     define({

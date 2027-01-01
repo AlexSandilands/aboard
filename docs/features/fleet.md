@@ -2908,7 +2908,8 @@ way:
   `moveToRepository`): the project whose folder the user chose here, else the repository `origin` names, else a project
   of its own for that folder on this machine. The `origin` read for each folder goes beside the arguments too
   (`origins` on `CallToolParams`), so Cortex can tell the folder's own remote from a `repository` the agent named
-  ([adding a folder](cortex.md#adding-a-folder)).
+  ([adding a folder](cortex.md#adding-a-folder)). `~` stands for this machine's home folder (`withHomeFolders`), for the board's choice
+  too: an automation's prompt names a checkout as `~/…`.
 - `images` on `update_step` are read here and carried along (`files`); Cortex stores them from what came, and refuses a
   path that didn't. `get_task`'s images are fetched here ([images](#images)).
 - `link`: the runner drops a `tmux` the agent gave and sends the terminal it found for the session beside the
@@ -2979,7 +2980,8 @@ wakes Cortex's open read of the change log when an entry is appended.
 
 An agent of a run Cortex sent (Orchestrate's look over a project, a custom automation) asks this way too. Its run tools
 on the machine pass each board tool on with the run's id (`callRunTool`, `findRunPr`), and Cortex answers only for a run
-it sent to that machine itself and that is still going ([Cortex](cortex.md#work-without-a-task)).
+it sent to that machine itself and that is still going ([Cortex](cortex.md#work-without-a-task)). A folder such a call
+names goes as the board's project when it is one set up on the machine (`withBoardProjects`); any other goes as it was.
 
 ### Numbers given by a machine
 

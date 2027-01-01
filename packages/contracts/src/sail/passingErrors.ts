@@ -15,11 +15,12 @@ const LOCKED: readonly RegExp[] = [
 ];
 
 /**
- * The network failing, as git, ssh, Node and the git host's client word it. Not a git command stopped at its time limit:
- * that may be the network, but also a prompt nobody answers or a fetch too large for it, which stay.
+ * The network failing, or a git host that is down behind its proxy (502 to 504), as git, ssh, Node and the git host's
+ * client word it. Not a git command stopped at its time limit: that may be the network, but also a prompt nobody
+ * answers or a fetch too large for it, which stay.
  */
 const NETWORK: readonly RegExp[] = [
-  /\bunable to access '[^'\n]*': (?:Could not resolve host|Failed to connect to|Resolving timed out|(?:Connection|Operation) timed out|(?:Recv|Send) failure: (?:Connection reset by peer|(?:Connection|Operation) timed out))/i,
+  /\bunable to access '[^'\n]*': (?:Could not resolve host|Failed to connect to|Resolving timed out|(?:Connection|Operation) timed out|(?:Recv|Send) failure: (?:Connection reset by peer|(?:Connection|Operation) timed out)|The requested URL returned error: 50[234]\b)/i,
   /\bssh: Could not resolve hostname /i,
   /\bssh: connect to host \S+ port \d+: (?:Connection timed out|Operation timed out|Network is unreachable|No route to host)/i,
   /\bgetaddrinfo (?:EAI_AGAIN|ENOTFOUND)\b/,
