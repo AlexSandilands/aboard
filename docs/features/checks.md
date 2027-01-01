@@ -165,8 +165,9 @@ add one, ask **what breaks for a user if this code is wrong, and what would tell
 
 Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-and-main-runs-everything.md).
 
-- **Six tests for a function, two of them slow.** Over the last 40 pull requests before this, that came to 7% of the
-  server tests' time in the middle and 58% at most. The quick ones beyond the six add 3% to that. Every test that ran a function would be most of them, for code
+- **Six tests for a function, two of them slow.** With the key tests, the edited ones and the quick ones beyond the
+  six, the 40 pull requests before this would have run 22% of all test time in the middle and 42% at the third
+  quarter; 5 of them would have run everything. The quick ones are 3% of that. Every test that ran a function would be most of them, for code
   that each request goes through.
 - **The map is published only by a green run**, so it never comes from a run that stopped halfway.
 - **A ref, not an artifact or a cache.** An artifact can only be downloaded signed in, and runs out; a ref comes with
