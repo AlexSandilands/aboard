@@ -1,6 +1,14 @@
-import type { AttentionReason, TaskSummary } from "@repo/contracts";
+import type { AttentionReason, Project, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { clickProject, jumpToProject, projectAttention } from "./projects.logic";
+import {
+  clickProject,
+  jumpToProject,
+  projectAttention,
+  reorderAmong,
+  splitProjects,
+  toggleProject,
+  withListed,
+} from "./projects.logic";
 
 const plain = { ctrlKey: false, metaKey: false, altKey: false };
 const ctrl = { ...plain, ctrlKey: true };
@@ -57,5 +65,58 @@ describe("projectAttention", () => {
       ["b", "error"],
       ["c", "warning"],
     ]);
+  });
+});
+
+describe("toggleProject", () => {
+  it("adds a project, takes it out, and goes back to every project with the last", () => {
+    expect(toggleProject("a", []).scope).toEqual(["a"]);
+    expect(toggleProject("b", ["a"]).scope).toEqual(["a", "b"]);
+    expect(toggleProject("b", ["a", "b"]).scope).toEqual(["a"]);
+    expect(toggleProject("a", ["a"]).scope).toEqual([]);
+  });
+});
+
+describe("splitProjects", () => {
+  const projects = ["a", "b", "c"].map((id) => ({ id }) as Project);
+  const ids = (unlisted: string[]) => {
+    const { listed, more } = splitProjects(projects, unlisted);
+    return [listed.map((p) => p.id), more.map((p) => p.id)];
+  };
+
+  it("keeps lane order, and lists a project nobody left out", () => {
+    expect(ids([])).toEqual([["a", "b", "c"], []]);
+    expect(ids(["c", "a", "gone"])).toEqual([["b"], ["a", "c"]]);
+  });
+});
+
+describe("withListed", () => {
+  const all = ["a", "b", "c"];
+
+  it("leaves a project out and lists it again", () => {
+    expect(withListed(["c"], "a", false, all)).toEqual(["a", "c"]);
+    expect(withListed(["a", "c"], "a", true, all)).toEqual(["c"]);
+    expect(withListed(["a"], "a", false, all)).toEqual(["a"]);
+  });
+
+  it("drops projects that are gone", () => {
+    expect(withListed(["gone"], "b", false, all)).toEqual(["b"]);
+  });
+});
+
+describe("reorderAmong", () => {
+  const all = ["a", "x", "b", "y", "c"];
+
+  it("moves a project in the full list", () => {
+    expect(reorderAmong(all, all, "a", "b")).toEqual(["x", "b", "a", "y", "c"]);
+  });
+
+  it("leaves the projects that aren't in the list where they are", () => {
+    expect(reorderAmong(all, ["a", "b", "c"], "c", "a")).toEqual(["c", "x", "a", "y", "b"]);
+  });
+
+  it("changes nothing for a drop onto itself or outside the list", () => {
+    expect(reorderAmong(all, ["a", "b"], "a", "a")).toBeNull();
+    expect(reorderAmong(all, ["a", "b"], "a", "x")).toBeNull();
   });
 });

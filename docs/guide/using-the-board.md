@@ -340,7 +340,7 @@ The button at the top left shrinks the sidebar to a narrow rail of icons, and wi
 between **Full**, **Icons only** and **Hidden**, or drag the sidebar's edge. The size is remembered on each device; on a phone
 the sidebar opens over the board instead.
 
-On the rail, point at a project for its name, how many tasks are open, and its settings. A red or amber dot means one of its
+On the rail, point at a project for its name, how many tasks are open, the + or − that shows it beside others, and its settings. A red or amber dot means one of its
 tasks needs attention. An icon is faded when the project has nothing open, or when you are showing other projects only; the
 projects you picked are never faded. Needs attention and Views open beside the rail.
 
@@ -350,13 +350,17 @@ The funnel in the board's top bar, or `/`, opens a field that searches and filte
 panel under it, or type: `label:bug,ui` for either label, `-status:done` to leave something out, `is:blocked is:priority`
 for tasks that are both.
 
-To show only one project, click it in the sidebar; click it again, or **Show all**, to see all of them. **Ctrl/Cmd+click**
-adds or removes one. This works the same on the board and in the list. To go to a project's lane on the board instead, use
-the target button that shows when you point at the project, or **Alt+click** it. The project menu beside **Projects** in the
-sidebar does the same with ticks and a search;
-the menu stays open while you tick, and **All projects** shows every project again. Drag
-a project up or down in the menu to change the order of the lanes, as in the sidebar's Projects list (not while you
-are searching in it). The stats page has the same choice and starts from the projects you have ticked.
+To show only one project, click it in the sidebar. To add another, point at it and press the **+** its icon turns into; **−**
+takes a shown one away, and **Ctrl/Cmd+click** does both. **All projects** at the top shows every project again, as does
+clicking the only one shown. This works the same on the board and in the list, and the stats page starts from the projects
+you show. On a touch screen, tap a project's icon to add it or take it away, and its name to show only that one.
+
+To go to a project's lane on the board instead, use the target button that shows when you point at the project, or
+**Alt+click** it. Drag a project up or down to change the order of the lanes.
+
+With many projects, list only the ones you use: the sliders button beside **Projects** has a switch for each. It changes the
+sidebar on every device and never the board. The ones you switch off are under **more** at the end of the list, and a new
+project is always listed.
 
 Every filter is part of the page's address, so you can bookmark or share a filtered board, and the browser's Back
 button undoes a filter.

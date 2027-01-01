@@ -12,7 +12,6 @@ import {
 } from "@dnd-kit/core";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
-  arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
@@ -20,11 +19,12 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Project } from "@repo/contracts";
-import { type ReactNode, useMemo, useRef } from "react";
+import { type PointerEventHandler, type ReactNode, useMemo, useRef } from "react";
 import { useApplyProjectOrder, useDroppedOrder } from "~/components/project/useApplyProjectOrder";
 import { SidebarMenu } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
+import { reorderAmong } from "./projects.logic";
 
 const collisionDetection: CollisionDetection = (args) => {
   const hits = pointerWithin(args);
@@ -34,15 +34,20 @@ const collisionDetection: CollisionDetection = (args) => {
 // Enter clicks the project, so only Space picks it up, as with the board's cards.
 const KEYBOARD_CODES = { start: ["Space"], cancel: ["Escape"], end: ["Space"] };
 
-/** Every project in lane order, dragged into another one. The full sidebar and the rail draw their own rows. */
+/**
+ * Projects in lane order, dragged into another one. The full sidebar, the rail and the menu of listed projects draw their
+ * own rows. A list of some of the projects needs `allIds`, every project's in lane order.
+ */
 export function SortableProjects({
   projects: saved,
+  allIds,
   className,
   children,
 }: {
   projects: ReadonlyArray<Project>;
+  allIds: ReadonlyArray<string>;
   className?: string;
-  children: (project: Project) => ReactNode;
+  children: (project: Project, index: number) => ReactNode;
 }) {
   const applyProjectOrder = useApplyProjectOrder();
   const [projects, rememberDrop] = useDroppedOrder(saved);
@@ -61,10 +66,8 @@ export function SortableProjects({
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     endDrag();
     if (!over || active.id === over.id) return;
-    const from = ids.indexOf(String(active.id));
-    const to = ids.indexOf(String(over.id));
-    if (from < 0 || to < 0) return;
-    const next = arrayMove(ids, from, to);
+    const next = reorderAmong(allIds, ids, String(active.id), String(over.id));
+    if (!next) return;
     rememberDrop(next);
     applyProjectOrder(next);
   };
@@ -82,7 +85,10 @@ export function SortableProjects({
       <SidebarMenu
         className={className}
         onClickCapture={(event) => {
-          if (dragged.current) event.stopPropagation();
+          if (!dragged.current) return;
+          event.stopPropagation();
+          // Nor one on the label a row may be, which would flip its switch.
+          event.preventDefault();
         }}
       >
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -114,5 +120,7 @@ export function useSortableProject(projectId: string) {
     },
     // Only its dragging is off while the board is read-only: a click still shows the project.
     handle: { ...attributes, "aria-disabled": undefined, ...listeners },
+    /** For what else in the row a pointer can drag it by, with keys of its own. */
+    pointerHandle: { onPointerDown: listeners?.onPointerDown as PointerEventHandler | undefined },
   };
 }

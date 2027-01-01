@@ -40,6 +40,7 @@ export const defaultSettings: AppSettings = {
   terminalOpenIn: "tab",
   notifications: DEFAULT_NOTIFICATION_SETTINGS,
   savedViews: [],
+  unlistedProjects: [],
   keybindings: {},
   socialNetwork: false,
   trashRetentionDays: 30,

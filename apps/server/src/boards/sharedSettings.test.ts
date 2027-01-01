@@ -79,10 +79,13 @@ describe("the settings of a server's boards", TIMEOUT, () => {
     servicesOf(s, side).settings.update({
       trashRetentionDays: 3,
       savedViews: [{ id: "a", name: "Mine", filters: {} }],
+      unlistedProjects: ["p"],
     });
     const again = await s.restart();
     expect(servicesOf(again, main).settings.get()).toMatchObject({ trashRetentionDays: 3, savedViews: [] });
     expect(servicesOf(again, side).settings.get().savedViews).toHaveLength(1);
+    expect(servicesOf(again, main).settings.get().unlistedProjects).toEqual([]);
+    expect(servicesOf(again, side).settings.get().unlistedProjects).toEqual(["p"]);
   });
 
   it("show the reviewed cards of every board again when the round limit changes", async () => {

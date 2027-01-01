@@ -1250,6 +1250,9 @@ export const MoveTaskInput = z.object({
 });
 export type MoveTaskInput = z.infer<typeof MoveTaskInput>;
 
+/** Project ids the sidebar leaves out of its list (board-layout.md#which-projects-are-listed). */
+const UnlistedProjects = z.array(z.string().min(1).max(100)).max(1000);
+
 /** Days a deleted task stays restorable (task-lifecycle.md#deleting). */
 export const TrashRetentionDays = z.number().int().min(1).max(365);
 export const DEFAULT_TRASH_RETENTION_DAYS = 30;
@@ -1422,6 +1425,8 @@ export const AppSettings = z.object({
   notifications: NotificationSettings,
   /** Named sets of board filters, in the order the user keeps them. */
   savedViews: SavedViews,
+  /** The projects the sidebar leaves out of its list, by id. Kept as the ones left out, so a new project is listed. */
+  unlistedProjects: UnlistedProjects,
   /** The shortcuts the user changed; every other command keeps its default. */
   keybindings: KeybindingOverrides,
   /** The agents' social network (docs/features/social.md). Off by default; its tools only exist while it is on. */
@@ -1474,6 +1479,8 @@ export const UpdateSettingsInput = z.object({
   notifications: UpdateNotificationSettingsInput.optional(),
   /** Replaces the whole list of saved views. */
   savedViews: SavedViews.optional(),
+  /** Replaces the whole list. */
+  unlistedProjects: UnlistedProjects.optional(),
   /** Replaces the overrides: a command left out goes back to its default. */
   keybindings: KeybindingOverrides.optional(),
   socialNetwork: z.boolean().optional(),

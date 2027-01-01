@@ -501,6 +501,19 @@ export function useOperationSettings(op: OperationId | null): OperationSettings 
   return useSettingsSelect(select);
 }
 
+const selectUnlisted = (settings: AppSettings) => settings.unlistedProjects;
+const NONE_UNLISTED: ReadonlyArray<string> = [];
+
+/**
+ * The projects the sidebar leaves out, by id. Null until the settings are read, so the sidebar doesn't list them all for
+ * a moment first; none when they can't be read.
+ */
+export function useUnlistedProjects(): ReadonlyArray<string> | null {
+  const queryClient = useQueryClient();
+  const { data, isPending } = useQuery({ ...settingsQuery(queryClient), select: selectUnlisted });
+  return data ?? (isPending ? null : NONE_UNLISTED);
+}
+
 const selectTimeZone = (settings: AppSettings) => settings.timeZone;
 
 /** The clock the board's schedules go by, and whether its zone has to be named (docs/features/cortex.md#time-zone). */

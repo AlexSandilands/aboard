@@ -300,6 +300,18 @@ describe("REST", () => {
     expect(await (await h.request("/api/settings")).json()).toMatchObject({ savedViews: [{ id: "a" }, { id: "b" }] });
   });
 
+  it("stores the projects the sidebar leaves out, each once", async () => {
+    const h = await setup();
+    const patch = (json: unknown) => h.owner.request("/api/settings", { method: "PATCH", json });
+    expect(await (await h.request("/api/settings")).json()).toMatchObject({ unlistedProjects: [] });
+    expect(await (await patch({ unlistedProjects: ["a", "b", "a"] })).json()).toMatchObject({
+      unlistedProjects: ["a", "b"],
+    });
+    expect(await errorCode(await patch({ unlistedProjects: [""] }))).toBe("VALIDATION");
+    await patch({ githubPolling: false });
+    expect(await (await h.request("/api/settings")).json()).toMatchObject({ unlistedProjects: ["a", "b"] });
+  });
+
   it("stores keybinding overrides, replacing them on each save and refusing bad ones", async () => {
     const h = await setup();
     const patch = (keybindings: unknown) =>

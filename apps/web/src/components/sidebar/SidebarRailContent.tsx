@@ -1,6 +1,6 @@
 import type { BoardSnapshot, Project } from "@repo/contracts";
-import { BookmarkIcon, FolderPlusIcon, ListRestartIcon } from "lucide-react";
-import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
+import { BookmarkIcon, ChevronDownIcon, FolderPlusIcon, LayersIcon, SlidersHorizontalIcon } from "lucide-react";
+import { type ComponentProps, type MouseEvent, type ReactNode, useMemo, useState } from "react";
 import { AttentionIcon } from "~/components/board/attention";
 import { openTaskCounts } from "~/components/board/board.logic";
 import { useBoardFilterParams } from "~/components/board/boardNavigation";
@@ -18,10 +18,12 @@ import { cn } from "~/lib/utils";
 import { usePalette } from "~/state/ui";
 import { useSavedViews } from "~/state/views";
 import { AttentionList, useAttention } from "./AttentionSection";
+import { LISTED_PROJECTS_LABEL, ListedProjects } from "./ListedProjects";
 import { projectAttention } from "./projects.logic";
-import { JumpToProjectButton, ProjectSettingsButton } from "./ProjectsSection";
+import { joinedRow, JumpToProjectButton, ProjectSettingsButton, ToggleProjectButton } from "./ProjectsSection";
 import { SortableProjects, useSortableProject } from "./SortableProjects";
 import { useProjectClick } from "./useProjectClick";
+import { useSidebarProjects } from "./useSidebarProjects";
 import { useFreshViews, ViewsList } from "./ViewsSection";
 
 /** The sidebar between its brand row and its footer, as the rail: everything is an icon, with a label or a panel beside it. */
@@ -47,20 +49,18 @@ export function SidebarRailContent({ board }: { board: BoardSnapshot | undefined
           )}
         </SidebarGroup>
       </SidebarContent>
-      {/* Under the projects, its room kept while nothing is filtered, so filtering doesn't move the icons from under the pointer. */}
-      <SidebarGroup className={cn("items-center pb-0", click.scope.length === 0 && "invisible")}>
-        <RailButton label="Show all projects" onClick={click.showAll}>
-          <ListRestartIcon />
-        </RailButton>
-      </SidebarGroup>
     </>
   );
 }
 
-function RailButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function RailButton({
+  label,
+  children,
+  ...button
+}: { label: string } & Omit<ComponentProps<typeof SidebarMenuButton>, "aria-label" | "size" | "tooltip">) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<SidebarMenuButton size="icon" aria-label={label} onClick={onClick} />}>
+      <TooltipTrigger render={<SidebarMenuButton {...button} size="icon" aria-label={label} />}>
         {children}
       </TooltipTrigger>
       <TooltipPopup side="right">{label}</TooltipPopup>
@@ -74,6 +74,7 @@ function RailPanel({
   icon,
   active = false,
   width = "sm",
+  padded = true,
   children,
 }: {
   label: string;
@@ -81,6 +82,8 @@ function RailPanel({
   /** What the panel holds narrows the board now. */
   active?: boolean;
   width?: "sm" | "md";
+  /** False for content with an inset of its own. */
+  padded?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -104,7 +107,7 @@ function RailPanel({
         <TooltipPopup side="right">{label}</TooltipPopup>
       </Tooltip>
       <PopoverPopup side="right" align="start" sideOffset={12} padding="none" width={width} aria-label={label}>
-        <div className="max-h-[min(36rem,var(--available-height))] overflow-y-auto p-2">
+        <div className={cn("max-h-[min(36rem,var(--available-height))] overflow-y-auto", padded && "p-2")}>
           {children(() => setOpen(false))}
         </div>
       </PopoverPopup>
@@ -154,33 +157,69 @@ function RailViews() {
 }
 
 function RailProjects({ board, click }: { board: BoardSnapshot; click: ReturnType<typeof useProjectClick> }) {
-  const { scope, hasLanes, onSelect, onJump } = click;
+  const { scope, hasLanes, onSelect, onToggle, onJump, showAll } = click;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const { listed, more, allIds } = useSidebarProjects(board.projects);
   const counts = useMemo(() => openTaskCounts(board.tasks), [board.tasks]);
   const attention = useMemo(() => projectAttention(board.tasks), [board.tasks]);
-  return (
-    <>
-      <SortableProjects projects={board.projects} className="items-center">
-        {(project) => (
+  const filtered = scope.length > 0;
+  const moreShown = more.filter((p) => scope.includes(p.id)).length;
+  const list = (projects: ReadonlyArray<Project>) => (
+    <SortableProjects projects={projects} allIds={allIds} className="items-center">
+      {(project, index) => {
+        const isShown = (p: Project | undefined) => p !== undefined && scope.includes(p.id);
+        return (
           <RailProject
             key={project.id}
             project={project}
-            shown={scope.includes(project.id)}
-            filtered={scope.length > 0}
+            shown={isShown(project)}
+            filtered={filtered}
+            joined={joinedRow(isShown(projects[index - 1]), isShown(project), isShown(projects[index + 1]))}
             openCount={counts.get(project.id) ?? 0}
             attention={attention.get(project.id) ?? null}
             onSelect={(event) => onSelect(project.id, event)}
+            onToggle={() => onToggle(project.id)}
             onJump={hasLanes ? () => onJump(project.id) : null}
           />
-        )}
-      </SortableProjects>
+        );
+      }}
+    </SortableProjects>
+  );
+  return (
+    <div className="flex flex-col items-center gap-1">
+      {board.projects.length > 0 ? (
+        <RailButton label="All projects" isActive={!filtered} aria-current={!filtered || undefined} onClick={showAll}>
+          <LayersIcon />
+        </RailButton>
+      ) : null}
+      {listed.length > 0 ? list(listed) : null}
+      {more.length > 0 ? (
+        <RailButton
+          label={
+            moreOpen ? "Show fewer projects" : `${more.length} more${moreShown > 0 ? `, ${moreShown} showing` : ""}`
+          }
+          aria-expanded={moreOpen}
+          className="relative"
+          onClick={() => setMoreOpen((value) => !value)}
+        >
+          <ChevronDownIcon className={cn("transition-transform", moreOpen && "rotate-180")} />
+          {moreShown > 0 && !moreOpen ? (
+            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-sidebar-foreground" />
+          ) : null}
+        </RailButton>
+      ) : null}
+      {more.length > 0 && moreOpen ? list(more) : null}
+      {board.projects.length > 0 ? (
+        <RailPanel label={LISTED_PROJECTS_LABEL} icon={<SlidersHorizontalIcon />} padded={false}>
+          {() => <ListedProjects projects={board.projects} />}
+        </RailPanel>
+      ) : null}
       <EditingControls hideWhenArchived>
-        <div className="pt-1">
-          <RailButton label="Add project" onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}>
-            <FolderPlusIcon />
-          </RailButton>
-        </div>
+        <RailButton label="Add project" onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}>
+          <FolderPlusIcon />
+        </RailButton>
       </EditingControls>
-    </>
+    </div>
   );
 }
 
@@ -188,18 +227,22 @@ function RailProject({
   project,
   shown,
   filtered,
+  joined,
   openCount,
   attention,
   onSelect,
+  onToggle,
   onJump,
 }: {
   project: Project;
   shown: boolean;
   /** Some projects are left out, so the ones that aren't shown stand back. */
   filtered: boolean;
+  joined: ReturnType<typeof joinedRow>;
   openCount: number;
   attention: "warning" | "error" | null;
   onSelect: (event: MouseEvent) => void;
+  onToggle: () => void;
   onJump: (() => void) | null;
 }) {
   const { row, handle, isDragging } = useSortableProject(project.id);
@@ -213,7 +256,7 @@ function RailProject({
   const count = openCount > 0 ? `${openCount} open` : "Nothing open";
   const dimmed = !shown && (filtered || openCount === 0);
   return (
-    <li {...row}>
+    <li {...row} className={cn(row.className, !isDragging && joined.row)}>
       <Popover
         open={labelled !== null && sidebarOpen && !isDragging}
         onOpenChange={(open, details) => {
@@ -232,7 +275,7 @@ function RailProject({
             <SidebarMenuButton
               {...handle}
               size="icon"
-              className="relative"
+              className={cn("relative", !isDragging && joined.button)}
               isActive={shown}
               aria-current={shown || undefined}
               aria-label={[project.title, count, attention ? "needs attention" : null].filter(Boolean).join(", ")}
@@ -254,7 +297,7 @@ function RailProject({
           <ProjectFavicon
             title={project.title}
             icon={project.icon}
-            className={cn("size-4.5 transition-opacity", dimmed && "opacity-45")}
+            className={cn("size-4.5 transition-opacity", dimmed && "opacity-45", filtered && dimmed && "grayscale")}
           />
           {attention ? (
             <StatusDot
@@ -276,6 +319,7 @@ function RailProject({
             <span className="max-w-60 truncate font-medium">{project.title}</span>
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count}</span>
             <span className="flex shrink-0 items-center">
+              <ToggleProjectButton project={project} shown={shown} filtered={filtered} onToggle={onToggle} />
               {onJump ? <JumpToProjectButton project={project} onJump={onJump} /> : null}
               <ProjectSettingsButton project={project} onOpen={openSettings} />
             </span>
