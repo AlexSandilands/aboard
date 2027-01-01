@@ -517,8 +517,7 @@ Node with the server's code loaded takes about 130 MB before it has any data, so
   server passes `withoutProcesses()` to `startServer`. `src/test/noRealClis.ts` (a vitest setup file) fails any test
   that starts the real `gh`, `ssh`, `claude`, `codex` or `agy`, directly or through a shell: they reach GitHub and the
   developer's own logins, and one leak once spent the account's GitHub rate limit across a few agents' `pnpm check`.
-  A fake CLI written to a temp folder is allowed, and so are git, tar and the shells; `allowRealProcess()` opts one
-  test out.
+  A fake CLI written to a temp folder is allowed, and so are git, tar and the shells.
 - The server, web and contracts suites run with `isolate: false`: the test files in a worker share one module graph,
   which saves importing the server again for each file. So module state outlives a file. A helper that keeps state
   between files resets it from a setup file (`src/test/afterFile.ts` runs per file; a module-level `afterAll` runs for

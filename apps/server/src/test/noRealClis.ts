@@ -22,13 +22,12 @@ export interface RealProcessAttempt {
 
 interface GuardState {
   attempts: RealProcessAttempt[];
-  allowed: boolean;
 }
 
 // The setup file runs again for every test file in a worker, while `node:child_process` is patched once per process.
 const STATE = Symbol.for("test.noRealClis");
 const scope = globalThis as typeof globalThis & { [STATE]?: GuardState };
-const state: GuardState = (scope[STATE] ??= { attempts: [], allowed: false });
+const state: GuardState = (scope[STATE] ??= { attempts: [] });
 
 const tempRoots = (() => {
   const roots = [resolve(tmpdir())];
@@ -123,7 +122,6 @@ export function programsOf(file: string, args: readonly string[] = [], shell = f
 
 /** Records and refuses a spawn that would start a blocked CLI. */
 export function check(file: string, args: readonly string[] = [], shell = false): void {
-  if (state.allowed) return;
   const blocked = programsOf(file, args, shell).find(isBlocked);
   if (!blocked) return;
   const stack = (new Error().stack ?? "").split("\n").slice(3, 9).join("\n");
@@ -133,17 +131,8 @@ export function check(file: string, args: readonly string[] = [], shell = false)
   );
 }
 
-/**
- * Lets the current test start the real CLIs, until it ends. For a test that means to, which should be rare: they
- * reach the network and the developer's own logins.
- */
-export function allowRealProcess(): void {
-  state.allowed = true;
-}
-
 /** Throws for every blocked attempt since the last call, and forgets them. A spawn's own throw can be swallowed. */
 export function failOnAttempts(when: string): void {
-  state.allowed = false;
   const attempts = state.attempts.splice(0);
   if (attempts.length === 0) return;
   const list = attempts.map((a) => `- ${[a.program, ...a.args].join(" ")}\n${a.stack}`).join("\n");
