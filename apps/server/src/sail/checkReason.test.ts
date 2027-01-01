@@ -39,6 +39,18 @@ describe("why a check script failed", () => {
     ],
     ["a lock with git's advice after it", LOCKED, LOCK],
     ["a lock with an older git's advice after it", LOCKED_BEFORE, LOCK],
+    [
+      "ssh's error after a command of several lines in Node, without the command",
+      uncaught(`Error: Command failed: set -e\ngit fetch\n${SSH_DOWN}\n${SSH_ADVICE}\n`),
+      `Error: Command failed: set\n${SSH_DOWN}`,
+    ],
+    [
+      "gh's error after a command of several lines in Node",
+      uncaught(
+        "Error: Command failed: set -e\ngh pr list\nerror connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n",
+      ),
+      "error connecting to api.github.com\ncheck your internet connection",
+    ],
     ["a lock a command in Node met", uncaught(`Error: Command failed: git add .\n${LOCKED_BEFORE}\n`), LOCK],
   ])("is %s, which passes by itself", (_what, stderr, said) => {
     expect(checkReason(stderr)).toContain(said);
@@ -72,6 +84,33 @@ describe("why a check script failed", () => {
       `error: /repo/.git/objects: Permission denied\n${LOCKED_BEFORE}`,
       "error: /repo/.git/objects: Permission denied",
     ],
+    [
+      "another failure after a network warning of the same command in Node",
+      uncaught(
+        "Error: Command failed: /bin/sh check.sh\ngetaddrinfo ENOTFOUND github.com\nfatal: missing release branch\n",
+      ),
+      "Error: Command failed: /bin/sh\nfatal: missing release branch",
+    ],
+    [
+      "a failure in words of its own after a network warning of the same command",
+      uncaught(`Error: Command failed: /bin/sh check.sh\n${DOWN}\nNo release branch\n`),
+      "Error: Command failed: /bin/sh",
+    ],
+    [
+      "the same with no caret above it",
+      `Error: Command failed: /bin/sh check.sh\nError: getaddrinfo ENOTFOUND github.com\nNo release branch\n    at run (/tmp/check.cjs:12:11)\n`,
+      "Error: Command failed: /bin/sh",
+    ],
+    [
+      "the same said with no stack",
+      `Command failed: /bin/sh check.sh\n${DOWN}\nNo release branch\n`,
+      "Command failed: /bin/sh",
+    ],
+    [
+      "another failure after a network warning in a message of the script's own",
+      uncaught(`Error: The fetch failed\n${DOWN}\nNo release branch`),
+      "Error: The fetch failed\nNo release branch",
+    ],
     ["a last line after a network warning", `Error: ${DOWN}\nNo token is set\n`, "No token is set"],
     [
       "a Python error after a network warning",
@@ -95,6 +134,19 @@ describe("why a check script failed", () => {
       uncaught("Error: Command failed: curl \\\n  -u me:hunter2 \\\n  a.test\ncurl: (22) 401"),
     ],
     ["a script of several lines", uncaught("Error: Command failed: set -e\ncurl -u me:hunter2 a.test\ncurl: (22) 401")],
+    ["a later line of a script", uncaught("Error: Command failed: set -e\ndeploy --key hunter2")],
+    ["a later line of a script, said with no stack", "Command failed: set -e\ndeploy --key hunter2\n"],
+    [
+      "a later line of a script that also failed for good",
+      uncaught(
+        `Error: Command failed: set -e\ndeploy --key hunter2 || echo permission denied\n${DOWN}`,
+        " {\n  cmd: 'set -e\\ndeploy --key hunter2 || echo permission denied'\n}",
+      ),
+    ],
+    [
+      "the line bash couldn't read",
+      uncaught("Error: Command failed: set -e\ndeploy --key hunter2 )\n/bin/sh: -c: line 2: `deploy --key hunter2 )'"),
+    ],
     ["an API key", uncaught('Error: Command failed: curl -H "X-API-Key: hunter2" a.test\ncurl: (22) 401')],
     [
       "git's extra header",
