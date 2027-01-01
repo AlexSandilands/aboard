@@ -717,8 +717,7 @@ approves, asks for changes or hands them to the user.
 - **One at a time, and rounds.** While a review of the PR is queued or running, a new head commit waits; the next
   pass reviews the latest head with the earlier review in view. A PR gets at most **Rounds per PR** reviews (`rounds`,
   default 3): the rounds used are its real review runs, a failed one included and a skipped one (which
-  posted nothing) not, and not a kept verdict (below: its output has a `basis`,
-  `isCountedReview`). Every new head still gets a run, rounds left or not, so nothing is skipped silently (see Head
+  posted nothing) not, and not a kept verdict (below: its output has a `basis`). Every new head still gets a run, rounds left or not, so nothing is skipped silently (see Head
   moves, below). Fix PRs counts its
   attempts on Sail's review and failing checks against a limit of its own (`attempts`, also 3 by default); each
   fix is followed by at most one new head and so one review. Other people's comments have a budget of their own
