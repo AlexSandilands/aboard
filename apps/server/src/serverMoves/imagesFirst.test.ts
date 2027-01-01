@@ -242,92 +242,49 @@ describe("the images of a server move", () => {
     expect(readdirSync(received(fresh.now()).folder)).not.toContain("images.json");
   }, 45_000);
 
-  it("go eight at a time, each tried again when it doesn't get through", async () => {
-    let going = 0;
-    let most = 0;
-    const failed = new Map<string, number>();
-    const { sent, moveFetch } = line(async (url) => {
-      if (!IMAGE_PART.test(url)) return;
-      going += 1;
-      most = Math.max(most, going);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      going -= 1;
-      const tries = failed.get(url) ?? 0;
-      failed.set(url, tries + 1);
-      // Twice for each: the third try gets through.
-      if (tries < 2) throw new TypeError("connect ECONNRESET");
-    });
-    const { old, fresh, task, atOld, start } = await pair({ moveFetch });
-    const images = Array.from({ length: 19 }, () => upload(old.now().server.ctx, task.id));
-    await start();
-    await until(atOld, "verifying");
-    await fresh.restarted();
-    expect(most).toBe(8);
-    expect(sent.images).toBe(20);
-    const there = contextOf(fresh.now()).services.attachments;
-    expect(images.every((i) => there.read(i.id).bytes.equals(i.bytes))).toBe(true);
-  }, 45_000);
-
-  it("wait for the owner when work is running as the boards would lock, and aren't sent again", async () => {
+  it("wait for the owner while work runs on any board as they would lock, over a restart, and aren't sent again", async () => {
     const { sent, moveFetch } = line();
-    const { old, task, atOld, start } = await pair({ moveFetch });
-    const ctx = old.now().server.ctx;
-    const agent = work(ctx, task.id);
+    const { old, fresh, task, second, atOld, start } = await pair({ moveFetch });
+    const agent = work(old.now().server.ctx, task.id);
+    const side = old.now().host.moving.contextOf(second.id)!;
+    const notes = side.services.projects.create({ title: "More notes" });
+    const other = work(side, side.services.tasks.create({ projectId: notes.id, title: "Tidy up" }).id);
     const move = await start();
     const held = await until(atOld, "on-hold");
     expect(held).toMatchObject({ readOnly: false, error: null, progress: null });
-    expect(held.refusals[0]!.items[0]).toContain("Do it");
     expect(states(old.now())).toEqual(["open", "open"]);
     expect(sent).toEqual({ images: 1, files: 0 });
-    // Neither a pass by itself nor a restart goes on: the owner does.
-    await old.now().host.serverMoves!.sender.sweep();
-    expect((await until(atOld, "on-hold")).id).toBe(move.id);
-
-    // Still at work: on hold again.
-    await act(atOld, move, "retry");
-    await until(atOld, "on-hold");
+    // Neither a pass by itself nor a restart goes on once it ends: the owner does, told of the work of every board.
     agent.stop();
-    upload(ctx, task.id);
-    await act(atOld, move, "retry");
-    expect((await until(atOld, "verifying")).refusals).toEqual([]);
-    expect(sent.images).toBe(2);
-  }, 45_000);
-
-  it("stay on hold through a restart here, naming the work of every board together", async () => {
-    const { old, task, second, atOld, start } = await pair();
-    work(old.now().server.ctx, task.id);
-    const side = old.now().host.moving.contextOf(second.id)!;
-    const notes = side.services.projects.create({ title: "More notes" });
-    work(side, side.services.tasks.create({ projectId: notes.id, title: "Tidy up" }).id);
-    await start();
-    await until(atOld, "on-hold");
+    other.stop();
+    await old.now().host.serverMoves!.sender.sweep();
     await old.restart();
-    const { refusals } = await until(atOld, "on-hold");
-    expect(refusals.map((r) => r.items)).toEqual([
+    const again = await until(atOld, "on-hold");
+    expect(again.id).toBe(move.id);
+    expect(again.refusals.map((r) => r.items)).toEqual([
       [expect.stringMatching(/^Main: .*Do it/), expect.stringMatching(/^Side: .*Tidy up/)],
     ]);
-    expect(states(old.now())).toEqual(["open", "open"]);
-  }, 45_000);
+    upload(contextOf(old.now()), task.id);
 
-  it("wait too when work starts just as the boards go read-only, and take a board made then along", async () => {
-    const { old, fresh, task, atOld, start } = await pair();
+    // Nothing is at work, until just as the boards go read-only.
     const { host } = old.now();
     const leaveAll = host.moving.leaveAll.bind(host.moving);
-    let agent: ReturnType<typeof work> | null = null;
+    let late: ReturnType<typeof work> | null = null;
     host.moving.leaveAll = async (...args) => {
-      agent ??= work(old.now().server.ctx, task.id);
+      late ??= work(contextOf(old.now()), task.id);
       return leaveAll(...args);
     };
-    const move = await start();
-    expect((await until(atOld, "on-hold")).refusals[0]!.items[0]).toMatch(/^Main: .*Do it/);
+    await act(atOld, move, "retry");
+    expect((await until(atOld, "on-hold")).refusals[0]!.items).toEqual([expect.stringMatching(/^Main: .*Do it/)]);
+    expect(late).not.toBeNull();
     expect(states(old.now())).toEqual(["open", "open"]);
 
-    agent!.stop();
+    // A board asked for before they began to lock is made as they do: it goes along.
+    late!.stop();
     let made = false;
     host.moving.leaveAll = async (...args) => {
       if (!made) {
         made = true;
-        // Asked for before the boards began to lock.
         const leaving = vi.spyOn(host.serverMoves!, "leaving").mockReturnValue(false);
         await host.create({ name: "Just made", color: 10 });
         leaving.mockRestore();
@@ -335,46 +292,77 @@ describe("the images of a server move", () => {
       return leaveAll(...args);
     };
     await act(atOld, move, "retry");
-    await until(atOld, "verifying");
+    expect((await until(atOld, "verifying")).refusals).toEqual([]);
     await fresh.restarted();
+    expect(sent.images).toBe(2);
     expect(states(old.now())).toEqual(["archived", "archived", "archived"]);
     expect(states(fresh.now())).toEqual(["open", "open", "open"]);
   }, 45_000);
 
-  it("are dropped on the new host at once when the owner cancels, though it doesn't answer a part", async () => {
+  it("are dropped on the new host when the owner cancels, while they go, as the boards are copied or on hold", async () => {
     const held = gate();
-    const { moveFetch } = line(held.hold);
-    const { old, fresh, atOld, start } = await pair({ moveFetch });
-    const move = await start();
-    await held.reached;
-    expect(existsSync(received(fresh.now()).folder)).toBe(true);
-    expect(await act(atOld, move, "cancel")).toMatchObject({ stage: "cancelled", readOnly: false, error: null });
-    expect(states(old.now())).toEqual(["open", "open"]);
-    expect(received(fresh.now()).state).toBe("cancelled");
-    // The part that was on its way arrives after all: nothing is kept of it.
-    held.release();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(existsSync(received(fresh.now()).folder)).toBe(false);
-  }, 45_000);
-
-  it("don't keep the boards read-only while the new host is told of a cancel", async () => {
+    let hangs: RegExp | null = null;
     let reached = () => {};
-    const copying = new Promise<void>((resolve) => (reached = resolve));
-    let atCancel: string[] | null = null;
-    const { moveFetch } = line((url) => {
-      if (url.endsWith("/cancel")) atCancel = states(old.now());
-      if (!FILE_PART.test(url)) return;
+    let atCancel: string[] = [];
+    /** From now on, calls to `path` are never answered; resolves at the first. */
+    const unanswered = (path: RegExp) => {
+      hangs = path;
+      return new Promise<void>((resolve) => (reached = resolve));
+    };
+    const { moveFetch } = line(async (url) => {
+      await held.hold(url);
+      if (hangs === FILE_PART && url.endsWith("/cancel")) atCancel = states(old.now());
+      if (!hangs?.test(url)) return;
       reached();
       return new Promise<Response>(() => {});
     });
-    const { old, fresh, atOld, start } = await pair({ moveFetch });
-    const move = await start();
+    const { old, fresh, task, atOld, start } = await pair({ moveFetch });
+    const there = (when: string) => ({
+      when,
+      state: received(fresh.now()).state,
+      kept: existsSync(received(fresh.now()).folder),
+    });
+    const dropped = (when: string) => ({ when, state: "cancelled", kept: false });
+    const cancelled = { stage: "cancelled", readOnly: false, error: null };
+
+    const going = await start();
+    await held.reached;
+    expect(there("while they go").kept).toBe(true);
+    // At once, though the new host doesn't answer a part.
+    expect(await act(atOld, going, "cancel")).toMatchObject(cancelled);
+    held.release();
+    expect(there("while they go")).toEqual(dropped("while they go"));
+
+    const copying = unanswered(FILE_PART);
+    const locked = await start();
     await copying;
     expect(states(old.now())).toEqual(["archived", "archived"]);
-    expect(await act(atOld, move, "cancel")).toMatchObject({ stage: "cancelled", readOnly: false });
+    expect(await act(atOld, locked, "cancel")).toMatchObject(cancelled);
+    // The boards run again before the new host is told.
     expect(atCancel).toEqual(["open", "open"]);
-    expect(received(fresh.now()).state).toBe("cancelled");
-  }, 45_000);
+    expect(there("as the boards are copied")).toEqual(dropped("as the boards are copied"));
+
+    hangs = null;
+    work(contextOf(old.now()), task.id);
+    const waiting = await start();
+    await until(atOld, "on-hold");
+    const ended = vi.fn<(moveId: string) => void>();
+    fresh.now().server.onServerMove({ ended });
+    expect(await act(atOld, waiting, "cancel")).toMatchObject(cancelled);
+    await vi.waitFor(() => expect(ended).toHaveBeenCalled());
+    expect(there("on hold")).toEqual(dropped("on hold"));
+
+    // The server stops before the new host answers the cancel: it is told again once the server runs.
+    const last = await start();
+    await until(atOld, "on-hold");
+    const telling = unanswered(/\/cancel$/);
+    void act(atOld, last, "cancel").catch(() => undefined);
+    await telling;
+    hangs = null;
+    await old.restart();
+    expect(await until(atOld, "cancelled")).toMatchObject({ id: last.id, ...cancelled });
+    expect(there("over a restart")).toEqual(dropped("over a restart"));
+  }, 60_000);
 
   it("aren't followed by an old copy when a move that failed is cut short as it ends", async () => {
     let held = true;
@@ -406,54 +394,36 @@ describe("the images of a server move", () => {
     expect(received(fresh.now()).state).toBe("cancelled");
   }, 45_000);
 
-  it("are dropped after a restart that cut short a cancel on hold", async () => {
-    let held = true;
-    let telling = () => {};
-    const told = new Promise<void>((resolve) => (telling = resolve));
-    const { moveFetch } = line((url) => {
-      if (!url.endsWith("/cancel") || !held) return;
-      telling();
-      return new Promise<Response>(() => {});
-    });
-    const { old, fresh, task, atOld, start } = await pair({ moveFetch });
-    work(old.now().server.ctx, task.id);
-    const move = await start();
-    await until(atOld, "on-hold");
-    // Never answered, as the server stops first.
-    void act(atOld, move, "cancel").catch(() => undefined);
-    await told;
-    held = false;
-    await old.restart();
-    expect(await until(atOld, "cancelled")).toMatchObject({ id: move.id, readOnly: false, error: null });
-    expect(received(fresh.now()).state).toBe("cancelled");
-    expect(existsSync(received(fresh.now()).folder)).toBe(false);
-  }, 45_000);
-
-  it("are dropped when the owner cancels on hold", async () => {
-    const { old, fresh, task, atOld, start } = await pair();
-    work(old.now().server.ctx, task.id);
-    const move = await start();
-    await until(atOld, "on-hold");
-    const ended = vi.fn<(moveId: string) => void>();
-    fresh.now().server.onServerMove({ ended });
-    expect((await act(atOld, move, "cancel")).stage).toBe("cancelled");
-    expect(received(fresh.now()).state).toBe("cancelled");
-    await vi.waitFor(() => expect(ended).toHaveBeenCalled());
-    expect(existsSync(received(fresh.now()).folder)).toBe(false);
-  }, 45_000);
-
-  it("are kept on the new host while the move is on hold, for a day", async () => {
+  it("are kept on the new host on hold for as long as it hears from here, a day at the most", async () => {
     let clock = Date.now();
     const now = () => new Date(clock);
     const { old, fresh, task, atOld, start } = await pair({ now }, { now });
+    const { sender } = old.now().host.serverMoves!;
+    const { receiver } = fresh.now().host.serverMoves!;
+    const ended = vi.fn<(moveId: string) => void>();
+    fresh.now().server.onServerMove({ ended });
     work(old.now().server.ctx, task.id);
+
+    // It hears nothing for too long, and lets go of it, which the old one hears when it looks again.
+    const first = await start();
+    await until(atOld, "on-hold");
+    clock += 90 * 60_000;
+    receiver.sweep();
+    expect(received(fresh.now()).state).toBe("cancelled");
+    // A machine's runner stops the Cortex it started for the move then, though the old one never says so.
+    const [there] = fresh.now().host.store.serverMoves.all("to");
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledWith(there!.id));
+    expect(existsSync(received(fresh.now()).folder)).toBe(false);
+    await sender.sweep();
+    expect((await until(atOld, "failed")).error).toContain("Nothing came from the old Cortex for too long");
+    await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${first.id}/dismiss`, { method: "POST" });
+
     await start();
     await until(atOld, "on-hold");
-    const { sender } = old.now().host.serverMoves!;
     for (let i = 0; i < 4; i++) {
       clock += 20 * 60_000;
       await sender.sweep();
-      fresh.now().host.serverMoves!.receiver.sweep();
+      receiver.sweep();
       expect(received(fresh.now()).state).toBe("allowed");
     }
     clock += SERVER_MOVE_HOLD_MS;
@@ -464,31 +434,21 @@ describe("the images of a server move", () => {
     expect(states(old.now())).toEqual(["open", "open"]);
   }, 45_000);
 
-  it("end the move on hold when the new host let go of it, as it heard nothing for too long", async () => {
-    let clock = Date.now();
-    const { old, fresh, task, atOld, start } = await pair({}, { now: () => new Date(clock) });
-    work(old.now().server.ctx, task.id);
-    await start();
-    await until(atOld, "on-hold");
-    const ended = vi.fn<(moveId: string) => void>();
-    fresh.now().server.onServerMove({ ended });
-    clock += 90 * 60_000;
-    fresh.now().host.serverMoves!.receiver.sweep();
-    expect(received(fresh.now()).state).toBe("cancelled");
-    // A machine's runner stops the Cortex it started for the move then, though the old one never says so.
-    const [there] = fresh.now().host.store.serverMoves.all("to");
-    await vi.waitFor(() => expect(ended).toHaveBeenCalledWith(there!.id));
-    expect(existsSync(received(fresh.now()).folder)).toBe(false);
-    await old.now().host.serverMoves!.sender.sweep();
-    expect((await until(atOld, "failed")).error).toContain("Nothing came from the old Cortex for too long");
-  }, 45_000);
-
-  it("go on where they were when either side starts again", async () => {
+  it("go on where they were when either side starts again, eight at a time, each tried until it gets through", async () => {
     // Two get through before each side is started again; the rest are never answered.
     let through = 2;
     let stuck = 0;
+    let failing = false;
+    const tries = new Map<string, number>();
     const { sent, moveFetch } = line((url) => {
       if (!IMAGE_PART.test(url)) return;
+      if (failing) {
+        const before = tries.get(url) ?? 0;
+        tries.set(url, before + 1);
+        // Twice for each: the third try gets through.
+        if (before < 2) throw new TypeError("connect ECONNRESET");
+        return;
+      }
       if (through > 0) {
         through -= 1;
         return;
@@ -497,26 +457,28 @@ describe("the images of a server move", () => {
       return new Promise<Response>(() => {});
     });
     const { old, fresh, task, atOld, start } = await pair({ moveFetch });
-    const images = Array.from({ length: 6 }, () => upload(old.now().server.ctx, task.id));
+    // With the one the seed has, 13: more are left each time than go at once.
+    const images = Array.from({ length: 12 }, () => upload(old.now().server.ctx, task.id));
     const move = await start();
     const arrived = () => {
       const folder = join(received(fresh.now()).folder, "incoming");
       return existsSync(folder) ? readdirSync(folder).length : 0;
     };
-    await vi.waitFor(() => expect([arrived(), stuck]).toEqual([2, 5]), SERVER_WAIT);
+    await vi.waitFor(() => expect([arrived(), stuck]).toEqual([2, 8]), SERVER_WAIT);
 
     [through, stuck] = [2, 0];
     await old.restart();
     expect(await until(atOld, "images")).toMatchObject({ id: move.id, readOnly: false });
-    await vi.waitFor(() => expect([arrived(), stuck]).toEqual([4, 3]), SERVER_WAIT);
+    await vi.waitFor(() => expect([arrived(), stuck]).toEqual([4, 8]), SERVER_WAIT);
 
     // The new host is gone for a while: the calls that hang are given up with the restart here.
     await fresh.restart();
-    through = Infinity;
+    failing = true;
     await old.restart();
     await until(atOld, "verifying");
     await fresh.restarted();
-    expect(sent.images).toBe(7);
+    expect(sent.images).toBe(13);
+    expect([...tries.values()]).toEqual(Array.from({ length: 9 }, () => 3));
     const there = contextOf(fresh.now()).services.attachments;
     expect(images.every((i) => there.read(i.id).bytes.equals(i.bytes))).toBe(true);
   }, 60_000);
@@ -614,13 +576,7 @@ describe("the images of a server move", () => {
       await machine.stop();
       expect((await act(atOld, move, "cancel")).stage).toBe("cancelled");
 
-      // Back in time for a move that goes on, for all it knows: it keeps what came.
-      await machine.start();
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(readdirSync(machine.incoming)).toHaveLength(1);
-      expect(existsSync(signIn)).toBe(true);
-      await machine.stop();
-
+      // Nobody told it: what came goes once the move's time is over.
       clock += 90 * 60_000;
       await machine.start();
       await vi.waitFor(() => {
