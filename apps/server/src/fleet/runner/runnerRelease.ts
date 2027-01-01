@@ -82,8 +82,9 @@ export interface RunnerRelease {
    * The board has taken the task away (fleet.md#the-old-machine-gives-up): stops what works on it here, then pushes
    * what wasn't, each to the branch it was on. `fence`: the task's fence count at the loss, below which nothing sent for
    * it starts here any more; asked again for the same loss while that goes on, it answers the same. Asked again once it
-   * has answered, it stops and pushes again and answers with what both tries did. A later loss waits for one still going,
-   * then stops again, and repeats nothing already answered. `links`: what to stop beside the task's own.
+   * has answered, it stops and pushes again and answers with what both tries did (not for a task no longer on the
+   * board, which has no Logbook). A later loss waits for one still going, then stops again, and repeats nothing already
+   * answered. `links`: what to stop beside the task's own.
    */
   giveUp(
     taskId: string,

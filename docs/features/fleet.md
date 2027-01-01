@@ -1769,10 +1769,10 @@ refuses is asked again after `HAND_BACK_RETRY_MS`. Each give-up answers one loss
 [the dispatch fence](#the-dispatch-fence)): a late reply to an earlier one leaves a later loss of the same task waiting
 for its own, and on the machine a later loss waits for the one being given up, then stops again, as what started since
 is its to stop. A task no longer on the board (deleted, or gone with a whole-board restore, `gone_holds`, kept in the
-database until it answers) is given up by its id alone: what works on it there stops, and nothing is pushed. A task
-restored on its own replaces the one its machine held, which is told the same way as a take-back. After a restore the
-give-up also carries the task's links from before it (`links`), which the machine stops beside the task's own: the
-backup's copy may not name a session that runs there.
+database until it answers) is given up by its id alone: what works on it there stops, nothing is pushed, and no report
+is kept, as it has no Logbook. A task restored on its own replaces the one its machine held, which is told the same way
+as a take-back. After a restore the give-up also carries the task's links from before it (`links`), which the machine
+stops beside the task's own: the backup's copy may not name a session that runs there.
 
 1. **What is going is [stopped](#stopping-a-running-task)** there.
 2. **What wasn't pushed is** (`fleet/runner/leftovers.ts`): in each worktree made for the task, uncommitted work is
