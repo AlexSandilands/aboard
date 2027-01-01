@@ -14,7 +14,8 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMarkEpicMerged, useSetEpicDelivery } from "~/state/mutations";
-import { useBoardSelect, useFollowupCodeBranch, useIntegrationsStatus } from "~/state/queries";
+import { useBoardSelect, useFollowupCodeBranch, useIntegrationsStatus, useProjectBranches } from "~/state/queries";
+import { deliveryDescription, epicPrDefaultBranch } from "./epic.logic";
 import { TargetBranchPicker } from "./TargetBranchPicker";
 
 type EpicLike = Pick<
@@ -29,15 +30,6 @@ const OPTIONS: ReadonlyArray<{ value: EpicDelivery; label: string }> = [
   { value: "main", label: "Pull requests to main" },
   { value: "integration", label: "Integration branch" },
 ];
-
-/** What the delivery means for the epic, in a line. */
-export function deliveryDescription(
-  epic: Pick<EpicLike, "integrationBranch"> & Partial<Pick<EpicLike, "projectTargetBranch">>,
-): string {
-  return epic.integrationBranch
-    ? "You merge the epic's pull request into main"
-    : `Each task opens a pull request to ${epic.projectTargetBranch ?? "the default branch"}, and you merge it. A task with a target branch of its own goes there instead.`;
-}
 
 /**
  * Whether the board can make an epic's branch, or look for one: that is done on GitHub, so only while it is signed in
@@ -59,6 +51,9 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
   const children = useBoardSelect((board) => board.tasks.filter((t) => t.parent?.id === epic.id));
   const ready = useCanMakeBranch();
   const started = startedEpicTasks(children ?? []);
+  const fromPr = epicPrDefaultBranch(epic);
+  const branches = useProjectBranches(epic.projectId, "", !!epic.integrationBranch && !fromPr && ready === true);
+  const defaultBranch = fromPr ?? branches.data?.defaultBranch ?? null;
   // Nothing is pressed until someone chooses, so choosing main is saved too (and agents stop asking).
   const value: EpicDelivery | null = epic.integrationBranch ? "integration" : epic.delivery;
   const locked = value === "integration" && started.length > 0;
@@ -106,7 +101,7 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
       ) : null}
       <p className="text-2xs text-muted-foreground">
         {!set.isPending
-          ? deliveryDescription(epic)
+          ? deliveryDescription(epic, defaultBranch)
           : set.variables.delivery !== "integration"
             ? "Saving…"
             : set.variables.branch
@@ -124,7 +119,7 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
           <StartedTasks tasks={started} /> already started from the branch, so the epic finishes through it.
         </p>
       ) : null}
-      <EpicMergeStatus epic={epic} />
+      <EpicMergeStatus epic={epic} into={defaultBranch ?? "the default branch"} />
     </div>
   );
 }
@@ -169,10 +164,10 @@ const isWaitingForMerge = (epic: EpicLike): boolean =>
   });
 
 /**
- * Where an integration epic stands on merging into main: it is Done once its tasks are and its branch has merged,
+ * Where an integration epic stands on merging into the default branch (`into`): it is Done once its tasks are and its branch has merged,
  * which the board sees from the epic's PR from the branch. When there is no such PR to watch, it can be marked merged.
  */
-function EpicMergeStatus({ epic }: { epic: EpicLike }) {
+function EpicMergeStatus({ epic, into }: { epic: EpicLike; into: string }) {
   const mark = useMarkEpicMerged(epic.id);
   const merge = epic.integrationMerge;
   if (!epic.integrationBranch || !merge) return null;
@@ -193,7 +188,13 @@ function EpicMergeStatus({ epic }: { epic: EpicLike }) {
   if (merge.merged) {
     return (
       <p className="text-2xs text-muted-foreground">
-        {merge.by === "pr" ? <>Merged into main ({prNode}).</> : "Marked merged into main."}
+        {merge.by === "pr" ? (
+          <>
+            Merged into {into} ({prNode}).
+          </>
+        ) : (
+          `Marked merged into ${into}.`
+        )}
       </p>
     );
   }
@@ -204,7 +205,7 @@ function EpicMergeStatus({ epic }: { epic: EpicLike }) {
   if (!isWaitingForMerge(epic)) {
     return (
       <p className="text-2xs text-muted-foreground">
-        Done once its tasks are done and {epic.integrationBranch} has merged into main.
+        Done once its tasks are done and {epic.integrationBranch} has merged into {into}.
       </p>
     );
   }
@@ -213,9 +214,11 @@ function EpicMergeStatus({ epic }: { epic: EpicLike }) {
       <p className="text-2xs text-muted-foreground">
         All tasks are done.{" "}
         {prNode ? (
-          <>Waiting for {prNode} to merge into main.</>
+          <>
+            Waiting for {prNode} to merge into {into}.
+          </>
         ) : (
-          "Waiting for the branch to merge into main; link its pull request on the epic so the board sees it."
+          `Waiting for the branch to merge into ${into}; link its pull request on the epic so the board sees it.`
         )}
       </p>
       <Button
@@ -225,7 +228,7 @@ function EpicMergeStatus({ epic }: { epic: EpicLike }) {
         busy={mark.isPending}
         onClick={() => mark.mutate(undefined)}
       >
-        Mark merged into main
+        Mark merged into {into}
       </Button>
     </div>
   );

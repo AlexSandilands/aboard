@@ -254,7 +254,7 @@ the epic's branch.
   `TaskSummary.integrationMerge` carries `{ merged, by: "pr" | "manual" | null, pr }` for
   such an epic (null for any other). While all its tasks are Done and it hasn't merged, the band's integration badge
   reads **waiting for merge into main** (warning colour) until it goes with the merge, and the delivery popover names the PR (a link) or says to link
-  one.
+  one. The popover names the repository's default branch as the epic's own PR has it, else as GitHub answers, else "the default branch".
 - **Its tasks stay in Done.** A task whose PR merged into the branch is finished, so it is Done while the epic waits in
   Review. Until the branch merges, its card and panel show an info **on epic branch** chip (`OnBranchChip`; the
   tooltip names the branch and says it isn't on main yet), `get_task` says "Delivery: merged into epic/…; not on the

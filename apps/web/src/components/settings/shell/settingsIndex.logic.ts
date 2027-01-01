@@ -18,6 +18,8 @@ import {
   OFFERED_PROVIDERS,
   OPERATIONS,
   PROVIDERS,
+  PR_POLL_INTERVAL_MS,
+  everyInterval,
   type NotificationSwitch,
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, operationTarget } from "~/components/models/operations.logic";
@@ -494,7 +496,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "integrations.github.poll-prs",
     "Keep pull requests up to date",
-    "Checks the state, checks and reviews of linked pull requests every 2 minutes.",
+    `Checks the state, checks and reviews of linked pull requests every ${everyInterval(PR_POLL_INTERVAL_MS)}.`,
     ["poll pr status", "pull requests", "refresh", "checks", "enterprise", "polling"],
   ),
   draft(

@@ -1,6 +1,12 @@
 import type { TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { epicChildGroups, epicOptions, showOnBoardToggle } from "./epic.logic";
+import {
+  deliveryDescription,
+  epicChildGroups,
+  epicOptions,
+  epicPrDefaultBranch,
+  showOnBoardToggle,
+} from "./epic.logic";
 
 const task = (id: string, overrides: Partial<TaskSummary> = {}) =>
   ({ id, number: 1, kind: "task", projectId: "p", status: "backlog", archivedAt: null, ...overrides }) as TaskSummary;
@@ -44,5 +50,34 @@ describe("showOnBoardToggle", () => {
 
   it("is pressed and clears the filter when the board shows this epic", () => {
     expect(showOnBoardToggle("e1", "e1")).toEqual({ label: "Showing on board", pressed: true, next: null });
+  });
+});
+
+describe("where an epic's pull request goes", () => {
+  const pr = (number: number, defaultBranch?: string) => ({
+    kind: "pr",
+    ref: { host: "github.com", repo: "acme/shop", number },
+    snapshot: { defaultBranch },
+  });
+  const epic = (links: unknown[], number: number | null) =>
+    task("e", {
+      links: links as TaskSummary["links"],
+      integrationMerge: {
+        merged: false,
+        pr: number === null ? null : { repo: "acme/shop", number },
+      } as TaskSummary["integrationMerge"],
+    });
+
+  it("reads the default branch from the epic's own pull request only", () => {
+    expect(epicPrDefaultBranch(epic([pr(3, "trunk"), pr(7, "develop")], 7))).toBe("develop");
+    expect(epicPrDefaultBranch(epic([pr(3, "trunk")], null))).toBeNull();
+    expect(epicPrDefaultBranch(epic([pr(7)], 7))).toBeNull();
+  });
+
+  it("names the repository's default branch, whatever it is called", () => {
+    const own = { integrationBranch: "epic/5-checkout" };
+    expect(deliveryDescription(own, "main")).toBe("You merge the epic's pull request into main");
+    expect(deliveryDescription(own, "develop")).toBe("You merge the epic's pull request into develop");
+    expect(deliveryDescription(own, null)).toBe("You merge the epic's pull request into the default branch");
   });
 });

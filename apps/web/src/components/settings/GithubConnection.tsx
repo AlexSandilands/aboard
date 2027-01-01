@@ -1,4 +1,4 @@
-import { BRAND, type AppSettings } from "@repo/contracts";
+import { BRAND, PR_POLL_INTERVAL_MS, everyInterval, type AppSettings } from "@repo/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
@@ -20,7 +20,7 @@ function PollRow({ settings }: { settings: AppSettings }) {
     <SettingsRow
       id="integrations.github.poll-prs"
       title="Keep pull requests up to date"
-      description="Looks for changes every 2 minutes"
+      description={`Looks for changes every ${everyInterval(PR_POLL_INTERVAL_MS)}`}
       control={
         <Switch
           aria-label="Keep pull requests up to date"

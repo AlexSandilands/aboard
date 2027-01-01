@@ -34,3 +34,25 @@ export function showOnBoardToggle(
   const pressed = activeFilter === epicId;
   return { label: pressed ? "Showing on board" : "Show on board", pressed, next: pressed ? null : epicId };
 }
+
+/** The default branch of the repository the epic's branch merges in, as the epic's own pull request says; null before it has one. */
+export function epicPrDefaultBranch(epic: Partial<Pick<TaskSummary, "integrationMerge" | "links">>): string | null {
+  const pr = epic.integrationMerge?.pr;
+  if (!pr) return null;
+  for (const link of epic.links ?? []) {
+    if (link.kind === "pr" && link.ref?.number === pr.number && link.ref.repo === pr.repo) {
+      return link.snapshot?.defaultBranch ?? null;
+    }
+  }
+  return null;
+}
+
+/** What the delivery means for the epic, in a line. `defaultBranch` is null while it isn't known. */
+export function deliveryDescription(
+  epic: Pick<TaskSummary, "integrationBranch"> & Partial<Pick<TaskSummary, "projectTargetBranch">>,
+  defaultBranch: string | null,
+): string {
+  return epic.integrationBranch
+    ? `You merge the epic's pull request into ${defaultBranch ?? "the default branch"}`
+    : `Each task opens a pull request to ${epic.projectTargetBranch ?? "the default branch"}, and you merge it. A task with a target branch of its own goes there instead.`;
+}
