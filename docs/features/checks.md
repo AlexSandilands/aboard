@@ -4,8 +4,9 @@ Board task: #624.
 
 A change is checked twice. Before it is pushed, and again on its pull request, it runs **the checks it can affect**:
 everything that only reads the code, then the tests that run the functions it changed. After it is merged, **the full
-run** runs everything on `main` every hour, on Linux and on Windows, and a release is built only from a commit where that was green.
-So a pull request answers in a minute or two, and what its smaller set missed is found within the hour, with somebody told.
+run** runs everything on `main` every hour, on Linux and on Windows, and a release is built only from a commit where
+that was green. So a pull request answers in a minute or two, and what its smaller set missed is found within the
+hour, with somebody told.
 
 ## How it works
 
@@ -22,9 +23,10 @@ pnpm check:all           # everything, as the full run does on one system
 
 1. It compares the files as they are with the commit where the branch left `origin`'s default branch.
 2. It runs the **static checks** all at once: format, doc links, lint, types, unused code, copies kept in two places,
-   the shipped skills, the required checks' names, and the web build when something in it changed (it holds the first download to its
-   size). CI adds the server bundle and the desktop build. A change to text only runs the first two.
-3. Only if they pass, it runs the **tests that can see the change**. A lint mistake is told in seconds, not after the tests.
+   the shipped skills, the required checks' names, and the web build when something in it changed (it holds the first
+   download to its size). CI adds the server bundle and the desktop build. A change to text only runs the first two.
+3. Only if they pass, it runs the **tests that can see the change**. A lint mistake is told in seconds, not after the
+   tests.
 
 Locally the lint rules that need types run on the changed files, and the others on every file; CI runs all of them on
 every file. `tsc` keeps what it found in `node_modules/.cache`, so a second run checks only what changed.
@@ -32,8 +34,8 @@ every file. `tsc` keeps what it found in `node_modules/.cache`, so a second run 
 ### Which tests can see a change
 
 The full run records, for every test file, **which functions it really ran** and which files of the repository it read
-(`scripts/check/record.ts`, V8's own coverage). That is the **test map**. Following imports instead is no use here: most
-server tests start the whole app, which imports everything.
+(`scripts/check/record.ts`, V8's own coverage). That is the **test map**. Following imports instead is no use here:
+most server tests start the whole app, which imports everything.
 
 | What changed                                       | What runs                                                                               |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -46,55 +48,58 @@ server tests start the whole app, which imports everything.
 | A migration                                        | The tests of the database, backups and old boards                                       |
 | Anything in the server, the contracts or the skills | 20 **key tests** too: those that run the most of the server for their time             |
 | A type or a comment                                | Nothing more: `tsc` has checked it                                                       |
-| The lockfile, a `package.json`, a test setup, this command | Every test                                                                      |
+| One app's `package.json`, test config or test setup | That app's tests |
+| The lockfile, the shared TypeScript config, the contracts' exports, this command | Every test |
 | A test file the map doesn't know                   | It runs, whatever changed                                                                |
 
-Why each test was picked is in `pnpm check --plan`. Without a map, or with one written in a newer form, every test runs. The
-list of what always runs is `scripts/check/rules.ts`; a path in it that no longer exists fails the check, since it
-would guard nothing.
+Of the tests picked for one function or name, at most two are slow (6 seconds or more): a wide test runs half the
+server and says little about one function. Why each test was picked is in `pnpm check --plan`. Without a map, or with
+one written in a newer form, every test runs. The list of what always runs is `scripts/check/rules.ts`; a path in it
+that no longer exists fails the check, since it would guard nothing.
 
-The map's lines are those of the commit it was recorded at. Changes since then are followed through git's diffs, so a map that is
-some hours old still finds the right functions.
+The map's lines are those of the commit it was recorded at. Changes since then are followed through git's diffs, so a
+map that is some hours old still finds the right functions.
 
-**What it misses.** At most six tests for a function means that a test further away, which also runs it, may be left out. So does
-behaviour that differs on Windows. Both are the full run's to find.
+**What it misses.** At most six tests for a function means that a test further away, which also runs it, may be left
+out. So does behaviour that differs on Windows. Both are the full run's to find.
 
 ### A pull request
 
-`.github/workflows/ci.yml` runs `scripts/check.ts --ci` on one Ubuntu machine. When the picked tests would take one machine longer
-than 75 seconds, they go to up to four others. `check (ubuntu-latest)`, which the [ruleset](github-setup.md) requires, runs
-whatever happened before it. It passes only when the affected checks passed and the other machines did too, or there was nothing for them
-to do. A cancelled or skipped job is not a pass.
+`.github/workflows/ci.yml` runs `scripts/check.ts --ci` on one Ubuntu machine. When the picked tests would take one
+machine longer than 75 seconds, they go to up to four others. `check (ubuntu-latest)`, which the
+[ruleset](github-setup.md) requires, runs whatever happened before it. It passes only when the affected checks passed
+and the other machines did too, or there was nothing for them to do. A cancelled or skipped job is not a pass.
 
 ### The full run
 
-`.github/workflows/full-run.yml` starts at 17 minutes past every hour and ends at once when the commit `main` is at was
-judged already. Otherwise, side by side:
+`.github/workflows/full-run.yml` starts at 17 minutes past every hour and ends at once when the commit `main` is at
+was judged already. Otherwise, side by side:
 
 - every test on Linux (4 machines) and on Windows (6), split by how long each file took the last time;
 - all static checks and builds, and the desktop build on Windows;
-- [Cortex's image](cortex.md#the-image), for both platforms and run as a host would, when one of its files changed since it was
-  last built (`IMAGE_FILES` in `scripts/full-run/planning.ts`) or a day went by;
+- [Cortex's image](cortex.md#the-image), for both platforms and run as a host would, when one of its files changed
+  since it was last built (`IMAGE_FILES` in `scripts/full-run/planning.ts`) or a day went by;
 - the Mac app once a day, signed ad hoc and not published.
 
 It is never cancelled: a commit whose run was cut short would have no answer.
 
-Its last job, the **verdict**, is the only one that says green. It asks that every job the plan wanted succeeded, and that every
-part of the tests left its result with every file in it. Anything skipped, cancelled, missing or silent is red
-(`scripts/full-run/judging.ts`). It then
+Its last job, the **verdict**, is the only one that says green. It asks that every job the plan wanted succeeded, and
+that every part of the tests left its result with every file in it. Anything skipped, cancelled, missing or silent is
+red (`scripts/full-run/judging.ts`). It then
 
 1. writes the commit status **`full run`**, which releases go by. Only a status written by GitHub Actions counts;
 2. writes the map and the **state** (the last green commit, the last 30 runs with what failed, each file's time) to
-   `refs/full-run/latest`, a git ref outside the branches and tags. It always holds one commit, and `pnpm check` fetches it with the access you have to the repository.
+   `refs/full-run/latest`, a git ref outside the branches and tags. It always holds one commit, and `pnpm check`
+   fetches it with the access you have to the repository.
 
-A test file that fails runs once more by itself. If it passes then, the run stays green, and the file is listed as **unsteady** in the run's
-summary and the state. A commit that failed twice on the schedule isn't run again until `main` moves; **Actions → Full run → Run
-workflow** still does.
+A test file that fails runs once more by itself. If it passes then, the run stays green, and the file is listed as
+**unsteady** in the run's summary and the state. A commit that failed twice on the schedule isn't run again until
+`main` moves; **Actions → Full run → Run workflow** still does.
 
 ### When `main` is red
 
-The board's automation **Main is red** looks at the state every 10 minutes and acts on three things (`scripts/full-run/alarm.cjs`, its check
-script):
+The board's automation **Main is red** looks at the state every 10 minutes and acts on three things
+(`scripts/full-run/alarm.cjs`, its check script):
 
 | What                | When                                                                      |
 | ------------------- | ------------------------------------------------------------------------- |
@@ -102,36 +107,40 @@ script):
 | Silence             | `main` moved three hours ago or more, and no full run has judged it: the runs themselves have stopped |
 | An unsteady test    | It failed and then passed in 3 of the last 20 runs                        |
 
-An agent then makes one task with what failed, the runs and the commits since the last green one, flags it for Sail and for you. One red spell is one task:
-while it is open, later failures go on it as notes. If the task is finished and `main` is still red, the next look makes another.
-Until the automation is switched on, GitHub's own mail about a failed scheduled run is all there is.
+An agent then makes one task with what failed, the runs and the commits since the last green one, flags it for Sail
+and for you. One red spell is one task: while it is open, later failures go on it as notes. If the task is finished
+and `main` is still red, the next look makes another. Until the automation is switched on, GitHub's own mail about a
+failed scheduled run is all there is.
 
-The automation holds a copy of the script. After a change to the file, propose it there (`draft_automation` with `replaces`).
+The automation holds a copy of the script. After a change to the file, propose it there (`draft_automation` with
+`replaces`).
 
 ### A release
 
-`release.yml` starts with the full run of the commit its tag names. When that commit has the green status, that takes seconds; else everything
-runs then, Windows included, and nothing is built or published unless it ends green ([releases](releases.md#the-full-run-first)).
+`release.yml` starts with the full run of the commit its tag names. When that commit has the green status, that takes
+seconds; else everything runs then, Windows included, and nothing is built or published unless it ends green
+([releases](releases.md#the-full-run-first)).
 
 ## Writing tests
 
-Every test is run, read and kept up by somebody for as long as it exists. Most of the 12,000 there were by the end of 2026 repeated what another
-test, a type or a lint rule already held, so more than half were removed (#624). Before you add one, ask **what breaks for a user if
-this code is wrong, and what would tell us today?**
+Every test is run, read and kept up by somebody for as long as it exists. Most of the 12,000 there were by the end of
+2026 repeated what another test, a type or a lint rule already held, so more than half were removed (#624). Before you
+add one, ask **what breaks for a user if this code is wrong, and what would tell us today?**
 
 **Add a test when**
 
 - a mistake would lose or leak data, let somebody in, merge or delete something, run an agent unasked or cost money;
 - it is a migration, a backup or restore, or anything that reads what an older version wrote;
-- several parts have to work together: call the real app through the harness (`apps/server/src/test/harness.ts`) and check what the
-  caller sees;
+- several parts have to work together: call the real app through the harness (`apps/server/src/test/harness.ts`) and
+  check what the caller sees;
 - a bug got through. One test that fails without the fix, in the file that covers the area;
-- the logic has real cases that are easy to get wrong: a parser, a schedule, a state machine. One table of cases, not a test each.
+- the logic has real cases that are easy to get wrong: a parser, a schedule, a state machine. One table of cases, not
+  a test each.
 
 **Don't add one when**
 
-- `tsc`, a lint rule or a zod schema already refuses the mistake. If one could, write that instead: it is told in the editor
-  (`scripts/lint/plugin.ts` has our own rules);
+- `tsc`, a lint rule or a zod schema already refuses the mistake. If one could, write that instead: it is told in the
+  editor (`scripts/lint/plugin.ts` has our own rules);
 - it repeats the code: the value of a constant, a label's wording, a class name, that a function calls another;
 - a wider test already goes through the code. Add a line to that test rather than a file;
 - it only checks a mock;
@@ -139,24 +148,29 @@ this code is wrong, and what would tell us today?**
 
 **How**
 
-- Prefer one test of a whole path to ten of its parts. Put it next to the code, in `x.test.ts` for `x.ts`, so that `pnpm check` always picks it with the
-  file.
+- Prefer one test of a whole path to ten of its parts. Put it next to the code, in `x.test.ts` for `x.ts`, so that
+  `pnpm check` always picks it with the file.
 - Wait for what should happen, never for a time. An unsteady test makes every result doubtful: fix it or remove it.
-- Keep a file under about 6 seconds: slower ones are picked last. Starting processes, a whole server or a git repository is what costs, most of all on Windows.
-- While you work, run the test you are on (`pnpm --filter @repo/server test src/services/tasks.test.ts`), and `pnpm check` once
-  before you push. CI repeats it, and the full run does the rest, so running every test by hand isn't needed.
+- Keep a file under about 6 seconds: slower ones are picked last. Starting processes, a whole server or a git
+  repository is what costs, most of all on Windows.
+- While you work, run the test you are on (`pnpm --filter @repo/server test src/services/tasks.test.ts`), and `pnpm
+  check` once before you push. CI repeats it, and the full run does the rest, so running every test by hand isn't
+  needed.
 
 ## Decisions
 
 Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-and-main-runs-everything.md).
 
-- **Six tests for a function.** Over the last 40 pull requests before this, that came to 7% of the server tests' time in the middle and 58% at most.
-  Every test that ran a function would be most of them, for code that each request goes through.
+- **Six tests for a function, two of them slow.** Over the last 40 pull requests before this, that came to 7% of the
+  server tests' time in the middle and 58% at most. Every test that ran a function would be most of them, for code
+  that each request goes through.
 - **The map is published only by a green run**, so it never comes from a run that stopped halfway.
-- **A ref, not an artifact or a cache.** An artifact can only be downloaded signed in, and runs out; a ref comes with the access you have to the repository, works
-  offline once fetched, and is replaced in one step.
-- **The status is written before the state.** If writing the state fails, releases still go by the right answer, and the alarm's silence rule tells.
-- **A second try, out loud.** Without one, a single unsteady test among thousands would turn the hour red; kept quiet, it would hide real races.
+- **A ref, not an artifact or a cache.** An artifact can only be downloaded signed in, and runs out; a ref comes with
+  the access you have to the repository, works offline once fetched, and is replaced in one step.
+- **The status is written before the state.** If writing the state fails, releases still go by the right answer, and
+  the alarm's silence rule tells.
+- **A second try, out loud.** Without one, a single unsteady test among thousands would turn the hour red; kept quiet,
+  it would hide real races.
 
 ## Alternatives considered
 
