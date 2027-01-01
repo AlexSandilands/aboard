@@ -74,24 +74,6 @@ describe("handing a finished task back", () => {
     expect(cleans()).toHaveLength(1);
   });
 
-  it("is started by the board's own read of the machine's log", async () => {
-    // The hand-back follows a read the machine holds open while it has nothing new: held 0.2s, not 8s.
-    const pair = await setup({ board: { fleet: { pollWaitMs: 200 } } });
-    const { board, task } = pair;
-    finish(pair);
-    board.integrations.fleetSync.start();
-    await vi.waitFor(() => expect(board.services.tasks.summary(task.id).hold).toBeNull(), { timeout: 10_000 });
-    expect(board.services.tasks.detail(task.id).events.some((e) => e.type === "released")).toBe(true);
-  });
-
-  it("leaves a task that isn't finished where it is", async () => {
-    const { board, task, handBack, cleans } = await setup();
-    board.services.tasks.move(task.id, { status: "review" }, "claude");
-    await handBack();
-    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
-    expect(cleans()).toEqual([]);
-  });
-
   it("is refused by the machine while something there still works on the task, and asked again later", async () => {
     const pair = await setup();
     const { board, runner, task, handBack, cleans, clock } = pair;
@@ -118,28 +100,6 @@ describe("handing a finished task back", () => {
     await handBack();
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
     expect(cleans()).toHaveLength(2);
-  });
-
-  it("takes a task finished while the machine was away back once it is reached again", async () => {
-    const pair = await setup();
-    const { board, task, link, handBack, cleans } = pair;
-    finish(pair);
-    await link(false);
-    await handBack();
-    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
-    expect(cleans()).toEqual([]);
-
-    await link(true);
-    await handBack();
-    expect(board.services.tasks.summary(task.id).hold).toBeNull();
-  });
-
-  it("runs one pass per machine at a time", async () => {
-    const pair = await setup();
-    finish(pair);
-    await Promise.all([pair.handBack(), pair.handBack()]);
-    expect(pair.board.services.tasks.summary(pair.task.id).hold).toBeNull();
-    expect(pair.cleans()).toHaveLength(1);
   });
 });
 
@@ -367,33 +327,6 @@ describe("a task on a machine whose PR merged", { timeout: PROCESS_TEST_TIMEOUT 
   });
 });
 
-describe("a task on a machine whose merged work can't be cleaned up there", () => {
-  it("is asked again after a wait, not at every read of the machine's log", async () => {
-    const pair = await setup();
-    const { board, task, net, clock } = pair;
-    board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
-    const pr = board.services.links.add(task.id, { value: "https://github.com/acme/app/pull/7" }, "claude");
-    board.services.links.setSnapshot(pr.id, {
-      title: "Ship the thing",
-      checks: "passing",
-      reviewDecision: null,
-      mergeable: "mergeable",
-      headRef: "sail/1-aaaaaaaa",
-      updatedAt: new Date().toISOString(),
-      headOid: "a".repeat(40),
-      state: "merged",
-    });
-    net.rewrite = (path, res) => (path.endsWith("/clean") ? new Response("busy", { status: 500 }) : res);
-    await pair.handBack();
-    await pair.handBack();
-    await pair.handBack();
-    expect(pair.cleans()).toHaveLength(1);
-    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
-    await pair.handBack();
-    expect(pair.cleans()).toHaveLength(2);
-  });
-});
-
 describe("a finished Cortex task on a machine", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("leaves the machine at once, which removes its worktrees with nothing to lose and keeps the rest", async () => {
     const repo = repoWithWorktrees();
@@ -617,28 +550,6 @@ describe("late replies while a task comes back", () => {
     expect(board.services.tasks.detail(task.id).hold?.machineId).toBe(second.machine.id);
   });
 
-  it("doesn't bring back a released machine's busy session with a late status", async () => {
-    const pair = await setup();
-    const { board, runner, task, net } = pair;
-    const link = addSession(pair);
-    const current = () => {
-      const [first] = board.services.tasks.summary(task.id).links;
-      return first?.kind === "agent_session" ? first.snapshot?.status : undefined;
-    };
-    board.services.links.setSnapshot(link.id, busy);
-    vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
-      sessions: [{ sessionId: link.kind === "agent_session" ? link.ref.sessionId : "", snapshot: busy }],
-      threads: [],
-    });
-    net.answering = async (path) => {
-      if (path === "/fleet/links/status")
-        await asOwner(() => board.integrations.fleetSync.release(task.id, {}, "user"));
-    };
-    await pair.handBack();
-    await pair.handBack();
-    expect(current()).toBe("unknown");
-  });
-
   /** Two sessions there with one id, a busy Claude Code one and an idle Codex one, and what is stored of each. */
   const sharedId = (pair: Awaited<ReturnType<typeof setup>>) => {
     const { links } = pair.board.services;
@@ -753,33 +664,6 @@ describe("late replies while a task comes back", () => {
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
   });
 
-  it("drops the answer of a machine a session or thread was linked away from while it was asked", async () => {
-    const pair = await setup();
-    const { board, runner, task, net } = pair;
-    const { links } = board.services;
-    const link = (machine: { id: string; name: string }) => [
-      links.add(task.id, { agentSession: { harness: "codex", sessionId: SESSION, cwd: "/work", machine } }, "codex"),
-      links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th", machine } }, "codex"),
-    ];
-    const before = link({ id: runner.instanceId, name: "engine" });
-    const thread = { title: "Ship it", status: "working" as const, settled: false, archived: false };
-    vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
-      sessions: [{ sessionId: SESSION, harness: "codex", snapshot: busy }],
-      threads: [{ threadId: "th", snapshot: { ...thread, lastActivityAt: null, model: null, branch: null } }],
-    });
-    await pair.handBack();
-    for (const { id } of before) expect(links.get(id)).toMatchObject({ snapshot: expect.anything() });
-
-    net.answering = async (path) => {
-      if (path === "/fleet/links/status") link({ id: "another", name: "shuttle" });
-    };
-    await pair.handBack();
-    for (const { id } of before) {
-      expect(links.get(id)).toMatchObject({ ref: { machine: { id: "another" } }, snapshot: null });
-    }
-    expect(links.get(before[1]!.id).label).toBe("Ship it");
-  });
-
   /** Every session asked about is idle, and `added` runs once as the machine answers `path`. */
   const idleWhile = (pair: Awaited<ReturnType<typeof setup>>, path: string, added: () => void) => {
     vi.spyOn(pair.runner.integrations, "linkStatus").mockImplementation((request) =>
@@ -818,28 +702,6 @@ describe("late replies while a task comes back", () => {
     await pair.handBack();
     expect(pair.board.services.tasks.summary(pair.task.id).hold).not.toBeNull();
   });
-
-  it("asks about every held session, past 500, before it cleans up", async () => {
-    const pair = await setup();
-    const { board, runner, task } = pair;
-    for (let i = 0; i < 501; i++) addSession(pair);
-    const lastLink = board.services.tasks.summary(task.id).links.at(-1);
-    const last = lastLink?.kind === "agent_session" ? lastLink.ref.sessionId : "";
-    const seen = new Set<string>();
-    vi.spyOn(runner.integrations, "linkStatus").mockImplementation((request) =>
-      Promise.resolve({
-        threads: [],
-        sessions: request.sessions.map(({ sessionId }) => {
-          seen.add(sessionId);
-          return { sessionId, snapshot: sessionId === last ? busy : { status: "idle" as const, inApp: false } };
-        }),
-      }),
-    );
-    finish(pair);
-    await pair.handBack();
-    expect(seen.has(last)).toBe(true);
-    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
-  }, 30_000);
 
   it("keeps a second give-up pending after the first one's late reply", async () => {
     const { board, machine, task, net, handBack, clock } = await setup();

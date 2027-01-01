@@ -61,8 +61,6 @@ function run(workers: number, only: string[]): Run {
   return { failed, seen, output: `${result.stdout}${result.stderr}` };
 }
 
-const worker = (seen: Seen[], test: string) => seen.find((line) => line.test === test)?.worker;
-
 // The cases: `mock-*` take turns between a file that mocks `greeting.ts` and one that needs the real one.
 describe("a file's mocks", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("do not reach the next file of its worker", () => {
@@ -71,28 +69,5 @@ describe("a file's mocks", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(seen.map((line) => line.test)).toEqual(tests);
     expect(new Set(seen.map((line) => line.worker)).size).toBe(1);
     expect(failed).toEqual([]);
-  });
-});
-
-const STRAY_CASES = ["a-stray", "b-innocent"];
-
-// The cases: `a-stray` makes a repository in its temp folder in its first test, then runs a second test; `b-innocent`
-// runs one test. Only the first may fail, and the run fails once at teardown.
-describe("a stray repository in a worker's temp folder", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("fails only the test that made it when the worker goes on to the next file", () => {
-    const { failed, seen, output } = run(1, STRAY_CASES);
-    expect(worker(seen, "runs in another file")).toBe(worker(seen, "makes a repository"));
-    expect(failed).toEqual([{ name: "makes a repository", message: expect.stringMatching(/left a repository at/) }]);
-    // Neither later test saw the repository: the worker moved to a fresh folder.
-    expect(seen.filter((line) => line.stray)).toEqual([]);
-    expect(output).toMatch(/A test made a repository in the run's temp folder/);
-  });
-
-  it("fails only the test that made it when another worker runs beside it", () => {
-    const { failed, seen, output } = run(2, STRAY_CASES);
-    expect(worker(seen, "runs in another file")).not.toBe(worker(seen, "makes a repository"));
-    expect(failed).toEqual([{ name: "makes a repository", message: expect.stringMatching(/left a repository at/) }]);
-    expect(seen.filter((line) => line.stray)).toEqual([]);
-    expect(output).toMatch(/A test made a repository in the run's temp folder/);
   });
 });

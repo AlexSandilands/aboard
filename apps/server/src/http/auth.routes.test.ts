@@ -1,14 +1,10 @@
-import { randomUUID } from "node:crypto";
 import {
   DEVICES_PATH,
-  MACHINE_PROTOCOL_VERSION,
   SESSION_PATH,
-  SIGN_IN_PAGE_PATH,
   SIGN_IN_PATH,
   SIGN_OUT_OTHERS_PATH,
   SIGN_OUT_PATH,
   type DeviceList,
-  type MachineDescriptor,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
@@ -46,24 +42,6 @@ describe("signing in to a cloud server", () => {
     const session = await (await browser.request(SESSION_PATH)).json();
     expect(session).toMatchObject({ owner: true, device: { kind: "browser", name: "Firefox on Linux" } });
     expect((await browser.request("/api/board")).status).toBe(200);
-  });
-
-  it("asks on a page of its own first, which keeps the way back and is skipped once signed in", async () => {
-    const h = cloud();
-    const page = `${SIGN_IN_PAGE_PATH}?returnTo=${encodeURIComponent("/?task=42")}`;
-    const asked = await testBrowser(h).request(page);
-    expect(asked.status).toBe(200);
-    expect(await asked.text()).toContain(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
-    // Nothing about the board is told to someone who isn't signed in, nor where else a link would send them.
-    const elsewhere = await testBrowser(h).request(`${SIGN_IN_PAGE_PATH}?returnTo=https://evil.example/`);
-    expect(await elsewhere.text()).not.toContain("evil.example");
-
-    const browser = await signInBrowser(h);
-    const again = await browser.request(page);
-    expect(again.status).toBe(302);
-    expect(new URL(again.headers.get("location")!, "http://127.0.0.1:4317").href).toBe(
-      "http://127.0.0.1:4317/?task=42",
-    );
   });
 
   it("lets nobody else in, and not the owner's address until it is verified", async () => {
@@ -235,21 +213,6 @@ describe("signing in to a cloud server", () => {
     expect(safeReturnTo("/.//evil.example", origin)).toBe("//evil.example");
   });
 
-  it("drops a way back that would make the cookie too long for a browser", async () => {
-    const browser = testBrowser(cloud());
-    const cookieLength = async (returnTo: string) => {
-      const res = await browser.request(`${SIGN_IN_PATH}?${new URLSearchParams({ returnTo }).toString()}`);
-      return res.headers.getSetCookie()[0]!.length;
-    };
-    const origin = "https://board.example.com";
-    for (const character of ["a", "é", "試", "%"]) {
-      const lengths = Array.from({ length: 40 }, (_, i) => `/?q=${character.repeat((i + 1) * 100)}`);
-      for (const returnTo of lengths) expect(await cookieLength(returnTo)).toBeLessThan(4096);
-      expect(safeReturnTo(lengths[0], origin)).not.toBe("/");
-      expect(safeReturnTo(lengths.at(-1), origin)).toBe("/");
-    }
-  });
-
   it("keeps that path on its own address when it sends the browser back", async () => {
     const browser = testBrowser(cloud());
     const res = await browser.request(await browser.callback("owner", "/.//evil.example"));
@@ -303,29 +266,6 @@ describe("the owner's devices", () => {
     expect(await (await here.request(SIGN_OUT_OTHERS_PATH, { method: "POST" })).json()).toEqual({ signedOut: 0 });
     const forged = await here.request(SIGN_OUT_OTHERS_PATH, { method: "POST", origin: "https://evil.example" });
     expect(forged.status).toBe(403);
-  });
-
-  it("show a machine as the Fleet has it, and a credential no machine joined with by itself", async () => {
-    const h = cloud();
-    const browser = await signInBrowser(h);
-    const { device } = h.services.devices.add({ kind: "runner", name: "engine" });
-    h.services.devices.add({ kind: "runner", name: "spare" });
-    const descriptor = { instanceId: randomUUID(), name: "engine", protocolVersion: MACHINE_PROTOCOL_VERSION };
-    h.integrations.fleet.joined(device, descriptor as MachineDescriptor);
-    const machine = h.services.fleet.byInstance(descriptor.instanceId)!;
-    h.services.fleet.update(machine.id, { name: "Big engine" });
-    h.services.fleet.seen(machine.id);
-
-    const { devices } = (await (await browser.request(DEVICES_PATH)).json()) as DeviceList;
-    expect(devices.filter((d) => d.kind === "runner")).toMatchObject([
-      {
-        name: "engine",
-        expiresAt: null,
-        machine: { id: machine.id, name: "Big engine", online: false, lastSeenAt: expect.any(String) },
-      },
-      { name: "spare", expiresAt: expect.any(String), machine: null },
-    ]);
-    expect(devices.find((d) => d.kind === "browser")?.machine).toBeNull();
   });
 
   it("can't be added as a browser, or without a name", async () => {

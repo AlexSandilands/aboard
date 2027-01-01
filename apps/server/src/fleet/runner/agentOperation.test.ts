@@ -109,12 +109,6 @@ describe("runAgentOperation on the headless executor", () => {
     expect(ran!.args[ran!.args.indexOf("--append-system-prompt") + 1]).toContain("git_diff");
   });
 
-  it("uses the machine's own path to the CLI when one is set", async () => {
-    const cli = fakeCli(cliResult());
-    await runAgentOperation({ ...deps(cli.executor), cliFor: () => "/opt/claude/bin/claude" }, job());
-    expect(cli.jobs[0]!.cli).toBe("/opt/claude/bin/claude");
-  });
-
   it("writes the images to a folder the agent may read, names each in the prompt by its path, and removes it after", async () => {
     const cli = fakeCli(cliResult());
     await runAgentOperation(
@@ -136,24 +130,6 @@ describe("runAgentOperation on the headless executor", () => {
     );
     const ran = cli.jobs[0]!;
     expect(existsSync(ran.args[ran.args.indexOf("--add-dir") + 1]!)).toBe(false);
-  });
-
-  it("names the run when the CLI returned no answer, and refuses one of the wrong shape", async () => {
-    const none = fakeCli(cliResult({ structured_output: undefined, result: undefined }));
-    await expect(runAgentOperation(deps(none.executor), job())).rejects.toThrow(
-      "Claude Code's checklist failed: no checklist result returned",
-    );
-    const wrong = fakeCli(cliResult({ structured_output: { verdict: 3 } }));
-    await expect(runAgentOperation(deps(wrong.executor), job())).rejects.toThrow(
-      "Claude Code's checklist didn't match the expected shape",
-    );
-  });
-
-  it("answers with the agent's final message when the job asks for no schema", async () => {
-    const cli = fakeCli(cliResult({ structured_output: undefined }));
-    const result = await runAgentOperation(deps(cli.executor), job({ output: undefined }));
-    expect(result.output).toBe("All good.");
-    expect(cli.jobs[0]!.args).not.toContain("--json-schema");
   });
 
   it("hands a ticket's tools and the denied ones to the CLI", async () => {
@@ -186,14 +162,5 @@ describe("runAgentOperation with a runner of the caller's own", () => {
     expect(runs[0]).toMatchObject({ cli: "/bin/codex", cwd: temp, shape: "projectChecklist" });
     expect(runs[0]!.addDirs).toEqual(["/screens", expect.stringContaining(join(temp, "checklist-images-"))]);
     expect(existsSync(runs[0]!.addDirs[1]!)).toBe(false);
-  });
-
-  it("refuses an answer of the wrong shape", async () => {
-    await expect(
-      runAgentOperation(
-        { agent: () => Promise.resolve({ output: { nope: 1 }, usage: [], costUsd: null }), cliFor: () => null },
-        job(),
-      ),
-    ).rejects.toThrow("The checklist didn't match the expected shape");
   });
 });

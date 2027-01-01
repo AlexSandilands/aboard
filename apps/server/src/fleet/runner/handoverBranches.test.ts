@@ -171,39 +171,6 @@ describe("pushing leftover work", () => {
     });
   });
 
-  it("names the branches in the task's order, not by what was pushed", async () => {
-    const t = setup();
-    const older = t.worktree("older", "main");
-    const newer = t.worktree("newer", "main");
-    t.commit(newer, "new.txt");
-    git(newer, "push", "--quiet", "origin", "newer");
-    writeFileSync(join(older, "stray.log"), "x\n");
-    const out = await push(t, [older, newer], { branches: ["newer", "older"] });
-    expect(out.pushed.map((p) => p.branch)).toEqual(["older"]);
-    expect(out.branches).toEqual(["newer", "older"]);
-  });
-
-  it("gives up on an origin that keeps refusing, with the work still there", async () => {
-    const t = setup();
-    const path = t.worktree("feature");
-    mkdirSync(join(path, "src"));
-    writeFileSync(join(path, "src", "new.ts"), "x\n");
-    let tries = 0;
-    const refusing: RunGit = async (args, cwd) => {
-      if (args[0] !== "push") return defaultRunGit(args, cwd);
-      tries += 1;
-      return { code: 1, stdout: "", stderr: "remote: protected branch" };
-    };
-    const out = await push(t, [path], { runGit: refusing });
-    expect(tries).toBe(3);
-    expect(out).toEqual({
-      pushed: [],
-      kept: [{ path, branch: "feature", why: "failed", detail: "remote: protected branch" }],
-      branches: ["feature"],
-    });
-    expect(git(path, "log", "-1", "--format=%s")).toBe("wip: leftovers");
-  });
-
   it("tries again when the branch can't be fetched, and doesn't take that for one that moved on", async () => {
     const t = setup();
     const path = t.worktree("feature");

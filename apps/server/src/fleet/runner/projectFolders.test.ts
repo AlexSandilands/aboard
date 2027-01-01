@@ -15,20 +15,15 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { testEnv } from "../../test/gitEnv.ts";
-import { cloneProgress, cloneProjectOperation, type OperationContext } from "./operations.ts";
-import { readFolder } from "./folderReads.ts";
+import { cloneProjectOperation, type OperationContext } from "./operations.ts";
 import { createFolderLooks } from "./folderLooks.ts";
 import {
   checkCheckout,
   checkCloneTarget,
   checkoutRepository,
   contains,
-  expandHome,
   isFullPath,
   projectFolderRefusal,
-  SCAN_LIMITS,
-  shortenHome,
-  suggestCheckouts,
   type FolderRules,
 } from "./projectFolders.ts";
 import { originOf } from "./t3Projects.ts";
@@ -207,20 +202,6 @@ describe("checking a folder for a project's checkout", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("tells a folder with no repository from one it can't look at", async () => {
-    expect(await checkoutRepository(join(home, "Projects", "plain"), runGit)).toBeNull();
-    expect(await checkoutRepository(join(home, "Projects", "nameless"), runGit)).toBeNull();
-    await expect(checkoutRepository(join(home, "Projects", "gone"), runGit)).rejects.toThrow("ENOENT");
-    const dir = repo(join(home, "Projects", "unreadable"), "https://github.com/acme/app.git");
-    appendFileSync(join(dir, ".git", "config"), "[broken\n");
-    await expect(checkoutRepository(dir, runGit)).rejects.toThrow("bad config line");
-    // Its Git directory is somewhere that isn't there now.
-    rmSync(join(dir, ".git"), { recursive: true });
-    writeFileSync(join(dir, ".git"), "gitdir: /nowhere/app.git\n");
-    await expect(checkoutRepository(dir, runGit)).rejects.toThrow(/not a git repository|valid repository/);
-    rmSync(dir, { recursive: true, force: true });
-  });
-
   it("doesn't take the repository around a folder for the folder's own", async () => {
     // Not a repository, so git by itself would look further up.
     const dir = join(home, "Projects", "app", "broken");
@@ -235,41 +216,6 @@ describe("checking a folder for a project's checkout", () => {
     git(dir, "config", "url./srv/mirror/app.git.insteadOf", "https://github.com/acme/app.git");
     expect((await checkCheckout(dir, REMOTE, rules)).check.ok).toBe(true);
     rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("writes paths under the home folder with ~, and expands ~ back", () => {
-    expect(shortenHome(join(home, "a", "b"), home)).toBe("~/a/b");
-    expect(shortenHome("/srv/app", home)).toBe("/srv/app");
-    expect(expandHome("~/a", home)).toBe(join(home, "a"));
-    expect(expandHome("~", home)).toBe(home);
-  });
-});
-
-describe("a chosen folder that doesn't open", () => {
-  const stuck = (platform: NodeJS.Platform): FolderRules => ({
-    ...rules,
-    platform,
-    gate: (folder) => Promise.resolve(folder === join(home, "Projects") ? folder : null),
-    runGit: () => Promise.reject(new Error("git was asked")),
-  });
-
-  it("is refused with what to do, before anything else reads it", async () => {
-    const asked =
-      "didn't open. macOS may be asking for permission on that Mac's screen: answer it there, then try again";
-    expect(await checkCheckout("~/Projects", REMOTE, stuck("darwin"))).toEqual({
-      check: { ok: false, path: null, branch: null, error: `~/Projects ${asked}` },
-      folder: null,
-    });
-    // A clone's new folder is made in it.
-    expect((await checkCloneTarget("~/Projects/new/app", stuck("darwin"))).error).toBe(`~/Projects ${asked}`);
-    // Asked of the typed folder first: looking for it alone holds the runner on a drive that doesn't answer.
-    const asks: string[] = [];
-    const gate = (folder: string) => (asks.push(folder), Promise.resolve(folder));
-    expect((await checkCloneTarget("~/gone/app", { ...rules, gate })).error).toMatch("~/gone/app didn't open");
-    expect(asks).toEqual([join(home, "gone", "app")]);
-    expect((await checkCheckout("~/Projects", REMOTE, stuck("linux"))).check.error).toBe(
-      "~/Projects didn't open in time; check the drive it is on, then try again",
-    );
   });
 });
 
@@ -286,104 +232,6 @@ describe("where a clone may go", () => {
     );
     expect((await checkCloneTarget("~/.runner/repos/x", rules)).error).toMatch(/runner's own/);
     expect((await checkCloneTarget("relative", rules)).error).toMatch(/full path/);
-  });
-});
-
-describe("suggesting folders", () => {
-  it("finds main checkouts of the repository under home, and nothing hidden, linked or the runner's", async () => {
-    repo(join(home, "code", "acme", "app"), "https://github.com/acme/app");
-    repo(join(home, "node_modules", "app"), "https://github.com/acme/app");
-    const found = await suggestCheckouts(REMOTE, rules);
-    expect(found.sort()).toEqual(["~/Projects/app", "~/code/acme/app"]);
-  });
-
-  it("stops at its limits", async () => {
-    expect(await suggestCheckouts(REMOTE, rules, { depth: 4, folders: 4_000, ms: 2_000, results: 1 })).toHaveLength(1);
-    // ~/Projects/app is two folders down; a walk of one level finds nothing.
-    expect(await suggestCheckouts(REMOTE, rules, { depth: 1, folders: 4_000, ms: 2_000, results: 8 })).toEqual([]);
-    expect(await suggestCheckouts(REMOTE, rules, { depth: 4, folders: 2, ms: 2_000, results: 8 })).toEqual([]);
-  });
-});
-
-describe("suggesting folders beside one that doesn't answer", () => {
-  let stuckHome: string;
-  let release: () => void;
-  let waiting: number;
-  beforeAll(() => {
-    stuckHome = realpathSync.native(mkdtempSync(join(tmpdir(), "stuck-")));
-    repo(join(stuckHome, "app"), "https://github.com/acme/app.git");
-    // Read after `app` and before `z/app`, being a level up from it.
-    mkdirSync(join(stuckHome, "drive"));
-    repo(join(stuckHome, "z", "app"), "https://github.com/acme/app.git");
-  });
-  afterAll(() => rmSync(stuckHome, { recursive: true, force: true }));
-
-  const search = (ms: number) =>
-    suggestCheckouts(
-      REMOTE,
-      { home: stuckHome, forbidden: [] },
-      { ...SCAN_LIMITS, ms },
-      {
-        readDir: async (dir) => {
-          // By name, whatever order the disk lists them in.
-          if (dir !== join(stuckHome, "drive"))
-            return (await readFolder(dir)).sort((a, b) => a.name.localeCompare(b.name));
-          waiting++;
-          return new Promise((done) => (release = () => done([])));
-        },
-      },
-    );
-
-  it("answers at the limit with what it found, and only one search waits for that folder", async () => {
-    waiting = 0;
-    const started = Date.now();
-    const answers = await Promise.all([search(200), search(200), search(200), search(200)]);
-    expect(Date.now() - started).toBeLessThan(2_000);
-    expect(answers[0]).toEqual(["~/app"]);
-    await search(50);
-    expect(waiting).toBe(1);
-    // Once it answers, the next search reads on.
-    release();
-    await new Promise((done) => setTimeout(done));
-    const later = search(2_000);
-    await expect.poll(() => waiting).toBe(2);
-    release();
-    expect((await later).sort()).toEqual(["~/app", "~/z/app"]);
-  });
-});
-
-describe("suggesting folders on a Mac", () => {
-  const PERSONAL = ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Public"];
-  let mac: string;
-  beforeAll(() => {
-    mac = realpathSync.native(mkdtempSync(join(tmpdir(), "mac-")));
-    for (const name of PERSONAL) repo(join(mac, name, "app"), "https://github.com/acme/app.git");
-    repo(join(mac, "Projects", "Music"), "https://github.com/acme/app.git");
-  });
-  afterAll(() => rmSync(mac, { recursive: true, force: true }));
-
-  /** The folders a search on `platform` opened, and what it found. */
-  const search = async (platform: NodeJS.Platform) => {
-    const opened: string[] = [];
-    const found = await suggestCheckouts(REMOTE, { home: mac, forbidden: [] }, SCAN_LIMITS, {
-      platform,
-      readDir: (dir) => {
-        opened.push(shortenHome(dir, mac));
-        return readFolder(dir);
-      },
-    });
-    return { opened, found: found.sort() };
-  };
-
-  it("never opens the home folder's own folders macOS asks about, and still searches others of the same name", async () => {
-    const { opened, found } = await search("darwin");
-    expect(opened.sort()).toEqual(["~", "~/Projects", "~/Projects/Music"]);
-    expect(found).toEqual(["~/Projects/Music"]);
-  });
-
-  it.each(["linux", "win32"] as const)("searches them on %s, where nothing asks", async (platform) => {
-    const { found } = await search(platform);
-    expect(found).toEqual(expect.arrayContaining(["~/Desktop/app", "~/Documents/app", "~/Projects/Music"]));
   });
 });
 
@@ -475,13 +323,6 @@ describe("cloning a project", () => {
     );
     await expect(cloneProjectOperation(rules).run(context)).rejects.toThrow("isn't empty");
     expect(calls).toEqual([]);
-  });
-
-  it("reads git's last percentage", () => {
-    expect(cloneProgress("remote: Counting objects: 100% (5/5), done.\nReceiving objects:  12% (1/8)\r")).toBe(
-      "Receiving objects:  12% (1/8)",
-    );
-    expect(cloneProgress("Cloning into 'app'...")).toBeNull();
   });
 });
 

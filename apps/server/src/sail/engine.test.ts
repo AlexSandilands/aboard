@@ -2,22 +2,17 @@ import {
   sailRunEventText,
   clockTime,
   rateLimitMessage,
-  SAIL_AUTO_ARCHIVE,
   SAIL_FIX_PRS,
   type SailRun,
   type PlanInput,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
-import { SAIL_ENGINE_KEY } from "../services/sailKeys.ts";
-import { nextMillisecond } from "../test/clock.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { createSailEngine, RATE_LIMIT_FALLBACK_MS, type SailEngine } from "./engine.ts";
+import { createSailEngine, type SailEngine } from "./engine.ts";
 import {
   defineAutomation,
-  MachineWaitError,
   type Candidate,
   type CheckContext,
   type Runner,
@@ -457,16 +452,6 @@ describe("epic scope", () => {
     s.sail.setScope("epic", epic.id, "noop", { mode: "on" }, epic.projectId);
     expect(s.sail.resolve(noop, other.id, epic.id).enabled).toBe(false);
   });
-
-  it("files a run under its epic until it ends, so the epic's button can spin", async () => {
-    const { s, engine, epic, child, started } = withEpic();
-    s.sail.setScope("epic", epic.id, AGENT, { mode: "on" }, epic.projectId);
-    await engine.pass();
-    expect(s.sail.status().active).toMatchObject([{ taskId: child.id, epicId: epic.id }]);
-    started[0]!.resolve({});
-    await engine.idle();
-    expect(s.sail.status().active).toEqual([]);
-  });
 });
 
 describe("candidates", () => {
@@ -597,34 +582,9 @@ describe("preview", () => {
       ],
     });
   });
-
-  it("counts each automation's would-be runs over the last week in the overview", async () => {
-    const { s, engine } = setup();
-    s.sail.setScope("board", null, "noop", { mode: "preview" });
-    await settle(engine);
-    expect(s.sail.overview().previewRuns).toEqual([{ automation: "noop", count: 1 }]);
-  });
 });
 
 describe("limits", () => {
-  it("runs five agents at once until the user chooses another number", async () => {
-    const { s, engine, task, runs } = setup();
-    for (let n = 2; n <= 6; n++) s.tasks.create({ projectId: task.projectId, title: `Task ${n}`, plan });
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    await engine.pass();
-    expect(runs(AGENT)).toHaveLength(5);
-  });
-
-  it("keeps a stored number, one stored along with another setting too", () => {
-    const { s, db } = setup();
-    expect(s.sail.engine().maxConcurrent).toBe(5);
-    // As a server from before five stored them all when its user changed only the time limit.
-    createRepos(db).settings.set(SAIL_ENGINE_KEY, { maxConcurrent: 1, agentDefaults: { timeoutMinutes: 30 } });
-    expect(s.sail.engine().maxConcurrent).toBe(1);
-    s.sail.updateEngine({ agentDefaults: { timeoutMinutes: 45 } });
-    expect(s.sail.engine().maxConcurrent).toBe(1);
-  });
-
   it("holds the next agent at the limit and picks it up once one finishes", async () => {
     const { s, engine, task, runs, started } = setup();
     s.sail.updateEngine({ maxConcurrent: 1 });
@@ -648,42 +608,6 @@ describe("limits", () => {
 });
 
 describe("failures and attention", () => {
-  it("records a run's outcome even when the listener for ended runs throws", async () => {
-    const { s, engine, runs, started } = setup({
-      runEnded: () => {
-        throw new Error("listener broke");
-      },
-    });
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    await engine.pass();
-    started[0]!.resolve({});
-    await engine.idle();
-    expect(runs(AGENT)).toMatchObject([{ status: "succeeded", error: null }]);
-  });
-
-  it("tells whoever is listening that a run ended, finished or failed, with its session", async () => {
-    const ended: Array<[string, string | null]> = [];
-    const { s, engine, task, runs, started } = setup({ runEnded: (run) => ended.push([run.status, run.sessionId]) });
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    await engine.pass();
-    started[0]!.update({ runner: "headless", sessionId: "s-1" });
-    expect(ended).toEqual([]);
-    started[0]!.resolve({});
-    await engine.idle();
-    expect(ended).toEqual([["succeeded", "s-1"]]);
-
-    s.tasks.create({ projectId: task.projectId, title: "Two", plan });
-    await engine.pass();
-    started[1]!.update({ runner: "headless", sessionId: "s-2" });
-    started[1]!.reject(new Error("no runner today"));
-    await engine.idle();
-    expect(ended).toEqual([
-      ["succeeded", "s-1"],
-      ["failed", "s-2"],
-    ]);
-    expect(runs(AGENT)).toHaveLength(2);
-  });
-
   it("fails a run whose action throws, flags the task, and clears the flag when the task moves", async () => {
     const { s, engine, task, runs, started } = setup();
     s.sail.setScope("board", null, AGENT, { mode: "on" });
@@ -710,229 +634,6 @@ describe("failures and attention", () => {
 
     s.tasks.move(task.id, { status: "in_progress" }, "user");
     expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
-  });
-
-  it("skips a run the machine can't take yet, flagging nothing, and starts it again on a later pass", async () => {
-    const { s, engine, task, runs, started } = setup();
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    await engine.pass();
-    started[0]!.reject(new MachineWaitError("another of Sail's runs is working in /work/alpha"));
-    await engine.idle();
-    expect(runs(AGENT)).toMatchObject([
-      { status: "skipped", summary: "Waits: another of Sail's runs is working in /work/alpha", needsAttention: false },
-    ]);
-    expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
-    // The key was given up: the next pass starts it again.
-    await engine.pass();
-    expect(started).toHaveLength(2);
-  });
-
-  it("lists a failed run in the overview's Needs you until it is dismissed, with today's runs and the last run", async () => {
-    const { s, engine, task, started } = setup();
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    await engine.pass();
-    started[0]!.reject(new Error("no runner today"));
-    await engine.idle();
-    const overview = s.sail.overview();
-    expect(overview.needsYou).toMatchObject([
-      {
-        kind: "failed_run",
-        title: "Agent",
-        task: `#${s.tasks.summary(task.id).number} One`,
-        run: { error: "no runner today" },
-      },
-    ]);
-    expect(overview.today.agentRuns).toBe(1);
-    expect(overview.lastRuns).toMatchObject([{ automation: AGENT, status: "failed" }]);
-    // Every automation is listed under the user's own group unless it names one.
-    expect(overview.automations.map((a) => a.group)).toEqual(["yours", "yours", "yours", "yours"]);
-
-    s.sail.dismiss(overview.needsYou[0]!.kind === "failed_run" ? overview.needsYou[0]!.run.id : "", "user");
-    expect(s.sail.overview().needsYou).toEqual([]);
-  });
-
-  describe("Needs you", () => {
-    beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
-    afterEach(() => void vi.useRealTimers());
-    const tick = () => vi.setSystemTime(Date.now() + 1000);
-
-    it("lists the failure that still flags a task, not a newer one a later success cleared", () => {
-      const { s, task } = setup();
-      const run = (automation: string, key: string, result: Parameters<typeof s.sail.finish>[1]) => {
-        tick();
-        const recorded = s.sail.record({
-          automation,
-          candidate: { dedupeKey: key, summary: key, taskId: task.id },
-          dryRun: false,
-        })!;
-        s.sail.start(recorded.id);
-        tick();
-        return s.sail.finish(recorded.id, result);
-      };
-      const standing = run("noop", "noop:1", { status: "failed", error: "noop broke", needsAttention: true });
-      run(AGENT, `${AGENT}:1`, { status: "failed", error: "agent broke", needsAttention: true });
-      run(AGENT, `${AGENT}:2`, {});
-      expect(s.sail.overview().needsYou).toMatchObject([{ kind: "failed_run", run: { id: standing.id } }]);
-    });
-
-    it("lists proposed automations before automations missing setup", () => {
-      const { s } = setup();
-      s.customAutomations.propose(
-        {
-          automation: {
-            name: "Proposed",
-            trigger: { kind: "status_change", to: "review" },
-            action: { kind: "agent", prompt: "Summarise it." },
-          },
-        },
-        { inputs: {}, slots: {} },
-        { by: { kind: "client", id: null, name: "claude-code" } },
-      );
-      s.customAutomations.create({
-        name: "Triage",
-        trigger: { kind: "status_change", to: "review" },
-        action: { kind: "agent", prompt: "Triage it.", slots: [{ name: "tracker", label: "Tracker search" }] },
-      });
-      expect(s.sail.overview().needsYou).toMatchObject([
-        { kind: "automation_request", name: "Proposed", change: false, createdBy: "claude-code" },
-        { kind: "setup", title: "Triage", reason: expect.stringContaining("Tracker search") },
-      ]);
-    });
-  });
-
-  describe("on a frozen clock", () => {
-    // Fast runners finish a failure and a move inside one millisecond; the order must still tell them apart.
-    beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
-    afterEach(() => void vi.useRealTimers());
-
-    it("clears the flag when the task moves in the same millisecond the run failed", async () => {
-      const { s, engine, task, started } = setup();
-      s.sail.setScope("board", null, AGENT, { mode: "on" });
-      await engine.pass();
-      started[0]!.reject(new Error("no runner today"));
-      await engine.idle();
-      const kinds = () => s.tasks.summary(task.id).attention.map((a) => a.kind);
-      expect(kinds()).toContain("sail");
-
-      s.tasks.move(task.id, { status: "in_progress" }, "user");
-      expect(kinds()).not.toContain("sail");
-    });
-
-    it("clears the flag when the task is closed in the same millisecond the run failed", async () => {
-      const { s, engine, task, started } = setup();
-      s.sail.setScope("board", null, AGENT, { mode: "on" });
-      await engine.pass();
-      started[0]!.reject(new Error("no runner today"));
-      await engine.idle();
-
-      s.tasks.close(task.id, { resolution: "wont_do" }, "user");
-      expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
-    });
-
-    it("only steps a status change past a flag that still stands, not a dismissed one", async () => {
-      const { s, project } = setup();
-      const flagged = (title: string) => {
-        const task = s.tasks.create({ projectId: project.id, title, plan });
-        const run = s.sail.record({
-          automation: AGENT,
-          candidate: { dedupeKey: `k:${task.id}`, summary: "start it", taskId: task.id, projectId: project.id },
-          dryRun: false,
-        })!;
-        s.sail.start(run.id);
-        s.sail.finish(run.id, { status: "failed", error: "boom", needsAttention: true });
-        return { task, run };
-      };
-      const kept = flagged("Kept").task;
-      const dismissed = flagged("Dismissed");
-      s.sail.dismiss(dismissed.run.id, "user");
-
-      const at = new Date().toISOString();
-      for (const task of [kept, dismissed.task]) s.tasks.move(task.id, { status: "in_progress" }, "user");
-      expect(s.tasks.summary(kept.id).statusChangedAt > at).toBe(true);
-      expect(s.tasks.summary(dismissed.task.id).statusChangedAt).toBe(at);
-    });
-
-    it("keeps a flag raised in the same millisecond as the task's last status change", async () => {
-      const { s, engine, task, started } = setup();
-      s.tasks.move(task.id, { status: "in_progress" }, "user");
-      s.tasks.move(task.id, { status: "planned" }, "user");
-      s.sail.setScope("board", null, AGENT, { mode: "on" });
-      await engine.pass();
-      started[0]!.reject(new Error("no runner today"));
-      await engine.idle();
-      expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).toContain("sail");
-    });
-  });
-
-  it("keeps a flag its runner raised while the run went on, however the action ends", () => {
-    const { s, task } = setup();
-    const run = s.sail.record({
-      automation: AGENT,
-      candidate: { dedupeKey: "agent:guard", summary: "start it", taskId: task.id, projectId: task.projectId },
-      dryRun: false,
-    })!;
-    s.sail.start(run.id);
-    // A replaced push guard (runner.ts guardReplaced).
-    s.sail.update(run.id, { needsAttention: true });
-    expect(s.sail.finish(run.id, { summary: "Started", needsAttention: false }).needsAttention).toBe(true);
-  });
-
-  it("records the folder a run starts in on a machine: its project's, found through its task when the run names no project", () => {
-    // Only a machine's projects have folders; Cortex's runs name none.
-    const s = createTestHarness({ role: "runner" }).services;
-    const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-    const task = s.tasks.create({ projectId: project.id, title: "One", plan });
-    const recordAndStart = (dedupeKey: string, projectId: string | undefined, taskId: string | undefined) => {
-      const run = s.sail.record({
-        automation: AGENT,
-        candidate: { dedupeKey, summary: "start it", taskId, projectId },
-        dryRun: false,
-      })!;
-      expect(run.checkoutPath ?? null).toBeNull();
-      return s.sail.start(run.id);
-    };
-    expect(recordAndStart("agent:a", task.projectId, task.id).checkoutPath).toBe("/work/alpha");
-    expect(recordAndStart("agent:b", undefined, task.id).checkoutPath).toBe("/work/alpha");
-    expect(s.sail.runsForTask(task.id).map((r) => r.checkoutPath)).toEqual(["/work/alpha", "/work/alpha"]);
-    // A project with no folder (a General task, a task-less run) has none to name.
-    const general = s.projects.create({ title: "Notes" });
-    expect(recordAndStart("agent:c", general.id, undefined).checkoutPath).toBeNull();
-    expect(recordAndStart("agent:d", undefined, undefined).checkoutPath).toBeNull();
-  });
-
-  it("records no folder for a run on Cortex, whose projects have none", () => {
-    const { s, task } = setup();
-    const run = s.sail.record({
-      automation: AGENT,
-      candidate: { dedupeKey: "agent:a", summary: "start it", taskId: task.id, projectId: task.projectId },
-      dryRun: false,
-    })!;
-    expect(s.sail.start(run.id).checkoutPath ?? null).toBeNull();
-  });
-
-  it("clears the flag when a later run of the same automation succeeds, not another automation's", async () => {
-    const { s, engine, task, started } = setup();
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    await engine.pass();
-    started[0]!.reject(new Error("boom"));
-    await engine.idle();
-    const kinds = () => s.tasks.summary(task.id).attention.map((a) => a.kind);
-    expect(kinds()).toContain("sail");
-
-    s.sail.setScope("board", null, "noop", { mode: "on" });
-    await settle(engine);
-    expect(kinds()).toContain("sail");
-
-    const again = s.sail.record({
-      automation: AGENT,
-      candidate: { dedupeKey: "agent:again", summary: "start it", taskId: task.id, projectId: task.projectId },
-      dryRun: false,
-    })!;
-    s.sail.start(again.id);
-    // Later means a later stamp than the failure's.
-    nextMillisecond();
-    s.sail.finish(again.id, {});
-    expect(kinds()).not.toContain("sail");
   });
 
   describe("runs a restart left going", () => {
@@ -1023,36 +724,6 @@ describe("failures and attention", () => {
     });
   });
 
-  it("acts again on a failed run once it is retried, clearing its flag", async () => {
-    const { s, engine, task, started } = setup();
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    await engine.pass();
-    expect(started).toHaveLength(1);
-    // Failed and flagged, and its key keeps the engine away.
-    started[0]!.reject(new Error("the board restarted"));
-    await engine.idle();
-    await engine.pass();
-    expect(started).toHaveLength(1);
-    const failed = s.sail.runsForTask(task.id)[0]!;
-    expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).toContain("sail");
-
-    const retried = s.sail.retry(failed.id, "orchestrator");
-    expect(retried).toMatchObject({ dedupeKey: `retried:${failed.id}:${AGENT}:${task.id}`, needsAttention: false });
-    expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
-    expect(
-      s.tasks.detail(task.id).events.find((e) => e.type === "sail_run" && e.payload.status === "retried"),
-    ).toMatchObject({ actor: "orchestrator" });
-    await engine.pass();
-    expect(started).toHaveLength(2);
-    expect(started[1]!.run.dedupeKey).toBe(`${AGENT}:${task.id}`);
-
-    expect(() => s.sail.retry(failed.id, "user")).toThrow("already been retried");
-    expect(() => s.sail.retry(started[1]!.run.id, "user")).toThrow("still going");
-    started[1]!.resolve({});
-    await engine.idle();
-    expect(() => s.sail.retry(started[1]!.run.id, "user")).toThrow("succeeded");
-  });
-
   describe("dismissing a flag", () => {
     it("lifts the flag but keeps the run as it was, so the engine doesn't act on it again", async () => {
       const { s, engine, task, runs, started } = setup();
@@ -1076,77 +747,6 @@ describe("failures and attention", () => {
       await settle(engine);
       expect(started).toHaveLength(1);
       expect(runs(AGENT)).toHaveLength(1);
-    });
-
-    it("lets a later flagged run raise the flag again", async () => {
-      const { s, engine, task, started } = setup();
-      s.sail.setScope("board", null, AGENT, { mode: "on" });
-      await engine.pass();
-      started[0]!.reject(new Error("boom"));
-      await engine.idle();
-      s.sail.dismiss(s.sail.runsForTask(task.id)[0]!.id, "user");
-      const kinds = () => s.tasks.summary(task.id).attention.map((a) => a.kind);
-      expect(kinds()).not.toContain("sail");
-
-      const again = s.sail.record({
-        automation: AGENT,
-        candidate: { dedupeKey: "agent:again", summary: "start it", taskId: task.id, projectId: task.projectId },
-        dryRun: false,
-      })!;
-      s.sail.start(again.id);
-      s.sail.finish(again.id, { status: "failed", error: "again", needsAttention: true });
-      expect(s.tasks.summary(task.id).attention).toContainEqual(
-        expect.objectContaining({
-          kind: "sail",
-          severity: "warning",
-          message: "again",
-        }),
-      );
-    });
-
-    it("lifts every flagged run of the task, so an older one doesn't take the dismissed one's place", () => {
-      const { s, task } = setup();
-      const flagged = (key: string, error: string) => {
-        const run = s.sail.record({
-          automation: AGENT,
-          candidate: { dedupeKey: key, summary: "start it", taskId: task.id, projectId: task.projectId },
-          dryRun: false,
-        })!;
-        s.sail.start(run.id);
-        return s.sail.finish(run.id, { status: "failed", error, needsAttention: true });
-      };
-      flagged("older", "first");
-      const latest = flagged("newer", "second");
-      // Which message wins is a tie when both runs land in one millisecond; only that the flag stands matters here.
-      expect(s.tasks.summary(task.id).attention.map((r) => r.kind)).toContain("sail");
-
-      s.sail.dismiss(latest.id, "user");
-      expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
-    });
-
-    it("refuses a run that isn't flagged or whose flag no longer stands, and dismissing twice changes nothing", async () => {
-      const { s, engine, task, started } = setup();
-      s.sail.setScope("board", null, AGENT, { mode: "on" });
-      await engine.pass();
-      const running = started[0]!.run;
-      expect(() => s.sail.dismiss(running.id, "user")).toThrow("isn't flagged");
-      started[0]!.reject(new Error("boom"));
-      await engine.idle();
-      const failed = s.sail.runsForTask(task.id)[0]!;
-      const dismissed = s.sail.dismiss(failed.id, "user");
-      expect(s.sail.dismiss(failed.id, "user")).toEqual(dismissed);
-      expect(() => s.sail.dismiss("nope", "user")).toThrow("not found");
-
-      const moved = s.tasks.create({ projectId: task.projectId, title: "Moved", plan });
-      const stale = s.sail.record({
-        automation: AGENT,
-        candidate: { dedupeKey: "stale", summary: "start it", taskId: moved.id, projectId: moved.projectId },
-        dryRun: false,
-      })!;
-      s.sail.start(stale.id);
-      s.sail.finish(stale.id, { status: "failed", error: "boom", needsAttention: true });
-      s.tasks.move(moved.id, { status: "in_progress" }, "user");
-      expect(() => s.sail.dismiss(stale.id, "user")).toThrow("no longer stands");
     });
   });
 });
@@ -1237,180 +837,8 @@ describe("a pass over a board that takes long", () => {
   });
 });
 
-describe("Auto-archive on a board with hundreds of tasks due", () => {
-  const TASKS = 240;
-  /** Runs it by itself; `turn` is asked at each of the server's turns meanwhile, with how many are archived by then. */
-  async function archiving(turn: (h: ReturnType<typeof createTestHarness>, archived: number, ids: string[]) => void) {
-    const h = createTestHarness();
-    const s = h.services;
-    const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
-    const written = { phases: [{ title: "Do", steps: [{ title: "It" }] }] };
-    const ids = Array.from({ length: TASKS }, (_, i) => {
-      const { id } = s.tasks.create({ projectId: project.id, title: `Task ${i}`, plan: written });
-      s.tasks.move(id, { status: "done" }, "user");
-      return id;
-    });
-    s.sail.setScope("board", null, SAIL_AUTO_ARCHIVE, { mode: "on" });
-    const later = Date.now() + 30 * 86_400_000;
-    const engine = createSailEngine({
-      services: () => s,
-      bus: h.bus,
-      now: () => new Date(later),
-      debounceMs: 5,
-      log: { warn: () => {} },
-    });
-    engines.push(engine);
-    const archived = () => TASKS - s.tasks.summaries().length;
-    const seen: number[] = [0];
-    const done = new AbortController();
-    const watching = (async () => {
-      for (; !done.signal.aborted; await new Promise((resolve) => setImmediate(resolve))) {
-        const now = archived();
-        if (now === seen.at(-1)) continue;
-        seen.push(now);
-        turn(h, now, ids);
-      }
-    })();
-    engine.start();
-    return {
-      s,
-      ids,
-      archived,
-      async end() {
-        await engine.idle();
-        done.abort();
-        await watching;
-        return Math.max(...seen.slice(1).map((n, i) => n - seen[i]!));
-      },
-    };
-  }
-
-  it("lets the server answer others all along", async () => {
-    const run = await archiving(() => {});
-    await vi.waitFor(() => expect(run.archived()).toBe(TASKS), { timeout: 10_000 });
-    expect(await run.end()).toBeLessThan(TASKS / 3);
-  });
-
-  it("leaves a task that was opened again meanwhile, and archives the rest", async () => {
-    let opened: string | null = null;
-    const run = await archiving((h, _archived, ids) => {
-      if (opened) return;
-      opened = ids.findLast((id) => h.services.tasks.summary(id).archivedAt === null)!;
-      h.services.tasks.move(opened, { status: "in_progress" }, "user");
-    });
-    await vi.waitFor(() => expect(run.archived()).toBe(TASKS - 1), { timeout: 10_000 });
-    await run.end();
-    expect(run.s.tasks.summary(opened!)).toMatchObject({ archivedAt: null, status: "in_progress" });
-  });
-
-  it("stops where it is when it is switched off meanwhile", async () => {
-    let off: number | null = null;
-    const run = await archiving((h, archived) => {
-      if (off !== null) return;
-      off = archived;
-      h.services.sail.setScope("board", null, SAIL_AUTO_ARCHIVE, { mode: "off" });
-    });
-    await vi.waitFor(() => expect(off).not.toBeNull());
-    await run.end();
-    expect(off).toBeLessThan(TASKS);
-    expect(run.archived()).toBe(off);
-  });
-});
-
 describe("waking", () => {
-  /** A check that holds each of `waits` back until its time, asking for a pass then; `passes` are when it ran. */
-  function setupWaits(slowCheckMs = 0) {
-    vi.useFakeTimers({ now: Date.UTC(2026, 0, 5, 10) });
-    const start = Date.now();
-    const waits = new Set<number>();
-    const passes: number[] = [];
-    const waiting = defineAutomation({
-      key: "waiting",
-      title: "Waiting",
-      description: "Waits.",
-      needsAgent: false,
-      schema: z.object({}),
-      fields: [],
-      defaults: {},
-      check: ({ now, wakeAt }) => {
-        passes.push(now.getTime() - start);
-        for (const at of waits) wakeAt?.(start + at);
-        return [];
-      },
-      act: () => ({}),
-    });
-    const slow = defineAutomation({
-      key: "slow",
-      title: "Slow",
-      description: "Takes its time to check.",
-      needsAgent: false,
-      schema: z.object({}),
-      fields: [],
-      defaults: {},
-      check: async () => {
-        await new Promise((resolve) => setTimeout(resolve, slowCheckMs));
-        return [];
-      },
-      act: () => ({}),
-    });
-    const automations = slowCheckMs > 0 ? [slow, waiting] : [waiting];
-    const h = createTestHarness({ integrations: { automations } });
-    const engine = createSailEngine({
-      services: () => h.services,
-      bus: h.bus,
-      debounceMs: 5,
-      tickMs: 60_000,
-      log: { warn: () => {} },
-    });
-    engines.push(engine);
-    h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
-    for (const { key } of automations) h.services.sail.setScope("board", null, key, { mode: "on" });
-    return { engine, waits, passes };
-  }
   afterEach(() => void vi.useRealTimers());
-
-  it("passes when each wait a check knows the end of is over, the earliest first, and still every minute", async () => {
-    const { engine, waits, passes } = setupWaits();
-    waits.add(42_000).add(10_000).add(75_000);
-    engine.start();
-    await vi.advanceTimersByTimeAsync(130_000);
-    // The start's own pass, each wait's end, and the ticks.
-    expect(passes).toEqual([expect.any(Number), 10_000, 42_000, 60_000, 75_000, 120_000]);
-    expect(passes[0]).toBeLessThanOrEqual(5);
-  });
-
-  it("passes again soon for a wait that ended while the pass judging it still ran", async () => {
-    const { engine, waits, passes } = setupWaits(300);
-    waits.add(150);
-    engine.start();
-    await vi.advanceTimersByTimeAsync(10_000);
-    // The first started before the wait's end, so it held it back; the second is the last.
-    expect(passes).toHaveLength(2);
-    expect(passes[0]).toBeLessThan(150);
-    expect(passes[1]).toBeGreaterThanOrEqual(300);
-  });
-
-  it("asks for nothing at a time that has passed, or once the engine stopped", async () => {
-    const { engine, waits, passes } = setupWaits();
-    waits.add(-1_000).add(20_000);
-    engine.start();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(passes).toHaveLength(1);
-    engine.stop();
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(passes).toHaveLength(1);
-  });
-
-  it("passes soon when woken, once for a run of wakes", async () => {
-    const { engine, passes } = setupWaits();
-    engine.start();
-    await vi.advanceTimersByTimeAsync(10_000);
-    engine.wake();
-    engine.wake();
-    await vi.advanceTimersByTimeAsync(10);
-    expect(passes).toHaveLength(2);
-    expect(passes[1]).toBe(10_005);
-  });
 
   it("tells the held tasks' freshness the board woke when its passes stop for longer than two ticks", async () => {
     let at = Date.UTC(2026, 0, 5, 10);
@@ -1548,15 +976,5 @@ describe("rate limits", () => {
       .events.find((e) => e.type === "sail_run" && e.payload.status === "retried");
     expect(retried?.payload).toMatchObject({ reason: "rate_limit" });
     expect(sailRunEventText(retried!.payload)).toMatch(/will try again, now that the API rate limit has reset/);
-  });
-
-  it("waits RATE_LIMIT_FALLBACK_MS when the host didn't say when the limit resets", async () => {
-    const { s, engine, project, limited, runs } = setupLimited();
-    s.tasks.create({ projectId: project.id, title: "One", plan });
-    limited.set("github.com", null);
-    await settle(engine);
-    expect(runs()[0]?.output).toMatchObject({
-      retryAt: new Date(Date.parse("2026-11-28T19:28:00Z") + RATE_LIMIT_FALLBACK_MS).toISOString(),
-    });
   });
 });

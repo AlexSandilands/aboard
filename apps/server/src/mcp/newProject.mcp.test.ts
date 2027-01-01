@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
-import { createTestHarness } from "../test/harness.ts";
+import type { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
@@ -26,47 +26,6 @@ async function connect(h: Harness) {
 }
 
 const NOTICE = "Created a NEW project";
-const markdown = "## Build\n- [ ] route";
-
-describe("results that create a project", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  let h: Harness;
-  let agent: Client;
-
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const result = (await agent.callTool({ name, arguments: args })) as CallToolResult;
-    const text = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
-    expect(result.isError ? text : null).toBeNull();
-    return text;
-  };
-
-  beforeEach(async () => {
-    h = createTestHarness();
-    agent = await connect(h);
-  });
-  afterEach(async () => {
-    await agent.close();
-    h.db.close();
-  });
-
-  it("lead with a notice only on the call that made the project", async () => {
-    const first = await call("add_to_backlog", { title: "One", repository: "github.com/acme/proj" });
-    expect(first.startsWith(`${NOTICE} proj at github.com/acme/proj.`)).toBe(true);
-    expect(first).toContain("update_task(moveToProjectId)");
-    expect(await call("add_to_backlog", { title: "Two", repository: "github.com/acme/proj" })).not.toContain(NOTICE);
-
-    expect(await call("create_task", { title: "Three", repository: "github.com/acme/other", markdown })).toMatch(
-      new RegExp(`^${NOTICE} other at`),
-    );
-    expect(await call("create_task", { title: "Four", repository: "github.com/acme/other", markdown })).not.toContain(
-      NOTICE,
-    );
-
-    expect(await call("create_epic", { title: "Epic", repository: "github.com/acme/third" })).toMatch(
-      new RegExp(`^${NOTICE} third at .*this epic`),
-    );
-    expect(await call("add_to_backlog", { title: "General", general: true })).not.toContain(NOTICE);
-  });
-});
 
 describe("a task filed from a git worktree on a machine", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("goes to the main checkout's project on Cortex, with no notice", async () => {

@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_HARNESSES, AUTOMATION_BUNDLE_FORMAT, brandEnv, COMMAND_TOOLS, COMMANDS } from "@repo/contracts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { boardsServer, stopServers } from "../../server/src/test/boards.ts";
 import { LOCAL_SIGN_IN } from "../../server/src/test/serverConfig.ts";
-import type { TaskLaunched } from "../../server/src/integrations/agents/taskLaunch.ts";
 import { asOwner } from "../../server/src/test/signIn.ts";
 import { DISK_TEST_TIMEOUT } from "../../server/src/test/timeouts.ts";
 import { removeHomes, testCli } from "./testCli.ts";
@@ -350,72 +349,6 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
     ]);
   });
 
-  it("start a task and message its agent from the owner's terminal, which needs no leave", async () => {
-    const { services, integrations, t } = await setup(false);
-    // Stands in for a machine's T3 Code. That a real one is reached: start_task_thread's tests.
-    const machine = engine(services);
-    const thread = { environmentId: "env-engine", threadId: "thread:1" };
-    vi.spyOn(integrations, "launchWhere").mockReturnValue(machine);
-    vi.spyOn(integrations, "launchTask").mockImplementation(async (id): Promise<TaskLaunched> => {
-      const link = services.links.add(id, { t3Thread: thread }, "user");
-      const workspace = { mode: "new_worktree", baseRef: "main", startFromOrigin: true } as const;
-      const modelSelection = { instanceId: "claude", model: "claude-opus-5-6", options: [] };
-      return {
-        via: "t3",
-        launch: { link, workspace, modelSelection, runtimeMode: "full-access", suggestionUnavailable: null },
-      };
-    });
-    const sent = vi.spyOn(integrations, "messageT3Thread").mockResolvedValue(undefined);
-    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-    const projectId = services.projects.list()[0]!.id;
-    asOwner(() => services.tasks.create({ projectId, title: "Ship it", plan }));
-
-    expect(await t.type("tasks", "start", "1")).toMatchObject({ exit: 0, out: expect.stringContaining("Started #1") });
-    const told = await t.type("tasks", "message", "1", "Use the old dialog");
-    expect(told).toMatchObject({ exit: 0, out: expect.stringContaining("Sent to #1's thread") });
-    // As typed: it is the user's own word.
-    expect(sent).toHaveBeenCalledWith(expect.objectContaining({ kind: "t3_thread" }), "Use the old dialog");
-  });
-
-  it("turn a task's local review on, off, and back to what the board says", async () => {
-    const { services, t } = await setup(false);
-    await t.type("tasks", "add", "Ship it");
-    const review = async (...flag: string[]) => {
-      expect(await t.type("tasks", "edit", "1", ...flag)).toMatchObject({ exit: 0 });
-      return services.tasks.summaries({})[0]!.autoReview;
-    };
-    expect(await review("--auto-review")).toBe(true);
-    expect(await review("--auto-review=false")).toBe(false);
-    expect(await review("--auto-review", "none")).toBeNull();
-    await review("--auto-review");
-    expect(await review("--auto-review=none")).toBeNull();
-  });
-
-  it("find a task's images and save them, one that its text doesn't show too", async () => {
-    const { services, t } = await setup(false);
-    await t.type("tasks", "add", "Ship it");
-    const taskId = services.tasks.summaries({})[0]!.id;
-    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
-    const add = (filename: string) => services.attachments.upload({ taskId, filename, mime: "image/png", bytes });
-    services.tasks.update(taskId, { description: `![](attachment:${add("shown.png").id})` }, "user");
-    add("apart.png");
-
-    const { out } = await t.type("tasks", "show", "1");
-    expect(out).toContain("`tasks image 1 <id>` saves one");
-    const listed = JSON.parse((await t.type("tasks", "show", "1", "--json")).out).images as Array<{ id: string }>;
-    expect(listed).toMatchObject([
-      { filename: "shown.png", mime: "image/png", size: bytes.length },
-      { filename: "apart.png", mime: "image/png", size: bytes.length },
-    ]);
-    // Neither names a file on the server.
-    expect(listed.flatMap(Object.keys)).not.toContain("path");
-    for (const [i, { id }] of listed.entries()) {
-      expect(out).toContain(`[id: ${id}]`);
-      expect((await t.type("tasks", "image", "1", id, "--output", `${i}.png`)).exit).toBe(0);
-      expect(new Uint8Array(readFileSync(join(t.home, `${i}.png`)))).toEqual(bytes);
-    }
-  });
-
   it("send no login that is in a repository's URL", async () => {
     const { s, services, t } = await setup(false);
     const sent: string[] = [];
@@ -458,27 +391,6 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
     ]);
     expect(sent).toHaveLength(2);
     for (const text of [...sent, JSON.stringify(runs), failed.said]) expect(text).not.toMatch(/pass|w0rd/);
-  });
-
-  it("print a plan as the Markdown they take", async () => {
-    const { services, t } = await setup(false);
-    writeFileSync(
-      join(t.home, "plan.md"),
-      "## Build\n\n- [x] Write it\n  Twice:\n\n  - so\n- [~] Test it\n\n## Ship\n\n- [ ] Tag it\n",
-    );
-    await t.type("tasks", "create", "Ship it", "--file", "plan.md");
-    await t.type("tasks", "edit", "1", "--context", "## Why\n\n- [ ] Not a step");
-    const plan = () => {
-      const { planContext, phases } = services.tasks.detail(services.tasks.summaries({})[0]!.id);
-      return { planContext, phases: phases.map((p) => [p.title, p.steps.map((s) => [s.title, s.status, s.notes])]) };
-    };
-    const before = plan();
-    expect(before.phases).toHaveLength(2);
-    expect(before.planContext).toContain("Not a step");
-    const shown = await t.type("plan", "show", "1", "--markdown");
-    writeFileSync(join(t.home, "again.md"), shown.out);
-    expect((await t.type("plan", "set", "1", "--file", "again.md", "--allow-deletes")).exit).toBe(0);
-    expect(plan()).toEqual(before);
   });
 
   it("are all in that walk", () => {

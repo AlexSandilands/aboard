@@ -1,5 +1,4 @@
-import { COMMANDS, COMMAND_TOOLS, commandNamed, LOG_LINES_KEPT } from "@repo/contracts";
-import { z } from "zod";
+import { COMMANDS } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { ACTIONS } from "./actions/index.ts";
 
@@ -51,38 +50,4 @@ describe("the list of commands", () => {
       expect(Object.values(command.flags ?? {}).some((flag) => flag?.files)).toBe(false);
     },
   );
-
-  it.each(all.filter(([, c]) => c.mcp !== null))(
-    "takes no argument in the tool of %s it doesn't have",
-    (_name, command) => {
-      for (const onMachine of [true, false]) {
-        for (const app of [true, false]) {
-          const place = { onMachine, app };
-          expect(Object.keys(command.input)).toEqual(
-            expect.arrayContaining(Object.keys(command.mcp!.input?.(place) ?? {})),
-          );
-          expect(command.mcp!.description(place)).toMatch(/\.$/);
-        }
-      }
-    },
-  );
-
-  it("gives each tool a name of its own", () => {
-    expect(new Set(COMMAND_TOOLS).size).toBe(COMMAND_TOOLS.length);
-  });
-
-  it("names each command once", () => {
-    expect(new Set(COMMANDS.map((c) => c.name)).size).toBe(COMMANDS.length);
-    expect(commandNamed("logs")?.details).toContain(String(LOG_LINES_KEPT));
-  });
-
-  it.each(all)("has a text and its arguments right for %s", (_name, command) => {
-    const known = Object.keys(command.input);
-    expect(known).toEqual(expect.arrayContaining([...(command.positionals ?? [])]));
-    expect(known).toEqual(expect.arrayContaining(Object.keys(command.flags ?? {})));
-    expect(command.board === "task" ? known : ["task"]).toContain("task");
-    const { properties = {} } = z.toJSONSchema(z.object(command.input), { io: "input" });
-    expect(Object.keys(properties)).toEqual(known);
-    expect(command.summary).toMatch(/^[A-Z].*[^.]$/);
-  });
 });

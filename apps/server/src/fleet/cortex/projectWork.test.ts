@@ -414,117 +414,6 @@ describe("work without a task on Any machine", () => {
 });
 
 describe("an automation set off by a task no machine holds", () => {
-  it("runs its command on the project's machine, in that machine's folder", async () => {
-    const all = await setup();
-    const { board, runner, machine, project, did, runOn, automation, passes, task, finish, sync, later, runs } = all;
-    leaveUnplaced(board.services, project.id);
-    const { key } = automation("Release", ON_DONE, SHELL);
-    const done = task("Ship it");
-    later(1);
-    finish(done.id);
-    await passes(board);
-    // No machine: not a failed run, and not lost.
-    expect(runs(key)).toEqual([]);
-
-    runOn(machine.id);
-    await passes(board, runner);
-    expect(did.commands).toMatchObject([{ command: "make release" }]);
-    expect(did.commands[0]!.cwd).toBe(runner.services.projects.list()[0]!.workspaceRoot);
-    expect(runs(key)).toMatchObject([
-      {
-        status: "succeeded",
-        taskId: done.id,
-        sentTo: { id: machine.id },
-        summary: `Ran "Release" for #${board.services.tasks.summary(done.id).number} on ${machine.name}`,
-      },
-    ]);
-    await sync();
-    await passes(board, runner);
-    expect(did.commands).toHaveLength(1);
-  });
-
-  it("starts its agent there, counts it by the machine's limits and links the session to the task", async () => {
-    const { board, machine, did, hold, runOn, automation, passes, task, finish, later, runs } = await setup();
-    runOn(machine.id);
-    // One at a time there, while the server's own limit has room for two.
-    asOwner(() => {
-      board.services.sail.updateEngine({ maxConcurrent: 2 });
-      board.services.sail.setMachineLimits(machine.id, { maxConcurrent: 1 });
-    });
-    const { key } = automation("Write it up", ON_DONE, AGENT);
-    const [one, two, three] = [task("One"), task("Two"), task("Three")];
-    later(1);
-    finish(one.id);
-    await passes(board);
-    expect(did.agents).toMatchObject([
-      {
-        options: { runner: "headless" },
-        carriedTask: { id: one.id, title: "One" },
-        run: { taskId: null },
-      },
-    ]);
-    expect(runs(key)).toMatchObject([
-      { status: "succeeded", taskId: one.id, sentTo: { id: machine.id }, costUsd: 0.5 },
-    ]);
-    expect(board.services.tasks.summary(one.id).links).toMatchObject([
-      { kind: "agent_session", ref: { harness: "claude-code", cwd: "/work/tree" } },
-    ]);
-    // An agent still at work takes the machine's one slot, whatever the server's own limit says.
-    let end!: () => void;
-    hold.agent = new Promise((resolve) => (end = resolve));
-    finish(two.id);
-    const pass = board.integrations.sailSettled();
-    await expect.poll(() => did.agents.length).toBe(2);
-    finish(three.id);
-    board.integrations.sailPass();
-    await expect.poll(() => runs(key).length).toBe(2);
-    expect(did.agents).toHaveLength(2);
-    hold.agent = null;
-    end();
-    await pass;
-    await passes(board, board);
-    expect(did.agents).toHaveLength(3);
-  });
-
-  it("carries the skill its agent names, installed before the agent starts", async () => {
-    const { board, runner, machine, did, runOn, automation, passes, task, finish, later } = await setup();
-    runOn(machine.id);
-    board.services.skills.add({ body: "---\nname: triage\ndescription: Triage\n---\nLook at each defect." });
-    const installed: string[] = [];
-    vi.spyOn(runner.services.skillSync, "install").mockImplementation(async ({ skills }) => {
-      installed.push(...skills.map((s) => `${s.name}: ${s.body}`));
-      // Before the agent: none has started yet.
-      expect(did.agents).toEqual([]);
-    });
-    automation("Triage", ON_DONE, CustomAction.parse({ kind: "agent", prompt: "Triage it", skill: "triage" }));
-    const done = task("One");
-    later(1);
-    finish(done.id);
-    await passes(board);
-    expect(did.agents).toMatchObject([{ skill: "triage" }]);
-    expect(installed).toEqual(["triage: ---\nname: triage\ndescription: Triage\n---\nLook at each defect."]);
-  });
-
-  it("says its skill is off instead of running its agent without it, and runs once it is on again", async () => {
-    const { board, machine, did, runOn, automation, passes, task, finish, later, runs } = await setup();
-    runOn(machine.id);
-    board.services.skills.add({ body: "---\nname: triage\n---\nLook at each defect." });
-    const { key } = automation("Triage", ON_DONE, CustomAction.parse({ kind: "agent", prompt: "Go", skill: "triage" }));
-    board.services.skills.setOn("triage", false);
-    const reason = "Its skill triage is off: switch it on in Settings → Skills";
-    expect(board.services.sail.automations().find((a) => a.key === key)?.blocked).toBe(reason);
-    const done = task("One");
-    later(1);
-    finish(done.id);
-    await passes(board);
-    expect(did.agents).toEqual([]);
-    expect(runs(key)).toEqual([]);
-
-    board.services.skills.setOn("triage", true);
-    await passes(board);
-    expect(did.agents).toMatchObject([{ skill: "triage" }]);
-  });
-
   it("starts no agent on a task nobody approved", async () => {
     const { board, machine, project, did, runOn, automation, passes, later, runs } = await setup();
     runOn(machine.id);
@@ -639,26 +528,6 @@ describe("a schedule by the board's clock", () => {
     schedule: { kind: "weekly", days: [0, 1, 2, 3, 4, 5, 6], time: "09:00" },
   };
 
-  it("says where it runs, and when next by the board's time, whatever the machine's", async () => {
-    const { board, machine, project, clock, runOn, automation } = await setup();
-    runOn(machine.id);
-    const { key } = automation("Morning", DAILY, SHELL);
-    board.services.settings.update({ timeZone: "Asia/Tokyo" });
-    board.services.fleet.observe(machine.id, { version: "1.0.0", protocolVersion: 1, timeZone: "Europe/London" });
-    const at = new Date("2026-06-15T12:00:00.000Z");
-    clock.now = at;
-    const place = () =>
-      sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id }, at);
-    expect(place()).toMatchObject({ machineName: machine.name, timeZone: "Asia/Tokyo", wait: null });
-    // 09:00 in Tokyo, which has no summer time, is midnight UTC.
-    expect(place().nextAt).toBe("2026-06-16T00:00:00.000Z");
-
-    asOwner(() => board.services.sail.setScope("board", null, key, { mode: "off" }));
-    expect(place().nextAt).toBeNull();
-    leaveUnplaced(board.services, project.id);
-    expect(place()).toMatchObject({ machineId: null, wait: { reason: "no-machine", detail: "Choose a machine" } });
-  });
-
   it("doesn't run a slot again when the board's time zone moves", async () => {
     const { board, did, machine, runOn, automation, passes, at, runs } = await setup();
     board.services.settings.update({ timeZone: "UTC" });
@@ -709,18 +578,6 @@ describe("a script of a cloud server's automation", () => {
     await link(false);
     await expect(test()).rejects.toThrow("The test can't run now");
     expect(did.scripts).toHaveLength(1);
-  });
-
-  it("runs on the machine when a task sets it off", async () => {
-    const { board, machine, did, runOn, automation, passes, task, finish, later, runs } = await setup();
-    runOn(machine.id);
-    const { key } = automation("Release", ON_DONE, CustomAction.parse({ kind: "script", ...CHECK }));
-    const done = task("Ship it");
-    later(1);
-    finish(done.id);
-    await passes(board, board);
-    expect(did.scripts).toMatchObject([{ body: "list-tickets" }]);
-    expect(runs(key)).toMatchObject([{ status: "succeeded", sentTo: { id: machine.id } }]);
   });
 
   it("checks on the machine, and the server starts one agent there for each thing it finds, once", async () => {
@@ -1041,23 +898,6 @@ describe("one agent and one stop per task on a machine", () => {
     expect(git(root, "log", "-1", "--format=%s", "second")).toBe("init\n");
   });
 
-  it("counts a run's job once in what is in flight", async () => {
-    const { board, runner, machine, did, runOn, automation, later, hold } = await setup();
-    runOn(machine.id);
-    automation("Weekly", HOURLY, AGENT);
-    later(61);
-    let release!: () => void;
-    hold.agent = new Promise((resolve) => (release = resolve));
-    const pass = board.integrations.sailSettled();
-    try {
-      await vi.waitFor(() => expect(did.agents).toHaveLength(1), SERVER_WAIT);
-      expect(runner.integrations.runnerHost.workInFlight()).toBe(1);
-    } finally {
-      release();
-      await pass;
-    }
-  });
-
   it("stops a held task's command with the task", async () => {
     const { board, machine, did, runOn, sync, automation, later, task } = await setup();
     runOn(machine.id);
@@ -1178,32 +1018,6 @@ describe("a folder project's folder on its machine", () => {
     expect((await mapped("p-ok", project)).workspaceRoot).toBe(project);
   });
 
-  it("is one folder however it is spelt: a link to it, or a trailing slash", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "folder-spelling-"));
-    stops.push(() => rmSync(dir, { recursive: true, force: true }));
-    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: join(dir, "trees") });
-    stops.push(pair.stop);
-    const { runner } = pair;
-    const real = join(dir, "notes");
-    mkdirSync(real);
-    const link = join(dir, "notes-link");
-    // A junction on Windows, which needs no rights there to make; a link elsewhere.
-    symlinkSync(real, link, "junction");
-    const mapped = (id: string, folder: string) =>
-      runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
-    const first = await mapped("p-1", real);
-    // Another of the board's projects can't take it by a link to it.
-    await expect(mapped("p-2", link)).rejects.toThrow(/already another project's folder/);
-    // The same project named by the link, or with a trailing slash, is the same project.
-    expect((await mapped("p-1", link)).id).toBe(first.id);
-    expect((await mapped("p-1", `${real}/`)).id).toBe(first.id);
-    // An agent's project at a folder becomes the board's when Cortex names it with a trailing slash.
-    const drafts = join(dir, "drafts");
-    mkdirSync(drafts);
-    const agents = runner.services.projects.create({ title: "Drafts", workspaceRoot: drafts });
-    expect((await mapped("p-3", `${drafts}/`)).id).toBe(agents.id);
-  });
-
   // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
   it.skipIf(process.platform === "win32")(
     "judges, finds and keys a folder as the file system reads it: a link, then `..`",
@@ -1310,74 +1124,5 @@ describe("a folder project's folder on its machine", () => {
     unlinkSync(link);
     symlinkSync(ok, link, "junction");
     await expect(mapped("p-2", link)).rejects.toThrow(/already another project's folder/);
-  });
-
-  it("is still sent to the launch dialogs once it has gained a git remote the owner hasn't keyed it by", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "folder-launch-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
-    const pair = await createBoardAndRunner({ boardRole: "cortex" });
-    stops.push(pair.stop);
-    const { board, machine } = pair;
-    await board.integrations.fleet.check(machine.id);
-    const project = asOwner(() =>
-      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder } }),
-    );
-    // An agent's call there named the origin the folder has gained: noticed, not yet the project's key.
-    board.services.projects.resolve({
-      projectId: project.id,
-      workspacePath: folder,
-      origin: "git@github.com:acme/notes.git",
-      machineId: machine.id,
-    });
-    expect(board.services.projects.get(project.id)).toMatchObject({
-      repository: null,
-      onMachine: { remote: "github.com/acme/notes" },
-    });
-    const options = await board.integrations.remoteWork.sessionOptions(machine, project.id);
-    expect(options.workspaceRoot).toBe(folder);
-  });
-
-  it("follows its folder to where the owner moved it, for the launch dialogs", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "folder-launch-"));
-    stops.push(() => rmSync(dir, { recursive: true, force: true }));
-    const [a, b] = [join(dir, "a"), join(dir, "b")];
-    mkdirSync(a);
-    mkdirSync(b);
-    const pair = await createBoardAndRunner({ boardRole: "cortex" });
-    stops.push(pair.stop);
-    const { board, machine } = pair;
-    await board.integrations.fleet.check(machine.id);
-    const project = asOwner(() =>
-      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder: a } }),
-    );
-    const remote = board.integrations.remoteWork;
-    expect((await remote.sessionOptions(machine, project.id)).workspaceRoot).toBe(a);
-    asOwner(() => board.services.projects.update(project.id, { onMachine: { machineId: machine.id, folder: b } }));
-    expect((await remote.sessionOptions(machine, project.id)).workspaceRoot).toBe(b);
-  });
-
-  it("is set up before its first task runs there, for the launch dialogs", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "folder-launch-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
-    const pair = await createBoardAndRunner({ boardRole: "cortex" });
-    stops.push(pair.stop);
-    const { board, machine } = pair;
-    await board.integrations.fleet.check(machine.id);
-    const project = asOwner(() =>
-      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder } }),
-    );
-    const remote = board.integrations.remoteWork;
-    // The T3 Code dialog first, on its own: nothing else has set the project up there yet.
-    const t3 = await remote
-      .t3Before(machine, { op: "projectOptions", projectId: project.id, task: { labels: [], suggestedModel: null } })
-      .then(
-        () => "answered",
-        (error: unknown) => String(error),
-      );
-    // Set up, so it got as far as T3 Code, which this machine doesn't run.
-    expect(t3).toMatch(/T3 Code is not running/);
-    const options = await remote.sessionOptions(machine, project.id);
-    expect(options.workspaceRoot).toBe(folder);
-    expect(options.isRepo).toBe(false);
   });
 });

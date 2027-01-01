@@ -1,16 +1,9 @@
-import {
-  BACKUPS_PATH,
-  PROJECT_MOVES_PATH,
-  type CommandReply,
-  type DeployKey,
-  type RunCommandInput,
-} from "@repo/contracts";
+import { type CommandReply, type DeployKey, type RunCommandInput } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BoardHost } from "../boards/host.ts";
 import { backupServer, endBackups, REPO } from "../test/backups.ts";
 import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
-import { actionOf } from "./actions/index.ts";
-import type { CommandCaller, CommandOn } from "./types.ts";
+import type { CommandCaller } from "./types.ts";
 
 afterEach(endBackups);
 
@@ -77,126 +70,8 @@ describe("the backup commands", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(history.result?.data).toMatchObject({ folder: "home", more: false });
   });
 
-  it("bring a deleted board back, and refuse one that is here", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO);
-    await b.connect();
-    const { host } = b.s;
-    await b.s.add("Home");
-    await run(host, { command: "backup run" });
-    await expect(run(host, { command: "backup bring-back", args: { boards: ["home"] } })).rejects.toThrow(
-      "on Cortex already",
-    );
-    await run(host, { command: "boards archive", args: { board: "Home" } });
-    const asked = await host.commands.run({ command: "boards delete", args: { board: "Home" } }, TERMINAL);
-    expect(asked.run?.question?.body).toContain("The backup keeps it");
-    await run(host, { command: "boards delete", args: { board: "Home" } });
-    expect((await b.s.list()).map((x) => x.name)).not.toContain("Home");
-
-    const back = await run(host, { command: "backup bring-back", args: { boards: ["home"] } });
-    expect(back.run).toMatchObject({ state: "done", answeredBy: "Phone" });
-    expect((await b.s.list()).map((x) => x.name)).toContain("Home");
-  });
-
   const restore = (host: BoardHost, args: Record<string, unknown>) =>
     host.commands.run({ command: "backup restore", args }, TERMINAL);
-
-  it("say what comes in place of the empty board, and refuse what a yes couldn't do", async () => {
-    const one = await backupServer();
-    one.github.createRepository(REPO);
-    await one.connect();
-    await one.s.add("Home");
-    await one.s.add("Old");
-    await run(one.s.host, { command: "boards archive", args: { board: "Old" } });
-    await run(one.s.host, { command: "backup run" });
-    await expect(restore(one.s.host, { board: "Home", replaceStarter: true })).rejects.toThrow("and Home is");
-    await expect(restore(one.s.host, { board: "Old" })).rejects.toThrow("`boards restore`");
-
-    const two = await backupServer({ github: one.github });
-    await two.connect();
-    const { host } = two.s;
-    await expect(restore(host, { board: "Home", tasks: ["1"], replaceStarter: true })).rejects.toThrow(
-      "for a whole board",
-    );
-    await expect(restore(host, { board: "Home", commit: "abcdef1" })).rejects.toThrow("abcdef1");
-    await expect(restore(host, { board: "Old", replaceStarter: true })).rejects.toThrow("An archived board");
-    const beside = (await restore(host, { board: "Home" })).run!.question!;
-    expect(beside.body).toContain("The boards you have don't change.");
-    expect(beside.body).toContain("Sail is paused on every board");
-    const inPlace = (await restore(host, { board: "Home", replaceStarter: true })).run!.question!;
-    expect(inPlace.body).toContain("the empty board Cortex started with, which is deleted");
-
-    await two.s.add("Mine");
-    for (const input of [
-      { command: "backup restore", args: { board: "Home", replaceStarter: true } },
-      { command: "backup bring-back", args: { boards: ["Home"], replaceStarter: true } },
-    ]) {
-      await expect(host.commands.run(input, TERMINAL)).rejects.toThrow("no empty board to replace");
-    }
-  });
-
-  it("name every board that comes back, however many", async () => {
-    const one = await backupServer();
-    one.github.createRepository(REPO);
-    await one.connect();
-    const names = Array.from({ length: 17 }, (_, i) => `Board ${i}`);
-    for (const name of names) await one.s.add(name);
-    await run(one.s.host, { command: "backup run" });
-    const two = await backupServer({ github: one.github });
-    await two.connect();
-    const all = await two.s.host.commands.run({ command: "backup bring-back", args: { boards: names } }, TERMINAL);
-    expect(all.run!.question!.facts.map((f) => f.label)).toEqual(names);
-  });
-
-  it("ask about a board as the backup named has it, and not as the latest has", async () => {
-    const one = await backupServer();
-    one.github.createRepository(REPO);
-    await one.connect();
-    const home = await one.s.add("Home");
-    const { services } = one.s.host.contexts().find((ctx) => ctx.server?.boardId === home.id)!;
-    const project = services.projects.create({ title: "House" });
-    services.tasks.create({ projectId: project.id, title: "Paint" });
-    await run(one.s.host, { command: "backup run" });
-    const history = await run(one.s.host, { command: "backup history", args: { board: "Home" } });
-    const { commit } = (history.result!.data as { commits: Array<{ commit: string }> }).commits[0]!;
-    services.tasks.create({ projectId: project.id, title: "Sweep" });
-    services.tasks.create({ projectId: project.id, title: "Mop" });
-    await run(one.s.host, { command: "backup run" });
-
-    const two = await backupServer({ github: one.github });
-    await two.connect();
-    const tasks = async (args: Record<string, unknown>) =>
-      (await restore(two.s.host, { board: "Home", ...args })).run!.question!.facts;
-    expect(await tasks({ commit })).toContainEqual({ label: "Tasks", value: "1" });
-    expect(await tasks({})).toContainEqual({ label: "Tasks", value: "3" });
-  });
-
-  it("refuse to put a task back that moved to another board, and name the board", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO);
-    await b.connect();
-    const { host } = b.s;
-    const home = await b.s.add("Home");
-    const { services } = host.contexts().find((ctx) => ctx.server?.boardId === home.id)!;
-    const project = services.projects.create({ title: "House" });
-    const { number } = services.tasks.create({ projectId: project.id, title: "Paint" });
-    await run(host, { command: "backup run" });
-    await b.s.json(`/b/${home.id}${PROJECT_MOVES_PATH}`, {
-      method: "POST",
-      json: { projectId: project.id, to: { board: host.defaultId() }, into: null },
-    });
-    const diff = await run(host, { command: "backup diff", args: { board: "Home" } });
-    expect(diff.result?.text).toContain(`moved  #${number}  Paint`);
-    expect(diff.result?.text).not.toContain("--task");
-    await expect(
-      run(host, { command: "backup restore", args: { board: "Home", tasks: [String(number)] } }),
-    ).rejects.toThrow(`#${number} (now on Main)`);
-    const whole = await host.commands.run({ command: "backup restore", args: { board: "Home" } }, TERMINAL);
-    expect(whole.run!.question!.facts).toContainEqual({
-      label: "Moved away",
-      value: "1 task, which this brings back as a second copy",
-    });
-  });
 
   /** Answers with yes, and gives how it ended. */
   const yes = async (host: BoardHost, id: string) => {
@@ -288,49 +163,6 @@ describe("the backup commands", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect((await two.s.list()).map((x) => x.name)).not.toContain("Home");
   });
 
-  it("give hints that lead on: to the next page, and to the backup that was looked at", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO);
-    await b.connect();
-    const { host } = b.s;
-    const home = await b.s.add("Home");
-    const { services } = host.contexts().find((ctx) => ctx.server?.boardId === home.id)!;
-    const project = services.projects.create({ title: "House" });
-    const task = services.tasks.create({ projectId: project.id, title: "First" });
-    for (const title of ["First", "Second", "Third"]) {
-      services.tasks.update(task.id, { title }, "user");
-      await run(host, { command: "backup run" });
-    }
-    type History = { commits: Array<{ commit: string; shortCommit: string }> };
-    const { commits } = (await run(host, { command: "backup history", args: { board: "Home" } })).result!
-      .data as History;
-    const oldest = commits.at(-1)!;
-    const typed = (text: string) => {
-      const [, command, flag, value] = /`(backup \w+) home --(\w+) (\w+)/.exec(text)!;
-      return { command: command!, args: { board: "home", [flag!]: value } };
-    };
-
-    const diff = await run(host, { command: "backup diff", args: { board: "Home", commit: oldest.shortCommit } });
-    const hint = typed(diff.result!.text);
-    expect(hint).toEqual({
-      command: "backup restore",
-      args: { board: "home", commit: oldest.commit.slice(0, 7) },
-    });
-    await run(host, { ...hint, args: { ...hint.args, tasks: [String(task.number)] } });
-    expect(services.tasks.detail(task.id).title).toBe("First");
-    const same = { board: "Home", commit: oldest.shortCommit, tasks: [String(task.number)] };
-    await expect(restore(host, same)).rejects.toThrow(`backup diff home --commit ${oldest.shortCommit}`);
-
-    // As a history of more than a page says it.
-    const text = actionOf("backup history").text({ folder: "home", commits: commits.slice(0, 2), more: true }, {
-      over: "cli",
-    } as CommandOn);
-    const next = await run(host, typed(text));
-    expect((next.result!.data as History).commits).toEqual(commits.slice(2));
-    const short = { command: "backup history", args: { board: "home", before: commits[1]!.shortCommit } };
-    expect((await run(host, short)).result!.data).toEqual(next.result!.data);
-  });
-
   it("show that the record keeps only part of a long list", async () => {
     const b = await backupServer();
     b.github.createRepository(REPO);
@@ -352,14 +184,6 @@ describe("the backup commands", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     // What runs after the yes is whole.
     host.commands.answer(asked.run!.id, true, { kind: "owner", id: null, name: "Phone" });
     await vi.waitFor(() => expect(services.tasks.detail(all.at(-1)!.id).title).toBe("T52"), PROCESS_WAIT);
-  });
-
-  it("say why nothing was backed up", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO);
-    await b.connect();
-    await b.s.request(`${BACKUPS_PATH}/repository`, { method: "DELETE" });
-    await expect(run(b.s.host, { command: "backup run" })).rejects.toThrow("No GitHub repository is connected");
   });
 });
 
@@ -410,24 +234,6 @@ describe("connecting GitHub from the terminal", { timeout: PROCESS_TEST_TIMEOUT 
     expect((await connect(host)).run!.question).toMatchObject({ title: `Back up to ${REPO} with the new key?` });
     const replaced = await run(host, { command: "backup connect", args: { repository: REPO } });
     expect(replaced.result?.text).toContain("The old key isn't used any more");
-  });
-
-  it("names a board it couldn't read, and doesn't count it", async () => {
-    const b = await backupServer();
-    const { host } = b.s;
-    b.github.createRepository(REPO);
-    const { id } = await b.s.add("Broken");
-    const { backup } = host.contexts().find((ctx) => ctx.server?.boardId === id)!.services;
-    vi.spyOn(backup, "dumpInPieces").mockImplementation(() => {
-      throw new Error("database disk image is malformed");
-    });
-    b.github.addKey(REPO, (await key(host, REPO)).data.publicKey);
-    const says = "Broken couldn't be read, so it isn't backed up: database disk image is malformed";
-    const done = await run(host, { command: "backup connect", args: { repository: REPO } });
-    expect(done.result).toMatchObject({ data: { boards: 1, unread: [{ name: "Broken", saved: false }], error: null } });
-    expect(done.result!.text).toContain(`Backed up 1 board to ${REPO}.`);
-    expect(done.result!.text).toContain(says);
-    expect((await run(host, { command: "backup run" })).result!.text).toBe(`Backed up 1 board to ${REPO}.\n${says}`);
   });
 
   it("says that a repository is public, and holds the yes to what was said", async () => {

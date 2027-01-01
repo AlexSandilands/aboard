@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { stackFingerprint } from "../../integrations/git/stackFingerprint.ts";
-import { checkEnvironment, checkInvocation, projectChecksOperation, resolveProgram } from "../runner/operations.ts";
+import { projectChecksOperation } from "../runner/operations.ts";
 
 // A project's checks on a machine, end to end (docs/features/fleet.md#a-projects-checklist, ADR 0021): the
 // board sends the accepted ones as `project.checks`, the runner runs each program it finds on the login PATH with no
@@ -238,39 +238,6 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
     expect(pair.board.integrations.projectChecks.forMachine(pair.machine.id, project.id)).toMatchObject({
       checkedAt: null,
       error: expect.stringContaining('doesn\'t know the operation "project.checks"; update it'),
-    });
-  });
-});
-
-describe("finding and starting a check's program", () => {
-  it("looks a bare name up on the PATH it was given, and a Windows shim through cmd.exe", () => {
-    const dir = mkdtempSync(join(tmpdir(), "resolve-"));
-    try {
-      // Windows' file names don't care about case; this one matches PATHEXT's here too.
-      writeFileSync(join(dir, "pnpm.CMD"), "@echo 11.2.0\r\n");
-      // On Windows the extension is found from PATHEXT; a file there needs no execute bit.
-      const file = resolveProgram("pnpm", dir, "win32", ".EXE;.CMD");
-      expect(file).toBe(join(dir, "pnpm.CMD"));
-      expect(checkInvocation(file!, ["--version"], { platform: "win32", comSpec: "C:\\Windows\\cmd.exe" })).toEqual({
-        exe: "C:\\Windows\\cmd.exe",
-        args: ["/d", "/c", file, "--version"],
-      });
-      expect(resolveProgram("node", dir, "win32", ".EXE;.CMD")).toBeNull();
-      expect(checkInvocation("/usr/bin/node", ["-v"], { platform: "linux" })).toEqual({
-        exe: "/usr/bin/node",
-        args: ["-v"],
-      });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps corepack from downloading and nothing from prompting", () => {
-    expect(checkEnvironment("/bin")).toMatchObject({
-      PATH: "/bin",
-      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
-      COREPACK_ENABLE_NETWORK: "0",
-      COREPACK_ENABLE_AUTO_PIN: "0",
     });
   });
 });

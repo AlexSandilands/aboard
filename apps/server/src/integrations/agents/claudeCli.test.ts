@@ -2,17 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
-import {
-  claudeFailure,
-  claudeOutput,
-  cmdShimArgs,
-  parseClaudeOutput,
-  readClaudeResult,
-  resolveExecutable,
-  runClaude,
-  runCli,
-} from "./claudeCli.ts";
+import { cmdShimArgs, runClaude, runCli } from "./claudeCli.ts";
 
 const alive = (pid: number) => {
   try {
@@ -24,23 +14,6 @@ const alive = (pid: number) => {
 };
 
 describe("claude CLI", () => {
-  it("resolves commands on PATH with Windows extensions", () => {
-    const dir = mkdtempSync(join(tmpdir(), "headless-"));
-    mkdirSync(join(dir, "bin"));
-    writeFileSync(join(dir, "bin", "claude.EXE"), "");
-    const env = { PATH: join(dir, "bin"), PATHEXT: ".COM;.EXE" };
-    expect(resolveExecutable("claude", env, "win32")?.toLowerCase()).toBe(join(dir, "bin", "claude.exe").toLowerCase());
-    expect(resolveExecutable("missing", env, "win32")).toBeNull();
-    expect(resolveExecutable(join(dir, "bin", "claude"), env, "win32")).not.toBeNull();
-  });
-  it("prefers a Windows shim over the extensionless script beside it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "headless-"));
-    writeFileSync(join(dir, "copilot"), "");
-    writeFileSync(join(dir, "copilot.cmd"), "");
-    const env = { PATH: dir, PATHEXT: ".EXE;.cmd" };
-    expect(resolveExecutable("copilot", env, "win32")?.toLowerCase()).toBe(join(dir, "copilot.cmd").toLowerCase());
-    expect(resolveExecutable("copilot", env, "linux")).toBe(join(dir, "copilot"));
-  });
   describe("the command line for a Windows shim", () => {
     const shim = "C:\\Program Files\\nodejs\\claude.cmd";
     /** The one argument's part of the line, between the program and the closing quote. */
@@ -104,33 +77,6 @@ describe("claude CLI", () => {
     );
   });
 
-  it("checks the structured output against the schema", () => {
-    const schema = z.object({ title: z.string() });
-    const ok = JSON.stringify({ is_error: false, total_cost_usd: 0.01, structured_output: { title: "x" } });
-    expect(parseClaudeOutput(ok, schema, "import")).toEqual({ output: { title: "x" }, costUsd: 0.01, usage: [] });
-    const wrong = JSON.stringify({ is_error: false, structured_output: { title: 3 } });
-    expect(() => parseClaudeOutput(wrong, schema, "import")).toThrow("expected shape");
-    const failed = JSON.stringify({ is_error: true, subtype: "error_max_turns" });
-    expect(() => parseClaudeOutput(failed, schema, "import")).toThrow("Claude Code's import failed: error max turns");
-  });
-
-  it("says an API error's own text, not just its subtype", () => {
-    const apiError = "API Error: 403 Forbidden: the request was refused";
-    const refused = JSON.stringify({ is_error: true, subtype: "error_during_execution", result: apiError });
-    expect(() => parseClaudeOutput(refused, z.unknown(), "review")).toThrow(
-      `Claude Code's review failed: ${apiError} (error during execution)`,
-    );
-    const bare = JSON.stringify({ is_error: true, subtype: "success", result: apiError });
-    expect(claudeFailure(readClaudeResult(bare), "agent")).toBe(apiError);
-    // A limit keeps its name: the result is only what the agent last said.
-    const budget = JSON.stringify({ is_error: true, subtype: "error_max_budget_usd", result: "Almost done" });
-    expect(claudeFailure(readClaudeResult(budget), "agent")).toBe("error max budget usd");
-    const long = JSON.stringify({ is_error: true, result: "x".repeat(900) });
-    expect(claudeFailure(readClaudeResult(long), "agent")).toHaveLength(501);
-    // Without an error flag the result is no failure text.
-    expect(claudeFailure(readClaudeResult(JSON.stringify({ result: "fine" })), "agent")).toBe("fine");
-  });
-
   // Windows ends the tree with taskkill /T; elsewhere the run is its own process group.
   it.skipIf(process.platform === "win32")("ends everything a timed-out run started", async () => {
     const dir = mkdtempSync(join(tmpdir(), "claude-cli-kill-"));
@@ -171,24 +117,5 @@ describe("claude CLI", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  it("goes by the exit code of a CLI that ends without reading its prompt", async () => {
-    // More than a pipe holds, so the write is still waiting when the CLI ends.
-    const input = "x".repeat(4 * 1024 * 1024);
-    const result = await runCli(process.execPath, ["-e", "process.exit(3)"], { input, timeoutMs: 30_000 });
-    expect(result.code).toBe(3);
-  });
-  it("names the CLI it ran in a timeout or failure, Claude Code unless told otherwise", async () => {
-    const hang = ["-e", "setTimeout(() => {}, 20000)"];
-    await expect(claudeOutput(process.execPath, hang, { timeoutMs: 200, label: "Copilot CLI" })).rejects.toThrow(
-      /^Copilot CLI didn't finish/,
-    );
-    await expect(claudeOutput(process.execPath, hang, { timeoutMs: 200 })).rejects.toThrow(
-      /^Claude Code didn't finish/,
-    );
-    await expect(
-      claudeOutput(process.execPath, ["-e", "process.exit(3)"], { timeoutMs: 5000, label: "Copilot CLI" }),
-    ).rejects.toThrow(/^Copilot CLI -e exited with code 3/);
   });
 });

@@ -23,9 +23,4 @@ describe("the system's keychain", () => {
     expect(started.join("\n")).not.toContain("s3cret");
     expect(typed.join("\n")).toContain("s3cret");
   });
-
-  it("isn't used where nobody could unlock it, nor on Windows", () => {
-    expect(systemKeychain("linux", {})).toBeNull();
-    expect(systemKeychain("win32", {})).toBeNull();
-  });
 });

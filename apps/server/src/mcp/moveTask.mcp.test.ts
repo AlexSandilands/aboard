@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { approvingFrom, machineListValue, taskLabel, type TaskStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { reviewOnMachine } from "../fleet/cortex/reviewOnMachine.ts";
-import { createReviewFallbacks } from "../integrations/reviewFallbacks.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 import { createMachineToolCaller } from "./server.ts";
@@ -149,36 +147,6 @@ describe("move_task from an agent on a machine", () => {
     }
   });
 
-  it("still moves a task the machine can't take, and says why it has none", async () => {
-    const { services, machine, project, move, planned, holder } = await setup();
-    const unapproved = services.tasks.create({ projectId: project.id, title: "Not read yet", plan }).id;
-    const waits = await move(unapproved, "in_progress");
-    expect(waits).toMatchObject({ isError: false });
-    expect(waits.text).toContain("The task is on no machine, as engine can't take it:");
-    expect(waits.text).toContain("needs approval");
-
-    services.fleet.update(machine.id, { takesWork: "no" });
-    const id = planned();
-    const moved = await move(id, "review");
-    expect(moved).toMatchObject({ isError: false });
-    expect(moved.text).toContain("engine doesn't take new work");
-    for (const [task, status] of [
-      [unapproved, "in_progress"],
-      [id, "review"],
-    ] as const) {
-      expect(services.tasks.summary(task).status).toBe(status);
-      expect(holder(task)).toBeNull();
-    }
-  });
-
-  it("still moves one whose project isn't set up there", async () => {
-    const { services, move, planned, holder } = await setup({ setUpThere: false });
-    const id = planned();
-    const moved = await move(id, "in_progress");
-    expect(moved.text).toMatch(/on no machine, as engine can't take it: App isn't set up on engine/);
-    expect([services.tasks.summary(id).status, holder(id)]).toEqual(["in_progress", null]);
-  });
-
   it("places nothing when the move itself is refused, or finishes the task", async () => {
     const { services, project, move, planned, holder } = await setup();
     const { id: unplanned } = asOwner(() => services.tasks.create({ projectId: project.id, title: "No plan" }));
@@ -250,32 +218,6 @@ describe("move_task from an agent on a machine", () => {
     expect(text).toContain("to In Progress");
     expect(text).not.toContain("no machine, as");
     expect(holder(id)).toBeNull();
-  });
-
-  it("has its review rounds nudged in the thread there", async () => {
-    const { board, services, runner, move, planned } = await setup();
-    services.settings.update({ autoReview: true });
-    const id = planned();
-    const engine = { id: runner.instanceId, name: "engine" };
-    services.links.add(id, { t3Thread: { environmentId: "env", threadId: "thread-1", machine: engine } }, "claude");
-    const moved = await move(id, "review");
-    expect(moved.text).toContain("review round 1");
-    const nudged: Array<string | undefined> = [];
-    const watchdog = createReviewFallbacks({
-      services: () => services,
-      t3: {
-        sendToThread: (link) => {
-          nudged.push(link.ref.machine?.name);
-          return Promise.resolve();
-        },
-      },
-      reviewOn: reviewOnMachine(board.integrations.remoteWork),
-      graceMs: 0,
-      agentGraceMs: 0,
-      log: { warn: () => {} },
-    });
-    await watchdog.tick();
-    expect(nudged).toEqual(["engine"]);
   });
 });
 

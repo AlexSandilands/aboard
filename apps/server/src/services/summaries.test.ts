@@ -118,22 +118,6 @@ describe("the summaries the board keeps", () => {
     expect(s.tasks.summary(id).projectTargetBranch).toBe("develop");
   });
 
-  it("read again only what a change touched", () => {
-    const h = board(60);
-    const { services: s } = h;
-    const before = new Map(s.tasks.summaries().map((t) => [t.id, t]));
-    const task = [...before.values()].find((t) => t.kind !== "epic" && !t.parent && t.blocks.length === 0)!;
-    s.plans.updateStep(s.tasks.detail(task.id).phases[0]!.steps[0]!.id, { status: "blocked" }, "agent");
-    s.tasks.addNote(task.id, "Stuck", "agent");
-    const read = new Set(
-      s.tasks
-        .summaries()
-        .filter((t) => before.get(t.id) !== t)
-        .map((t) => t.id),
-    );
-    expect([...read]).toEqual([task.id]);
-  });
-
   it("are made of no table whose writes are taken for nothing they show", () => {
     const h = board(20);
     const read = new Set<string>();

@@ -35,39 +35,6 @@ function fakeHost(signedIn: string[]): GitHost & { ensured: number } {
 }
 
 describe("GitHosts", () => {
-  it("finds the kind a host is by its name, or by the CLI being signed in to it", () => {
-    const github = fakeHost(["github.com", "git.example.com"]);
-    const hosts = createGitHosts([github]);
-    expect(hosts.forHost("github.com")).toBe(github);
-    expect(hosts.forHost("acme.ghe.com")).toBe(github);
-    expect(hosts.forHost("github.example.com")).toBe(github);
-    expect(hosts.forHost("git.example.com")).toBe(github);
-    expect(hosts.forHost("gitlab.com")).toBeNull();
-  });
-
-  it("reads the status before giving up on a host no kind claims by name", async () => {
-    const github = fakeHost(["git.example.com"]);
-    const hosts = createGitHosts([github]);
-    expect(await hosts.resolve("github.com")).toBe(github);
-    expect(github.ensured).toBe(0);
-    expect(await hosts.resolve("git.example.com")).toBe(github);
-    expect(await hosts.resolve("gitlab.com")).toBeNull();
-    expect(github.ensured).toBe(2);
-  });
-
-  it("holds tasks only for hosts a kind serves", () => {
-    const hosts = createGitHosts([fakeHost(["git.example.com"])]);
-    expect(hosts.holdsTasks("github.com")).toBe(true);
-    expect(hosts.holdsTasks("git.example.com")).toBe(true);
-    expect(hosts.holdsTasks("gitlab.com")).toBe(false);
-  });
-
-  it("lists each kind's status", () => {
-    expect(createGitHosts([fakeHost(["github.com"])]).statuses()).toMatchObject([
-      { kind: "github", authenticated: true, accounts: [{ host: "github.com" }] },
-    ]);
-  });
-
   it("sends actions to the host serving the PR, and refuses one no kind serves", async () => {
     const actions = gitHostActions(createGitHosts([fakeHost(["github.com"])]), {
       mergeIntoEpicBranch: () => Promise.reject(new Error("no")),

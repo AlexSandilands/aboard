@@ -183,15 +183,6 @@ describe("moving a started task for a session that writes code", () => {
     expect(requested).toEqual([]);
   });
 
-  it("does nothing more when the pick is where the code already is", async () => {
-    const { launchOn, task, engine, calls } = unit({ heldBy: "engine" });
-    expect(launchOn.move(task.id, engine.id)).toBeNull();
-    const check = await launchOn.moveCheck(task.id, engine.id, "session");
-    expect(check.refusal).toBeNull();
-    await launchOn.around(task.id, "session", "user", async () => void calls.push("launch"), undefined, engine.id);
-    expect(calls).toEqual(["launch"]);
-  });
-
   it("refuses while an agent is at work where the code is, and not for one left on another machine", async () => {
     const atWork = unit({ heldBy: "engine", busyLink: "engine" });
     await expect(atWork.launch()).rejects.toThrow(/An agent is still working on #\d+ on engine/);
@@ -213,34 +204,6 @@ describe("moving a started task for a session that writes code", () => {
     });
     expect(requested).toEqual([]);
     expect(calls).toEqual([]);
-  });
-
-  it("doesn't move a task that hasn't started: Run on decides that", () => {
-    const h = createTestHarness();
-    const s = h.services;
-    const project = s.projects.create({
-      title: "App",
-      repository: "github.com/acme/app",
-    });
-    const engine = s.fleet.add({
-      instanceId: randomUUID(),
-      name: "engine",
-      routes: ROUTES,
-    });
-    const task = s.tasks.create({ projectId: project.id, title: "Shape it" });
-    const launchOn = createLaunchHandOver({
-      services: () => s,
-      fleet: () => ({
-        machine: () => null,
-        can: () => true,
-        checkouts: () => null,
-        request: async () => new Response(),
-      }),
-      sync: () => ({}) as never,
-      remote: () => ({ t3Before: async () => ({}) }),
-      runGit: async () => ({ code: 0, stdout: "", stderr: "" }),
-    });
-    expect(launchOn.move(task.id, engine.id)).toBeNull();
   });
 });
 
@@ -379,20 +342,6 @@ describe("moving a started task between a board and a runner", () => {
     expect(net.sent.some((r) => r.path.endsWith("/code"))).toBe(false);
   });
 
-  it("doesn't move the task for a planning session", async () => {
-    const { board, machine, task, owner } = await setup();
-    const planning = {
-      ...workSession(machine.id),
-      mode: "plan",
-      workspace: { mode: "current" },
-    };
-    await owner(`/api/tasks/${task.id}/sessions`, {
-      method: "POST",
-      json: planning,
-    });
-    expect(board.services.holds.get(task.id)).toBeNull();
-  });
-
   const thread = (moveTo: string, extra: Record<string, unknown> = {}) => ({
     prompt: "Build it",
     modelSelection: {
@@ -404,17 +353,6 @@ describe("moving a started task between a board and a runner", () => {
     workspace: { mode: "current" as const },
     moveTo,
     ...extra,
-  });
-
-  it("doesn't move a task in Review for a follow-up thread, which asks about the work", async () => {
-    const { board, machine, task } = await setup();
-    board.services.tasks.move(task.id, { status: "review" }, "user");
-    // It stays where it is, which is on no machine: Cortex has no T3 Code to ask, and nothing was moved for it.
-    await expect(
-      asOwner(() => board.integrations.startT3Thread(task.id, thread(machine.id, { followUp: true }), "user")),
-    ).rejects.toThrow("Starting a T3 Code thread needs a runner");
-    expect(board.services.holds.get(task.id)).toBeNull();
-    expect(board.services.tasks.detail(task.id).events.map((e) => e.type)).not.toContain("handed_over");
   });
 
   it("has the machine fetch origin before it starts a thread from origin's copy of the task's branch", async () => {

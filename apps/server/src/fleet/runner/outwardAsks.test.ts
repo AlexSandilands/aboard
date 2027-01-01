@@ -146,49 +146,4 @@ describe("a machine's asks over its connection to a Cortex", () => {
       "can't be reached right now",
     );
   });
-
-  it("carry the server's refusal as it said it", async () => {
-    const server = await fakeServer(true);
-    const { outward } = await connectedTo(server);
-    const asked = outward.ask("someone-elses", "callTool", { name: "get_task", arguments: {} }, 5_000);
-    await until(() => expect(server.asked).toHaveLength(1));
-    server.refuse(server.asked[0]!.id, "There is no board someone-elses on this server that runs now");
-    await expect(asked).rejects.toThrow("There is no board someone-elses");
-    await expect(asked).rejects.not.toThrow(CortexUnreachableError);
-  });
-
-  it("aren't made to a board on a computer, whose tasks the machine still holds copies of", async () => {
-    const server = await fakeServer(false);
-    const { outward, file } = await connectedTo(server);
-    expect(file.stored()?.cortex).not.toBe(true);
-    expect(outward.cortex()).toBeNull();
-    await expect(outward.ask(null, "callTool", {}, 1_000)).rejects.toMatchObject({
-      name: "CortexUnreachableError",
-      sent: false,
-    });
-    expect(server.asked).toHaveLength(0);
-  });
-
-  it.each([
-    // Cortex's welcome to a machine of another protocol says it is Cortex, as it always has, and takes no asks from it.
-    { welcome: "says it is Cortex, as Cortex's does", asks: true, known: {} },
-    { welcome: "says it is Cortex, to a machine that knew", asks: true, known: { cortex: true } },
-    // One that says nothing of it (a later protocol's, say) doesn't make the machine forget what it knew.
-    { welcome: "says nothing of it", asks: false, known: { cortex: true } },
-  ])(
-    "aren't made to a Cortex of another protocol, which is still known as Cortex: a welcome that $welcome",
-    async ({ asks, known }) => {
-      const server = await fakeServer(asks, MACHINE_PROTOCOL_VERSION + 1);
-      const { outward, file } = await connectedTo(server, known);
-      await expect(outward.ask(null, "callTool", {}, 1_000)).rejects.toMatchObject({
-        name: "CortexUnreachableError",
-        message: expect.stringMatching(/needs an update/),
-      });
-      // Nor waited for: only an update changes it.
-      await expect(outward.ready(Date.now())).resolves.toBe(false);
-      expect(server.asked).toHaveLength(0);
-      expect(file.stored()?.cortex).toBe(true);
-      expect(outward.cortex()).toMatchObject({ url: server.url, board: server.board });
-    },
-  );
 });

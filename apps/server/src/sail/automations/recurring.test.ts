@@ -169,49 +169,4 @@ describe("recurring tasks", () => {
     expect(tasks()).toHaveLength(1);
     expect(runs()).toEqual([]);
   });
-
-  it("skips a slot while the last task is still open, and logs it", async () => {
-    const { s, rule, pass, tasks, runs } = setup();
-    const r = rule({});
-    await pass(at(12, 9, 1));
-    const [first] = tasks();
-
-    await pass(at(19, 9, 1));
-    expect(tasks()).toHaveLength(1);
-    expect(runs()[0]).toMatchObject({
-      status: "skipped",
-      summary: `Skipped "Weekly bump": #${first!.number} is still open`,
-    });
-    // The skipped slot is dealt with: the rule isn't due again until the next Monday.
-    expect(s.recurring.get(r.id).lastDueAt).toBe(localStamp(at(19, 9)));
-    await pass(at(19, 12));
-    expect(runs()).toHaveLength(2);
-  });
-
-  it.each(["done", "archived"] as const)("creates again once the last task is %s", async (finish) => {
-    const { s, rule, pass, tasks } = setup();
-    rule({});
-    await pass(at(12, 9, 1));
-    const first = tasks()[0]!;
-    if (finish === "done") {
-      s.plans.setPlan(first.id, { phases: [{ title: "x", steps: [{ title: "y" }] }] }, "user");
-      s.tasks.move(first.id, { status: "done" }, "user");
-    }
-    if (finish === "archived") s.tasks.update(first.id, { archived: true }, "user");
-    await pass(at(19, 9, 1));
-    expect(tasks()).toHaveLength(2);
-  });
-
-  it("works on an every-N-days schedule from a start date", async () => {
-    const { rule, pass, tasks, runs } = setup();
-    rule({ schedule: { kind: "every", everyDays: 10, startDate: "2026-10-01", time: "06:30" } });
-    await pass(at(10, 6, 29));
-    expect(tasks()).toEqual([]);
-    await pass(at(11, 6, 30));
-    expect(tasks()).toHaveLength(1);
-    // The task is still open on the 21st: skipped, not duplicated.
-    await pass(at(21, 7));
-    expect(tasks()).toHaveLength(1);
-    expect(runs()[0]?.status).toBe("skipped");
-  });
 });

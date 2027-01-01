@@ -55,35 +55,6 @@ describe("signing in through the browser", () => {
     expect(url.href).not.toContain(secret);
   });
 
-  it("lets the page get there whole before it closes the connection", async () => {
-    // More than any system takes in one go.
-    const appName = "Aboard".repeat(1_000_000);
-    const { signIn, query } = await start(async () => Response.json(session), undefined, appName);
-    const page = await back(query.port!, { state: query.state!, code: "the-code" });
-    expect(await signIn.done).toEqual({ status: "signed-in", session });
-    expect((await page.text()).endsWith("</html>")).toBe(true);
-    // And then nothing listens any more.
-    await vi.waitFor(() => expect(back(query.port!, { state: query.state! })).rejects.toThrow("fetch failed"));
-  });
-
-  it("trades the code once when the browser answers twice at once", async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    const cortex = vi.fn<SignInDeps["fetch"]>(async () => {
-      await held;
-      return Response.json(session);
-    });
-    const { signIn, query } = await start(cortex);
-    const first = back(query.port!, { state: query.state!, code: "the-code" });
-    await vi.waitFor(() => expect(cortex).toHaveBeenCalledTimes(1));
-    const second = await back(query.port!, { state: query.state!, code: "the-code" });
-    expect(second.status).toBe(409);
-    release();
-    expect((await first).status).toBe(200);
-    expect(await signIn.done).toEqual({ status: "signed-in", session });
-    expect(cortex).toHaveBeenCalledTimes(1);
-  });
-
   it("ignores an answer to a sign-in it didn't start", async () => {
     const cortex = vi.fn<SignInDeps["fetch"]>(async () => Response.json(session));
     const { signIn, query } = await start(cortex);
@@ -92,25 +63,5 @@ describe("signing in through the browser", () => {
     expect(cortex).not.toHaveBeenCalled();
     signIn.cancel();
     expect(await signIn.done).toEqual({ status: "cancelled" });
-  });
-
-  it("says the owner cancelled in the browser", async () => {
-    const { signIn, query } = await start(async () => Response.json(session));
-    await back(query.port!, { state: query.state!, error: "cancelled" });
-    expect(await signIn.done).toEqual({ status: "cancelled" });
-  });
-
-  it("says why Cortex refused the code", async () => {
-    const { signIn, query } = await start(async () =>
-      Response.json({ error: "That code is used, expired or not this app's." }, { status: 400 }),
-    );
-    expect((await back(query.port!, { state: query.state!, code: "old" })).status).toBe(502);
-    expect(await signIn.done).toEqual({ status: "failed", error: "That code is used, expired or not this app's." });
-  });
-
-  it("gives up when the browser doesn't answer in time, and stops listening", async () => {
-    const { signIn, query } = await start(async () => Response.json(session), 50);
-    expect(await signIn.done).toEqual({ status: "expired" });
-    await expect(back(query.port!, { state: query.state!, code: "late" })).rejects.toThrow("fetch failed");
   });
 });

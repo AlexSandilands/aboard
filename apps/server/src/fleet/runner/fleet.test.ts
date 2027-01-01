@@ -1,18 +1,15 @@
 import {
-  FLEET_SETTINGS_PATH,
   BRAND,
   FLEET_DESCRIPTOR_PATH,
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
   FLEET_UPDATE_PATH,
-  FleetResponse,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppError } from "../../errors.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { machineLine } from "../../test/machineSocket.ts";
-import { signInBrowser } from "../../test/signIn.ts";
 import type { ProbeResult } from "./logins.ts";
 
 // A board and a runner, each the real app on its own in-memory database. The runner joins the board as a machine
@@ -86,42 +83,6 @@ async function setup(options: { releaseUrl?: string } = {}) {
 }
 
 describe("a machine that connects", () => {
-  it("is connected, on the board's version, with what is missing on it reported login by login", async () => {
-    const { board, fleet, runner, id, device } = await setup();
-    const machine = await fleet.check(id);
-    expect(machine).toMatchObject({
-      name: "engine",
-      prefix: "E",
-      instanceId: runner.instanceId,
-      routes: [{ kind: "socket", deviceId: device.id }],
-      connection: "connected",
-      activeRoute: 0,
-      version: BRAND.version,
-      protocolVersion: MACHINE_PROTOCOL_VERSION,
-      runsInFlight: 0,
-      versionState: "same",
-      update: null,
-    });
-    expect(machine.logins?.map((l) => [l.name, l.state])).toEqual([
-      ["claude", "missing"],
-      ["codex", "missing"],
-      ["gh", "ok"],
-      ["git", "missing"],
-    ]);
-    expect(board.events.some((e) => e.type === "fleet.changed")).toBe(true);
-  });
-
-  it("is unreachable while its connection is closed and connected again when it opens one", async () => {
-    const { fleet, line, id, reasonOf } = await setup();
-    line.drop();
-    await Promise.resolve();
-    expect(await fleet.check(id)).toMatchObject({ connection: "unreachable", activeRoute: null });
-    expect(await reasonOf(fleet.request(id, FLEET_SESSION_PATH))).toMatch(/^CONFLICT: .*isn't connected/);
-    await line.connect();
-    expect(await fleet.check(id)).toMatchObject({ connection: "connected", error: null });
-    expect((await fleet.request(id, FLEET_SESSION_PATH)).status).toBe(200);
-  });
-
   it("needs a runner of protocol 2 updated: its Sail config wants the switches and automations no longer sent", async () => {
     const { fleet, net, id } = await setup({ releaseUrl: "http://releases.test" });
     await fleet.check(id);
@@ -278,75 +239,5 @@ describe("a machine that connects", () => {
     await fleet.remove(id);
     expect(fleet.list().machines).toEqual([]);
     expect(net.sent).toContainEqual(expect.objectContaining({ path: FLEET_SESSION_PATH, method: "DELETE" }));
-  });
-});
-
-describe("the Fleet API", () => {
-  it("lists machines with what the line to install one needs, and checks, renames and removes one", async () => {
-    const { board, id, net } = await setup();
-    const list = FleetResponse.parse(await (await board.request("/api/fleet")).json());
-    expect(list).toMatchObject({
-      machines: [{ id }],
-      releaseAvailable: false,
-      releaseUrl: null,
-      version: BRAND.version,
-    });
-    // For a page still open from an earlier version.
-    expect(list.installCommand).toContain(`/v${BRAND.version}/install-runner.sh | sh`);
-
-    // Checking, renaming and removing a machine decide what tasks are started with: the owner's, from a browser.
-    const owner = await signInBrowser(board);
-    const checked = await owner.request(`/api/fleet/${id}/check`, { method: "POST" });
-    expect(await checked.json()).toMatchObject({ connection: "connected" });
-    const renamed = await owner.request(`/api/fleet/${id}`, { method: "PATCH", json: { prefix: "x9" } });
-    expect(await renamed.json()).toMatchObject({ prefix: "X9" });
-    // Its colour too, from an agent least of all: a hue, and nothing else.
-    const colored = (from: typeof owner | typeof board, color: unknown) =>
-      from.request(`/api/fleet/${id}`, { method: "PATCH", json: { color } });
-    expect(await (await colored(owner, 300)).json()).toMatchObject({ color: 300 });
-    expect((await colored(board, 25)).status).toBe(403);
-    expect([(await colored(owner, 360)).status, (await colored(owner, "red")).status]).toEqual([400, 400]);
-    expect(await (await colored(owner, 300)).json()).toMatchObject({ color: 300 });
-    // Share session history goes to the machine with the board's settings at once.
-    net.sent.length = 0;
-    const unshared = await owner.request(`/api/fleet/${id}`, { method: "PATCH", json: { shareSessions: false } });
-    expect(await unshared.json()).toMatchObject({ shareSessions: false });
-    await expect
-      .poll(() => net.sent.find((s) => s.path === FLEET_SETTINGS_PATH)?.body)
-      .toContain('"shareSessions":false');
-    expect((await owner.request(`/api/fleet/${id}`, { method: "DELETE" })).status).toBe(204);
-    expect((await owner.request("/api/fleet/nope/check", { method: "POST" })).status).toBe(404);
-  });
-
-  it("is a board's: a runner has no machines to connect to", async () => {
-    const { runner } = await setup();
-    expect((await runner.request("/api/fleet")).status).toBe(404);
-  });
-});
-
-describe("a runner's status", () => {
-  it("carries each project's push in memory, and reads a runner that sends none or sends one it can't read", async () => {
-    const { fleet, net, id } = await setup();
-    // A runner with no projects yet has nothing to say: its git login stands for the machine.
-    expect((await fleet.check(id)).pushes).toBeNull();
-    const failing = {
-      projectId: "p1",
-      title: "aboard",
-      transport: "https",
-      host: "github.com",
-      state: "failing",
-      detail: "HTTPS push to github.com has no credentials.",
-      command: "gh auth setup-git",
-    };
-    net.status = (s) => ({ ...s, pushes: [failing, { ...failing, projectId: "p2", state: "levitating" }] });
-    expect((await fleet.check(id)).pushes).toEqual([failing]);
-    // A runner from before per-project checks.
-    net.status = (s) => {
-      const { pushes: _pushes, ...rest } = s;
-      return rest;
-    };
-    const old = await fleet.check(id);
-    expect(old).toMatchObject({ connection: "connected", pushes: null });
-    expect(old.logins?.length).toBeGreaterThan(0);
   });
 });

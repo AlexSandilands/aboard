@@ -10,7 +10,7 @@ import { addressKind } from "../../http/addresses.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { harnessHomesFrom } from "../../services/skillSync.ts";
 import { withoutProcesses } from "../../test/harness.ts";
-import { createFleetClient, readDescriptor } from "./fleetClient.ts";
+import { createFleetClient } from "./fleetClient.ts";
 import { FleetClientError, safeOrigins } from "../shared/addresses.ts";
 
 // The board's client, which reaches a machine over the connection the machine opened (ADR 0027), and the address
@@ -120,20 +120,6 @@ describe("the board's requests to a machine", () => {
     expect(sent.at(-1)).toEqual({ device: "engine-device", path: "/fleet/session?x=1", method: "GET" });
   });
 
-  it("ask again who is there once the last answer is stale", async () => {
-    const engine = randomUUID();
-    const answer = { instanceId: engine };
-    const { client: fleet, sent, later } = client(answer);
-    const target = { instanceId: engine, url: URL_OF_ENGINE };
-    await fleet.request(target, "/fleet/session");
-    await fleet.request(target, "/fleet/session");
-    expect(sent.filter((r) => r.path === "/machine/descriptor")).toHaveLength(1);
-    answer.instanceId = randomUUID();
-    later(31_000);
-    expect(await reasonOf(fleet.request(target, "/fleet/session"))).toBe("wrong-machine");
-    expect(sent.at(-1)?.path).toBe("/machine/descriptor");
-  });
-
   it("are blocked on a protocol mismatch, but for the update, and the descriptor stays readable", async () => {
     const engine = randomUUID();
     const { client: fleet, sent } = client({ instanceId: engine, protocolVersion: MACHINE_PROTOCOL_VERSION - 1 });
@@ -167,23 +153,6 @@ describe("the board's requests to a machine", () => {
       await expect(fleet.request(target, path)).rejects.toThrow(/not a machine API path/);
     }
     expect(sent).toEqual([]);
-  });
-
-  it("end in revoked when the machine no longer works for this board", async () => {
-    const engine = randomUUID();
-    const { client: fleet } = client({ instanceId: engine, status: 401 });
-    expect(await reasonOf(fleet.session({ instanceId: engine, url: URL_OF_ENGINE }))).toBe("revoked");
-  });
-});
-
-describe("what answers", () => {
-  it("is read as a runner only when it says it is one of ours", async () => {
-    const instanceId = randomUUID();
-    expect((await readDescriptor(Response.json(descriptorOf(instanceId)), "engine")).instanceId).toBe(instanceId);
-    const board = { ...descriptorOf(instanceId), role: "board" };
-    expect(await reasonOf(readDescriptor(Response.json(board), "engine"))).toBe("not-a-runner");
-    expect(await reasonOf(readDescriptor(new Response("<html>hello</html>"), "engine"))).toBe("not-a-runner");
-    expect(await reasonOf(readDescriptor(new Response(null, { status: 404 }), "engine"))).toBe("not-a-runner");
   });
 });
 

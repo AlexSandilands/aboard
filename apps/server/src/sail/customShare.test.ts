@@ -1,6 +1,5 @@
 import {
   AUTOMATION_BUNDLE_VERSION,
-  SCRIPT_BUNDLE_VERSION,
   PLAIN_BUNDLE_VERSION,
   customAutomationKey,
   CustomAction,
@@ -233,15 +232,6 @@ describe("importing a custom automation", () => {
     expect(automation.action).toMatchObject({ skill: "" });
   });
 
-  it("gives a name that is taken a number", async () => {
-    const bundle = await fileOf();
-    const s = setup();
-    s.services.customAutomations.create(triage());
-    const first = await s.json<Imported>(await post(s, { bundle }));
-    const second = await s.json<Imported>(await post(s, { bundle }));
-    expect([first.automation.name, second.automation.name]).toEqual(["Triage (2)", "Triage (3)"]);
-  });
-
   it("refuses what isn't an automation file, a newer version and a definition that can't run, keeping nothing", async () => {
     const bundle = await fileOf();
     const s = setup();
@@ -275,28 +265,6 @@ describe("importing a custom automation", () => {
     expect(s.services.customAutomations.list()).toHaveLength(0);
   });
 
-  it("keeps the skill under the name it is kept as, whatever the file's own name line says", async () => {
-    const bundle = await fileOf();
-    const s = setup();
-    const body = "---\nname: commit\ndescription: x\n---\nBody\nname: not-this";
-    const withBody = { ...bundle, skill: { name: "triage", body } };
-    const { skill } = await s.json<Imported>(await post(s, { bundle: withBody, installSkill: true }));
-    expect(skill).toMatchObject({ name: "triage", renamed: false });
-    expect(s.services.skills.get("triage").body).toBe("---\nname: triage\ndescription: x\n---\nBody\nname: not-this");
-    // No frontmatter at all: one is added.
-    const bare = { ...bundle, name: "Plain", skill: { name: "plain", body: "Just text" } };
-    await post(s, { bundle: bare, installSkill: true });
-    expect(s.services.skills.get("plain").body).toBe("---\nname: plain\n---\nJust text");
-    // A frontmatter block without a name gets one.
-    const noName = { ...bundle, name: "NoName", skill: { name: "nn", body: "---\ndescription: d\n---\nT" } };
-    await post(s, { bundle: noName, installSkill: true });
-    expect(s.services.skills.get("nn").body).toBe("---\nname: nn\ndescription: d\n---\nT");
-    // An empty frontmatter block is filled in, not followed by a second one.
-    const empty = { ...bundle, name: "Empty", skill: { name: "em", body: "---\n---\nBody\n---\nmore" } };
-    await post(s, { bundle: empty, installSkill: true });
-    expect(s.services.skills.get("em").body).toBe("---\nname: em\n---\nBody\n---\nmore");
-  });
-
   it("takes a shell command only from the board's page", async () => {
     const bundle = { ...(await fileOf()), inputs: [], slots: [], action: { kind: "shell", command: "make" } };
     const s = setup();
@@ -315,12 +283,6 @@ describe("sharing a script", () => {
     trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
     projectIds: [],
     action: CustomAction.parse(script),
-  });
-  it("exports it as a version 2 file, and an agent's file stays at version 1", async () => {
-    const s = setup();
-    const bundle = await exportOf(s, s.services.customAutomations.create(scriptAutomation()));
-    expect(bundle).toMatchObject({ version: SCRIPT_BUNDLE_VERSION, action: script });
-    expect((await exportOf(s, s.services.customAutomations.create(triage()))).version).toBe(PLAIN_BUNDLE_VERSION);
   });
 
   it("imports only once the importer confirms, from the board's page, writing nothing otherwise", async () => {

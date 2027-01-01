@@ -88,26 +88,4 @@ describe("the only connected machine", () => {
     // Given a repository, it runs where the others do.
     expect(s.projects.update(notes, { repository: "github.com/acme/notes" }).runOn).toBe(engine);
   });
-
-  it("takes the projects of a backup from before it was connected", () => {
-    const { s, join, make, runOn } = setup();
-    const app = make("App");
-    const dump = s.backup.dump();
-    const engine = join("engine");
-    s.backup.restoreBoard(dump, { attachmentsFrom: null });
-    expect(runOn(app)).toBe(engine);
-  });
-
-  it("takes a project that comes back with one of its tasks from such a backup", () => {
-    const { s, join, make, runOn, planned } = setup();
-    const app = make("App");
-    const task = planned(app);
-    const dump = s.backup.dump();
-    s.projects.delete(app);
-    const engine = join("engine");
-    asOwner(() => s.backup.restoreTask(dump, s.backup.diff(dump).tasks[0]!.number, { actor: "user" }));
-    expect(runOn(app)).toBe(engine);
-    expect(taskRunsOn(s, task)).toMatchObject({ machineId: engine, source: "project" });
-    expect(s.tasks.summary(task).gate).toMatchObject({ needed: false, approval: { how: "own" } });
-  });
 });

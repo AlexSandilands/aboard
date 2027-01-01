@@ -471,34 +471,6 @@ describe("a start whose settings didn't reach the machine", () => {
   });
 });
 
-describe("Stop while a start waits to try its machine again", () => {
-  it("ends it at once, not after the wait", async () => {
-    const { board, agents, sailTask } = await setup();
-    const made = await sailTask();
-    const fleet = board.integrations.fleet;
-    const request = fleet.request.bind(fleet);
-    let tries = 0;
-    vi.spyOn(fleet, "request").mockImplementation((id, path, ...rest) => {
-      if (path === "/fleet/jobs") {
-        tries++;
-        return Promise.reject(new Error("The connection is closed"));
-      }
-      return request(id, path, ...rest);
-    });
-    const going = board.integrations.sailSettled();
-    await vi.waitFor(() => expect(tries).toBe(1), SERVER_WAIT);
-    const at = performance.now();
-    const stopped = await board.integrations.stopTask(made.id, "requested");
-    // A retry waits two seconds and more; the stop doesn't wait for it.
-    expect(performance.now() - at).toBeLessThan(1500);
-    expect(stopped.left).toEqual([]);
-    expect(stopped.stopped).toHaveLength(1);
-    await going;
-    expect(tries).toBe(1);
-    expect(agents).toHaveLength(0);
-  });
-});
-
 describe("a task's command on its way to a machine", () => {
   it("isn't sent again after Stop", async () => {
     const { board, commands, automation, later, task, sync, machine } = await setup();

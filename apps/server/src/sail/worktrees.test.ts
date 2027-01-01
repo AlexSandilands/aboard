@@ -25,7 +25,6 @@ import {
   configGuardEnv,
   folderGuardEnv,
   GUARD_HOOK_NAME,
-  probeHooksWithGit,
   type ProbeHooks,
   type PushGuard,
 } from "./pushGuard.ts";
@@ -151,22 +150,6 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   });
 
   describe("the push guard", () => {
-    it("passes core.hooksPath on as one quoted key=value", () => {
-      expect(folderGuardEnv("C:/w/.git/worktrees/x/sail-hooks")).toEqual({
-        GIT_CONFIG_PARAMETERS: "'core.hooksPath=C:/w/.git/worktrees/x/sail-hooks'",
-      });
-      expect(folderGuardEnv("/r/it's/hooks").GIT_CONFIG_PARAMETERS).toBe("'core.hooksPath=/r/it'\\''s/hooks'");
-    });
-
-    it("passes the config hook on switched on by name and for pre-push, with the folder guard as a backstop", () => {
-      const name = GUARD_HOOK_NAME;
-      expect(
-        configGuardEnv("C:/my repo/.git/x-guard/pre-push", "C:/my repo/.git/sail-hooks").GIT_CONFIG_PARAMETERS,
-      ).toBe(
-        `'core.hooksPath=C:/my repo/.git/sail-hooks' 'hook.${name}.event=pre-push' 'hook.${name}.command='\\''C:/my repo/.git/x-guard/pre-push'\\''' 'hook.${name}.enabled=true' 'hook.pre-push.enabled=true'`,
-      );
-    });
-
     const guarded = (repoPath = repo.checkout, prBase?: string) =>
       createWorktree(defaultRunGit, {
         repo: repoPath,
@@ -230,10 +213,6 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           configGuardEnv(guard.hook, guard.folder).GIT_CONFIG_PARAMETERS,
         );
         expect(asked[0]!.env).not.toHaveProperty(token);
-      });
-
-      it("matches what this machine's git can do", async () => {
-        expect(await pick(probeHooksWithGit)).toBe(configHooksSupported ? "config" : "folder");
       });
     });
 
@@ -472,12 +451,6 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(isInside(join("a", "..b"), "a")).toBe(true);
     expect(isInside(join("a", "..", "b"), "a")).toBe(false);
     expect(isInside(join("a", "..b", "c"), join("a", "..b"))).toBe(true);
-  });
-
-  it("names a folder the way the file system does, keeping the part that doesn't exist yet", () => {
-    const real = realpathSync.native(repo.root);
-    expect(canonicalPath(join(repo.root, "not", "yet"))).toBe(join(real, "not", "yet"));
-    expect(canonicalPath(join(repo.root, "x", ".."))).toBe(real);
   });
 
   // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.

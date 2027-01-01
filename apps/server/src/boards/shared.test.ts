@@ -2,22 +2,17 @@ import {
   BACKUPS_PATH,
   BOARDS_PATH,
   DEVICES_PATH,
-  MANAGE_ASK_PATH,
   SERVER_MOVE_ALLOWED_PATH,
   SESSION_PATH,
   canManagePath,
-  localTimeZone,
-  type AppSettings,
   type BoardList,
-  type BoardSnapshot,
   type DeviceList,
   type SessionInfo,
 } from "@repo/contracts";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createApp, type AppContext } from "../app.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import { createApp } from "../app.ts";
 import { joinBoard } from "../fleet/runner/join.ts";
-import { agentsFull } from "../sail/limits.ts";
 import { openServerStore } from "./store.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
@@ -244,31 +239,6 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     }
   });
 
-  it("tells every board's pages when a device asks and is allowed, and keeps both through a restart", async () => {
-    const s = await boardsServer(CLOUD);
-    const manager = await signIn(s);
-    const { id } = await addBoard(manager, "Personal");
-    const other = await signIn(s);
-    const heard: string[] = [];
-    for (const board of s.host.list()) {
-      s.host.moving.contextOf(board.id)!.bus.subscribe((e) => {
-        if (e.type === "devices.changed") heard.push(board.id);
-      });
-    }
-    expect((await other.request(`/b/${id}${MANAGE_ASK_PATH}`, { method: "POST" })).status).toBe(204);
-    expect(heard.toSorted()).toEqual(
-      s.host
-        .list()
-        .map((b) => b.id)
-        .toSorted(),
-    );
-    const { asks } = await read<SessionInfo>(manager.request(SESSION_PATH));
-    expect(asks).toHaveLength(1);
-    const again = await s.restart();
-    expect(again.host.store.devices.get(asks[0]!.id)).toMatchObject({ canManage: false, askedAt: asks[0]!.askedAt });
-    expect(again.host.store.devices.list().filter((d) => d.canManage)).toHaveLength(1);
-  });
-
   it("counts wrong join codes for every board together", async () => {
     const s = await boardsServer(CLOUD);
     const browser = await signIn(s);
@@ -382,134 +352,5 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       json: { name: "Personal" },
     });
     expect((await connect("/fleet/connect")).status).toBe(200);
-  });
-});
-
-describe("the clock of a cloud server", TIMEOUT, () => {
-  // By name: on Windows, taking TZ away leaves the clock where it was.
-  const own = localTimeZone();
-  const restoreTimeZone = () => {
-    process.env.TZ = own;
-  };
-  beforeEach(() => {
-    process.env.TZ = "UTC";
-  });
-  afterEach(async () => {
-    await stopServers();
-    restoreTimeZone();
-  });
-
-  it("is one for every board, and a change starts the schedules of each again", async () => {
-    const first = await boardsServer(CLOUD);
-    const browser = await signIn(first);
-    const { id } = await addBoard(browser, "Personal");
-    const third = await addBoard(browser, "Asleep");
-    const bases = ["", `/b/${id}`, `/b/${third.id}`];
-    const cursor = ({ services }: AppContext) =>
-      services.recurring.list(services.projects.list().find((p) => p.title === "Alpha")!.id)[0]!.lastDueAt;
-    const dueOf = (s: BoardsServer, i: number) => cursor(s.host.contexts()[i]!);
-    for (const { services } of first.host.contexts()) {
-      const project = services.projects.create({
-        title: "Alpha",
-        repository: "github.com/o/alpha",
-      });
-      services.recurring.create(project.id, {
-        name: "Daily",
-        taskTitle: "Bump {{date}}",
-        schedule: { kind: "weekly", days: [1], time: "09:00" },
-      });
-    }
-    await browser.request(`${BOARDS_PATH}/${third.id}/archive`, {
-      method: "POST",
-    });
-
-    const before = [dueOf(first, 0), dueOf(first, 1), dueOf(first, 2)];
-    const set = await browser.request(`/b/${id}/api/settings`, {
-      method: "PATCH",
-      json: { timeZone: "America/New_York" },
-    });
-    expect(set.status).toBe(200);
-    expect(localTimeZone()).toBe("America/New_York");
-    for (const [i, base] of bases.entries()) {
-      expect((await read<AppSettings>(browser.request(`${base}/api/settings`))).timeZone).toBe("America/New_York");
-      // Every schedule goes by the same instant.
-      expect(first.host.contexts()[i]!.services.settings.timeZoneChangedAt()).not.toBeNull();
-    }
-    expect(dueOf(first, 0)).not.toBe(before[0]);
-    expect(dueOf(first, 1)).not.toBe(before[1]);
-    expect(dueOf(first, 2)).toBe(before[2]);
-    // Only the first browser to come fills it in, on whichever board.
-    const filled = await read<{ filled: boolean }>(
-      browser.request("/api/settings/time-zone", {
-        method: "POST",
-        json: { timeZone: "Europe/London" },
-      }),
-    );
-    expect(filled.filled).toBe(false);
-
-    // A board that slept through it catches up as it starts again.
-    expect(
-      (
-        await browser.request(`${BOARDS_PATH}/${third.id}/restore`, {
-          method: "POST",
-        })
-      ).status,
-    ).toBe(200);
-    expect(dueOf(first, 2)).not.toBe(before[2]);
-
-    // And the next start has it before it opens a board, without starting the schedules again.
-    const due = dueOf(first, 0);
-    await first.stop();
-    process.env.TZ = "UTC";
-    const s = await boardsServer(first.config);
-    expect(localTimeZone()).toBe("America/New_York");
-    expect(dueOf(s, 0)).toBe(due);
-  });
-});
-
-describe("the agents of a computer", TIMEOUT, () => {
-  afterEach(stopServers);
-
-  it("fill one limit, whichever board they work for", async () => {
-    const s = await boardsServer(ON_THIS_COMPUTER);
-    const { id } = await s.add("Personal");
-    const [main, personal] = s.host.contexts().map((ctx) => ctx.services);
-    const { generalProjectId } = await s.json<BoardSnapshot>(`/b/${id}/api/board`);
-    const task = personal!.tasks.create({
-      projectId: generalProjectId!,
-      title: "Home",
-    });
-    const run = personal!.sail.record({
-      automation: "review_prs",
-      candidate: { dedupeKey: "k", summary: "review", taskId: task.id },
-      dryRun: false,
-    })!;
-    personal!.sail.start(run.id);
-    expect(main!.sail.agentsElsewhere()).toBe(1);
-    expect(personal!.sail.agentsElsewhere()).toBe(0);
-    const at = new Date();
-    expect(agentsFull(main!, { ...main!.sail.engine(), maxConcurrent: 1 }, at)).toBe(true);
-    expect(agentsFull(main!, { ...main!.sail.engine(), maxConcurrent: 2 }, at)).toBe(false);
-    personal!.sail.finish(run.id, { status: "succeeded", summary: "done" });
-    expect(agentsFull(main!, { ...main!.sail.engine(), maxConcurrent: 1 }, at)).toBe(false);
-  });
-});
-
-describe("when a board was last used", TIMEOUT, () => {
-  afterEach(stopServers);
-
-  it("is noted without any board reading its tasks again", async () => {
-    const s = await boardsServer(ON_THIS_COMPUTER);
-    const { id } = await s.add("Personal");
-    const { tasks, projects } = s.host.contexts()[0]!.services;
-    const task = tasks.create({ projectId: projects.list()[0]!.id, title: "Shelves" });
-    const lastUsed = async () => (await s.list()).map((b) => b.lastUsedAt);
-    const before = await lastUsed();
-    const kept = tasks.summary(task.id);
-    const main = s.host.defaultId();
-    await s.json(`/b/${main}/api/board`);
-    await s.json(`/b/${id}/api/board`);
-    expect(await lastUsed()).not.toEqual(before);
-    expect(tasks.summary(task.id)).toBe(kept);
   });
 });

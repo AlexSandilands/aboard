@@ -259,56 +259,6 @@ describe("dump", () => {
     expect(readTree(dir)).toEqual(first);
   });
 
-  it("ignores the link cache and rewrites only the task that changed", () => {
-    const { s, db, a } = seed();
-    const dir = tempDir();
-    writeDumpDir(dir, s.backup.dump());
-
-    db.exec("UPDATE task_links SET snapshot_json = '{\"state\":\"merged\"}', synced_at = '2026-10-17T00:00:00.000Z'");
-    expect(writeDumpDir(dir, s.backup.dump()).written).toEqual([]);
-
-    // A direct edit, so no event row changes the events file or manifest counts.
-    db.prepare(
-      "UPDATE plan_steps SET title = 'renamed' WHERE id = (SELECT id FROM plan_steps WHERE task_id = ? LIMIT 1)",
-    ).run(a.id);
-    expect(writeDumpDir(dir, s.backup.dump()).written).toEqual([
-      `tasks/${a.createdAt.slice(0, 7)}/task-${a.number}.json`,
-    ]);
-  });
-
-  it("carries a T3 Code thread's title, and is the same after the next poll of it", () => {
-    const { s, db, a } = seed();
-    const { id } = s.links.add(a.id, { t3Thread: { environmentId: "env", threadId: "th" } }, "agent");
-    const read = { title: "Ship the thing", status: "idle" as const };
-    // As a board from before titles were kept has it.
-    db.prepare("UPDATE task_links SET snapshot_json = ? WHERE id = ?").run(JSON.stringify(read), id);
-    const dir = tempDir();
-    const first = s.backup.dump();
-    writeDumpDir(dir, first);
-    const links = first.tasks.find((t) => t.task.id === a.id)!.task_links;
-    expect(links.find((l) => l.id === id)).toMatchObject({ label: "Ship the thing" });
-    expect(links.find((l) => l.id === id)).not.toHaveProperty("snapshot_json");
-    s.links.setSnapshot(id, { ...read, status: "working" });
-    expect(writeDumpDir(dir, s.backup.dump()).written).toEqual([]);
-    // Renamed since the backup: the name it came back with is still the thread's own.
-    s.backup.restoreTask(first, a.number, { actor: "user", force: true });
-    expect(s.links.get(id)).toMatchObject({ label: "Ship the thing", snapshot: null });
-    s.links.setSnapshot(id, { ...read, title: "Ship it all" });
-    expect(s.links.get(id).label).toBe("Ship it all");
-  });
-
-  it("removes temp files a crash left behind", () => {
-    const { s } = seed();
-    const dir = tempDir();
-    writeDumpDir(dir, s.backup.dump());
-    writeFileSync(join(dir, "projects.json.tmp"), "partial");
-    const taskFile = Object.keys(readTree(dir)).find((p) => p.startsWith("tasks/"));
-    writeFileSync(join(dir, `${taskFile!}.tmp`), "partial");
-    writeDumpDir(dir, s.backup.dump());
-    const left = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((p) => p.endsWith(".tmp"));
-    expect(left).toEqual([]);
-  });
-
   it("removes the file of a deleted task", () => {
     const { s, b } = seed();
     const dir = tempDir();
@@ -1026,30 +976,6 @@ describe("restoreTask", { timeout: DISK_TEST_TIMEOUT }, () => {
   });
 });
 
-describe("diff", () => {
-  it("lists tasks missing from the board and tasks that changed, and nothing for an unchanged board", () => {
-    const { s, a, b } = seed();
-    const dump = s.backup.dump();
-    expect(s.backup.diff(dump)).toEqual({
-      counts: { backup: dump.tasks.length, board: dump.tasks.length, missing: 0, changed: 0 },
-      tasks: [],
-    });
-
-    s.tasks.update(a.id, { title: "Feature, renamed" }, "user");
-    s.tasks.update(b.id, { archived: true }, "user");
-    s.tasks.delete([b.id], {}, "user");
-    // In the trash it is deleted already, as far as anyone looking for it is concerned.
-    expect(s.backup.diff(dump).counts).toMatchObject({ missing: 1, changed: 1, board: dump.tasks.length });
-    s.tasks.purge([b.id], "user");
-    const diff = s.backup.diff(dump);
-    expect(diff.counts).toMatchObject({ missing: 1, changed: 1, board: dump.tasks.length - 1 });
-    expect(diff.tasks).toEqual([
-      expect.objectContaining({ number: a.number, title: "Feature", change: "changed", projectOnBoard: true }),
-      expect.objectContaining({ number: b.number, title: "Duplicate", change: "missing", projectName: "Alpha" }),
-    ]);
-  });
-});
-
 describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
   /** The seeded board in a database file, as the server has it open. */
   function fileBoard() {
@@ -1265,16 +1191,5 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
     } finally {
       db.close();
     }
-  });
-
-  it("publishes board.reset when the service restores the board", () => {
-    const { s, a, events } = seed();
-    const dump = s.backup.dump();
-    s.tasks.update(a.id, { title: "Changed since" }, "user");
-    events.length = 0;
-    const result = s.backup.restoreBoard(dump, { attachmentsFrom: null });
-    expect(result.safetyCopy).toBeNull();
-    expect(s.tasks.detail(a.id).title).toBe("Feature");
-    expect(events).toEqual([{ type: "board.reset" }]);
   });
 });

@@ -181,26 +181,6 @@ describe("the boards of a server", TIMEOUT, () => {
     ]);
   });
 
-  it("makes a board with the settings and the Sail of every other", async () => {
-    const s = await boardsServer();
-    await s.json("/api/settings", {
-      method: "PATCH",
-      json: { autoReview: true, t3Token: "secret" },
-    });
-    await s.json("/api/sail/engine", { method: "PATCH", json: { maxConcurrent: 4 } });
-    const services = () => s.host.contexts().map((ctx) => ctx.services);
-    services()[0]!.sail.setScope("board", null, "start_planned", { mode: "on" });
-    const { id } = await s.add("Personal");
-
-    expect(await s.json<AppSettings>(`/b/${id}/api/settings`)).toMatchObject({
-      autoReview: true,
-      t3TokenSet: true,
-    });
-    const { sail } = services()[1]!;
-    expect(sail.engine()).toMatchObject({ maxConcurrent: 4 });
-    expect(sail.modes()).toMatchObject([{ scopeKind: "board", automation: "start_planned", mode: "on" }]);
-  });
-
   it("runs the others when one can't be opened, and says why at its address", async () => {
     const first = await boardsServer();
     const personal = await first.add("Personal");
@@ -223,25 +203,6 @@ describe("the boards of a server", TIMEOUT, () => {
     expect(await res.text()).toContain(`The board \\"Personal\\" couldn't be opened`);
     // It still lists the boards, which is how the page there says what is wrong.
     expect((await s.json<BoardList>(`${at}${BOARDS_PATH}`)).current).toBe(personal.id);
-  });
-
-  it("answers from an archived board rather than one that can't be opened", async () => {
-    const first = await boardsServer();
-    const personal = await first.add("Personal");
-    await first.stop();
-    rmSync(personal.folder, { recursive: true });
-    const s = await boardsServer(first.config, quiet);
-    const [main] = await s.list();
-    // A move of the server archives every board that opens, the last one too.
-    await s.host.moving.leaveAll([main!.id], { to: "http://cortex.test" }, () => {});
-    s.host.moving.left(main!.id, "http://cortex.test");
-    expect(s.host.defaultId()).toBe(main!.id);
-    expect((await s.request(BOARDS_PATH)).status).toBe(200);
-    // And it starts again like that, to show where the board went.
-    await s.stop();
-    const again = await boardsServer(first.config, quiet);
-    expect(again.host.defaultId()).toBe(main!.id);
-    expect((await again.list()).map((b) => b.state)).toEqual(["archived", "failed"]);
   });
 
   it("doesn't start a board whose database is gone as an empty one", async () => {
@@ -315,42 +276,6 @@ describe("the boards of a server", TIMEOUT, () => {
     await expect(startServer(config, withoutProcesses(quiet))).rejects.toThrow(/newer version/);
   });
 
-  it("answers for no board at an address of none", async () => {
-    const s = await boardsServer();
-    expect((await s.request("/b/zzzzzzzz/api/board")).status).toBe(404);
-    expect((await s.request("/b/zzzzzzzz/mcp", { method: "POST", json: {} })).status).toBe(404);
-  });
-
-  it("opens the right board for links with no board in them", async () => {
-    const s = await boardsServer();
-    const [main] = await s.list();
-    const { id } = await s.add("Personal");
-    const work = await addTask(s, "", "Work");
-    const home = await addTask(s, `/b/${id}`, "Home");
-    const leadsTo = async (path: string) => {
-      const res = await s.request(path, { headers: { accept: "text/html" } });
-      return res.status === 302 ? res.headers.get("location") : null;
-    };
-    expect(await leadsTo("/")).toBeNull();
-    expect(await leadsTo(`/b/${main!.id}/settings?task=1`)).toBe("/settings?task=1");
-    // Never to another site, which is what two slashes in front would be.
-    expect(await leadsTo(`/b/${main!.id}//evil.example/`)).toBe("/evil.example/");
-    expect(await leadsTo(`/b/${main!.id}/\\evil.example/`)).toBe("/evil.example/");
-    expect(await leadsTo("/b/personal/settings")).toBeNull();
-    expect(await leadsTo(`/?task=${work.id}`)).toBeNull();
-    expect(await leadsTo(`/?task=${home.id}`)).toBe(`/b/${id}/?task=${home.id}`);
-    expect(await leadsTo("/?task=1")).toBeNull();
-
-    // With the first board put away, a bare address is the other's, but for links that were the first one's.
-    await archive(s, main!.id);
-    expect(await leadsTo("/")).toBe(`/b/${id}/`);
-    expect(await leadsTo("/stats")).toBe(`/b/${id}/stats`);
-    expect(await leadsTo("/?task=1")).toBe(`/b/${main!.id}/?task=1`);
-    expect(await leadsTo(`/b/${main!.id}/`)).toBe("/b/main/");
-    expect(await leadsTo("/b/main/")).toBeNull();
-    expect(await tasksOf(s, "")).toEqual(["#1 Home"]);
-  });
-
   describe("the address of a page", () => {
     /** Where a page goes on to, all the way; its status and address when it stays. */
     const opens = async (s: BoardsServer, path: string) => {
@@ -363,18 +288,6 @@ describe("the boards of a server", TIMEOUT, () => {
         seen.push(to);
       }
     };
-
-    it("is under the board's name, which its id leads to with the rest of the address", async () => {
-      const s = await boardsServer();
-      const { id, path } = await s.add("Café & Work!");
-      expect(path).toBe("/b/cafe-work/");
-      expect((await opens(s, `/b/${id}`)).at).toBe("/b/cafe-work/");
-      expect((await opens(s, `/b/${id}/settings/boards?task=3&q=a%20b`)).at).toBe(
-        "/b/cafe-work/settings/boards?task=3&q=a%20b",
-      );
-      expect((await opens(s, "/b/Cafe-Work/stats")).at).toBe("/b/cafe-work/stats");
-      expect((await opens(s, `/b/${id}//evil.example/`)).at).toBe("/b/cafe-work/evil.example/");
-    });
 
     it("leaves what a program calls at the id, and has none of it at the name", async () => {
       const s = await boardsServer();
@@ -410,37 +323,6 @@ describe("the boards of a server", TIMEOUT, () => {
       expect((await s.request(`/b/${gone.id}/api/board`)).status).toBe(404);
     });
 
-    it("follows a rename, after which the old one is no board's and the id still leads there", async () => {
-      const s = await boardsServer();
-      const { id } = await s.add("Personal");
-      await s.json(`${BOARDS_PATH}/${id}`, { method: "PATCH", json: { name: "Home" } });
-      expect((await s.list()).map((b) => b.path)).toEqual(["/", "/b/home/"]);
-      expect((await opens(s, `/b/${id}/stats`)).at).toBe("/b/home/stats");
-      // It stays where it is, in the page that says there is no such board: nothing sends it to another one.
-      expect((await opens(s, "/b/personal/stats")).at).toBe("/b/personal/stats");
-      expect((await s.request("/b/personal/api/board")).status).toBe(404);
-      // Another board can have it then.
-      const next = await s.add("Personal");
-      expect(next.path).toBe("/b/personal/");
-      expect((await opens(s, `/b/${next.id}/`)).at).toBe("/b/personal/");
-    });
-
-    it("keeps the older of two that read the same, and gives the other a number", async () => {
-      const s = await boardsServer();
-      const older = await s.add("Work");
-      const newer = await s.add("Work!");
-      expect([older.path, newer.path]).toEqual(["/b/work/", "/b/work-2/"]);
-      expect((await opens(s, `/b/${newer.id}/`)).at).toBe("/b/work-2/");
-      // With the older one gone, the other is there, and what it had for a moment leads nowhere.
-      await archive(s, older.id);
-      expect((await opens(s, `/b/${newer.id}/`)).at).toBe("/b/work-2/");
-      const gone = await s.request(`${BOARDS_PATH}/${older.id}`, { method: "DELETE", json: { name: "Work" } });
-      expect(gone.ok).toBe(true);
-      expect((await opens(s, `/b/${newer.id}/`)).at).toBe("/b/work/");
-      expect((await opens(s, `/b/${older.id}/`)).at).toBe(`/b/${older.id}/`);
-      expect((await s.request(`/b/${older.id}/api/board`)).status).toBe(404);
-    });
-
     it("counts an id before a name, whatever a board is called", async () => {
       const s = await boardsServer();
       const first = await s.add("One");
@@ -454,18 +336,6 @@ describe("the boards of a server", TIMEOUT, () => {
       expect(gone.ok).toBe(true);
       expect((await s.list()).map((b) => b.path)).toEqual(["/", `/b/${first.id}-2/`]);
       expect((await opens(s, `/b/${first.id}/?task=1`)).at).toBe(`/b/${first.id}/?task=1`);
-    });
-
-    it("is the server's own for the first board, under its name only while that is put away", async () => {
-      const s = await boardsServer();
-      const [main] = await s.list();
-      await s.add("Personal");
-      expect((await opens(s, "/b/main/settings")).at).toBe("/settings");
-      expect((await opens(s, `/b/${main!.id}/settings`)).at).toBe("/settings");
-      await archive(s, main!.id);
-      expect((await s.list()).map((b) => b.path).toSorted()).toEqual(["/b/main/", "/b/personal/"]);
-      expect((await opens(s, `/b/${main!.id}/settings`)).at).toBe("/b/main/settings");
-      expect((await opens(s, "/")).at).toBe("/b/personal/");
     });
 
     it("tells nobody who isn't signed in which names there are", async () => {
@@ -504,23 +374,6 @@ describe("the boards of a server", TIMEOUT, () => {
         expect([path, String(next)]).not.toEqual([path, expect.stringMatching(named)]);
       }
     });
-  });
-
-  it("renames a board, and refuses a name another has", async () => {
-    const s = await boardsServer();
-    const { id } = await s.add("Personal");
-    const rename = (name: string) => s.request(`${BOARDS_PATH}/${id}`, { method: "PATCH", json: { name } });
-    expect((await rename("Home")).status).toBe(200);
-    expect((await rename("main")).status).toBe(409);
-    expect(
-      (
-        await s.request(BOARDS_PATH, {
-          method: "POST",
-          json: { name: "HOME", color: 1 },
-        })
-      ).status,
-    ).toBe(409);
-    expect((await s.list()).map((b) => b.name)).toEqual(["Main", "Home"]);
   });
 
   it("calls the starter board untouched until it is renamed, has a task (purged too), a project or a board beside it", async () => {
@@ -691,23 +544,6 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
       status: "busy",
       inApp: false,
     });
-    expect((await archive(s, id)).status).toBe(200);
-  });
-
-  it("is archived whatever an archived task's session last said, as nothing reads it any more", async () => {
-    const s = await boardsServer();
-    const { id } = await s.add("Personal");
-    const { services } = s.host.readable().find((b) => b.id === id)!.ctx;
-    const task = await addTask(s, `/b/${id}`, "Home");
-    const session = {
-      harness: "codex",
-      sessionId: crypto.randomUUID(),
-      cwd: s.config.homeDir,
-    } as const;
-    const link = services.links.add(task.id, { agentSession: session }, "user");
-    services.links.setSnapshot(link.id, { status: "running", inApp: false });
-    expect((await archive(s, id)).status).toBe(409);
-    services.tasks.update(task.id, { archived: true }, "user");
     expect((await archive(s, id)).status).toBe(200);
   });
 

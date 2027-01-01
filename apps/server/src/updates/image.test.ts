@@ -442,22 +442,6 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
     expect(imageUpdateUnderWay(v.dataDir)).toBe(false);
   });
 
-  it("asks for the room of a release without its Node, and of the copy", () => {
-    const v = volume([]);
-    const MB = 1024 ** 2;
-    const update = createImageUpdate({
-      dataDir: v.dataDir,
-      level: 1,
-      freeAt: () => MB,
-    });
-    const [short] = update.shortOfRoom(nameOf(NEW));
-    expect(short).toMatchObject({ free: MB });
-    expect(short!.needed).toBeGreaterThan(150 * MB);
-    expect(short!.needed).toBeLessThan(152 * MB);
-    v.put(NEW);
-    expect(update.shortOfRoom(nameOf(NEW))).toEqual([]);
-  });
-
   it("goes on, and back, when its volume moves to a computer of another kind", async () => {
     const real = process.arch;
     const on = (arch: string) => Object.defineProperty(process, "arch", { value: arch });

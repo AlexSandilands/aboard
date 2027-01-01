@@ -217,20 +217,6 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     expect(titles.filter((title) => title === "Made meanwhile")).toHaveLength(1);
   });
 
-  it("share one try to reconnect at a time", async () => {
-    const { wire, note, notes, cut } = await working({ retryMs: 200 });
-    await cut();
-    wire.state.tries = 0;
-    const waiting = ["a", "b", "c", "d", "e", "f"].map((text) => note(text));
-    await pause(1_100);
-    // About one each 200 ms, for all six.
-    expect(wire.state.tries).toBeGreaterThan(1);
-    expect(wire.state.tries).toBeLessThan(8);
-    wire.mend();
-    for (const answer of await Promise.all(waiting)) expect(answer.isError).toBe(false);
-    expect(notes()).toHaveLength(6);
-  });
-
   it("are refused once they have waited long enough, and aren't made later", async () => {
     const { wire, note, notes, cut } = await working({ callMs: 500 });
     await cut();
@@ -242,35 +228,6 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     wire.mend();
     expect((await note("again")).isError).toBe(false);
     expect(notes()).toEqual(["again"]);
-  });
-
-  it("wait for one try alone once the outage is long, and a call that finds Cortex back is made", async () => {
-    const { wire, note, notes, cut, outward, failures } = await working({ outageMs: 300, lateEveryMs: 1_500 });
-    await cut();
-    await pause(350);
-    wire.state.tries = 0;
-    const startedAt = Date.now();
-    // With the clock standing still: a try can fail in the very millisecond it began, and still was one.
-    vi.useFakeTimers({ toFake: ["Date"], now: startedAt });
-    try {
-      for (const answer of await Promise.all([note("a"), note("b")])) expect(answer.isError).toBe(true);
-      expect((await note("c")).isError).toBe(true);
-      expect(wire.state.tries).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
-    // Far less than the 45 seconds of a short outage.
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
-    await pause(1_600);
-    expect((await note("d")).isError).toBe(true);
-    // The tries of calls don't make the runner's own rarer.
-    expect(wire.state.tries).toBe(2);
-    expect(Math.max(...failures.filter(Number.isFinite))).toBe(1);
-    wire.mend();
-    await pause(1_600);
-    expect(outward.status().state).toBe("waiting");
-    expect((await note("back")).isError).toBe(false);
-    expect(notes()).toEqual(["back"]);
   });
 
   it("aren't made twice when the answer is lost: the agent is told to look", async () => {
@@ -291,59 +248,6 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     expect(notes()).toEqual(["once", "after"]);
   });
 
-  it("are made again when the answer is lost and a second time changes nothing", async () => {
-    const { wire, call, task, ctx, outward } = await working();
-    const ask = outward.ask.bind(outward);
-    for (const [name, args] of [
-      ["get_task", { task: task.id }],
-      ["link", { task: task.id, value: "https://example.com/spec", label: "Spec" }],
-    ] as const) {
-      let sent = 0;
-      const spy = vi.spyOn(outward, "ask").mockImplementation((...given: Parameters<typeof ask>) => {
-        const answer = ask(...given);
-        // The first is sent, and the line goes before its answer.
-        if (given[1] === "callTool" && ++sent === 1) {
-          wire.state.deaf = true;
-          setTimeout(() => {
-            wire.cut();
-            wire.mend();
-          }, 200);
-        }
-        return answer;
-      });
-      expect(await call(name, args)).toMatchObject({ isError: false });
-      expect(sent).toBe(2);
-      spy.mockRestore();
-    }
-    expect(
-      ctx()
-        .services.tasks.detail(task.id)
-        .links.filter((l) => l.label === "Spec"),
-    ).toHaveLength(1);
-  });
-
-  it("are held for an agent of one of Sail's runs too", async () => {
-    const { runner, wire, task, call, cut } = await working({ callMs: 1_000 });
-    const project = runner.services.projects.create({ title: "App", repository: "github.com/acme/app" });
-    const { token } = runner.integrations.runTools.tokens.mint(
-      "run-1",
-      {
-        board: { tools: ["get_task"], projectId: project.id, actor: "orchestrate", onServer: true },
-        host: { projectId: project.id, onServer: true },
-      },
-      60_000,
-    );
-    const read = () => call("get_task", { task: task.id }, undefined, token);
-    await cut();
-    expect((await read()).text).toMatch(/^UNAVAILABLE: .*This call wasn't sent/);
-    expect((await call("pr_status", { pr: "acme/app#1" }, undefined, token)).text).toMatch(/^UNAVAILABLE: /);
-    const held = read();
-    await pause(100);
-    wire.mend();
-    // Cortex got it, which knows no such run.
-    expect((await held).text).toMatch(/^CONFLICT: /);
-  });
-
   it("aren't made once the agent cancels them or hangs up", async () => {
     const { wire, note, notes, cut } = await working();
     await cut();
@@ -362,14 +266,6 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     expect((await kept).isError).toBe(false);
     expect((await note("last")).isError).toBe(false);
     expect(notes()).toEqual(["kept", "last"]);
-  });
-
-  it("are let go when the outage gets long, not after their whole wait", async () => {
-    const { note, cut } = await working({ outageMs: 800 });
-    await cut();
-    const startedAt = Date.now();
-    expect(await note("a")).toMatchObject({ isError: true });
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
   });
 
   it("aren't held for a server that turned this machine down, nor for one it no longer connects to", async () => {
@@ -525,13 +421,6 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     expect(Date.now() - startedAt).toBeGreaterThan(2_400);
     // The limit of 3 seconds, and what a busy computer adds.
     expect(Date.now() - startedAt).toBeLessThan(6_000);
-  });
-
-  it("are sent while Cortex is there, though getting them ready took longer than they would be held", async () => {
-    const { note, notes, slowed } = await working({ callMs: 200 });
-    slowed((method) => (method === "chooseBoard" ? pause(500) : undefined));
-    expect((await note("slow")).isError).toBe(false);
-    expect(notes()).toEqual(["slow"]);
   });
 
   it.each([

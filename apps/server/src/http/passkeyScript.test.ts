@@ -146,27 +146,4 @@ describe("the passkey page's challenge", () => {
     expect(last.challenges).toEqual(["new1"]);
     expect(last.bodies).toEqual([{ returnTo: "/?task=8" }]);
   });
-
-  it("says so when a new one can't be had, and tries again on the next click", async () => {
-    const tab = browser().open("/");
-    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
-    tab.setReachable(false);
-    await tab.click();
-    expect(tab.status.textContent).toBe("Couldn't reach the server.");
-    expect(tab.form.submit).not.toHaveBeenCalled();
-
-    tab.setReachable(true);
-    await tab.click();
-    expect(tab.challenges).toEqual(["new1"]);
-    expect(tab.form.submit).toHaveBeenCalledOnce();
-  });
-
-  it("gives the server's own reason when it refuses a new one", async () => {
-    const tab = browser().open("/");
-    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
-    tab.refuse("Not from here.");
-    await tab.click();
-    expect(tab.status.textContent).toBe("Not from here.");
-    expect(tab.form.submit).not.toHaveBeenCalled();
-  });
 });

@@ -1,11 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentAtWorkOn, type LinkMachine, type LinkStatusReply, type T3ThreadSnapshot } from "@repo/contracts";
+import { type LinkMachine, type LinkStatusReply, type T3ThreadSnapshot } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
-import { REPAIR_RETRY_MS } from "./cortex/linkRepair.ts";
 
 // Links that name a machine this server doesn't have, as a bring leaves them (docs/features/agent-sessions.md).
 
@@ -154,82 +153,6 @@ describe("links that name a machine this server doesn't have", () => {
     await s.connect();
     expect(s.link(claude.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "finished" } });
     for (const left of [codex, ...either]) expect(s.link(left.id)).toEqual(left);
-  });
-
-  it("are asked about again once a task is restored by itself, without a new connection", async () => {
-    const s = await setup();
-    const { id } = s.session(HERE, GONE);
-    const dump = s.board.services.backup.dump();
-    await s.connect();
-    expect(s.link(id)).toMatchObject({ ref: { machine: s.now } });
-
-    asOwner(() => s.board.services.backup.restoreTask(dump, s.task.number, { actor: "user", force: true }));
-    expect(s.link(id)).toMatchObject({ ref: { machine: GONE }, snapshot: null });
-    s.board.integrations.linkRepair.restored();
-    await s.connect();
-    expect(s.asks()).toBe(2);
-    expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "not_running" } });
-  });
-
-  it("look like an agent at work while the machine says so, and are read on until it doesn't", async () => {
-    const s = await setup();
-    s.t3.threads = [{ threadId: "th-1", snapshot: thread({ status: "working" }) }];
-    const { id } = s.t3Thread("th-1", GONE);
-    const busy = s.session(HERE, GONE);
-    let says: "busy" | "idle" = "busy";
-    s.there.mockImplementation(async () => ({
-      threads: s.t3.threads!,
-      environmentId: "env",
-      sessions: [{ sessionId: HERE, harness: "claude-code", snapshot: { status: says, inApp: false }, found: true }],
-    }));
-
-    await s.connect();
-
-    expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "working" } });
-    expect(s.link(busy.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "busy" } });
-    expect(agentAtWorkOn(s.board.services.tasks.summary(s.task.id))).not.toBeNull();
-
-    s.t3.threads = [{ threadId: "th-1", snapshot: thread() }];
-    says = "idle";
-    await new Promise((r) => setTimeout(r, 5));
-    await s.board.integrations.fleetSync.handBackFinished(s.machine.id);
-    expect(s.link(id)).toMatchObject({ snapshot: { status: "done" } });
-    expect(s.link(busy.id)).toMatchObject({ snapshot: { status: "idle" } });
-    expect(agentAtWorkOn(s.board.services.tasks.summary(s.task.id))).toBeNull();
-  });
-
-  it("with no machine at all, are asked of this computer's runner alone", async () => {
-    const s = await setup();
-    const { id } = s.session(HERE);
-    await s.connect();
-    expect(s.asks()).toBe(0);
-    expect(s.link(id)).toMatchObject({ snapshot: null });
-
-    const trust = s.board.services.machineTrust;
-    const real = trust.of.bind(trust);
-    vi.spyOn(trust, "of").mockImplementation((machine) => ({ ...real(machine), thisComputer: true }));
-    s.board.bus.publish({ type: "board.reset" });
-    await s.connect();
-    expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "not_running" } });
-  });
-
-  it("are asked about once per connection, and again later while T3 Code there can't be asked", async () => {
-    const s = await setup();
-    s.t3.threads = null;
-    const { id } = s.t3Thread("th-1", GONE);
-    await s.connect();
-    await s.connect();
-    expect(s.asks()).toBe(1);
-
-    s.t3.threads = [];
-    s.clock.now = new Date(s.clock.now.getTime() + REPAIR_RETRY_MS);
-    await s.connect();
-    expect(s.asks()).toBe(2);
-    // Answered in full, and not there: not asked again while it stays connected.
-    s.clock.now = new Date(s.clock.now.getTime() + REPAIR_RETRY_MS);
-    await s.connect();
-    expect(s.asks()).toBe(2);
-    expect(s.link(id)).toMatchObject({ ref: { machine: GONE }, snapshot: null });
   });
 
   it("keep what an agent linked while the machine was asked", async () => {

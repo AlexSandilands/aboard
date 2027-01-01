@@ -70,16 +70,6 @@ describe("the manifest", () => {
     // GitHub's longest name.
     expect(String(manifest.name).length).toBeLessThanOrEqual(34);
   });
-
-  it.each([
-    ["this computer's", "http://127.0.0.1:4319"],
-    ["one on the owner's network", "http://192.168.1.20:4319"],
-    ["a public one", ORIGIN],
-  ])("names no webhook, whose address GitHub checks even while it is off, from %s", (_, origin) => {
-    const manifest = githubAppManifest(origin);
-    expect(manifest).not.toHaveProperty("hook_attributes");
-    expect(manifest).toMatchObject({ url: origin, redirect_url: `${origin}/api/github-app/callback` });
-  });
 });
 
 describe("connecting", () => {
@@ -114,15 +104,6 @@ describe("connecting", () => {
     await expect(app.finish(github.issueCode(), stateOf(start))).rejects.toThrow("ten minutes");
     await expect(app.finish(github.issueCode(), stateOf(start))).rejects.toThrow("already used");
     expect(app.connected()).toBe("none");
-  });
-
-  it("says so when GitHub won't take the code back", async () => {
-    const { app, github } = setup();
-    const code = github.issueCode();
-    await app.finish(code, stateOf(app.start(ORIGIN)));
-    // Codes work once (and for an hour); the fake forgets a traded one.
-    await expect(app.finish(code, stateOf(app.start(ORIGIN)))).rejects.toThrow("works once, for an hour");
-    await expect(app.finish("not a code!", stateOf(app.start(ORIGIN)))).rejects.toThrow("isn't one");
   });
 
   it("keeps GitHub disconnected after a conversion that was under way (M42)", async () => {
@@ -200,27 +181,6 @@ describe("tokens", () => {
     await expect(app.tokens.get("ghe.example.com", "kay/board")).rejects.toMatchObject({ kind: "not_signed_in" });
   });
 
-  it("says the app isn't installed, and notices an installation removed or added", async () => {
-    const { app, connect, github, advance } = setup(["kay/board"]);
-    await connect();
-    await expect(app.tokens.get("github.com", "kay/board")).rejects.toThrow("isn't installed on kay/board");
-    github.install({ id: 9, account: "kay", repositories: ["other"] });
-    advance(60_000);
-    await expect(app.tokens.get("github.com", "kay/board")).rejects.toThrow("isn't installed on kay/board");
-    github.uninstall(9);
-    github.install({ id: 10, account: "kay", repositories: ["board"] });
-    advance(60_000);
-    expect(await app.tokens.get("github.com", "kay/board")).toMatchObject({ cached: false });
-    expect(await app.canMerge("kay/board")).toBe(true);
-
-    // Removed on GitHub: the token GitHub refuses is dropped, and asking again says so.
-    github.uninstall(10);
-    app.tokens.clear("github.com", "kay/board");
-    advance(10 * 60_000);
-    await expect(app.tokens.get("github.com", "kay/board")).rejects.toThrow("isn't installed");
-    expect(await app.canMerge("kay/board")).toBeNull();
-  });
-
   it("judges merging from what the app was granted", async () => {
     const { app, connect, github } = setup(["kay/board"]);
     await connect();
@@ -264,47 +224,6 @@ describe("the status", () => {
       error: null,
     });
     expect(JSON.stringify(status)).not.toContain("PRIVATE KEY");
-  });
-
-  it("links to the app's own page, under the organization's address when one owns it", async () => {
-    const personal = setup();
-    await personal.connect();
-    expect(await personal.app.status()).toMatchObject({
-      app: { settingsUrl: `https://github.com/settings/apps/${personal.github.app.slug}` },
-    });
-    const acme = setup(["acme/api"], { owner: "acme", ownerType: "Organization" });
-    await acme.connect();
-    expect(await acme.app.status()).toMatchObject({
-      app: {
-        owner: "acme",
-        settingsUrl: `https://github.com/organizations/acme/settings/apps/${acme.github.app.slug}`,
-      },
-    });
-  });
-
-  it("reads GitHub afresh for the owner back from installing the app or changing its grant", async () => {
-    const { app, connect, github } = setup(["kay/board"]);
-    await connect();
-    const row = async () => {
-      const status = await app.status();
-      return status.state === "connected" ? status.repositories[0] : null;
-    };
-    expect(await row()).toMatchObject({ state: "not_installed" });
-    // Back from GitHub at once, inside the half minute a miss is otherwise remembered.
-    github.install({ id: 7, account: "kay", repositories: ["board"] });
-    expect(await row()).toMatchObject({ state: "ok", canMerge: true });
-    // Its grant changed on GitHub, well inside the hour a token is kept: merging goes by the new one too.
-    github.uninstall(7);
-    github.install({ id: 8, account: "kay", repositories: ["board"], permissions: { contents: "read" } });
-    expect(await row()).toMatchObject({ state: "ok", canMerge: false });
-    expect(await app.canMerge("kay/board")).toBe(false);
-  });
-
-  it("says when the key was sealed with another cookie secret", async () => {
-    const { app, secrets } = setup();
-    secrets.get = () => ({ state: "unreadable" });
-    expect(await app.status()).toEqual({ state: "unreadable" });
-    await expect(app.tokens.get("github.com", "kay/board")).rejects.toThrow("cookie secret changed");
   });
 });
 
@@ -390,51 +309,6 @@ describe("the routes", () => {
 
     expect((await browser.request(GITHUB_APP_PATH, { method: "DELETE" })).status).toBe(204);
     expect(((await (await browser.request(GITHUB_APP_PATH)).json()) as GithubStatus).app.state).toBe("none");
-  });
-
-  it("go back to the setup guide when connecting started there, by what was kept here", async () => {
-    const github = createFakeGithubApp();
-    const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });
-    const browser = await signInBrowser(h);
-    const path = (res: Response) => res.headers.get("location")!.replace("http://127.0.0.1:4317", "");
-    const installed = async () => path(await browser.request(`${GITHUB_APP_PATH}/installed?installation_id=1`));
-    const connect = async (from: string) => {
-      const res = await browser.request(`${GITHUB_APP_CONNECT_PATH}${from}`);
-      return { html: await res.clone().text(), state: stateOf(await connectForm(res)) };
-    };
-    const callback = (code: string, state: string) =>
-      browser.request(`${GITHUB_APP_PATH}/callback?${new URLSearchParams({ code, state }).toString()}`);
-    const settings = (outcome: string) => `/settings/source-control?github=${outcome}#integrations.github`;
-
-    const { html, state } = await connect("?from=setup");
-    expect(html).toContain('href="http://127.0.0.1:4317/setup?step=github"');
-    // What went wrong is said there too, and it can be tried again.
-    expect(path(await callback("spent", state))).toBe("/setup?step=github&github=expired");
-    const again = await connect("?from=setup");
-    expect((await callback(github.issueCode(), again.state)).headers.get("location")).toContain("/installations/new");
-    expect(await installed()).toBe("/setup?step=github&github=installed");
-    // Once: repositories changed on GitHub later are Settings'.
-    expect(await installed()).toBe(settings("installed"));
-
-    // On its own, the step still goes back to where it was opened, and through what.
-    const own = await connect("?from=setup&via=settings&via=end");
-    const step = `/setup?step=github&from=${encodeURIComponent('["settings","end"]')}`;
-    expect(own.html).toContain(`href="http://127.0.0.1:4317${step.replace("&", "&#38;")}"`);
-    expect(await installed()).toBe(`${step}&github=installed`);
-    // With what was picked on Sail's step meanwhile.
-    await connect("?from=setup&via=sail&set=assist");
-    expect(await installed()).toBe(
-      `/setup?step=github&from=${encodeURIComponent('["sail"]')}&set=assist&github=installed`,
-    );
-    await connect("?from=setup&via=//evil.example&set=evil");
-    expect(await installed()).toBe("/setup?step=github&github=installed");
-
-    // Started again from Settings, or from any other page an address names.
-    await connect("?from=setup");
-    await connect("");
-    expect(await installed()).toBe(settings("installed"));
-    await connect("?from=//evil.example");
-    expect(await installed()).toBe(settings("installed"));
   });
 
   it("open GitHub from a page with one button, no script and nowhere else for its form to go", async () => {

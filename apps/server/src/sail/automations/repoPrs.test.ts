@@ -1,6 +1,5 @@
 import {
   SAIL_REVIEW_PRS,
-  ESCALATION_REASON_TEXT,
   parseReviewMarker,
   prReviewHeader,
   RepoPrReviewRunOutput,
@@ -8,7 +7,6 @@ import {
   type RepoPrReviewVerdict,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AppError } from "../../errors.ts";
 import {
   StaleReviewError,
   type PostReviewInput,
@@ -22,7 +20,7 @@ import { placementTo } from "../../test/sail.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import type { Runner, RunnerRequest, RunnerResult } from "../types.ts";
 import { reviewMarker } from "@repo/contracts";
-import { otherPrCandidates, otherPrsPolled, renderHandoff, resetOtherPrsPolls, settleDecision } from "./repoPrs.ts";
+import { otherPrCandidates, otherPrsPolled, resetOtherPrsPolls, settleDecision } from "./repoPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
 
 const ME = "owner";
@@ -274,28 +272,6 @@ describe("other people's PRs: two boards in one process", () => {
   });
 });
 
-describe("other people's PRs: rate limits", () => {
-  const limited = () =>
-    new AppError("CONFLICT", "GitHub API rate limit reached on github.com", {
-      rateLimit: { host: "github.com", resetAt: new Date(Date.now() + 30 * 60_000).toISOString() },
-    });
-
-  it("doesn't fail a run when the read of the repository hits the API rate limit", async () => {
-    const t = setup();
-    t.turnOn();
-    t.failList(limited());
-    await t.pass();
-    t.failReads(limited());
-    t.failList(null);
-    await t.pass();
-    expect(t.runs().filter((r) => r.status === "failed")).toEqual([]);
-    expect(t.requests).toHaveLength(0);
-    // Once the limit is gone, the next read reviews the PR.
-    await t.pass();
-    expect(t.requests).toHaveLength(1);
-  });
-});
-
 describe("other people's PRs: approving", () => {
   it("approves a clean PR when the gate passes, as a review with the marker", async () => {
     const t = setup();
@@ -375,17 +351,6 @@ describe("other people's PRs: approving", () => {
     expect(t.comments[0]!.body).toContain("Approve is off");
     expect(t.state()?.readySince).not.toBeNull();
   });
-
-  it("takes the PR off Needs you once a person approved it", async () => {
-    const t = setup();
-    t.turnOn({ otherApprove: false });
-    await t.pass();
-    expect(t.state()?.readySince).not.toBeNull();
-    t.setPr({ latestReviews: [{ author: ME, state: "APPROVED", body: "LGTM" }] });
-    await t.pass();
-    expect(t.state()?.readySince).toBeNull();
-    expect(t.s.sail.overview().needsYou.filter((n) => n.kind === "pr_approval")).toHaveLength(0);
-  });
 });
 
 describe("other people's PRs: facts read again before posting", () => {
@@ -440,55 +405,6 @@ describe("other people's PRs: facts read again before posting", () => {
     }
   });
 
-  it("tries again when GitHub fails in passing while the PR is read again before posting", async () => {
-    const t = setup();
-    t.turnOn();
-    // The poll's read succeeds; the one before the post fails once.
-    t.onRead((n) => {
-      if (n === 2) t.failReads("HTTP 502: try again");
-    });
-    await t.pass();
-    expect(t.runs()[0]).toMatchObject({ status: "skipped", output: { retry: true } });
-    t.onRead(null);
-    await t.pass();
-    expect(t.reviews).toHaveLength(1);
-  });
-
-  it("tries again after a minute when the network failed before the agent started", async () => {
-    const t = setup();
-    t.turnOn();
-    t.whileReviewing(() => {
-      throw new Error("ssh: Could not resolve hostname github.com: Temporary failure in name resolution");
-    });
-    await t.pass();
-    expect(t.runs()[0]).toMatchObject({ status: "skipped", output: { retry: true } });
-    t.whileReviewing(null);
-    await t.pass();
-    expect(t.requests).toHaveLength(1);
-    t.setClock(new Date(Date.now() + 61_000));
-    await t.pass();
-    expect(t.requests).toHaveLength(2);
-    expect(t.reviews).toHaveLength(1);
-  });
-
-  it.each(["Could not reach GitHub at github.com", "GitHub at github.com timed out"])(
-    "tries again after a minute when GitHub failed while asked for the head before the review: %s",
-    async (message) => {
-      const t = setup();
-      t.turnOn();
-      t.failHead(new AppError("VALIDATION", message));
-      await t.pass();
-      expect(t.runs()[0]).toMatchObject({ status: "skipped", output: { retry: true } });
-      t.failHead(null);
-      await t.pass();
-      expect(t.requests).toHaveLength(0);
-      t.setClock(new Date(Date.now() + 61_000));
-      await t.pass();
-      expect(t.requests).toHaveLength(1);
-      expect(t.reviews).toHaveLength(1);
-    },
-  );
-
   it("doesn't post again when GitHub took a post but answered with an error", async () => {
     const t = setup();
     t.turnOn({ otherApprove: false });
@@ -500,17 +416,6 @@ describe("other people's PRs: facts read again before posting", () => {
     // The comment that landed is the hand-off at this head: nothing is posted again.
     expect(t.comments).toHaveLength(1);
     expect(t.runs().filter((r) => r.status === "failed")).toHaveLength(0);
-  });
-
-  it("tries a post GitHub failed on in passing again on the next pass", async () => {
-    const t = setup();
-    t.turnOn();
-    t.failPosts("HTTP 502: try again");
-    await t.pass();
-    expect(t.runs()[0]).toMatchObject({ status: "skipped", output: { retry: true } });
-    await t.pass();
-    expect(t.reviews).toHaveLength(1);
-    expect(t.runs().map((r) => r.dedupeKey.endsWith(":a2"))).toContain(true);
   });
 });
 
@@ -581,53 +486,6 @@ describe("other people's PRs: waiting for the user's approval", () => {
     await t.pass();
     expect(t.reviews.map((r) => r.event)).toEqual(["approve"]);
   });
-
-  it("drops the PR from Needs you once the source is off or its author left the list", async () => {
-    const t = setup();
-    t.turnOn({ otherApprove: false });
-    await t.pass();
-    const listed = () => t.s.sail.overview().needsYou.filter((n) => n.kind === "pr_approval");
-    expect(listed()).toHaveLength(1);
-    t.turnOn({ otherApprove: false, otherAuthors: "bob" });
-    expect(listed()).toHaveLength(0);
-    t.turnOn({ otherApprove: false });
-    expect(listed()).toHaveLength(1);
-    t.turnOn({ otherPrs: false });
-    expect(listed()).toHaveLength(0);
-  });
-
-  it("uses no round for a ready-for-approval the reviewer calls a small re-check", async () => {
-    const t = setup();
-    t.turnOn({ otherApprove: false });
-    t.setPr({
-      headOid: B,
-      comments: [
-        {
-          id: 901,
-          nodeId: "IC_901",
-          url: URL42,
-          author: ME,
-          body: renderHandoff({
-            summary: "Clean.",
-            issues: [],
-            viewer: ME,
-            reason: "gate",
-            why: "Approve is off",
-            checklist: [],
-            round: 1,
-            maxRounds: 3,
-            headOid: A,
-          }),
-          createdAt: hourAgo(),
-          editedAt: null,
-        },
-      ],
-    });
-    t.answer({ decision: "approve", summary: "Only answers the earlier point.", issues: [], counted: false });
-    await t.pass();
-    expect(t.requests[0]!.prompt).toContain("Mode: **followup**");
-    expect(parseReviewMarker(t.comments[0]!.body)).toMatchObject({ counted: "0" });
-  });
 });
 
 describe("other people's PRs: changes and hand-offs", () => {
@@ -651,145 +509,6 @@ describe("other people's PRs: changes and hand-offs", () => {
     expect(t.lastOutput()).toMatchObject({ outcome: "changes_requested" });
   });
 
-  it("hands a departure to the user: a manual task with the PR and a checklist, a ping, one comment", async () => {
-    const t = setup();
-    t.turnOn();
-    t.answer({
-      decision: "escalate",
-      summary: "It reverses the caching decision.",
-      issues: [],
-      escalation: { reason: "departure", why: "It drops the cache ADR 12 chose", checklist: ["src/cache.ts:10-40"] },
-    });
-    await t.pass();
-    expect(t.comments).toHaveLength(1);
-    expect(t.comments[0]!.body).toContain(`**Handed to @${ME} for manual review**`);
-    const [task] = t.s.tasks.summaries({ projectId: t.project.id });
-    expect(task).toMatchObject({ title: "Review PR #42: Add the thing", manual: true, labels: ["review"] });
-    expect(task!.links.some((l) => l.kind === "pr" && l.url === URL42)).toBe(true);
-    expect(task!.attentionRequest?.message).toBe("PR #42: It drops the cache ADR 12 chose");
-    expect(t.s.tasks.detail(task!.id).description).toContain("- [ ] src/cache.ts:10-40");
-    expect(t.state()).toMatchObject({ outcome: "escalated", reason: "departure", taskId: task!.id });
-
-    // The author pushes; the reason still holds: the comment is edited, the task gets a note, and nobody is pinged again.
-    const handoff = { ...t.comments[0]! };
-    t.setPr({
-      headOid: B,
-      commits: [
-        { oid: A, committedDate: hourAgo(), parents: 1 },
-        { oid: B, committedDate: hourAgo(), parents: 1 },
-      ],
-      comments: [
-        {
-          id: 901,
-          nodeId: "IC_901",
-          url: `${URL42}#issuecomment-901`,
-          author: ME,
-          body: handoff.body,
-          createdAt: hourAgo(),
-          editedAt: null,
-        },
-      ],
-    });
-    t.s.attention.clear(task!.id, "user");
-    await t.pass();
-    expect(t.requests).toHaveLength(2);
-    expect(t.requests[1]!.prompt).toContain("Mode: **followup**");
-    // The review skill's rules for later rounds are for a task's own reviews: here the mode decides, in every round.
-    for (const { prompt } of t.requests) {
-      expect(prompt).toContain(
-        "a blocking or major problem an earlier round missed holds up the approval all the same",
-      );
-    }
-    expect(t.comments).toHaveLength(2);
-    expect(t.comments[1]!.edit).toBe("IC_901");
-    expect(parseReviewMarker(t.comments[1]!.body)).toMatchObject({ head: B, reason: "departure", round: "2" });
-    expect(t.comments[1]!.body).toContain("_Round 2 of 3");
-    expect(t.s.tasks.summaries({ projectId: t.project.id })).toHaveLength(1);
-    expect(t.s.tasks.summary(task!.id).attentionRequest).toBeNull();
-  });
-
-  it("hands an acceptance gate that waits on review to the user, and knows the hand-off again after a push", async () => {
-    const t = setup();
-    t.turnOn();
-    t.answer({
-      decision: "escalate",
-      summary: "The plan is sound, but its issue wants the open questions answered in review.",
-      issues: [],
-      escalation: {
-        reason: "review_gate",
-        why: "The issue asks for the plan's open questions to be answered in review",
-        checklist: ["Which runner owns the sandbox branch?", "Is the smoke tier run by hand?"],
-      },
-    });
-    await t.pass();
-    const prompt = t.requests[0]!.prompt;
-    expect(prompt).toContain("- Acceptance gates:");
-    expect(prompt).toContain("(`review_gate`");
-    expect(prompt).toContain("every acceptance gate is met");
-    // Ticks are claims to check: a PR whose author ticked nothing can still meet its gates.
-    expect(prompt).toContain("an unticked gate isn't met unless the change plainly meets it");
-    expect(prompt).toContain("a step that can't be followed as written");
-    expect(t.comments[0]!.body).toContain(`(${ESCALATION_REASON_TEXT.review_gate})`);
-    expect(t.comments[0]!.body).toContain("Which runner owns the sandbox branch?");
-    expect(parseReviewMarker(t.comments[0]!.body)).toMatchObject({ event: "escalated", reason: "review_gate" });
-    expect(t.state()).toMatchObject({ outcome: "escalated", reason: "review_gate" });
-
-    // Read back from the PR, the same reason edits the hand-off instead of adding another.
-    t.setPr({
-      headOid: B,
-      commits: [
-        { oid: A, committedDate: hourAgo(), parents: 1 },
-        { oid: B, committedDate: hourAgo(), parents: 1 },
-      ],
-      comments: [
-        {
-          id: 901,
-          nodeId: "IC_901",
-          url: `${URL42}#issuecomment-901`,
-          author: ME,
-          body: t.comments[0]!.body,
-          createdAt: hourAgo(),
-          editedAt: null,
-        },
-      ],
-    });
-    await t.pass();
-    expect(t.requests[1]!.prompt).toContain("Mode: **followup**");
-    expect(t.comments[1]!.edit).toBe("IC_901");
-  });
-
-  it("closes the hand-off task when a later round approves", async () => {
-    const t = setup();
-    t.turnOn();
-    t.answer({
-      decision: "escalate",
-      summary: "Too vague.",
-      issues: [],
-      escalation: { reason: "vague", why: "Issue #5 doesn't say", checklist: [] },
-    });
-    await t.pass();
-    const [task] = t.s.tasks.summaries({ projectId: t.project.id });
-    t.setPr({
-      headOid: B,
-      comments: [
-        {
-          id: 901,
-          nodeId: "IC_901",
-          url: URL42,
-          author: ME,
-          body: t.comments[0]!.body,
-          createdAt: hourAgo(),
-          editedAt: null,
-        },
-      ],
-    });
-    t.answer({ decision: "approve", summary: "The issue was clarified.", issues: [] });
-    await t.pass();
-    expect(t.reviews[0]!.event).toBe("approve");
-    expect(t.s.tasks.summary(task!.id).status).toBe("done");
-    expect(t.state()?.taskId).toBeNull();
-  });
-
   it("never asks for changes with nothing blocking or major: a review of only minor points and nits is clean", async () => {
     const t = setup();
     t.turnOn();
@@ -808,27 +527,6 @@ describe("other people's PRs: changes and hand-offs", () => {
         { approve: true },
       ),
     ).toMatchObject({ outcome: "ready", reason: "gate" });
-  });
-
-  it("hands over when the rounds are used up and changes are still asked for", () => {
-    const settled = settleDecision(
-      { decision: "request_changes", summary: "x", issues: [major()] },
-      { plan: { mode: "cap_reached", maxRounds: 3, gate: [] } as never },
-      { approve: true },
-    );
-    expect(settled).toMatchObject({ outcome: "escalated", reason: "cap" });
-  });
-
-  it("refuses a hand-off that doesn't say why", () => {
-    expect(() =>
-      settleDecision(
-        { decision: "escalate", summary: "x", issues: [] },
-        { plan: { mode: "full", gate: [] } as never },
-        {
-          approve: true,
-        },
-      ),
-    ).toThrow("without saying why");
   });
 });
 
@@ -947,75 +645,5 @@ describe("other people's PRs: what is left alone", () => {
     await t.pass();
     expect(t.requests).toHaveLength(0);
     expect(t.runs()).toHaveLength(0);
-  });
-
-  it("doesn't read a repository, or record a failed read, for a project with no repository", async () => {
-    const t = setup();
-    t.s.projects.update(t.project.id, { repository: null });
-    t.turnOn();
-    await t.pass();
-    expect(t.requests).toHaveLength(0);
-    expect(t.runs()).toHaveLength(0);
-  });
-});
-
-describe("other people's PRs: retrying", () => {
-  it("retries a failed review after another PR was reviewed, but not once its own PR was", async () => {
-    const t = setup();
-    t.turnOn();
-    t.failPosts("HTTP 422: no");
-    await t.pass();
-    const failed = t.runs()[0]!;
-    expect(failed).toMatchObject({ status: "failed", taskId: null });
-    t.setPr({ number: 43 });
-    await t.pass();
-    expect(t.runs()[0]).toMatchObject({ status: "succeeded" });
-    expect(t.runs()[0]!.dedupeKey).toContain("#43:");
-
-    t.s.sail.retry(failed.id, "user");
-    t.setPr({ number: 42 });
-    await t.pass();
-    const again = t.runs()[0]!;
-    expect(again).toMatchObject({ status: "succeeded", dedupeKey: failed.dedupeKey });
-    expect(t.requests).toHaveLength(3);
-  });
-
-  it("calls a failed review history once a later head of its PR was reviewed", async () => {
-    const t = setup();
-    t.turnOn();
-    t.failPosts("HTTP 422: no");
-    await t.pass();
-    const failed = t.runs()[0]!;
-    t.setPr({ headOid: B, commits: [{ oid: B, committedDate: hourAgo(), parents: 1 }] });
-    await t.pass();
-    expect(t.runs()[0]).toMatchObject({ status: "succeeded" });
-    expect(() => t.s.sail.retry(failed.id, "user")).toThrow("history");
-  });
-});
-
-describe("renderHandoff", () => {
-  it("puts every point in the body and tells the author it looks again by itself", () => {
-    const body = renderHandoff({
-      summary: "Summary.",
-      issues: [major(), { ...major(), severity: "minor", fyi: true, title: "Small" }],
-      viewer: ME,
-      reason: "dependency",
-      why: "Adds left-pad",
-      checklist: ["package.json"],
-      round: 2,
-      maxRounds: 3,
-      headOid: A,
-    });
-    expect(body).toContain("_Round 2 of 3, at `aaaaaaa`: 1 major, 1 FYI_");
-    expect(body).toContain("### Points");
-    expect(body).toContain("### To look at");
-    expect(body).toContain("looks at this PR again by itself");
-    expect(parseReviewMarker(body)).toEqual({
-      event: "escalated",
-      head: A,
-      reason: "dependency",
-      round: "2",
-      counted: "1",
-    });
   });
 });

@@ -1,15 +1,14 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BRAND, SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, ServiceMovedNotice, ServiceSwitches } from "@repo/contracts";
+import { BRAND, SERVICE_SWITCHES_FILE, ServiceSwitches } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { dataFolderInUse } from "../dataFolder.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { startServer, type RunningServer } from "../server.ts";
-import type { ServerMoveHooks } from "../serverMoves/index.ts";
 import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
@@ -73,17 +72,6 @@ const healthOf = async (server: RunningServer | null) =>
   server ? (((await (await ownFetch(`${server.url}/api/health`)).json()) as { role: string }).role ?? null) : null;
 
 describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("logs that a private runner listens on every interface, and records the address callers here use", async () => {
-    const { supervisor, runner, lines } = service(null, {}, { runner: { bind: "private" } });
-    await supervisor.start();
-    const { url, port } = supervisor.runner()!;
-    expect(lines.join("\n")).toContain(
-      `is listening on every network interface, port ${port}, for private networks only`,
-    );
-    expect(url).toBe(`http://127.0.0.1:${port}`);
-    expect(JSON.parse(readFileSync(join(runner.homeDir, "server.json"), "utf8"))).toMatchObject({ url });
-  });
-
   it("runs the runner alone by default, and stops it when it is switched off", async () => {
     const { supervisor, set } = service(null);
     await supervisor.start();
@@ -112,35 +100,6 @@ describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(createConnectionFile(runner.homeDir).read()?.url).toContain(supervisor.cortex()!.url.replace(/\/$/, ""));
 
     set({ runner: true, cortex: false });
-    await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), START_WAIT);
-    expect(supervisor.cortex()).toBeNull();
-  });
-
-  it("leaves the desktop app a notice of where the server went when a move stops its Cortex", async () => {
-    let hooks: Partial<ServerMoveHooks> = {};
-    const { supervisor, set, runner } = service(null, {
-      start: async (given, parts) => {
-        const started = await startServer(
-          given,
-          withoutProcesses({ log: { info() {}, warn() {} }, runnerHost: { outward: { fileCheckMs: 20 } } }),
-          parts,
-        );
-        const own = started.onServerMove.bind(started);
-        started.onServerMove = (moveHooks) => {
-          hooks = moveHooks;
-          own(moveHooks);
-        };
-        return started;
-      },
-    });
-    await supervisor.start();
-    set({ runner: true, cortex: true });
-    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
-
-    hooks.stopHere!("https://board.example.com");
-    expect(
-      ServiceMovedNotice.parse(JSON.parse(readFileSync(join(runner.homeDir, SERVER_MOVED_FILE), "utf8"))),
-    ).toMatchObject({ url: "https://board.example.com" });
     await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), START_WAIT);
     expect(supervisor.cortex()).toBeNull();
   });

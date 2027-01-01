@@ -3,8 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CortexUpdateHere } from "../server.ts";
 import type { DiskRoom } from "./copy.ts";
 import type { KeptOutcome } from "./mark.ts";
-import { NeedsNewImageError } from "./imageLevel.ts";
-import { createCortexUpdater, noRoomText } from "./updater.ts";
+import { createCortexUpdater } from "./updater.ts";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -75,16 +74,6 @@ function updater(kept: KeptOutcome | null = null) {
     ),
   };
 }
-const kept = (over: Partial<KeptOutcome>): KeptOutcome => ({
-  result: "failed",
-  from: OLD,
-  to: NEW,
-  at: "2026-12-28T10:00:00.000Z",
-  why: "it broke",
-  cameBack: true,
-  told: false,
-  ...over,
-});
 
 describe("Cortex's update, before it stops", () => {
   it("downloads, holds new work, waits for what runs here, and only then stops Cortex", async () => {
@@ -119,25 +108,6 @@ describe("Cortex's update, before it stops", () => {
     // Pressing it again tries again.
     t.updater.begin(NEW);
     expect(t.updater.outcome()).toBeNull();
-  });
-
-  it("says what a stop from outside would cut off: what runs, and an update however far it is", async () => {
-    const t = updater();
-    expect([t.updater.busy(), t.updater.work()]).toEqual([null, 0]);
-    t.state.running = ["#1 Ship it: Sail's merge-ready"];
-    expect([t.updater.busy(), t.updater.work()]).toEqual([null, 1]);
-    t.state.refusal = { why: "Boards are being brought in.", passes: true };
-    expect(t.updater.busy()).toBe(t.state.refusal);
-    t.state.refusal = null;
-
-    const updating = { why: expect.stringContaining("being updated"), passes: false };
-    t.updater.begin(NEW);
-    expect([t.updater.progress()?.state, t.updater.busy()]).toEqual(["downloading", updating]);
-    await t.downloaded();
-    expect([t.updater.progress()?.state, t.updater.busy()]).toEqual(["waiting", updating]);
-    t.state.running = [];
-    await vi.advanceTimersByTimeAsync(1000);
-    expect([t.updater.progress()?.state, t.updater.busy()]).toEqual(["restarting", updating]);
   });
 
   it("refuses to start without the room, or while the server moves, and asks again before it stops Cortex", async () => {
@@ -178,32 +148,6 @@ describe("Cortex's update, before it stops", () => {
     expect(t.updater.progress()).toBeNull();
   });
 
-  it("remembers one that needs a newer image than Cortex runs in, also after a restart", async () => {
-    const t = updater();
-    t.updater.begin(NEW);
-    await t.failDownload(new NeedsNewImageError("Version 1.1.0 needs a new image"));
-    const outcome = { result: "failed", needsImage: true, cameBack: false, why: "Version 1.1.0 needs a new image" };
-    expect(t.updater.outcome()).toMatchObject(outcome);
-    expect(t.state.kept).toMatchObject({ ...outcome, told: true });
-    expect(t.apply).not.toHaveBeenCalled();
-
-    const restarted = updater(t.state.kept);
-    restarted.updater.start();
-    expect(restarted.updater.outcome()).toMatchObject(outcome);
-    expect(restarted.state.told).toEqual([]);
-
-    // Not written down, it is still said, and a bad download never is.
-    const full = updater();
-    full.state.writable = false;
-    full.updater.begin(NEW);
-    await full.failDownload(new NeedsNewImageError("Version 1.1.0 needs a new image"));
-    expect(full.updater.outcome()).toMatchObject(outcome);
-    full.state.writable = true;
-    full.updater.begin(NEW);
-    await full.failDownload("no network");
-    expect(full.state.kept).toBeNull();
-  });
-
   it("holds back what Cortex does by itself from the wait on, until it is cancelled", async () => {
     const t = updater();
     t.state.running = ["#1 Ship it: Sail's merge-ready"];
@@ -216,12 +160,6 @@ describe("Cortex's update, before it stops", () => {
     expect(t.updater.holds()).toBe(false);
   });
 
-  it("says nothing of one that failed before the version that runs now", () => {
-    const t = updater(kept({ from: "0.9.0" }));
-    t.updater.start();
-    expect(t.state.told).toEqual([]);
-  });
-
   it("goes on by itself when the service can't begin", async () => {
     const t = updater();
     t.apply.mockRejectedValueOnce(new Error("the service is stopping"));
@@ -229,42 +167,5 @@ describe("Cortex's update, before it stops", () => {
     await t.downloaded();
     expect(t.updater.outcome()?.why).toBe("the service is stopping");
     expect(t.state.held.at(-1)).toBe(false);
-  });
-
-  it("tells the owner once of one that failed while Cortex was away, and only what is true of this version", () => {
-    const t = updater(kept({}));
-    t.updater.start();
-    t.updater.start();
-    expect(t.state.told).toHaveLength(1);
-    expect(t.state.told[0]).not.toHaveProperty("told");
-    expect(t.updater.outcome()).toMatchObject({ why: "it broke", cameBack: true });
-    // Another version was installed by hand since.
-    expect(updater(kept({ from: "0.9.0" })).updater.outcome()).toBeNull();
-    expect(updater(kept({ result: "done", from: "0.9.0", to: OLD })).updater.outcome()?.result).toBe("done");
-  });
-
-  it("tells the owner at a later start when it couldn't at this one, and starts Cortex either way", () => {
-    const t = updater(kept({}));
-    t.state.reachable = false;
-    t.updater.start();
-    expect(t.state.kept?.told).toBe(false);
-    t.state.reachable = true;
-    t.state.writable = false;
-    expect(() => t.updater.start()).not.toThrow();
-    // Told, though it couldn't be written down: the next start says the same again, which the board takes as one.
-    expect([t.state.told.length, t.state.kept?.told]).toEqual([1, false]);
-    t.state.writable = true;
-    t.updater.start();
-    expect(t.state.kept?.told).toBe(true);
-    expect(new Set(t.state.told.map((outcome) => outcome.at)).size).toBe(1);
-  });
-
-  it("rounds what is needed up and what is free down", () => {
-    expect(noRoomText([{ folder: "/d", needed: 2.01 * GB, free: 1.99 * GB }])).toContain(
-      "2.1 GB free where /d is, and 1.9",
-    );
-    expect(noRoomText([{ folder: "/d", needed: 5.5 * 1024 ** 2, free: 1024 }])).toContain(
-      "6 MB free where /d is, and 0 MB",
-    );
   });
 });

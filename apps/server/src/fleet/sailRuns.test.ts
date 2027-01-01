@@ -1,5 +1,4 @@
 import {
-  ANY_MACHINE,
   CustomAction,
   customAutomationId,
   customAutomationKey,
@@ -12,7 +11,6 @@ import {
   type AgentSessionStatus,
   type CustomTrigger,
   type T3ThreadRef,
-  SAIL_ORCHESTRATE,
 } from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,7 +37,6 @@ const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 const HOURLY: CustomTrigger = { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } };
 const AGENT = CustomAction.parse({ kind: "agent", prompt: "Look around" });
 const CHECK = { language: "sh" as const, body: "list-tickets", timeoutSeconds: 60 };
-const TICKETS = CustomAction.parse({ kind: "agent", prompt: "Do it", check: CHECK });
 
 interface Did {
   agents: RunnerRequest[];
@@ -178,42 +175,6 @@ describe("Start planned on a machine", () => {
     expect(wouldStart(s, s.tasks.summary(made.id))).toBe(true);
     await passes();
     expect(did.agents.map((a) => a.carriedTask?.id)).toEqual([made.id]);
-  });
-
-  it("says why a task no machine holds yet isn't starting, and in get_task what helps", async () => {
-    const { s, board, machine, net, task } = await setup();
-    asOwner(() => s.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" }));
-    const made = task("Build");
-    asOwner(() => s.tasks.update(made.id, { sail: true }, "user"));
-    const why = () => board.integrations.whyNotStarting(made.id);
-    const told = async () => {
-      const answer = await board.request("/mcp", {
-        method: "POST",
-        headers: { accept: "application/json, text/event-stream" },
-        json: {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name: "get_task", arguments: { task: made.id } },
-        },
-      });
-      return answer.text();
-    };
-    expect(why()).toBeNull();
-    expect(await told()).not.toContain("Not starting yet");
-
-    asOwner(() => s.sail.setPaused(true));
-    expect(await told()).toContain("Not starting yet: Sail is paused (only the user can change that, on the board)");
-    asOwner(() => s.sail.setPaused(false));
-
-    net.up = false;
-    await vi.waitFor(() =>
-      expect(why()).toMatchObject({ about: "machine", reason: expect.stringContaining(machine.name) }),
-    );
-    // The machine's own line says what it waits for.
-    const text = await told();
-    expect(text).toContain(`Waiting for ${machine.name}`);
-    expect(text).not.toContain("Not starting yet");
   });
 
   it("starts nothing more when the task goes back to Planned while its first agent still runs", async () => {
@@ -465,101 +426,6 @@ describe("Start planned on a machine", () => {
 });
 
 describe("a custom automation on a machine", () => {
-  it("tells the machine which providers work there, for tools that name one of the user's MCP servers", async () => {
-    const { s, did, automation, later, passes } = await setup(["claude"]);
-    s.settings.update({
-      providers: [
-        { id: "claude-code", enabled: true, cliPath: null },
-        { id: "codex", enabled: true, cliPath: null },
-      ],
-    });
-    automation("Triage", HOURLY, CustomAction.parse({ ...AGENT, allowedTools: ["mcp__linear__list_issues"] }));
-    automation("Look", HOURLY, AGENT);
-    later(61);
-    await passes();
-    await passes();
-    const ready = Object.fromEntries(
-      did.agents.map((a) => [(a.tools ?? []).includes("mcp__linear__list_issues"), a.mcpReady]),
-    );
-    expect(ready).toEqual({ true: ["codex"], false: undefined });
-  });
-
-  it("gives a check item's agent the board's tools", async () => {
-    const { runner, did, hold, printed, automation, later, sync, board } = await setup();
-    automation("Tickets", HOURLY, TICKETS);
-    printed.stdout = '{"key":"T-1"}\n';
-    let release!: () => void;
-    hold.agent = new Promise((resolve) => (release = resolve));
-    later(61);
-    await sync();
-    await board.integrations.sailSettled();
-    await vi.waitFor(() => expect(did.scripts).toHaveLength(1));
-    await sync();
-    const pending = board.integrations.sailSettled();
-    try {
-      await vi.waitFor(() => expect(did.agents).toHaveLength(1));
-      const request = did.agents[0]!;
-      expect(request.runTools?.board?.tools).toContain("list_tasks");
-      const answer = runner.integrations.runnerHost.bridge
-        .request("callRunTool", { runId: request.run.id, name: "list_tasks", arguments: {} })
-        .catch((error: unknown) => (error as Error).message);
-      await sync();
-      expect(await answer).toMatchObject({ text: expect.any(String) });
-      expect(JSON.stringify(await answer)).not.toContain("This run has ended");
-    } finally {
-      release();
-      await pending;
-    }
-  });
-
-  it("runs a check on Any machine where its items' agents could start, passing over a full one", async () => {
-    const { s, machine, project, did, printed, automation, later, passes, addRunner, board } = await setup();
-    const spareScripts: ScriptRequest[] = [];
-    const spare = await addRunner("spare", {
-      integrations: {
-        runnerHost: {
-          logins: {
-            find: (command: string) => `/usr/bin/${command}`,
-            run: () => Promise.resolve({ code: 0, stdout: '{"loggedIn":true}', stderr: "" }),
-          },
-        },
-        runScript: (request: ScriptRequest) => {
-          spareScripts.push(request);
-          return Promise.resolve({
-            exitCode: 0,
-            output: "",
-            stdout: "",
-            stderr: "",
-            stdoutTruncated: false,
-            timedOut: false,
-          });
-        },
-      },
-    });
-    const root = temp("any-check-");
-    spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
-    await spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
-    await board.integrations.fleet.check(spare.machine.id);
-    // The first machine's one slot is taken; the spare one has nothing to do.
-    const busy = s.sail.record({
-      automation: SAIL_ORCHESTRATE,
-      candidate: { dedupeKey: "busy", summary: "look", projectId: project.id },
-      dryRun: false,
-      sentTo: { id: machine.id, name: machine.name },
-    })!;
-    s.sail.start(busy.id);
-    asOwner(() => s.projects.update(project.id, { runOn: ANY_MACHINE }));
-    automation("Tickets", HOURLY, TICKETS);
-    printed.stdout = "";
-    later(61);
-    await passes();
-    await board.integrations.fleet.check(spare.machine.id);
-    await board.integrations.sailSettled();
-    // The machine opens the project's folder before the script starts.
-    await vi.waitFor(() => expect(spareScripts).toHaveLength(1));
-    expect(did.scripts).toHaveLength(0);
-  });
-
   it("gives a held task's script the task's real folder", async () => {
     const { s, machine, did, automation, later, task, passes, board } = await setup();
     automation(

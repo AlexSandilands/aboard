@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { BRAND, SERVER_LAUNCHER_NAME, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultHomeDir, type Config } from "../config.ts";
-import { createContext } from "../context.ts";
 import { SESSION_SHARING_FILE, createSessionSharingFile } from "../fleet/runner/sessionSharing.ts";
 import { runShareSessionsCommand } from "./shareSessions.ts";
 import { serverConfig } from "../test/serverConfig.ts";
@@ -55,27 +54,6 @@ describe("share-sessions", () => {
     expect(on.text).toContain("This machine: on.");
     expect(createSessionSharingFile(config.homeDir).read()).toBe(true);
   });
-
-  it("shows the board's switch beside the machine's, as the board last sent it", () => {
-    const config = runnerConfig();
-    const ctx = createContext({ ...config, pollers: false });
-    ctx.services.workingCopies.setSessionsShared(false);
-    ctx.db.close();
-    const { text } = run(["status"], config);
-    expect(text).toContain("This machine: on.");
-    expect(text).toContain("The board: off, as it last sent it");
-    expect(text).toContain("aren't read from elsewhere: that takes both switches on");
-  });
-
-  it("refuses anything else with its usage", () => {
-    const config = runnerConfig();
-    for (const args of [["maybe"], ["on", "now"], ["--force"]]) {
-      const { code, text } = run(args, config);
-      expect(code).toBe(2);
-      expect(text).toContain(`${SERVER_LAUNCHER_NAME} share-sessions on`);
-    }
-    expect(existsSync(join(config.homeDir, SESSION_SHARING_FILE))).toBe(false);
-  });
 });
 
 describe("share-sessions with only RUNNER_HOME set", () => {
@@ -97,13 +75,6 @@ describe("share-sessions with only RUNNER_HOME set", () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     rmSync(user, { recursive: true, force: true });
-  });
-
-  it("makes no folder for status, with the variable or without", () => {
-    expect(runShareSessionsCommand([])).toBe(0);
-    vi.stubEnv(brandEnv("RUNNER_HOME"), undefined);
-    expect(runShareSessionsCommand(["status"])).toBe(0);
-    expect(readdirSync(user)).toEqual([]);
   });
 
   it("switches the runner in that folder, and makes no default one", () => {

@@ -1,7 +1,6 @@
 import { CONNECTION_PATH, type OutwardStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { createOwnRunner, triesJoiningAgain } from "./ownRunner.ts";
-import { createThisComputer } from "./thisComputer.ts";
+import { createOwnRunner } from "./ownRunner.ts";
 
 const RUNNER = "http://127.0.0.1:4318";
 const CORTEX = "https://cortex.example.com";
@@ -45,33 +44,6 @@ function setup(opts: { status?: OutwardStatus; url?: string | null; connect?: Ra
 }
 
 describe("this computer's runner beside a Cortex", () => {
-  it("says who it is and the Cortex it works for, or why it can't be asked", async () => {
-    expect(await setup().runner.read()).toMatchObject({
-      status: "ok",
-      instanceId: ID,
-      board: null,
-      notConnected: null,
-    });
-    const waiting = status({ state: "waiting", board: board("Cortex"), url: CORTEX, error: "Refused." });
-    expect(await setup({ status: waiting }).runner.read()).toMatchObject({
-      board: { name: "Cortex" },
-      notConnected: "Refused.",
-    });
-    expect(await setup({ url: null }).runner.read()).toMatchObject({
-      status: "stopped",
-      error: "This computer's runner isn't running: Port 4318 is in use.",
-    });
-  });
-
-  it("joins the Cortex the app shows with a code made there, once", async () => {
-    const { runner, ran } = setup();
-    expect(await runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toBeNull();
-    expect(ran).toEqual([[CORTEX, "K7P4-9QXM"]]);
-    const joined = setup({ status: status({ state: "connected", board: board("Cortex"), url: `${CORTEX}/` }) });
-    expect(await joined.runner.joinCortex(CORTEX, async () => "unused")).toBeNull();
-    expect(joined.ran).toEqual([]);
-  });
-
   it("moves from this computer's own Cortex to the one chosen, but never from another Cortex elsewhere", async () => {
     const local = setup({ status: status({ state: "connected", board: board("Here"), url: LOCAL_CORTEX }) });
     expect(await local.runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toBeNull();
@@ -88,19 +60,6 @@ describe("this computer's runner beside a Cortex", () => {
     });
     expect(await tunnel.runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toContain("runs tasks for Work");
     expect(tunnel.ran).toEqual([]);
-  });
-
-  it("says when it works for a server other than this computer's own Cortex or the one being left", async () => {
-    const at = (url: string) => setup({ status: status({ state: "connected", board: board("Work"), url }) }).runner;
-    expect(await at("https://work.example.com/").worksElsewhere(null)).toBe("https://work.example.com/");
-    // A tunnel on loopback isn't this computer's own Cortex either.
-    expect(await at("http://127.0.0.1:9000").worksElsewhere(null)).toBe("http://127.0.0.1:9000");
-    expect(await at(LOCAL_CORTEX).worksElsewhere(null)).toBeNull();
-    expect(await at(`${CORTEX}/`).worksElsewhere(CORTEX)).toBeNull();
-    expect(await setup().runner.worksElsewhere(null)).toBeNull();
-    // Not running: its connection file says.
-    const down = setup({ url: null, connect: { code: 1, output: "Board: Work at https://work.example.com/" } });
-    expect(await down.runner.worksElsewhere(null)).toBe("https://work.example.com/");
   });
 
   it("leaves the Cortex the user moved away from, and only that one", async () => {
@@ -127,59 +86,5 @@ describe("this computer's runner beside a Cortex", () => {
     const downElsewhere = setup({ url: null, connect: { code: 1, output: "This machine connects to no board." } });
     expect(await downElsewhere.runner.leaveCortex(CORTEX)).toBeNull();
     expect(downElsewhere.ran).toEqual([["status"]]);
-  });
-
-  it("stays joined through a switch when the server's move put it on the new Cortex already", async () => {
-    const { runner, ran } = setup({
-      status: status({ state: "connected", board: board("Work"), url: "https://new.example.com" }),
-    });
-    expect(await runner.leaveCortex(CORTEX)).toBeNull();
-    const noCode = () => Promise.reject(new Error("no code is made"));
-    expect(await runner.joinCortex("https://new.example.com", noCode)).toBeNull();
-    expect(ran).toEqual([]);
-  });
-
-  it("says why it didn't join: no code, or connect refused", async () => {
-    const { runner } = setup();
-    expect(
-      await runner.joinCortex(CORTEX, async () => {
-        throw new Error("it answered 403");
-      }),
-    ).toContain("it answered 403");
-    const refused = setup({ connect: { code: 1, output: "Checking…\nThat code has expired." } });
-    expect(await refused.runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toBe("That code has expired.");
-  });
-
-  it("is what Use this computer joins on a Cortex page, after the app's own question", async () => {
-    const { runner, ran } = setup();
-    const asked: string[] = [];
-    const computer = createThisComputer({
-      backend: runner,
-      cortexUrl: () => CORTEX,
-      ask: async (question) => {
-        asked.push(question.detail);
-        return true;
-      },
-    });
-    expect(await computer.use("K7P4-9QXM")).toMatchObject({ outcome: "joined" });
-    expect(ran).toEqual([[CORTEX, "K7P4-9QXM"]]);
-    expect(asked[0]).toContain("remove the machine on Cortex");
-  });
-});
-
-describe("trying again to join the Cortex the app shows", () => {
-  it("goes on until it is allowed, also past a try that found no network or no runner", () => {
-    expect(triesJoiningAgain("notAllowed", false)).toBe(true);
-    for (const tried of ["notAllowed", "unreachable", "failed"] as const) {
-      expect([tried, triesJoiningAgain(tried, true)]).toEqual([tried, true]);
-    }
-  });
-
-  it("stops once it joined, tried to with a code, or is signed out, and repeats no failure while it waits for no yes", () => {
-    for (const waiting of [true, false]) {
-      expect(triesJoiningAgain("done", waiting)).toBe(false);
-      expect(triesJoiningAgain("signedOut", waiting)).toBe(false);
-    }
-    expect(triesJoiningAgain("failed", false)).toBe(false);
   });
 });

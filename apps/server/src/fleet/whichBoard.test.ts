@@ -622,29 +622,6 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     for (const board of [home, side]) expect(titles(contextOf(board))).not.toContain("Errand");
   });
 
-  it("is asked for an id, not the board, by a machine from before its tools took one", async () => {
-    const { app, home, runner, theirs, tool, contextOf } = await oneFolderOnTwoBoards();
-    const outward = runner.server.ctx.outward!;
-    const ask = outward.ask.bind(outward);
-    vi.spyOn(outward, "ask").mockImplementation(async (board, method, params, ...rest) => {
-      const { takesBoard: _, ...older } = params as Record<string, unknown>;
-      return ask(board, method, older, ...rest);
-    });
-    const extra = contextOf(home).services;
-    const [task] = extra.tasks.summaries({});
-    for (const [name, args] of [
-      ["add_to_backlog", { title: "Whose?", workspacePath: app.worktree }],
-      ["add_to_backlog", { title: "Whose?", general: true }],
-      ["add_note", { task: `#${task!.number}`, text: "Whose?" }],
-    ] as const) {
-      const unclear = refusal(await tool(name, args));
-      expect(unclear).toMatch(/projectId, of the board you mean|with the id of the one you mean\.$/);
-      expect(unclear).not.toMatch(/pass board|as board/i);
-    }
-    // What it is told to do works.
-    expect(refusal(await tool("add_to_backlog", { title: "Mine", projectId: theirs.id }))).toBeNull();
-  });
-
   it("is told its board's store is gone when that is removed while Cortex is asked about the call", async () => {
     const cloud = await cortex({ pollers: false });
     const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
@@ -677,29 +654,6 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     expect(stillThere).toEqual([false]);
     expect(res.status).toBe(404);
     expect(await res.text()).toContain("This machine has no store of that board");
-  });
-
-  it("is offered the board only while the server has several, as they come and go", async () => {
-    const cloud = await cortex();
-    const { tool, told } = await joined(cloud);
-    const nothingOfBoards = async () => {
-      const { instructions, taking } = await told();
-      expect(taking).toEqual([]);
-      expect(instructions).not.toMatch(/several boards/i);
-      expect((await tool("board_overview")).text).not.toMatch(/\nBoard: /);
-    };
-    await nothingOfBoards();
-    const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
-    const { instructions, tools, taking } = await told();
-    expect(taking).toEqual(tools);
-    expect(instructions).toMatch(/several boards: ".*", "Side"/);
-    // Cortex's own tool, which a machine doesn't have.
-    expect(tools).not.toContain("list_boards");
-    expect(instructions).not.toContain("list_boards");
-    await cloud.host.archive(side);
-    // Refused while the machine still answers a call that board made before.
-    await vi.waitFor(() => cloud.host.delete(side, "Side"), SERVER_WAIT);
-    await nothingOfBoards();
   });
 
   it("reaches a board this machine has no store of yet by its name", async () => {

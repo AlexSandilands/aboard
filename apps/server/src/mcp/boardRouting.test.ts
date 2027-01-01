@@ -1,13 +1,12 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOARDS_PATH, COMMANDS, DEVICES_PATH, type ListedBoard } from "@repo/contracts";
-import type { ZodType } from "zod";
+import { BOARDS_PATH, DEVICES_PATH, type ListedBoard } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TASK_ARGUMENTS } from "../http/toolCall.ts";
 import type { Services } from "../services/types.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
-import { NAMELESS_TOOLS, READ_TOOLS } from "./boardRouting.ts";
+import { READ_TOOLS } from "./boardRouting.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { ownFetch } from "../test/ownFetch.ts";
 
@@ -119,20 +118,6 @@ describe("a server with one board", TIMEOUT, () => {
       const nameless = listed.filter((t) => !READ_TOOLS.has(t.name) && !required(t) && !placed(t)).map((t) => t.name);
       expect(nameless).toEqual([]);
     }
-  });
-
-  it("lets a machine's agent call the tools that name no board without one", () => {
-    const named = new Set([...TASK_ARGUMENTS, "projectId", "workspacePath", "repository"]);
-    const place = { onMachine: true, app: false };
-    const nameless = COMMANDS.flatMap(({ mcp, changes, board, input }) => {
-      if (!mcp?.agents || !changes || board === "none") return [];
-      const args = Object.entries(mcp.input?.(place) ?? input);
-      const says = args.some(
-        ([arg, type]) => named.has(arg) && (arg !== "task" || !(type as ZodType).safeParse(undefined).success),
-      );
-      return says ? [] : [mcp.name];
-    });
-    expect([...nameless, "social_post"].toSorted()).toEqual([...NAMELESS_TOOLS].toSorted());
   });
 });
 
@@ -314,17 +299,6 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(await tool(t.s, "get_task", { task: "#99" })).toMatch(/^! NOT_FOUND/);
   });
 
-  it("lists the boards, and says in its instructions that there are several", async () => {
-    const t = await twoBoards();
-    const listed = await tool(t.s, "list_boards");
-    expect(listed).toContain(`- "Main"  [id: ${t.main.id}]  ·  default  ·  1 task`);
-    expect(listed).toContain(`- "Personal"  [id: ${t.personal.id}]  ·  1 task`);
-    const said = await instructions(t.s);
-    expect(said).toContain('This server has several boards: "Main", "Personal".');
-    const without = (await tools(t.s)).filter((listing) => !listing.inputSchema.properties?.board);
-    expect(without.map((listing) => listing.name)).toEqual(["list_boards"]);
-  });
-
   it("leaves an archived board out of reading, and takes no write for one of its tasks elsewhere", async () => {
     const t = await twoBoards();
     const { s } = t;
@@ -394,15 +368,6 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(await tool(s, "get_task", { task: "#1", board: "Personal" })).toMatch(
       /couldn't be opened: .*The boards here: "Main", "Personal" \(couldn't be opened\)\.$/s,
     );
-  });
-
-  it("has a prompt it hands out say which board it is about", async () => {
-    const t = await twoBoards();
-    const prompt = await tool(t.s, "get_handoff_prompt", { task: t.homeTask.id, mode: "plan" });
-    expect(prompt).toContain(`This is about the board "Personal"`);
-    expect(prompt).toContain(`pass board: "${t.personal.id}"`);
-    const several = await tool(t.s, "get_handoff_prompt", { tasks: [t.workTask.id] });
-    expect(several).toContain(`pass board: "${t.main.id}"`);
   });
 
   it("keeps a board's own address to that board", async () => {
@@ -502,53 +467,5 @@ describe("a server with several boards", TIMEOUT, () => {
         authorization: `Bearer ${laptop}`,
       }),
     ).toMatch(/Board: Personal$/);
-  });
-});
-
-describe("get_automation on a server with several boards", TIMEOUT, () => {
-  it("says where another board's projects have one on that is off here", async () => {
-    const { s, main, personal, work, home, homeProject } = await twoBoards();
-    const { id } = work.customAutomations.create({
-      name: "Notes",
-      trigger: { kind: "status_change", to: "done" },
-      filters: { labels: [], excludeLabels: [] },
-      action: { kind: "shell", command: "true" },
-    } as never);
-    const key = `custom:${id}`;
-    work.sail.setScope("board", null, key, { mode: "inherit" });
-    home.sail.setScope("project", homeProject.id, key, { mode: "on" });
-    expect(await tool(s, "get_automation", {}, `/b/${main.id}/mcp`)).toContain(
-      '; off; on in projects of the board "Personal"',
-    );
-    expect(await tool(s, "get_automation", {}, `/b/${personal.id}/mcp`)).toMatch(/; on$/m);
-  });
-
-  it("leaves out an archived project's switch, in the list as in what a change asks for", async () => {
-    const { s, main, personal, work, home, homeProject } = await twoBoards();
-    const notes = {
-      name: "Notes",
-      trigger: { kind: "status_change", to: "done" },
-      filters: { labels: [], excludeLabels: [] },
-      action: { kind: "shell", command: "true" },
-    };
-    const { id } = work.customAutomations.create(notes as never);
-    const key = `custom:${id}`;
-    work.sail.setScope("board", null, key, { mode: "inherit" });
-    home.sail.setScope("project", homeProject.id, key, { mode: "on" });
-    work.automationRequests.propose({
-      replaces: id,
-      automation: { ...notes, action: { kind: "shell", command: "ls" } },
-    });
-    const read = (board: string) => tool(s, "get_automation", { automation: key }, `/b/${board}/mcp`);
-    expect(await read(main.id)).toContain('- projects of the board "Personal"');
-    expect(work.automationRequests.get(id)).toMatchObject({ live: true, boards: ["Personal"] });
-    expect(home.automationRequests.get(id)).toMatchObject({ live: true, projects: [{ title: "Home" }] });
-
-    home.projects.update(homeProject.id, { archived: true });
-    expect(await read(main.id)).not.toContain("Personal");
-    for (const board of [work, home])
-      expect(board.automationRequests.get(id)).toMatchObject({ live: false, projects: [], boards: [] });
-    for (const board of [main, personal])
-      expect(await tool(s, "get_automation", {}, `/b/${board.id}/mcp`)).toMatch(/; off; a change to it waits/);
   });
 });

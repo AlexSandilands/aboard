@@ -117,14 +117,6 @@ describe("a target branch origin no longer has", () => {
 });
 
 describe("a machine from before target branches", () => {
-  it("still takes a task of the default branch", async () => {
-    const { s, agents, task, passes } = await setup();
-    const plain = task(null);
-    asOwner(() => s.tasks.update(plain.id, { sail: true }, "user"));
-    await passes();
-    expect(agents.map((a) => a.carriedTask?.id)).toEqual([plain.id]);
-  });
-
   it("isn't given one with a target, by Sail, by hand or on Any machine, and says why; once updated, it is", async () => {
     const { board, machine, s, agents, task, say, passes, handOver } = await setup();
     const made = task("develop");

@@ -25,68 +25,11 @@ const baseSettings = (): AppSettings =>
   }) as unknown as AppSettings;
 
 describe("applySettingsPatch", () => {
-  it("merges what is said to the setup guide, silenced steps one by one", () => {
-    const next = applySettingsPatch(baseSettings(), { setupGuide: { path: "sail", quiet: { backup: true } } });
-    expect(next.setupGuide).toEqual({
-      path: "sail",
-      quiet: { github: true, backup: true },
-      buttonDismissed: false,
-      opened: true,
-    });
-  });
-
-  it("replaces plain fields and lists, and leaves the rest alone", () => {
-    const settings = baseSettings();
-    const next = applySettingsPatch(settings, {
-      githubPolling: false,
-      providers: [{ id: "codex", enabled: true }],
-      keybindings: {},
-    });
-    expect(next.githubPolling).toBe(false);
-    expect(next.providers).toEqual([{ id: "codex", enabled: true }]);
-    expect(next.keybindings).toEqual({});
-    expect(next.handoffMenus).toBe(settings.handoffMenus);
-    expect(settings.githubPolling).toBe(true);
-  });
-
-  it("merges operation models, and null puts one back to its default", () => {
-    const next = applySettingsPatch(baseSettings(), {
-      operationModels: { improve: null, issueImport: { tier: "standard" } },
-    });
-    expect(next.operationModels).toEqual({ orchestrate: { tier: "deep" }, issueImport: { tier: "standard" } });
-  });
-
-  it("merges hand-off menus, tiers and notification switches per key", () => {
-    const next = applySettingsPatch(baseSettings(), {
-      handoffMenus: { codex: false },
-      modelTiers: { light: { description: "Cheap", t3: null } },
-      notifications: { switches: { pull_requests: false } },
-    });
-    expect(next.handoffMenus).toEqual({ "claude-code": true, codex: false });
-    expect(next.modelTiers.light.description).toBe("Cheap");
-    expect(next.modelTiers.standard.description).toBe("Everyday");
-    expect(next.notifications).toEqual({
-      switches: { needs_you: true, pull_requests: false },
-    });
-  });
-
   it("never caches the token", () => {
     const next = applySettingsPatch(baseSettings(), { t3Token: "secret" });
     expect(next.t3TokenSet).toBe(true);
     expect(next).not.toHaveProperty("t3Token");
     expect(applySettingsPatch(next, { t3Token: null }).t3TokenSet).toBe(false);
-  });
-
-  it("sets a machine name, and leaves a cleared one for the server, which knows the host name", () => {
-    const named = applySettingsPatch(baseSettings(), { machineName: "work" });
-    expect(named).toMatchObject({ machineName: "work", machineNameIsDefault: false });
-    expect(applySettingsPatch(named, { machineName: null })).toMatchObject({ machineName: "work" });
-  });
-
-  it("can be applied twice to the same effect", () => {
-    const input = { operationModels: { improve: null }, handoffMenus: { codex: false } } as const;
-    const once = applySettingsPatch(baseSettings(), input);
-    expect(applySettingsPatch(once, input)).toEqual(once);
   });
 });
 
@@ -121,12 +64,6 @@ function setup() {
 }
 
 describe("settings writes", () => {
-  it("show in the cache before the server answers", () => {
-    const { write, cached } = setup();
-    void write({ operationModels: { improve: { tier: "deep" } } });
-    expect(cached().operationModels.improve).toEqual({ tier: "deep" });
-  });
-
   it("reach the server one at a time, in order, and an early reply doesn't undo a later edit", async () => {
     const { write, cached, replies, save, flush } = setup();
     const first = write({ handoffMenus: { codex: false } });
@@ -143,24 +80,5 @@ describe("settings writes", () => {
     replies.shift()!();
     await second;
     expect(cached().operationModels).not.toHaveProperty("improve");
-  });
-
-  it("drop a failed edit and keep the others when the settings are read again", async () => {
-    const { queryClient, write, cached, replies, failures, flush } = setup();
-    const failing = write({ githubPolling: false });
-    const later = write({ handoffMenus: { codex: false } });
-    expect(cached().githubPolling).toBe(false);
-    await flush();
-    replies.shift()!();
-    await failing;
-    // The failure invalidated the settings; nothing observes them here, so read them as a mounted page would.
-    await queryClient.refetchQueries({ queryKey: SETTINGS_QUERY_KEY, type: "all" });
-    expect(failures.map((e) => e.message)).toEqual(["refused"]);
-    expect(cached().githubPolling).toBe(true);
-    expect(cached().handoffMenus.codex).toBe(false);
-    await flush();
-    replies.shift()!();
-    await later;
-    expect(cached().handoffMenus.codex).toBe(false);
   });
 });

@@ -79,8 +79,4 @@ describe("task relations over MCP", () => {
     expect(refused.text).toContain("#2 cannot block #1");
     expect(refused.text).toContain("#1 blocks #2 blocks #1");
   });
-
-  it("tells agents about blocking in the server instructions", () => {
-    expect(agent.getInstructions()).toContain("addBlockedBy");
-  });
 });

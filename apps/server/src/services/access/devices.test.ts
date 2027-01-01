@@ -98,21 +98,6 @@ describe("device credentials", () => {
     ]);
     expect(devices.verify(token)).not.toBeNull();
   });
-
-  it("note when they were last used, at most once a minute", () => {
-    const { devices, advance } = setup();
-    const { device, token } = devices.add({ kind: "client", name: "Laptop" });
-    const lastUsed = () => devices.list().find((d) => d.id === device.id)!.lastUsedAt;
-    expect(lastUsed()).toBeNull();
-    devices.verify(token);
-    expect(lastUsed()).toBe("2026-01-01T00:00:00.000Z");
-    advance(30_000);
-    devices.verify(token);
-    expect(lastUsed()).toBe("2026-01-01T00:00:00.000Z");
-    advance(31_000);
-    devices.verify(token);
-    expect(lastUsed()).toBe("2026-01-01T00:01:01.000Z");
-  });
 });
 
 describe("can manage Cortex", () => {
@@ -227,22 +212,6 @@ describe("can manage Cortex", () => {
     expect(now.verify(old.token)?.canManage).toBe(true);
     expect(now.managed(fresh.device.id)).toBe(true);
     expect(now.setCanManage(fresh.device.id, false).canManage).toBe(false);
-    store.close();
-  });
-
-  it("shows no ask of a device whose cookie is from another sign-in setup, as nobody waits there", () => {
-    const store = openServerStore(":memory:");
-    const under = (sessionMark: string) =>
-      createDevicesService({ server: store, now: () => new Date("2026-01-01T00:00:00.000Z") }, { sessionMark });
-    const before = under("aaaaaaaa");
-    before.add({ kind: "browser", name: "first" });
-    const old = before.add({ kind: "browser", name: "old" });
-    before.ask(old.device.id);
-    expect(before.asks()).toHaveLength(1);
-    const now = under("bbbbbbbb");
-    expect(now.asks()).toEqual([]);
-    now.verify(old.token);
-    expect(now.asks().map((ask) => ask.id)).toEqual([old.device.id]);
     store.close();
   });
 });

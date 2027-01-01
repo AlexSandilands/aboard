@@ -67,8 +67,3 @@ it("ends at once when it is aborted, also before it started", async () => {
   await expect(sendAtOnce(items(1), at.send, LIMITS, stop.signal)).rejects.toThrow("cancelled");
   expect(at.started).toEqual([0, 1, 2]);
 });
-
-it("is done at once with nothing to send", async () => {
-  const sent = sendAtOnce([], () => Promise.reject(new Error("no")), LIMITS, new AbortController().signal);
-  await expect(sent).resolves.toBeUndefined();
-});

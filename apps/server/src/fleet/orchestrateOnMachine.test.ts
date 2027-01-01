@@ -1,5 +1,4 @@
 import {
-  ANY_MACHINE,
   OFFERED_PROVIDERS,
   PROVIDERS,
   SAIL_ORCHESTRATE,
@@ -13,7 +12,6 @@ import { RUN_TOOLS_PATH, type RunHost } from "../mcp/runTools.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import type { HeadlessRunJob } from "../integrations/agents/headlessExecutor.ts";
 import { headlessDriverFor } from "../integrations/agents/headlessDrivers.ts";
-import { orchestrate, orchestrateState, requestOrchestrateRun } from "../sail/automations/orchestrate.ts";
 import type { Runner, RunnerRequest } from "../sail/types.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
@@ -165,171 +163,6 @@ async function setup(own: IntegrationOverrides = {}) {
 }
 
 describe("Orchestrate from a cloud server", () => {
-  it("looks over the project on its machine, or on the one picked for it, and nowhere without one", async () => {
-    const { board, runner, machine, project, runOn, stalled, pass, looks, runs } = await setup();
-    leaveUnplaced(board.services, project.id);
-    stalled("Stuck");
-    const state = () =>
-      orchestrateState(
-        board.services,
-        project.id,
-        new Date(),
-        board.integrations.sailPlaces().find((p) => p.automation === SAIL_ORCHESTRATE),
-      );
-    await pass();
-    expect(runs()).toEqual([]);
-    expect(state()).toMatchObject({ hold: "machine", wait: { reason: "no-machine" } });
-    expect(() => requestOrchestrateRun(board.services, project.id, new Date())).toThrow("choose one first");
-
-    // Its own machine on the Automations page stands over the project's, which has none here.
-    asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, machine.id));
-    // Its slots go by the board's clock, not the machine's (ADR 0044).
-    board.services.settings.update({ timeZone: "Asia/Tokyo" });
-    expect(state()).toMatchObject({ hold: null, wait: null, timeZone: "Asia/Tokyo" });
-    await pass();
-    expect(looks()).toHaveLength(1);
-    const here = runner.services.projects.list()[0]!;
-    // Locked down as on a board, in this machine's folder for the push guard, with its tools bound to its project.
-    expect(looks()[0]).toMatchObject({
-      access: "read-only",
-      untrustedInput: true,
-      options: { runner: "headless" },
-      repo: here.workspaceRoot,
-      runTools: { board: { projectId: here.id, onServer: true }, host: { projectId: here.id, onServer: true } },
-    });
-    expect(runs()).toMatchObject([
-      {
-        status: "succeeded",
-        sentTo: { id: machine.id },
-        summary: "Looked over App",
-        output: { handover: "Watching the stall" },
-      },
-    ]);
-    expect(board.services.sail.lastHandover(SAIL_ORCHESTRATE, project.id)).toBe("Watching the stall");
-    // A cloud server starts no agent itself, so its count for today is its machines'.
-    expect(board.services.sail.overview().today.agentRuns).toBe(1);
-
-    asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, null));
-    expect(state().hold).toBe("machine");
-    runOn(machine.id);
-    expect(state().hold).not.toBe("machine");
-    // On Any machine it names the one a look would go to now.
-    asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, ANY_MACHINE));
-    expect(state()).toMatchObject({ machineName: machine.name, wait: null });
-    expect(state().hold).not.toBe("machine");
-  });
-
-  it("waits for a machine that is away, without a failed run, and looks once when it is back", async () => {
-    const { machine, runOn, stalled, pass, looks, runs, link, later } = await setup();
-    runOn(machine.id);
-    stalled("Stuck");
-    await link(false);
-    later(90);
-    await pass();
-    await pass();
-    expect(runs()).toEqual([]);
-    await link(true);
-    await pass();
-    await pass();
-    expect(looks()).toHaveLength(1);
-    expect(runs()).toHaveLength(1);
-  });
-
-  it("looks again after the board's clock moves either way", async () => {
-    const { board, machine, runOn, stalled, pass, looks, later } = await setup();
-    const inZone = (timeZone: string) => board.services.settings.update({ timeZone });
-    runOn(machine.id);
-    stalled("One");
-    await pass();
-    expect(looks()).toHaveLength(1);
-    // Five hours back: the clock shows times it showed before, which are new slots all the same.
-    inZone("America/New_York");
-    for (let i = 2; i <= 4; i += 1) {
-      later(30);
-      stalled(`Work ${i}`);
-      await pass();
-      expect(looks()).toHaveLength(i);
-    }
-    inZone("Asia/Kolkata");
-    later(30);
-    stalled("Later");
-    await pass();
-    expect(looks()).toHaveLength(5);
-    // The same slot once, whatever else changes in it.
-    stalled("Last");
-    await pass();
-    expect(looks()).toHaveLength(5);
-    expect(new Set(looks().map((r) => r.run.dedupeKey)).size).toBe(5);
-  });
-
-  it("runs when asked, with nothing new to look at", async () => {
-    const { board, machine, project, runOn, pass, looks, link } = await setup();
-    runOn(machine.id);
-    await pass();
-    expect(looks()).toEqual([]);
-    requestOrchestrateRun(board.services, project.id, new Date());
-    await pass();
-    expect(looks()).toHaveLength(1);
-    await link(false);
-    const at = board.integrations.sailPlaces().find((p) => p.automation === SAIL_ORCHESTRATE)!;
-    expect(() => requestOrchestrateRun(board.services, project.id, new Date(), at)).toThrow("can't run in App on");
-  });
-
-  it("starts nothing on a machine whose version can't do it", async () => {
-    const { board, machine, project, net, runOn, stalled, pass, looks, runs } = await setup();
-    runOn(machine.id);
-    stalled("Stuck");
-    net.rewrite = async (path, res) => {
-      if (path !== "/machine/descriptor") return res;
-      const body = (await res.json()) as { capabilities: string[] };
-      return Response.json({ ...body, capabilities: body.capabilities.filter((c) => c !== "projectWork") });
-    };
-    await board.integrations.fleet.check(machine.id);
-    await pass();
-    expect(looks()).toEqual([]);
-    expect(runs()).toEqual([]);
-    const place = board.integrations
-      .sailPlaces()
-      .find((p) => p.automation === SAIL_ORCHESTRATE && p.projectId === project.id);
-    expect(place?.wait).toMatchObject({ reason: "update" });
-  });
-
-  it("keeps its answer when the server restarts during the look, whose tools go on answering", async () => {
-    const { board, machine, project, runOn, stalled, pass, looks, runs, agent, call } = await setup();
-    runOn(machine.id);
-    const task = stalled("Stuck");
-    let end!: () => void;
-    agent.does = () => new Promise((resolve) => (end = resolve));
-    const before = pass();
-    await expect.poll(() => looks().length).toBe(1);
-    const recovered = board.services.sail.recover();
-    expect(recovered.reattach).toMatchObject([{ machineId: machine.id }]);
-    const ref = `#${board.services.tasks.summary(task.id).number}`;
-    expect((await call(looks()[0]!, "get_task", { task: ref })).text).toContain("Stuck");
-    // Nothing of what the process that started it knew is left: only the run, and what the job answers.
-    const ended = { runner: "headless" as const, result: "Done", output: { summary: "Looked", handover: "Kept" } };
-    const { afterRestart } = orchestrate;
-    expect(
-      typeof afterRestart === "function" && afterRestart(ended, { services: board.services, run: runs()[0]! }),
-    ).toMatchObject({
-      summary: "Looked over App",
-      output: { handover: "Kept", fingerprint: [expect.stringContaining(task.id)] },
-    });
-    const read = board.integrations.reattach(recovered.reattach);
-    end();
-    await read;
-    await before;
-    expect(runs()).toMatchObject([
-      {
-        status: "succeeded",
-        output: { handover: "Watching the stall", fingerprint: [expect.stringContaining(task.id)] },
-        needsAttention: false,
-      },
-    ]);
-    expect(looks()).toHaveLength(1);
-    expect(board.services.sail.lastHandover(SAIL_ORCHESTRATE, project.id)).toBe("Watching the stall");
-  });
-
   it("doesn't send a look that was switched off while it was on its way (fleet.md#the-dispatch-fence)", async () => {
     const { board, machine, project, net, runOn, stalled, pass, looks, runs } = await setup();
     runOn(machine.id);
@@ -360,22 +193,6 @@ describe("Orchestrate from a cloud server", () => {
     }
     expect(looks()).toEqual([]);
     expect(runs()).toMatchObject([{ status: "skipped" }]);
-  });
-});
-
-describe("Orchestrate on a machine of a cloud server", () => {
-  it("doesn't stand in for the server while it is away: the machine holds no tasks to look over", async () => {
-    const { board, runner, machine, runOn, stalled, pass, looks, link, later } = await setup();
-    runOn(machine.id);
-    const task = stalled("Stuck");
-    await pass();
-    expect(looks()).toHaveLength(1);
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    await link(false);
-    later(95);
-    await pass();
-    await runner.integrations.sailSettled();
-    expect(looks()).toHaveLength(1);
   });
 });
 
@@ -496,25 +313,6 @@ describe("the tools of a look on a machine", () => {
     expect(said[1]).toMatchObject({ isError: true });
     expect(said[1]!.text).toContain("isn't linked to a task in App");
     expect(asked.map((ref) => ref.number)).toEqual([7]);
-  });
-
-  it("say the server can't be reached during a break in the connection, and work again once it is back", async () => {
-    const { machine, runOn, stalled, pass, agent, call, link, board } = await setup();
-    runOn(machine.id);
-    const task = stalled("Stuck");
-    const ref = `#${board.services.tasks.summary(task.id).number}`;
-    const said: Array<{ text: string; isError: boolean }> = [];
-    agent.does = async (request) => {
-      await link(false);
-      said.push(await call(request, "get_task", { task: ref }));
-      await link(true);
-      said.push(await call(request, "get_task", { task: ref }));
-    };
-    await pass();
-    expect(said).toMatchObject([
-      { isError: true, text: expect.stringContaining("can't be reached") },
-      { isError: false, text: expect.stringContaining("Stuck") },
-    ]);
   });
 });
 

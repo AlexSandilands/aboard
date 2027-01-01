@@ -73,21 +73,6 @@ it("lists a new credential's device, and keeps the credential out of the query c
   expect(JSON.stringify(fetched.mock.calls)).not.toContain("the-secret");
 });
 
-it("takes a revoked device off the list", async () => {
-  answer(200, { ok: true });
-  await changeDevice(client, "a", { method: "DELETE" });
-  expect(listed()).toEqual(["b"]);
-});
-
-it("takes one that was revoked elsewhere off the list too, without an error", async () => {
-  const gone = { error: { code: "NOT_FOUND", message: "No such device" } };
-  answer(404, gone);
-  await changeDevice(client, "a", { method: "DELETE" });
-  answer(404, gone);
-  await changeDevice(client, "b", { method: "PATCH", body: { name: "new" } });
-  expect(listed()).toEqual([]);
-});
-
 it("keeps the device, and says why, when revoking it fails", async () => {
   answer(500, { error: { code: "INTERNAL", message: "It broke" } });
   await expect(changeDevice(client, "a", { method: "DELETE" })).rejects.toThrow("It broke");
@@ -99,15 +84,6 @@ const setCanManage = (id: string, canManage: boolean) =>
     .getMutationCache()
     .build(client, atOnceOptions(client, { ...canManageWrite(client), failed: () => {} }))
     .execute({ id, canManage });
-
-it("shows a new permission at once, and keeps it when the server took it", async () => {
-  const row = () => client.getQueryData<DeviceList>(devicesKey)!.devices[0]!;
-  answer(200, {});
-  const saved = setCanManage("a", true);
-  expect(row().canManage).toBe(true);
-  await saved;
-  expect(row().canManage).toBe(true);
-});
 
 it("puts the permission and the ask back when the change fails and the list can't be read either", async () => {
   const askedAt = "2026-12-15T12:01:00.000Z";

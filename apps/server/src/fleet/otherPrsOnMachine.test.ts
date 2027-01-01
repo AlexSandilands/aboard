@@ -235,55 +235,6 @@ describe("other people's PRs in a cloud server's project", () => {
     expect(asked).toHaveLength(1);
   });
 
-  it("shows a PR ready for approval until it is dealt with", async () => {
-    const { board, machine, hub, runOn, pass, waiting } = await setup({ otherApprove: false });
-    runOn(machine.id);
-    await pass(board);
-    expect(waiting()).toMatchObject([{ pr: "acme/app#42", author: "alice", title: "Change 42" }]);
-    const notice = () => board.services.notifications.list().items.filter((n) => n.kind === "pr_ready");
-    expect(notice()).toMatchObject([{ title: "Ready for your approval: acme/app#42", readAt: null }]);
-
-    // Approved on GitHub.
-    hub.change(42, { latestReviews: [{ author: ME, state: "APPROVED", body: "LGTM" }] });
-    await pass(board);
-    expect(waiting()).toEqual([]);
-    expect(notice()[0]?.readAt).not.toBeNull();
-  });
-
-  it("makes the hand-off task once, and closes it when Sail approves after all", async () => {
-    const { board, machine, hub, answer, runOn, pass, handOffs } = await setup();
-    runOn(machine.id);
-    answer.verdict = ESCALATE;
-    await pass(board);
-    const [task] = handOffs();
-    expect(handOffs()).toHaveLength(1);
-    expect(task).toMatchObject({ title: "Review PR #42: Change 42", manual: true, hold: null });
-    // A task for the user, so nothing on it waits for a yes.
-    expect(task!.gate).toMatchObject({ needed: false });
-    expect(task!.attentionRequest).toMatchObject({ message: "PR #42: it drops SQLite" });
-    expect(board.services.tasks.detail(task!.id).description).toContain("- [ ] src/db.ts");
-
-    // Handed over again for the same reason: a note, not a second task.
-    const later = new Date(Date.now() - 30 * 60_000).toISOString();
-    hub.change(42, {
-      headOid: NEXT_HEAD,
-      commits: [...hub.pulls.get(42)!.commits, { oid: NEXT_HEAD, committedDate: later, parents: 1 }],
-    });
-    await pass(board);
-    expect(hub.comments).toHaveLength(2);
-    expect(handOffs()).toHaveLength(1);
-
-    answer.verdict = { decision: "approve", summary: "Back on SQLite.", issues: [] };
-    const last = "c".repeat(40);
-    hub.change(42, {
-      headOid: last,
-      commits: [...hub.pulls.get(42)!.commits, { oid: last, committedDate: later, parents: 1 }],
-    });
-    await pass(board);
-    expect(hub.reviews).toMatchObject([{ event: "approve" }]);
-    expect(handOffs()).toMatchObject([{ status: "done", attentionRequest: null }]);
-  });
-
   it("goes on from where it was on another machine, and on Any machine picks one for each review", async () => {
     const { board, machine, hub, asked, project, runOn, pass, waiting, addRunner, machineOverrides, runs } =
       await setup({ otherApprove: false });

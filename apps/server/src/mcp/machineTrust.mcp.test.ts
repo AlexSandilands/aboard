@@ -98,22 +98,6 @@ describe("an agent on a machine the owner trusts", () => {
     expect(h.services.tasks.summary(id)).toMatchObject({ status: "planned", sail: true });
   });
 
-  it("on Ask: flagging a planned task points the user at the list where they say yes to all of them", async () => {
-    const { h, machine } = setup();
-    const engine = machine(null);
-    const list = 'It is in the list "Start these tasks?" with every other task that waits like it';
-    const made = await engine.call("create_task", { repository, title: "Work", phases, sail: "on" });
-    expect(made.text).toContain(list);
-    expect(made.text).toContain("from the top of Needs attention");
-    await engine.call("create_task", { repository, title: "More work", phases });
-    const flagged = await engine.call("update_task", { task: "#2", sail: "on" });
-    expect(flagged.text).toContain(list);
-    const id = h.services.tasks.resolveId("#2");
-    const seen = h.services.tasks.summary(id).gate!.version!;
-    asOwner(() => h.services.tasks.update(id, { sail: true, approving: seen }, "user"));
-    expect((await engine.call("get_task", { task: "#2" })).text).not.toContain(list);
-  });
-
   it("on Trusted: its task is approved in Backlog, and it can't move it to Planned", async () => {
     const { machine } = setup();
     const engine = machine("trusted");

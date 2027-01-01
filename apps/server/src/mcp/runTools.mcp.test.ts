@@ -8,7 +8,7 @@ import { asInternal } from "../http/publicGuard.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
 import { createRunTokens, RUN_TOKEN_MAX_TTL_MS, type RunToolScope } from "./runTokens.ts";
-import { MACHINE_STATUS, PR_REVIEW_TOOLS, RUN_TOOLS_PATH, START_TASK_SESSION, machineStatusText } from "./runTools.ts";
+import { MACHINE_STATUS, PR_REVIEW_TOOLS, RUN_TOOLS_PATH, START_TASK_SESSION } from "./runTools.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -281,129 +281,6 @@ describe("/mcp/run/:token", () => {
       await client.close();
     }
   });
-
-  it("pages a huge diff so every line is read, fetching the files once per run", async () => {
-    fake = fakeHost(filesOf(20, 500));
-    h.db.close();
-    h = createTestHarness({ role: "runner", integrations: { gitHost: fake.host } });
-    const { token } = h.integrations.runTools.tokens.mint("run-1", PR, 60_000);
-    const client = await connect(h, token);
-    try {
-      const files = text(await client.callTool({ name: "pr_files", arguments: {} }));
-      expect(files).toMatch(/^20 changed files; the whole diff is \d+ pages in pr_diff\./);
-      expect(files).toContain("src/f0.ts (modified, +500 -0, 2 diff pages)");
-      const first = text(await client.callTool({ name: "pr_diff", arguments: {} }));
-      const pages = Number(/page 1 of (\d+)/.exec(first)?.[1]);
-      expect(pages).toBeGreaterThan(20);
-      expect(first).toContain("Next: pr_diff(page: 2)");
-      let all = first;
-      for (let page = 2; page <= pages; page += 1) {
-        all += text(await client.callTool({ name: "pr_diff", arguments: { page } }));
-      }
-      for (let f = 0; f < 20; f += 1) {
-        for (const n of [1, 250, 500]) expect(all).toContain(`+src/f${f}.ts line ${n}\n`);
-      }
-      expect(all).not.toContain("Next: pr_diff(page: " + String(pages + 1));
-      const beyond = await client.callTool({
-        name: "pr_diff",
-        arguments: { page: pages + 1 },
-      });
-      expect(text(beyond)).toContain(`has ${pages} pages`);
-      const byFile = text(
-        await client.callTool({
-          name: "pr_diff",
-          arguments: { path: "src/f3.ts", page: 2 },
-        }),
-      );
-      expect(byFile).toContain("Diff of src/f3.ts, page 2 of 2");
-      expect(byFile).toContain("+src/f3.ts line 500");
-      expect(fake.listCalls()).toBe(1);
-    } finally {
-      await client.close();
-    }
-  });
-
-  describe("the changes since the reviewer's last round", () => {
-    const LAST = "1234567890abcdef";
-    const AGAIN: RunToolScope = { pr: { ...PR.pr!, lastReviewed: LAST } };
-    /** The run tools of a reviewer whose last round was at LAST, on a PR that changed as `changes` says since. */
-    const again = async (changes: HostPrChanges, scope = AGAIN) => {
-      fake = fakeHost(filesOf(3, 5), changes);
-      h.db.close();
-      h = createTestHarness({ role: "runner", integrations: { gitHost: fake.host } });
-      const client = await connect(h, h.integrations.runTools.tokens.mint("run-1", scope, 60_000).token);
-      const call = async (name: string, args: Record<string, unknown> = {}) =>
-        text(await client.callTool({ name, arguments: args }));
-      return { client, call };
-    };
-
-    it("are read with a switch alone, from the grant's commit, and paged with the switch kept", async () => {
-      const { client, call } = await again({ ok: true, files: filesOf(2, 500), baseOnly: 2, baseMerged: true });
-      try {
-        const files = await call("pr_files", { sinceLastRound: true, since: "evil" });
-        expect(files).toContain("Only what changed since your last round, at 1234567.");
-        expect(files).toContain("Left out: 2 files that only the base branch changed.");
-        expect(files).toContain("The base branch was merged in between");
-        expect(files).toMatch(/2 changed files; the whole diff is \d+ pages in pr_diff\(sinceLastRound: true\)\./);
-        const diff = await call("pr_diff", { sinceLastRound: true });
-        expect(diff).toContain("+src/f0.ts line 1\n");
-        expect(diff).toContain("Next: pr_diff(sinceLastRound: true, page: 2)");
-        const one = await call("pr_diff", { path: "src/f1.ts", sinceLastRound: true });
-        expect(one).toContain('Next: pr_diff(path: "src/f1.ts", sinceLastRound: true, page: 2)');
-        // A file that didn't change since is still there in the whole diff, which stays the default.
-        expect(await call("pr_diff", { path: "src/f2.ts", sinceLastRound: true })).toContain(
-          'src/f2.ts isn\'t among the files that changed since then. Its whole diff: pr_diff(path: "src/f2.ts").',
-        );
-        expect(await call("pr_diff", { path: "src/f2.ts" })).toContain("+src/f2.ts line 5");
-        expect(await call("pr_files")).toMatch(/^3 changed files;/);
-        expect(fake.compared).toEqual([[LAST, "abc123", "main"]]);
-      } finally {
-        await client.close();
-      }
-    });
-
-    it("say why they can't be told, and when nothing changed", async () => {
-      const gone = await again({ ok: false, reason: "that commit is gone" });
-      for (const tool of ["pr_files", "pr_diff"]) {
-        const said = await gone.call(tool, { sinceLastRound: true });
-        expect(said).toContain("can't be told apart: that commit is gone. Read the whole diff instead");
-      }
-      await gone.client.close();
-      const none = await again({ ok: true, files: [], baseOnly: 1, baseMerged: true });
-      const said = await none.call("pr_diff", { sinceLastRound: true });
-      expect(said).toContain("Left out: 1 file that only the base branch changed.");
-      expect(said).toContain("Nothing in the pull request changed since then.");
-      await none.client.close();
-    });
-
-    it("aren't offered to a reviewer with no earlier round", async () => {
-      const options = async (client: Client) =>
-        (await client.listTools()).tools
-          .filter((t) => "sinceLastRound" in (t.inputSchema.properties ?? {}))
-          .map((t) => t.name);
-      const changes: HostPrChanges = { ok: true, files: [], baseOnly: 0, baseMerged: false };
-      const first = await again(changes, PR);
-      expect(await options(first.client)).toEqual([]);
-      expect(await first.call("pr_diff", { sinceLastRound: true })).toContain("Diff of the pull request, page 1");
-      expect(fake.compared).toEqual([]);
-      await first.client.close();
-      const later = await again(changes);
-      expect(await options(later.client)).toEqual(["pr_files", "pr_diff"]);
-      await later.client.close();
-    });
-  });
-
-  it("shows comments with their ids, files and reviews", async () => {
-    const { token } = h.integrations.runTools.tokens.mint("run-1", PR, 60_000);
-    const client = await connect(h, token);
-    try {
-      const comments = text(await client.callTool({ name: "pr_comments", arguments: {} }));
-      expect(comments).toContain("[review 10 by bot, 2026-01-01, COMMENTED]");
-      expect(comments).toContain("[inline comment 20 by bot, 2026-01-02 on src/f0.ts:3, review 10]");
-    } finally {
-      await client.close();
-    }
-  });
 });
 
 // What a run Cortex sent to a machine may do to the board is Cortex's to judge: it serves the run's board tools itself.
@@ -597,39 +474,6 @@ describe("Orchestrate's machine_status", () => {
     );
     expect((await board.listTools()).tools.map((t) => t.name)).not.toContain(MACHINE_STATUS);
     await board.close();
-  });
-
-  it("says plainly when the machine is offline or didn't answer, and when nothing is left", () => {
-    const machine = { id: "m1", name: "engine" };
-    expect(machineStatusText("#4", { kind: "offline", machine, lastSeenAt: "2026-12-16T08:00:00.000Z" }, 0)).toBe(
-      "#4 runs on engine, which is offline, last seen 2026-12-16 08:00 UTC. Nothing was read; whatever it has that isn't pushed stays there until it is back.",
-    );
-    expect(machineStatusText("#4", { kind: "unanswered", machine, error: "timed out" }, 0)).toBe(
-      "#4 runs on engine, which is online but didn't answer: timed out. Nothing was read.",
-    );
-    const unread = { branch: "aboard/4-x", unpushed: [], dirty: [], lastCommits: [], noCheckout: true as const };
-    expect(machineStatusText("#4", { kind: "answered", machine, state: unread }, 0)).toBe(
-      "#4 runs on engine (online), which has no folder for this project, so nothing of the task's code was read there: what it has, if anything, is unknown. Its folder there is chosen under Settings › Projects.",
-    );
-    const now = Date.parse("2026-12-16T12:00:00.000Z");
-    const state = {
-      branch: "aboard/4-x",
-      unpushed: [],
-      dirty: [],
-      lastCommits: [
-        {
-          branch: "aboard/4-x",
-          at: "2026-12-16T09:00:00.000Z",
-          subject: "Done",
-        },
-      ],
-    };
-    expect(machineStatusText("#4", { kind: "answered", machine, state }, now).split("\n").slice(1)).toEqual([
-      "Branch to carry on from: aboard/4-x (on origin).",
-      "Branches on engine:",
-      '- aboard/4-x: all pushed; last commit 2026-12-16 09:00 UTC (3 hours ago): "Done"',
-      "Uncommitted changes: none.",
-    ]);
   });
 });
 

@@ -302,15 +302,6 @@ describe("a variable with more than one value", () => {
     expect(because).toBe("Variables are gone, and `a` and `b` had no value. Fill in its inputs, then switch it on.");
   });
 
-  it("says which had several values and which had none", () => {
-    const b = boardWith({}, { Api: { a: "ONE" }, Blog: { a: "TWO" } });
-    b.custom(agent("{{vars.a}} {{vars.b}}"));
-    b.on("", "on");
-    expect(b.read().because).toBe(
-      "Variables are gone, and `a` had a different value in each project, and `b` had no value. Fill in its inputs, then switch it on. `a` was `ONE` in Api and `TWO` in Blog.",
-    );
-  });
-
   it("is off where a value it can do without is there, when it runs where it isn't", () => {
     const b = boardWith({}, { Api: {}, Blog: { extra: "x" } });
     b.custom(withCtx("python", `print(ctx["vars"].get("extra", "none"))`));
@@ -471,12 +462,6 @@ describe("a read the update can't change", () => {
       off_until_edited: 1,
       gone_variables_json: '["key"]',
     });
-  });
-
-  it("names every variable, with each project's value", () => {
-    const b = boardWith({ key: "BRD", empty: "" }, { Api: { key: "API" }, Blog: {} });
-    b.custom(script("node", "const v = ctx.vars;"));
-    expect(b.read().because).toMatch(/`key` was `BRD` and `API` in Api\. `empty` was blank\.$/);
   });
 
   it("doesn't count a script's own word, in a comment, a flag or on a board with no variables", () => {

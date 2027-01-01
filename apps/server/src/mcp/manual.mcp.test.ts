@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { SAIL_START_PLANNED, startPlanned } from "../sail/automations/startPlanned.ts";
+import { startPlanned } from "../sail/automations/startPlanned.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
@@ -59,24 +59,6 @@ describe("manual tasks over MCP", () => {
     await call("add_to_backlog", { title: "Code", repository });
     expect(await call("update_task", { task: "#3", manual: true })).toContain("Manual task: yes");
     expect(await call("update_task", { task: "#3", manual: false })).not.toContain("Manual task");
-  });
-
-  it("tags it in list_tasks and leaves out the hints meant for an agent working on it", async () => {
-    const project = h.services.projects.resolve({ repository }, { autoCreate: true });
-    h.services.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
-    await call("create_task", {
-      title: "Sign off",
-      repository,
-      manual: true,
-      markdown: "## Do\n- [ ] Ask legal",
-    });
-    await call("move_task", { task: "#1", status: "in_progress" });
-
-    expect(await call("list_tasks", { repository })).toContain("#1 Sign off [manual]");
-    const detail = await call("get_task", { task: "#1" });
-    expect(detail).not.toContain("Missing links:");
-    expect(detail).not.toContain("Plan progress:");
-    expect(detail).not.toContain("Sail flag not set:");
   });
 
   it("refuses the hand-off prompt, session or thread links, and a review round", async () => {

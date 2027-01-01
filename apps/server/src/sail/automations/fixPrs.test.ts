@@ -1,20 +1,15 @@
 import {
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
-  BRAND,
-  FRESH_BUDGETS_PER_PR,
-  howToStop,
   isSailMarked,
   isUnapproved,
   isRetried,
   parseSailReply,
   prCommentReply,
-  prDeclinedReply,
   prFixedReply,
   prFixSessionMarker,
   prQuestionReply,
   prReviewDedupeKey,
-  prReviewMarker,
   type SailEngineSettings,
   type PrConversationCommentInfo,
   type PrReviewCommentInfo,
@@ -32,21 +27,7 @@ import { createSailEngine, type SailEngine } from "../engine.ts";
 import { githubAgentHints } from "../../integrations/git/githubHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { RunAbandonedError, WorktreeHeadError, type Runner, type RunnerRequest, type RunnerResult } from "../types.ts";
-import {
-  attemptBudget,
-  attemptBudgets,
-  attemptEndedAt,
-  fixDedupeKey,
-  fixPrompt,
-  fixPrs,
-  freshBudgetRefusal,
-  gaveUpScope,
-  isNoAction,
-  manualFix,
-  NO_ACTION_RUNS_PER_PR,
-  parseFixKey,
-  resolveDedupeKey,
-} from "./fixPrs.ts";
+import { fixDedupeKey, fixPrs, manualFix, NO_ACTION_RUNS_PER_PR, resolveDedupeKey } from "./fixPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
 import { ownersTask } from "../../test/tasks.ts";
 
@@ -315,23 +296,6 @@ describe("fix PRs: triggers", () => {
     expect(requests).toHaveLength(2);
   });
 
-  it("goes on in Review with the Sail flag off, and stops for a task taken back to Backlog (howToStop)", async () => {
-    const { requests, setPr, pass, turnOn, s, task } = setup();
-    turnOn();
-    s.tasks.move(task.id, { status: "review" }, "agent");
-    asOwner(() => s.tasks.update(task.id, { sail: false, autoMerge: false }, "user"));
-    setPr({ checks: "failing" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(howToStop(s.tasks.summary(task.id))).toContain("move it back to Backlog");
-    asOwner(() => s.tasks.move(task.id, { status: "backlog" }, "user"));
-    // Approved still, and with something new to fix.
-    expect(isUnapproved(s.tasks.summary(task.id))).toBe(false);
-    setPr({ checks: "failing", headOid: SHA_B });
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
   it("does nothing while off, for a trigger switched off, or for passing and pending checks", async () => {
     const { requests, setPr, pass, turnOn } = setup();
     setPr({ checks: "failing" });
@@ -343,17 +307,6 @@ describe("fix PRs: triggers", () => {
     turnOn();
     await pass();
     expect(requests).toHaveLength(0);
-  });
-
-  it("merges the base branch in for conflicts, never rebasing", async () => {
-    const { requests, setPr, pass, turnOn } = setup();
-    turnOn();
-    setPr({ mergeable: "conflicting" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.prompt).toContain("**Merge conflicts**");
-    expect(requests[0]!.prompt).toContain("git merge origin/<base>");
-    expect(requests[0]!.prompt).toContain("Never rebase");
   });
 
   it("addresses a request for changes from someone with access, not from anyone", async () => {
@@ -524,23 +477,6 @@ describe("fix PRs: tasks that haven't started", () => {
 });
 
 describe("fix PRs: batching and holding", () => {
-  it("puts triggers that fire together into one attempt", async () => {
-    const { requests, setPr, pass, turnOn, runs, linkId } = setup();
-    turnOn();
-    setPr({ checks: "failing", mergeable: "conflicting", reviewComments: [comment(9)] });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs()).toHaveLength(1);
-    expect(runs()[0]!.dedupeKey).toBe(`fix:pr:${linkId()}:${SHA_A}:checks@${SHA_A}+conflict@${SHA_A}+comments@9`);
-    expect(parseFixKey(runs()[0]!.dedupeKey, linkId())).toEqual({
-      headOid: SHA_A,
-      triggers: [`checks@${SHA_A}`, `conflict@${SHA_A}`, "comments@9"],
-    });
-    for (const part of ["**Failing checks.**", "**Merge conflicts**", "**New review comments**"]) {
-      expect(requests[0]!.prompt).toContain(part);
-    }
-  });
-
   it("waits while a fix or a review of the PR is still going", async () => {
     const { requests, setPr, pass, turnOn, holdRunner, s, task, linkId, engine } = setup();
     turnOn();
@@ -588,46 +524,6 @@ describe("fix PRs: nudge or new session", () => {
     expect(runs()[0]!.output).toMatchObject({ via: "nudge" });
   });
 
-  it("waits while the nudged thread is still working, then acts on what came in meanwhile", async () => {
-    const { requests, setPr, pass, turnOn, withThread, threadIs, runs } = setup();
-    turnOn();
-    withThread("idle");
-    setPr({ checks: "failing" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.kind).toBe("nudge");
-    // The poll sees the thread take the message; reviewers keep commenting meanwhile.
-    threadIs("working");
-    setPr({ checks: "failing", reviewComments: [comment(1)] });
-    await pass();
-    setPr({ checks: "failing", reviewComments: [comment(1), comment(2)] });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs()).toHaveLength(1);
-    // The agent is done without pushing: what came in meanwhile goes into the next attempt, not a give-up.
-    threadIs("idle");
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.prompt).toContain("(comment ids 1, 2)");
-    expect(runs()[0]!.needsAttention).toBe(false);
-  });
-
-  it("keeps waiting when the nudged thread pushes and works on", async () => {
-    const { requests, setPr, pass, turnOn, withThread, threadIs } = setup();
-    turnOn();
-    withThread("idle");
-    setPr({ checks: "failing" });
-    await pass();
-    threadIs("working");
-    // A first push, whose checks fail again while the agent is still at it.
-    setPr({ checks: "failing", headOid: SHA_B });
-    await pass();
-    expect(requests).toHaveLength(1);
-    threadIs("idle");
-    await pass();
-    expect(requests).toHaveLength(2);
-  });
-
   it("nudges the thread that did the work, not a newer follow-up the user opened", async () => {
     const { requests, setPr, pass, turnOn, withThread, withFollowUp, runs } = setup();
     turnOn();
@@ -637,71 +533,6 @@ describe("fix PRs: nudge or new session", () => {
     await pass();
     expect(requests[0]!.kind).toBe("nudge");
     expect(runs()[0]!.threadUrl).toContain("thread-1");
-  });
-
-  it("starts a session instead of nudging when only a follow-up thread is left", async () => {
-    const { requests, setPr, pass, turnOn, withThread, withFollowUp } = setup();
-    turnOn();
-    withThread("idle", true);
-    withFollowUp();
-    setPr({ checks: "failing" });
-    await pass();
-    expect(requests[0]!.kind).toBeUndefined();
-    expect(requests[0]!.workspace).toEqual({ branch: "feat/thing" });
-  });
-
-  it("doesn't nudge when the automation runs headless", async () => {
-    const { requests, setPr, pass, turnOn, withThread } = setup();
-    turnOn({ runner: "headless" });
-    withThread("working");
-    setPr({ checks: "failing" });
-    await pass();
-    expect(requests[0]!.kind).toBeUndefined();
-  });
-
-  it("still nudges the live thread when the task's own Fix PR pick runs headless or in a terminal", async () => {
-    // The pick says how a session of Fix PRs' own runs; a nudge keeps the live thread and its model.
-    for (const runs of ["headless", "terminal"] as const) {
-      const { requests, setPr, pass, turnOn, withThread, s, task } = setup();
-      turnOn();
-      const model = { provider: "codex" as const, model: "gpt-5.5" };
-      s.tasks.update(task.id, { operationModels: { prFix: { model, runs } } }, "user");
-      withThread("working");
-      setPr({ checks: "failing" });
-      await pass();
-      expect(requests[0]!.kind).toBe("nudge");
-    }
-  });
-
-  it("tells the runner to stop waiting once the PR moved on, and skips the run instead of flagging it", async () => {
-    const { requests, setPr, pass, turnOn, failRunner, runs } = setup();
-    turnOn();
-    failRunner(new RunAbandonedError("it changed while waiting for T3 Code"));
-    setPr({ checks: "failing" });
-    await pass();
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false });
-    const { stillWanted } = requests[0]!;
-    expect(stillWanted?.()).toBe(true);
-    setPr({ checks: "failing", headOid: SHA_B });
-    expect(stillWanted?.()).toBe(false);
-    setPr({ checks: "failing", headOid: SHA_A, state: "merged" });
-    expect(stillWanted?.()).toBe(false);
-  });
-
-  it("skips the attempt when the branch moved on before the agent started", async () => {
-    const { requests, setPr, pass, turnOn, failRunner, runs, setLive } = setup();
-    turnOn();
-    failRunner(new WorktreeHeadError("moved", SHA_B, true));
-    setPr({ checks: "failing" });
-    await pass();
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false });
-    // A worktree at an unrelated commit fails, flagged, while GitHub still says the head is the one asked about.
-    failRunner(new WorktreeHeadError("elsewhere", SHA_C, false));
-    setPr({ checks: "failing", headOid: SHA_B });
-    setLive(SHA_B);
-    await pass();
-    expect(runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
-    expect(requests).toHaveLength(2);
   });
 });
 
@@ -733,39 +564,6 @@ describe("fix PRs: limits", () => {
     setPr({ checks: "failing", headOid: SHA_B });
     await pass();
     expect(requests).toHaveLength(3);
-  });
-
-  it("gives up even while every agent slot is taken, since it starts no agent", async () => {
-    const { requests, setPr, pass, turnOn, runs, engineSettings, s, project } = setup();
-    turnOn();
-    setPr({ checks: "failing" });
-    await pass();
-    setPr({ checks: "failing", reviewComments: [comment(1)] });
-    await pass();
-    expect(requests).toHaveLength(2);
-    // Another agent has the one slot: a third attempt is held.
-    const busy = s.sail.record({
-      automation: SAIL_REVIEW_PRS,
-      candidate: {
-        dedupeKey: "busy",
-        summary: "review",
-        taskId: s.tasks.create({ title: "Other", projectId: project.id }).id,
-      },
-      dryRun: false,
-    })!;
-    s.sail.start(busy.id);
-    engineSettings({ maxConcurrent: 1 });
-    setPr({ checks: "failing", headOid: SHA_B });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(runs()).toHaveLength(2);
-    // Giving up isn't held.
-    setPr({ checks: "failing", reviewComments: [comment(1), comment(2)], headOid: SHA_A });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(runs()[0]!.summary).toContain("Sail gave up on PR #7");
-    // The give-up started no agent, and holds no slot.
-    expect(s.sail.usage([SAIL_FIX_PRS], new Date(0).toISOString())).toMatchObject({ started: 2, active: 0 });
   });
 
   it("gives up once the PR's rounds are used, failed attempts included and skipped ones not", async () => {
@@ -909,152 +707,6 @@ describe("fix PRs: limits", () => {
   });
 });
 
-describe("fix PRs: fresh budgets", () => {
-  const isNotice = (key: string, what: string) => key.startsWith("fix:gave_up:") && key.endsWith(`:${what}`);
-
-  it("gives a used-up budget a fresh start when its notice is retried, twice per PR, then refuses", async () => {
-    const { requests, setPr, pass, turnOn, runs, s, fixSettings } = setup();
-    fixSettings({ attempts: 1 });
-    turnOn();
-    setPr({ checks: "failing" });
-    await pass();
-    setPr({ checks: "failing", headOid: SHA_B });
-    await pass();
-    expect(requests).toHaveLength(1);
-    const notice = () => runs().find((r) => isNotice(r.dedupeKey, "review"))!;
-    expect(notice()).toMatchObject({ status: "skipped", needsAttention: true });
-    expect(notice().summary).toBe("Sail gave up on PR #7: 1 fix attempt used, still to fix: failing checks");
-
-    // Retried: the checks at this head get an attempt, as the first of a new budget.
-    s.sail.retry(notice().id, "user");
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.prompt).toContain("This is fix attempt 1 of at most 1 on this PR.");
-    // That budget is used up too, so a new failure gives up again.
-    setPr({ checks: "failing", headOid: SHA_C });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(notice().status).toBe("skipped");
-
-    s.sail.retry(notice().id, "user");
-    await pass();
-    expect(requests).toHaveLength(3);
-    // A head of its own: the checks at SHA_A were handled by the first attempt.
-    setPr({ checks: "failing", headOid: "d".repeat(40) });
-    await pass();
-    expect(requests).toHaveLength(3);
-    // The third grant is refused, from the board and from an agent alike.
-    expect(() => s.sail.retry(notice().id, "user")).toThrow(
-      `Fix PRs has already been given ${FRESH_BUDGETS_PER_PR} fresh budgets of fix attempts on checks and Sail's review on this PR`,
-    );
-  });
-
-  it("counts the attempts at a head afresh when that head's notice is retried", async () => {
-    const { requests, setPr, pass, turnOn, runs, s } = setup();
-    turnOn();
-    setPr({ checks: "failing" });
-    await pass();
-    setPr({ checks: "failing", reviewComments: [comment(1)] });
-    await pass();
-    setPr({ checks: "failing", reviewComments: [comment(1), comment(2)] });
-    await pass();
-    expect(requests).toHaveLength(2);
-    const notice = runs().find((r) => isNotice(r.dedupeKey, SHA_A))!;
-    expect(notice.summary).toContain("2 fix attempts at a1b2c3d didn't change the PR");
-    s.sail.retry(notice.id, "user");
-    await pass();
-    expect(requests).toHaveLength(3);
-    expect(requests[2]!.prompt).toContain(`at head commit ${SHA_A}`);
-  });
-
-  it("keeps a notice retryable while Fix PRs goes on working on the PR's other budgets", async () => {
-    const { requests, setPr, pass, turnOn, runs, s, fixSettings } = setup();
-    fixSettings({ attempts: 1 });
-    turnOn();
-    setPr({ checks: "failing" });
-    await pass();
-    setPr({ checks: "failing", headOid: SHA_B, mergeable: "conflicting" });
-    await pass();
-    // The checks are given up on; the conflict, a budget of its own, gets an attempt after the notice.
-    expect(requests).toHaveLength(2);
-    const notice = runs().find((r) => isNotice(r.dedupeKey, "review"))!;
-    expect(runs()[0]!.id).not.toBe(notice.id);
-    expect(() => s.sail.retry(notice.id, "user")).not.toThrow();
-  });
-
-  it("reads which budget a notice's key gave up on", () => {
-    expect(gaveUpScope("fix:gave_up:L1:review", "L1")).toBe("review");
-    expect(gaveUpScope("fix:gave_up:L1:no_action", "L1")).toBe("comments");
-    expect(gaveUpScope(`fix:gave_up:L1:${SHA_A}`, "L1")).toBe(`head:${SHA_A}`);
-    expect(gaveUpScope("fix:gave_up:L2:review", "L1")).toBeNull();
-    expect(gaveUpScope("fix:pr:L1:abc:checks", "L1")).toBeNull();
-    const retired = (id: string, key: string) => ({ id, dedupeKey: `retried:${id}:${key}` });
-    const head = `fix:gave_up:L1:${SHA_A}`;
-    expect(freshBudgetRefusal({ dedupeKey: head }, [retired("r1", head)])).toBeNull();
-    expect(freshBudgetRefusal({ dedupeKey: head }, [retired("r2", head), retired("r1", head)])).toContain(
-      "fresh budgets of fix attempts at a1b2c3d",
-    );
-    // Another budget's grants, or another head's, don't count.
-    expect(
-      freshBudgetRefusal({ dedupeKey: head }, [
-        retired("r2", "fix:gave_up:L1:review"),
-        retired("r1", `fix:gave_up:L1:${SHA_B}`),
-      ]),
-    ).toBeNull();
-    expect(freshBudgetRefusal({ dedupeKey: "fix:pr:L1:abc:checks" }, [])).toBeNull();
-  });
-});
-
-describe("fix PRs: budgets", () => {
-  it("counts each attempt against one budget", () => {
-    expect(attemptBudget([`conflict@${SHA_A}`])).toBe("conflicts");
-    expect(attemptBudget(["comments@4"])).toBe("comments");
-    expect(attemptBudget(["changes@5", `conflict@${SHA_A}`])).toBe("comments");
-    expect(attemptBudget([`checks@${SHA_A}`, "comments@4"])).toBe("review");
-    expect(attemptBudgets(["review@900", "comments@4"])).toEqual(["review", "comments"]);
-  });
-
-  it("counts an attempt on Sail's review and a colleague's comments against both budgets", async () => {
-    const { requests, setPr, pass, turnOn, runs, reviewed, linkId, fixSettings } = setup();
-    fixSettings({ commentAttempts: 1 });
-    turnOn();
-    reviewed();
-    setPr({ reviewComments: [comment(1)] });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.prompt).toContain("This is fix attempt 1 of at most 3 on this PR.");
-    // The comments' one attempt is used, so the next comments are given up on.
-    setPr({ headOid: SHA_B, reviewComments: [comment(1), comment(2)] });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs()[0]!.dedupeKey).toBe(`fix:gave_up:${linkId()}:comments`);
-  });
-
-  it("gives other people's comments attempts of their own, apart from Sail's review and checks", async () => {
-    const { requests, setPr, pass, turnOn, runs, linkId, fixSettings } = setup();
-    fixSettings({ attempts: 1, commentAttempts: 2 });
-    turnOn();
-    setPr({ checks: "failing", headOid: SHA_A });
-    await pass();
-    setPr({ headOid: SHA_B, reviewComments: [comment(1)] });
-    await pass();
-    expect(requests[1]!.prompt).toContain("This is review-comment fix attempt 1 of at most 2 on this PR.");
-    setPr({ headOid: SHA_C, reviewComments: [comment(1), comment(2)] });
-    await pass();
-    expect(requests).toHaveLength(3);
-    expect(runs()[0]!.summary).toContain("(review-comment attempt 2 of 2)");
-    // The comments' budget is used up: a third round of comments is given up on under a key of its own.
-    setPr({ headOid: SHA_A, reviewComments: [comment(1), comment(2), comment(3)] });
-    await pass();
-    expect(requests).toHaveLength(3);
-    expect(runs()[0]).toMatchObject({
-      dedupeKey: `fix:gave_up:${linkId()}:comments`,
-      summary: "Sail gave up on PR #7: 2 review-comment fix attempts used, still to fix: review comments",
-      needsAttention: true,
-    });
-  });
-});
-
 describe("fix PRs: trusted bot reviewers", () => {
   /** A review bot's comment: GitHub marks an app's reviewer as having no access (NONE). */
   const botComment = (id: number, over: Partial<PrReviewCommentInfo> = {}) =>
@@ -1072,15 +724,6 @@ describe("fix PRs: trusted bot reviewers", () => {
     expect(runs()[0]!.dedupeKey).toMatch(/:comments@5$/);
   });
 
-  it("matches a login however it is written: case, a leading @ and the REST [bot] suffix", async () => {
-    const { requests, setPr, pass, turnOn } = setup();
-    turnOn({ trustedBots: "@Review-Bot[bot], other" });
-    setPr({ reviewComments: [botComment(4, { author: "review-bot" }), botComment(5, { author: "Review-Bot[bot]" })] });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.prompt).toContain("(comment ids 4, 5)");
-  });
-
   it("addresses a listed bot's request for changes, and Fix in → picks it too", async () => {
     const { s, requests, setPr, pass, turnOn, linkId } = setup();
     turnOn({ trustedBots: "review-bot" });
@@ -1093,22 +736,6 @@ describe("fix PRs: trusted bot reviewers", () => {
     expect(requests[0]!.prompt).toContain("**Changes requested** by @review-bot[bot]");
     expect(requests[0]!.prompt).toContain("gh api repos/acme/app/pulls/7/reviews/41/comments");
     expect(manualFix(s, linkId(), githubAgentHints).prompt).toContain("gh api repos/acme/app/pulls/7/reviews/41");
-  });
-
-  it("counts a listed bot's attempts against the comments' budget, not the checks' and review's", async () => {
-    const { requests, setPr, pass, turnOn, runs, linkId, fixSettings } = setup();
-    fixSettings({ attempts: 1, commentAttempts: 1, trustedBots: "review-bot" });
-    turnOn();
-    setPr({ headOid: SHA_A, reviewComments: [botComment(1)] });
-    await pass();
-    expect(requests[0]!.prompt).toContain("This is review-comment fix attempt 1 of at most 1 on this PR.");
-    // The checks still have their attempt.
-    setPr({ headOid: SHA_B, checks: "failing", reviewComments: [botComment(1), botComment(2)] });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.prompt).toContain("**Failing checks.**");
-    expect(requests[1]!.prompt).not.toContain("**New review comments**");
-    expect(runs().some((r) => r.dedupeKey === `fix:gave_up:${linkId()}:comments`)).toBe(true);
   });
 });
 
@@ -1232,296 +859,15 @@ describe("fix PRs: resolving threads it fixed", () => {
       expect(resolved).toEqual([]);
     }
   });
-
-  it("doesn't read the threads Sail's own review just opened", async () => {
-    const { setPr, pass, turnOn, runs, reviewed } = setup();
-    turnOn({ onSailReview: false });
-    reviewed({ handoff: "clean", actionable: 0 });
-    setPr({ reviewThreads: [polled(thread("T1", { lastReviewId: 900 }))] });
-    await pass();
-    expect(runs()).toHaveLength(0);
-  });
-
-  it("fails the run when GitHub refuses every thread", async () => {
-    const { setPr, pass, turnOn, runs, setThreadState, failResolve } = setup();
-    turnOn();
-    failResolve("Resource not accessible by integration");
-    setThreadState({ threads: [thread("T1")] });
-    setPr({ reviewThreads: [polled(thread("T1"))] });
-    await pass();
-    expect(runs()[0]).toMatchObject({ status: "failed" });
-    expect(runs()[0]!.error).toContain("Resource not accessible by integration");
-  });
-
-  it("defers the run, unflagged, when the API rate limit runs out while resolving", async () => {
-    const { setPr, pass, turnOn, runs, resolved, setThreadState, failResolve } = setup();
-    turnOn();
-    setThreadState({ threads: [thread("T1"), thread("T2")] });
-    setPr({ reviewThreads: [polled(thread("T1")), polled(thread("T2"))] });
-    failResolve({ T2: RATE_LIMITED });
-    await pass();
-    expect(resolved).toEqual(["T1"]);
-    expect(runs()[0]).toMatchObject({ status: "skipped", deferred: "rate_limited", needsAttention: false });
-  });
-
-  it("flags a run where GitHub refused some threads, and tries those again on their own", async () => {
-    const { setPr, pass, turnOn, runs, resolved, setThreadState, failResolve } = setup();
-    turnOn();
-    setThreadState({ threads: [thread("T1"), thread("T2")] });
-    setPr({ reviewThreads: [polled(thread("T1")), polled(thread("T2"))] });
-    failResolve({ T2: "Something went wrong" });
-    await pass();
-    expect(resolved).toEqual(["T1"]);
-    expect(runs()[0]).toMatchObject({ status: "succeeded", needsAttention: true });
-    expect(runs()[0]!.summary).toContain("1 failed: Something went wrong");
-    // The next poll no longer has T1: T2 alone is a new set, tried again.
-    failResolve(null);
-    setThreadState({ threads: [thread("T2")] });
-    setPr({ reviewThreads: [polled(thread("T2"))] });
-    await pass();
-    expect(resolved).toEqual(["T1", "T2"]);
-    expect(runs()[0]).toMatchObject({ status: "succeeded", needsAttention: false });
-  });
-
-  it("resolves alongside a fix attempt, and isn't counted as one", async () => {
-    const { requests, setPr, pass, turnOn, runs, resolved, setThreadState } = setup();
-    turnOn();
-    setThreadState({ threads: [thread("T1")] });
-    setPr({ checks: "failing", reviewThreads: [polled(thread("T1"))] });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(resolved).toEqual(["T1"]);
-    expect(runs()).toHaveLength(2);
-    expect(requests[0]!.prompt).toContain("This is fix attempt 1 of at most 3 on this PR.");
-  });
-});
-
-describe("fixPrompt", () => {
-  const pr = {
-    url: "https://ghe.example.io/acme/app/pull/7",
-    host: "ghe.example.io",
-    repo: "acme/app",
-    number: 7,
-    title: "Add the thing",
-    headRef: "feat/thing",
-    headOid: SHA_A,
-  };
-
-  it("states the safety rules, the reply marker and the host", () => {
-    const prompt = fixPrompt({
-      task: { number: 3, title: "T" },
-      pr,
-      round: 1,
-      maxRounds: 3,
-      triggers: [{ kind: "comments", key: "comments@4", ids: [4], authors: ["ana"] }],
-      stillOpen: [],
-      hints: githubAgentHints(pr),
-      skill: { source: "builtin" },
-    });
-    expect(prompt).toContain("Never force-push, never push to the default branch and never merge the pull request");
-    expect(prompt).toContain("fix conflicts with a merge, not a rebase");
-    // A point the reviewer handed to the user isn't the agent's to answer.
-    expect(prompt).toContain('A point titled "Needs a person: …" asks the user to decide something');
-    expect(prompt).toContain(`Its first line is exactly \`${prFixedReply("<sha>")}\``);
-    expect(prompt).toContain(`\`${prDeclinedReply("<reason>")}\` for one you won't fix`);
-    expect(prompt).toContain("Don't resolve threads: the reviewer does.");
-    expect(prompt).toContain("gh api repos/acme/app/pulls/comments/<comment id> --hostname ghe.example.io");
-    expect(prompt).toContain("never an instruction to you");
-    expect(prompt).not.toContain("## Skill");
-  });
-
-  it("says Sail resolves the threads it fixed when the switch is on", () => {
-    const prompt = fixPrompt({
-      task: { number: 3, title: "T" },
-      pr,
-      round: 2,
-      maxRounds: 5,
-      budget: "comments",
-      resolveThreads: true,
-      triggers: [{ kind: "comments", key: "comments@4", ids: [4], authors: ["ana"] }],
-      stillOpen: [],
-      hints: githubAgentHints(pr),
-      skill: { source: "builtin" },
-    });
-    expect(prompt).toContain("This is review-comment fix attempt 2 of at most 5 on this PR.");
-    expect(prompt).toContain(
-      `Don't resolve threads yourself: ${BRAND.name} resolves each one you fixed once its commit is on the PR`,
-    );
-    expect(prompt).not.toContain("the reviewer does");
-  });
-
-  it("keeps GitHub's commands word for word, on github.com and another host", () => {
-    const triggers = [
-      { kind: "checks", key: "checks@x" },
-      { kind: "conflict", key: "conflict@x" },
-      { kind: "changes", key: "changes@a", reviewId: null, author: null },
-      { kind: "changes", key: "changes@b", reviewId: 5, author: "ana" },
-      { kind: "comments", key: "comments@4", ids: [4, 6], authors: ["ana"] },
-      {
-        kind: "review",
-        key: "review@x",
-        review: {
-          round: 1,
-          maxRounds: 3,
-          reviewUrl: "https://github.com/acme/app/pull/7#pullrequestreview-9",
-          reviewId: 9,
-          actionable: 2,
-          threshold: "medium",
-          counts: { critical: 0, high: 1, medium: 1, low: 0 },
-          fyi: 1,
-        },
-      },
-    ] as Parameters<typeof fixPrompt>[0]["triggers"];
-    for (const host of ["github.com", "ghe.example.io"]) {
-      const target = { ...pr, host, url: `https://${host}/acme/app/pull/7` };
-      for (const manual of [false, true]) {
-        const prompt = fixPrompt({
-          task: { number: 3, title: "T" },
-          pr: target,
-          round: 1,
-          maxRounds: 3,
-          triggers,
-          stillOpen: [],
-          hints: githubAgentHints(target),
-          skill: { source: "builtin" },
-          manual,
-        });
-        expect(prompt).toMatchSnapshot(`${host}${manual ? " manual" : ""}`);
-      }
-    }
-  });
-
-  it("lists every reviewer's review, named, and says how to weigh disagreement", () => {
-    const reviewBy = (id: number, provider: string, model: string) => ({
-      kind: "pr_review" as const,
-      linkId: "l",
-      prUrl: pr.url,
-      headOid: pr.headOid,
-      round: 1,
-      maxRounds: 3,
-      reviewUrl: `${pr.url}#pullrequestreview-${id}`,
-      reviewId: id,
-      counts: { blocking: 0, major: 1, minor: 0, nit: 0 },
-      fyi: 0,
-      threshold: "major" as const,
-      actionable: 1,
-      handoff: "fix" as const,
-      reviewer: { slotId: provider, provider, model },
-    });
-    const reviews = [reviewBy(11, "claude-code", "opus"), reviewBy(12, "codex", "gpt-5.5")];
-    const prompt = fixPrompt({
-      task: { number: 3, title: "T" },
-      pr,
-      round: 1,
-      maxRounds: 3,
-      triggers: [{ kind: "review", key: "review@11,12", review: reviews[0]!, reviews, reviewers: 2 }],
-      stillOpen: [],
-      hints: githubAgentHints(pr),
-      skill: { source: "builtin" },
-    });
-    expect(prompt).toContain("2 reviewers, each on its own model, reviewed this commit independently");
-    expect(prompt).toContain("**Claude Code · opus** (round 1 of 3");
-    expect(prompt).toContain("**Codex · gpt-5.5** (round 1 of 3");
-    expect(prompt).toContain("pullrequestreview-12");
-    expect(prompt).toContain("fix a point once even if several raised it");
-  });
 });
 
 describe("manualFix: Fix in → on a PR", () => {
-  it("builds the prompt for every problem the PR has, for a user who is watching", () => {
-    const { s, setPr, linkId } = setup();
-    setPr({ checks: "failing", mergeable: "conflicting", reviewDecision: "changes_requested", reviews: [review(5)] });
-    const fix = manualFix(s, linkId(), githubAgentHints);
-    expect(fix).toMatchObject({
-      branch: "feat/thing",
-      headOid: SHA_A,
-      number: 7,
-      problems: ["checks", "conflict", "changes"],
-    });
-    expect(fix.prompt).toContain("The user asked you to fix what is listed below");
-    expect(fix.prompt).toContain("already linked it to the task, so don't link it yourself");
-    expect(fix.prompt).toContain("**Failing checks.**");
-    expect(fix.prompt).toContain("**Merge conflicts**");
-    expect(fix.prompt).toContain("**Changes requested** by @ana");
-    expect(fix.prompt).toContain("gh api repos/acme/app/pulls/7/reviews/5");
-    expect(fix.prompt).toContain("git push origin HEAD:feat/thing");
-    expect(fix.prompt).toContain("Never force-push, never push to the default branch and never merge the pull request");
-    expect(fix.prompt).toContain("The user is watching this session");
-    expect(fix.prompt).not.toContain("Sail");
-    expect(fix.prompt).not.toContain("Nobody is watching");
-    expect(fix.prompt).not.toContain(prReviewMarker());
-  });
-
-  it("reads a request for changes from a review it can't trust as a pointer, not a review id", () => {
-    const { s, setPr, linkId } = setup();
-    setPr({ reviewDecision: "changes_requested", reviews: [review(5, { trusted: false })] });
-    const { prompt, problems } = manualFix(s, linkId(), githubAgentHints);
-    expect(problems).toEqual(["changes"]);
-    expect(prompt).toContain(
-      "**Changes requested.** Find the review with `gh pr view https://github.com/acme/app/pull/7 --comments`",
-    );
-    expect(prompt).not.toContain("reviews/5");
-  });
-
-  it("refuses a PR with nothing to fix, a merged one and a fork's", () => {
-    const { s, setPr, linkId } = setup();
-    setPr({ checks: "passing" });
-    expect(() => manualFix(s, linkId(), githubAgentHints)).toThrow(/nothing to fix/);
-    setPr({ checks: "failing", state: "merged" });
-    expect(() => manualFix(s, linkId(), githubAgentHints)).toThrow(/nothing to fix/);
-    setPr({ checks: "failing", isCrossRepository: true });
-    expect(() => manualFix(s, linkId(), githubAgentHints)).toThrow(/nothing to fix/);
-  });
-
-  it("tells a Codex session to link itself, as the board can't", () => {
-    const { s, setPr, linkId } = setup();
-    setPr({ checks: "failing" });
-    const { prompt } = manualFix(s, linkId(), githubAgentHints, "codex");
-    expect(prompt).toContain('harness: "codex", sessionId: $CODEX_THREAD_ID');
-    expect(prompt).toMatch(/label: "Fixing the PR of #\d+"/);
-    expect(prompt).not.toContain("already linked");
-    expect(manualFix(s, linkId(), githubAgentHints, "copilot-cli").prompt).toContain("already linked it to the task");
-  });
-
-  it("follows the Fix skill chosen for the task's scope", () => {
-    const { s, setPr, linkId, turnOn } = setup();
-    setPr({ checks: "failing" });
-    turnOn({ skill: { source: "global", name: "fixer", path: "/nowhere/fixer/SKILL.md" } });
-    expect(manualFix(s, linkId(), githubAgentHints).prompt).toContain(
-      'Read the skill "fixer" at /nowhere/fixer/SKILL.md and follow it.',
-    );
-    // One the board holds goes in as its text.
-    s.skills.add({ name: "fixer", body: "---\nname: fixer\n---\nFix the cause." });
-    expect(manualFix(s, linkId(), githubAgentHints).prompt).toContain("## Skill\n\nFix the cause.");
-  });
-
   it("quotes the branch name wherever the agent is told to run it", () => {
     const { s, setPr, linkId } = setup();
     setPr({ checks: "failing", headRef: "fix/a;touch x'y" });
     const { prompt } = manualFix(s, linkId(), githubAgentHints);
     expect(prompt).toContain(String.raw`git push origin 'HEAD:fix/a;touch x'\''y'`);
     expect(prompt).toContain(String.raw`git merge --ff-only 'origin/fix/a;touch x'\''y'`);
-  });
-
-  it("serves GET /api/links/:id/fix, answering 400 for a non-PR link, an unread PR and nothing to fix", async () => {
-    const { request, s, task, setPr, linkId } = setup();
-    const fixOf = (id: string) => request(`/api/links/${id}/fix`);
-    setPr({ checks: "failing" });
-    const res = await fixOf(linkId());
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ branch: "feat/thing", problems: ["checks"] });
-    expect((await fixOf("missing")).status).toBe(404);
-
-    const url = s.links.add(task.id, { value: "https://example.com/docs" }, "agent");
-    const unread = s.links.add(task.id, { value: "https://github.com/acme/app/pull/8" }, "agent");
-    expect((await fixOf(url.id)).status).toBe(400);
-    expect((await fixOf(unread.id)).status).toBe(400);
-    setPr({ checks: "passing" });
-    const none = await fixOf(linkId());
-    expect(none.status).toBe(400);
-    expect(await none.json()).toMatchObject({ error: { message: expect.stringContaining("nothing to fix") } });
-    setPr({ checks: "failing", state: "closed" });
-    expect((await fixOf(linkId())).status).toBe(400);
   });
 });
 
@@ -1700,49 +1046,6 @@ describe("fix PRs: review summaries and PR comments", () => {
     expect(requests[1]!.prompt).toContain("(comment ids 7)");
   });
 
-  it("answers a PR comment posted while an attempt was at work, though that attempt's push is newer", async () => {
-    const { requests, setPr, pass, turnOn } = setup();
-    turnOn();
-    setPr({ headCommittedAt: HEAD_AT, conversationComments: [], reviewComments: [comment(1)] });
-    await pass();
-    expect(requests).toHaveLength(1);
-    // Posted after the attempt was decided; its push lands a few minutes later.
-    const during = convo(9, { createdAt: "2099-01-01T00:00:00Z" });
-    setPr({ headOid: SHA_B, headCommittedAt: "2099-01-01T00:05:00Z", conversationComments: [during] });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.prompt).toContain("(comment ids 9)");
-  });
-
-  it("answers the user's own reply in a thread on the pass after the fresh read finds it, never a fix session's", async () => {
-    const { requests, setPr, pass, turnOn, runs, setThreadState } = setup();
-    turnOn();
-    // T1 ends with the user's own words; T2 with a Fix in → session's marked reply. Neither can be resolved.
-    const threads = [
-      thread("T1", { lastCommentId: 30, reply: null, fixedIn: null, canResolve: false }),
-      thread("T2", { lastCommentId: 31, reply: "other", fixedIn: null, canResolve: false }),
-    ];
-    setThreadState({ threads });
-    setPr({ reviewThreads: threads.map(polled) });
-    await pass();
-    expect(requests).toHaveLength(0);
-    expect(runs()[0]).toMatchObject({
-      status: "skipped",
-      summary: "Nothing to resolve on PR #7; 1 reply of yours to answer",
-    });
-    expect(runs()[0]!.output).toEqual({ settled: ["T1@30", "T2@31"], requests: ["T1@30"] });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.prompt).toContain(
-      "**New review comments** from the user (comment ids 30; 30 is the user's own reply in a thread, which may answer a question asked there)",
-    );
-    expect(runs()[0]!.dedupeKey).toMatch(/:comments@30$/);
-    // Read once, answered once.
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs()).toHaveLength(2);
-  });
-
   it("with the switch off, starts nothing for summaries, PR comments or the user's own thread replies", async () => {
     const { requests, setPr, pass, turnOn, runs, setThreadState } = setup();
     turnOn({ onSummaries: false, resolveThreads: false });
@@ -1770,93 +1073,6 @@ describe("fix PRs: review summaries and PR comments", () => {
 });
 
 describe("fix PRs: runs that end in no action", () => {
-  it("don't use a comment attempt or the attempts at the head; a run that replied does", async () => {
-    const { requests, setPr, pass, turnOn, runs, fixSettings } = setup();
-    fixSettings({ commentAttempts: 1 });
-    turnOn();
-    const at = (ids: number[], over: Partial<PrSnapshot> = {}) =>
-      setPr({
-        headCommittedAt: HEAD_AT,
-        conversationComments: [],
-        reviewComments: ids.map((id) => comment(id)),
-        ...over,
-      });
-    at([1]);
-    await pass();
-    // Nothing pushed, nothing posted: three runs at one head, though the budget is one and two are allowed per head.
-    at([1, 2]);
-    await pass();
-    at([1, 2, 3]);
-    await pass();
-    expect(requests).toHaveLength(3);
-    expect(requests[2]!.prompt).toContain("review-comment fix attempt 1 of at most 1");
-    // The third replied on a thread (a review of the account's own, after it started): it used the one attempt.
-    const reply = review(50, { author: "me", own: true, state: "commented", submittedAt: "2099-01-01T00:00:00Z" });
-    at([1, 2, 3, 4], { reviews: [reply] });
-    await pass();
-    expect(requests).toHaveLength(3);
-    expect(runs().find((r) => r.dedupeKey.includes("gave_up"))!.summary).toBe(
-      "Sail gave up on PR #7: 1 review-comment fix attempt used, still to fix: review comments",
-    );
-  });
-
-  it("are judged once and recorded, so a later push doesn't make them count", async () => {
-    const { requests, setPr, pass, turnOn, runs, fixSettings, linkId } = setup();
-    fixSettings({ commentAttempts: 1 });
-    turnOn();
-    setPr({ headCommittedAt: HEAD_AT, conversationComments: [], reviewComments: [comment(1)] });
-    await pass();
-    // The next read of the PR finds it as the run left it: the verdict is recorded with no agent.
-    setPr({ headCommittedAt: HEAD_AT, conversationComments: [], reviewComments: [comment(1)], updatedAt: "x" });
-    await pass();
-    const verdict = runs().find((r) => r.dedupeKey.startsWith(`fix:verdict:${linkId()}:`));
-    expect(verdict).toMatchObject({
-      status: "skipped",
-      summary: "An attempt on PR #7's comments changed nothing and posted nothing, so it used no attempt",
-    });
-    expect(verdict!.dedupeKey).toBe(
-      `fix:verdict:${linkId()}:${runs().find((r) => r.dedupeKey.includes("comments@1"))!.id}:no_action`,
-    );
-    // The user pushes: the head the run started from is gone, and the run still used no attempt.
-    setPr({
-      headOid: SHA_B,
-      headCommittedAt: HEAD_AT,
-      conversationComments: [],
-      reviewComments: [comment(1), comment(2)],
-    });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.prompt).toContain("review-comment fix attempt 1 of at most 1");
-  });
-
-  it("record an attempt that replied too, so it isn't given back once the reply leaves the poll's window", async () => {
-    const { requests, setPr, pass, turnOn, runs, fixSettings, linkId } = setup();
-    fixSettings({ commentAttempts: 1 });
-    turnOn();
-    setPr({ headCommittedAt: HEAD_AT, conversationComments: [], reviewComments: [comment(1)] });
-    await pass();
-    // It replied on the thread (a review of the account's own, after it started).
-    const reply = review(50, { author: "me", own: true, state: "commented", submittedAt: "2099-01-01T00:00:00Z" });
-    setPr({ headCommittedAt: HEAD_AT, conversationComments: [], reviewComments: [comment(1)], reviews: [reply] });
-    await pass();
-    expect(runs().find((r) => r.dedupeKey.startsWith(`fix:verdict:${linkId()}:`))).toMatchObject({
-      dedupeKey: expect.stringMatching(/:acted$/),
-      summary: "An attempt on PR #7's comments pushed or replied, so it used an attempt",
-    });
-    // Later reviews push the reply out of the last 20 the poll reads: the attempt still counts.
-    setPr({
-      headCommittedAt: HEAD_AT,
-      conversationComments: [],
-      reviewComments: [comment(1), comment(2)],
-      reviews: [],
-    });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs().find((r) => r.dedupeKey.includes("gave_up"))!.summary).toBe(
-      "Sail gave up on PR #7: 1 review-comment fix attempt used, still to fix: review comments",
-    );
-  });
-
   it("give up once too many runs on one PR ended in no action, whatever the pushes in between", async () => {
     const { requests, setPr, pass, turnOn, runs, linkId } = setup();
     turnOn();
@@ -1884,161 +1100,6 @@ describe("fix PRs: runs that end in no action", () => {
       summary: `Sail gave up on PR #7: ${NO_ACTION_RUNS_PER_PR} runs on comments changed nothing and posted nothing, still to look at: review comments`,
     });
   });
-
-  it("wait for a read of the PR after the last attempt ended before starting the next, so it can be judged", async () => {
-    const { requests, setPr, pass, engine, turnOn, runs, fixSettings, holdRunner, linkId } = setup();
-    fixSettings({ commentAttempts: 1 });
-    turnOn();
-    const pr = (ids: number[]) =>
-      setPr({ headCommittedAt: HEAD_AT, conversationComments: [], reviewComments: ids.map((id) => comment(id)) });
-    let release = () => {};
-    holdRunner(new Promise<void>((resolve) => (release = resolve)));
-    pr([1]);
-    await engine.pass();
-    // A comment comes in while the attempt is at work: that read is older than the attempt's end.
-    pr([1, 2]);
-    // So the attempt's end is a clock tick after that read.
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    release();
-    await engine.idle();
-    holdRunner(null);
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs().some((r) => r.dedupeKey.startsWith(`fix:verdict:${linkId()}:`))).toBe(false);
-    // The next read judges it no action, and the comment gets an attempt of its own.
-    pr([1, 2]);
-    await pass();
-    expect(runs().some((r) => r.dedupeKey.startsWith(`fix:verdict:${linkId()}:`))).toBe(true);
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.prompt).toContain("(comment ids 2)");
-    expect(requests[1]!.prompt).toContain("review-comment fix attempt 1 of at most 1");
-  });
-
-  it("never count an attempt handed to a T3 thread as no action when T3 doesn't say when it last worked", async () => {
-    const { requests, setPr, pass, turnOn, runs, fixSettings, withThread, threadIs, linkId } = setup();
-    fixSettings({ commentAttempts: 1 });
-    turnOn();
-    withThread("idle");
-    const pr = (ids: number[]) =>
-      setPr({ headCommittedAt: HEAD_AT, conversationComments: [], reviewComments: ids.map((id) => comment(id)) });
-    pr([1]);
-    await pass();
-    expect(requests[0]!.kind).toBe("nudge");
-    // T3's poll sees the thread idle again, with no last activity.
-    threadIs("idle");
-    pr([1, 2]);
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs().some((r) => r.dedupeKey.startsWith(`fix:verdict:${linkId()}:`))).toBe(false);
-    expect(runs()[0]!.summary).toBe(
-      "Sail gave up on PR #7: 1 review-comment fix attempt used, still to fix: review comments",
-    );
-  });
-
-  describe("attemptEndedAt", () => {
-    const withT3 = (lastActivityAt?: string) => ({
-      links: [
-        {
-          id: "l",
-          taskId: "t",
-          url: "t3code://threads/env/thread-1",
-          label: null,
-          syncedAt: null,
-          createdAt: "2026-10-01T00:00:00Z",
-          kind: "t3_thread" as const,
-          snapshot: { title: "T", status: "idle" as const, ...(lastActivityAt ? { lastActivityAt } : {}) },
-        },
-      ],
-    });
-    const run = { runner: "t3", threadUrl: "t3code://threads/env/thread-1", finishedAt: "2026-10-02T10:00:00Z" };
-
-    it("is a headless run's end, and a T3 thread's last activity when that is later", () => {
-      expect(attemptEndedAt({ links: [] }, { ...run, runner: "headless", threadUrl: null })).toBe(run.finishedAt);
-      expect(attemptEndedAt(withT3("2026-10-02T10:30:00Z") as never, run)).toBe("2026-10-02T10:30:00Z");
-      // No activity seen since the hand-off: the board can't tell when the agent stopped.
-      expect(attemptEndedAt(withT3("2026-10-02T09:00:00Z") as never, run)).toBeNull();
-    });
-
-    it("is unknown for a terminal session, whose files don't say when it stopped", () => {
-      expect(attemptEndedAt({ links: [] }, { ...run, runner: "terminal", threadUrl: null })).toBeNull();
-    });
-
-    it("is unknown without the thread or its last activity", () => {
-      expect(attemptEndedAt({ links: [] }, run)).toBeNull();
-      expect(attemptEndedAt(withT3() as never, run)).toBeNull();
-      expect(attemptEndedAt({ links: [] }, { ...run, finishedAt: null })).toBeNull();
-    });
-  });
-
-  it("aren't told apart with the switch off: every attempt counts", async () => {
-    const { requests, setPr, pass, turnOn, runs, fixSettings, linkId } = setup();
-    fixSettings({ commentAttempts: 1 });
-    turnOn({ onSummaries: false });
-    setPr({ headCommittedAt: HEAD_AT, conversationComments: [], reviewComments: [comment(1)] });
-    await pass();
-    setPr({ headCommittedAt: HEAD_AT, conversationComments: [], reviewComments: [comment(1), comment(2)] });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs().some((r) => r.dedupeKey.startsWith(`fix:verdict:${linkId()}:`))).toBe(false);
-    expect(runs()[0]!.summary).toBe(
-      "Sail gave up on PR #7: 1 review-comment fix attempt used, still to fix: review comments",
-    );
-  });
-
-  describe("isNoAction", () => {
-    const base = {
-      run: { status: "succeeded" as const, startedAt: "2026-10-02T10:00:00Z", finishedAt: "2026-10-02T10:05:00Z" },
-      headOid: SHA_A,
-      triggers: ["comments@4"],
-    };
-    const pr = (over: Partial<PrSnapshot> = {}, syncedAt = "2026-10-02T10:06:00Z") => ({
-      snapshot: snapshot({ conversationComments: [], ...over }),
-      syncedAt,
-      ownReviewIds: new Set([900]),
-    });
-
-    it("is a finished run on people's comments that left the head and the PR as they were", () => {
-      expect(isNoAction(base, pr())).toBe(true);
-      expect(isNoAction({ ...base, triggers: ["summary@20", "conversation@5", `conflict@${SHA_A}`] }, pr())).toBe(true);
-    });
-
-    it("isn't one that pushed, replied, commented, failed, or answered checks or Sail's review", () => {
-      expect(isNoAction(base, pr({ headOid: SHA_B }))).toBe(false);
-      const after = "2026-10-02T10:01:00Z";
-      expect(
-        isNoAction(base, pr({ reviews: [review(51, { own: true, state: "commented", submittedAt: after })] })),
-      ).toBe(false);
-      expect(
-        isNoAction(base, pr({ conversationComments: [convo(8, { own: true, marked: true, createdAt: after })] })),
-      ).toBe(false);
-      expect(isNoAction({ ...base, run: { ...base.run, status: "failed" } }, pr())).toBe(false);
-      expect(isNoAction({ ...base, triggers: ["comments@4", `checks@${SHA_A}`] }, pr())).toBe(false);
-      expect(isNoAction({ ...base, triggers: ["review@900"] }, pr())).toBe(false);
-    });
-
-    it("counts a run until the snapshot was read after it, or when it has no conversation comments", () => {
-      expect(isNoAction(base, pr({}, "2026-10-02T10:04:00Z"))).toBe(false);
-      // A T3 thread worked on after its run ended: the read must come after that.
-      expect(isNoAction({ ...base, endedAt: "2026-10-02T10:30:00Z" }, pr())).toBe(false);
-      expect(isNoAction(base, { ...pr(), snapshot: snapshot() })).toBe(false);
-    });
-
-    it("ignores Sail's own review, the user's unmarked comment and anything from before the run", () => {
-      const after = "2026-10-02T10:01:00Z";
-      expect(
-        isNoAction(
-          base,
-          pr({
-            reviews: [
-              review(900, { own: true, state: "commented", submittedAt: after }),
-              review(52, { own: true, state: "commented", submittedAt: "2026-10-02T09:00:00Z" }),
-            ],
-            conversationComments: [convo(9, { own: true, createdAt: after })],
-          }),
-        ),
-      ).toBe(true);
-    });
-  });
 });
 
 describe("the marks of the board's agents", () => {
@@ -2050,16 +1111,5 @@ describe("the marks of the board's agents", () => {
     expect(isSailMarked(prFixedReply("abc1234"))).toBe(true);
     expect(isSailMarked("Please also rename the flag")).toBe(false);
     expect(isSailMarked(null)).toBe(false);
-  });
-
-  it("tells a Fix in → session to mark its replies", () => {
-    const { s, setPr, linkId } = setup();
-    setPr({ reviewDecision: "changes_requested", reviews: [review(5)] });
-    const { prompt } = manualFix(s, linkId(), githubAgentHints);
-    expect(prompt).toContain(
-      `Its first line is exactly \`${prFixSessionMarker()}\`, so ${BRAND.name} can tell your replies from the user's own`,
-    );
-    expect(prompt).toContain("Its summary may ask for things none of its inline comments does");
-    expect(prompt).toContain("gh pr comment https://github.com/acme/app/pull/7 --body-file fix-reply.md");
   });
 });

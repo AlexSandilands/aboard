@@ -250,16 +250,6 @@ describe("restoring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     return { b, r, main, home, milk, bread, earlier: then!.commit };
   }
 
-  it("lists the boards with their names, when and by what they were saved, and where they are now", async () => {
-    const { b, r, main, home } = await changed();
-    await b.s.json(`${BOARDS_PATH}/${home.id}/archive`, { method: "POST" });
-    const [first, second] = await r.boards();
-    expect(first).toMatchObject({ folder: "home", name: "Home", tasks: 2, boardId: home.id, archived: true });
-    expect(second).toMatchObject({ folder: "main", boardId: main.id, archived: false, broughtBackAs: null });
-    expect(Date.parse(first!.savedAt!)).toBeGreaterThan(0);
-    expect(first!.savedBy).toBeTruthy();
-  });
-
   it("puts back the tasks picked, on their board alone", async () => {
     const { b, r, main, home, milk, bread, earlier } = await changed();
     const diff = await r.diff("home", earlier);

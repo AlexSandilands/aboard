@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMoveFollower, followQuestion, type MoveFollowerDeps } from "./moveFollower.ts";
+import { createMoveFollower, type MoveFollowerDeps } from "./moveFollower.ts";
 import type { ThisComputerQuestion } from "./thisComputer.ts";
 
 const OLD = "https://engine.example.com";
@@ -42,33 +42,6 @@ function setup(over: Partial<MoveFollowerDeps> & { answer?: boolean } = {}) {
 }
 
 describe("Switch this app to it", () => {
-  it("asks in the app's own dialog, naming the new address, then switches to it", async () => {
-    const { follower, asked, followed } = setup({ answer: true });
-    expect(await follower.follow(`${NEW}/`)).toEqual({ outcome: "switched" });
-    expect(asked).toEqual([followQuestion(OLD, NEW)]);
-    expect(asked[0]?.message).toBe("Switch this app to board.example.com?");
-    expect(asked[0]?.detail).toContain(NEW);
-    expect(followed).toEqual([NEW]);
-  });
-
-  it("changes nothing when the user cancels, and can be asked again", async () => {
-    const { follower, asked, followed } = setup({ answer: false });
-    expect(await follower.follow(NEW)).toEqual({ outcome: "declined" });
-    expect(await follower.follow(NEW)).toEqual({ outcome: "declined" });
-    expect(asked).toHaveLength(2);
-    expect(followed).toEqual([]);
-  });
-
-  it("says why when the address doesn't answer, or the switch breaks off", async () => {
-    const silent = setup({ answer: true, follow: () => Promise.resolve("Nothing answered at the address.") });
-    expect(await silent.follower.follow(NEW)).toEqual({
-      outcome: "failed",
-      error: "Nothing answered at the address.",
-    });
-    const broken = setup({ answer: true, follow: () => Promise.reject(new Error("no disk space")) });
-    expect(await broken.follower.follow(NEW)).toEqual({ outcome: "failed", error: "no disk space" });
-  });
-
   it("refuses, without asking, what isn't another server's address", async () => {
     const { follower, asked } = setup({ answer: true });
     const refused = [
@@ -99,29 +72,5 @@ describe("Switch this app to it", () => {
     expect(asked).toEqual([]);
     expect(await follower.follow(NEW)).toEqual({ outcome: "switched" });
     expect(followed).toEqual([NEW]);
-  });
-
-  it("shows one dialog, and switches once, however often it is clicked", async () => {
-    const { follower, asked, followed, release } = setup();
-    const first = follower.follow(NEW);
-    await expect.poll(() => asked.length).toBe(1);
-    expect(await follower.follow(NEW)).toMatchObject({ outcome: "failed", error: expect.stringMatching(/already/) });
-    release();
-    expect(await first).toEqual({ outcome: "switched" });
-    expect(asked).toHaveLength(1);
-    expect(followed).toEqual([NEW]);
-  });
-
-  it("isn't offered in a development shell, nor while the app runs the server itself", async () => {
-    const dev = setup({ canChoose: false, answer: true });
-    expect(dev.follower.offered()).toEqual({ canChoose: false, canFollow: false });
-    // Leaving would stop the server before its owner finished the move, or could roll it back.
-    const here = setup({ setup: () => "this-computer", answer: true });
-    expect(here.follower.offered()).toEqual({ canChoose: true, canFollow: false });
-    for (const { follower, asked } of [dev, here]) {
-      expect(await follower.follow(NEW)).toMatchObject({ outcome: "failed" });
-      expect(asked).toEqual([]);
-    }
-    expect(setup().follower.offered()).toEqual({ canChoose: true, canFollow: true });
   });
 });

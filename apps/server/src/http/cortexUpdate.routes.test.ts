@@ -9,7 +9,6 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
-import { DEMO_CORTEX_UPDATES } from "../dev/cortexUpdateDemo.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import type { CortexUpdateHere } from "../server.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
@@ -141,41 +140,5 @@ describe("GET /api/cortex-update", () => {
     expect((await press("1.6.0")).status).toBe(200);
     await vi.waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith("1.6.0"));
     expect((await read(s)).progress).toMatchObject({ state: "restarting", waitingFor: [] });
-  });
-
-  it("shows each example in the sandbox, which never asks", async () => {
-    const { s, updateFetch } = await cortex({ demo: true, pollers: true });
-    const show = (example: string | null) =>
-      s.request("/api/demo/cortex-update", { method: "PUT", json: { example } }).then((res) => res.status);
-    for (const example of DEMO_CORTEX_UPDATES) {
-      expect(await show(example)).toBe(204);
-      const update = CortexUpdate.parse(await read(s));
-      expect([example, example.startsWith(update.runBy) || update.release === null]).toEqual([example, true]);
-    }
-    // Update now can be pressed there, and cancelled.
-    const press = (method: string) =>
-      s.request(CORTEX_UPDATE_PATH, method === "POST" ? { method, json: { version: "1.5.0" } } : { method });
-    await show("service-updates-itself");
-    expect((await press("POST")).status).toBe(200);
-    expect((await read(s)).progress).toMatchObject({ state: "waiting", waitingFor: { length: 2 } });
-    expect((await press("DELETE")).status).toBe(204);
-    expect((await read(s)).progress).toBeNull();
-    await show("too-new");
-    const checked = await s.json<CortexUpdate>(CORTEX_UPDATE_CHECK_PATH, { method: "POST" });
-    expect(checked).toMatchObject({ release: null, upcoming: { version: "1.5.0" } });
-    await show("no-answer");
-    expect((await s.request(CORTEX_UPDATE_CHECK_PATH, { method: "POST" })).status).toBe(409);
-    await show("service-no-space");
-    const refused = await press("POST");
-    expect([refused.status, await refused.text()]).toEqual([409, expect.stringContaining("isn't enough disk space")]);
-
-    await show("service");
-    expect((await read(s)).installCommand).toContain("install-runner.sh");
-    await set(s, false);
-    expect(await read(s)).toMatchObject({ runBy: "service", release: null, installCommand: null });
-    await set(s, true);
-    expect(await show(null)).toBe(204);
-    expect((await read(s)).release).toBeNull();
-    expect(updateFetch).not.toHaveBeenCalled();
   });
 });

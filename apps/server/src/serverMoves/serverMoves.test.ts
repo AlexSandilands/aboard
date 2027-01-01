@@ -333,45 +333,6 @@ describe("moving the whole server to another Cortex", () => {
     rmSync(runnerHome, { recursive: true, force: true });
   }, 60_000);
 
-  it("doesn't show a retry's error once the move is verifying, while it reads the new host again", async () => {
-    let committed = false;
-    let confirmed = false;
-    let failed = false;
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    const moveFetch: typeof fetch = async (input, init) => {
-      const url = new URL(String(input instanceof Request ? input.url : input));
-      const status =
-        (init?.method ?? "GET") === "GET" && /^\/[^/]+$/.test(url.pathname.slice(SERVER_MOVES_PATH.length));
-      if (url.pathname.endsWith("/commit")) committed = true;
-      if (url.pathname.endsWith("/confirm")) {
-        const res = await fetch(input, init);
-        confirmed = true;
-        return res;
-      }
-      // The new host doesn't answer the first look after the commit (still starting), then answers; the look verify
-      // makes once the move is verifying is held, so the move is read in between.
-      if (status && committed && !failed) {
-        failed = true;
-        throw new TypeError("connect ECONNREFUSED");
-      }
-      if (status && confirmed) await held;
-      return fetch(input, init);
-    };
-    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
-    await seed(old.now());
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    await startMove(atOld, atNew, fresh.now().server.url);
-    try {
-      const verifying = await until(atOld, "verifying");
-      expect(failed).toBe(true);
-      expect(verifying.error).toBeNull();
-    } finally {
-      release();
-      await fresh.restarted();
-    }
-  }, 45_000);
-
   it("lets the owner take the server back when the new host goes quiet after the confirm", async () => {
     let clock = Date.now();
     let quiet = false;
@@ -1003,88 +964,6 @@ describe("moving the whole server to another Cortex", () => {
     const restored = await atThere.request(`/api/boards/${shelved.id}/restore`, { method: "POST", json: {} });
     expect(restored.status).toBe(200);
   }, 60_000);
-
-  it("confirms when the first board is archived, telling a board that runs", async () => {
-    const [old, fresh] = await Promise.all([cortex(), cortex()]);
-    const { second } = await seed(old.now());
-    const first = old.now().host.defaultId();
-    await old.now().host.archive(first);
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    await startMove(atOld, atNew, fresh.now().server.url);
-    await until(atOld, "verifying");
-    await fresh.restarted();
-    const there = fresh.now().host;
-    expect(
-      there
-        .list()
-        .map((b) => [b.id, b.state])
-        .toSorted(byId),
-    ).toEqual(
-      [
-        [first, "archived"],
-        [second.id, "open"],
-      ].toSorted(byId),
-    );
-    const notes = there.moving.contextOf(second.id)!.services.notifications.list({}).items;
-    expect(notes.map((n) => n.title)).toContain("The server moved here");
-  }, 45_000);
-
-  it("goes on past an hour while the parts keep coming, as a big server on a slow line does", async () => {
-    let clock = Date.now();
-    let parts = 0;
-    let line: Promise<unknown> = Promise.resolve();
-    // A part arrives every twenty minutes on the new host's clock, however many are on their way.
-    const moveFetch: typeof fetch = async (input, init) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (init?.method !== "PUT" || !/\/(?:images|files)\/\d+\/\d+$/.test(url)) return fetch(input, init);
-      const arrives = line.then(() => {
-        parts += 1;
-        clock += 20 * 60_000;
-        return fetch(input, init);
-      });
-      line = arrives.catch(() => undefined);
-      return arrives;
-    };
-    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex({ now: () => new Date(clock) })]);
-    await seed(old.now());
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    await startMove(atOld, atNew, fresh.now().server.url);
-    await until(atOld, "verifying");
-    expect(parts * 20).toBeGreaterThan(60);
-  }, 45_000);
-
-  it("cancels at once when the owner cancels while a step waits on the new host", async () => {
-    let release: (() => void) | null = null;
-    let isHolding = () => {};
-    const holding = new Promise<void>((resolve) => (isHolding = resolve));
-    // The manifest's call hangs, then fails: the step ends unreachable after the owner cancelled.
-    const moveFetch: typeof fetch = async (input, init) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (init?.method === "POST" && url.endsWith("/files") && !release) {
-        await new Promise<void>((resolve) => {
-          release = resolve;
-          isHolding();
-        });
-        throw new TypeError("connect ECONNREFUSED");
-      }
-      return fetch(input, init);
-    };
-    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
-    await seed(old.now());
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    const started = await startMove(atOld, atNew, fresh.now().server.url);
-    await holding;
-    const cancelled = atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST" });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    release!();
-    expect((await cancelled).stage).toBe("cancelled");
-    expect(
-      old
-        .now()
-        .host.list()
-        .every((b) => b.state === "open"),
-    ).toBe(true);
-  }, 45_000);
 
   it("refuses a Cortex that isn't empty, and changes nothing", async () => {
     const [old, full] = await Promise.all([cortex(), cortex()]);

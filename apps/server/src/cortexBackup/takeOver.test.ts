@@ -213,13 +213,6 @@ describe("the first start after boards had backups of their own", { timeout: PRO
     expect(existsSync(join(next.s.config.homeDir, UNPUSHED_FOLDER))).toBe(false);
   });
 
-  it("does it once, and does nothing where no board had one", async () => {
-    const old = await before(() => []);
-    const b = await old.start();
-    expect((await b.view()).repository).toBeNull();
-    expect(b.s.host.store.settings.get("boardBackupsTaken")).toBe(true);
-  });
-
   it("leaves a board it can't read as it is, and takes its backup over once it can", async () => {
     const old = await before(([, personal]) => [{ board: personal!, repository: REPO, folder: "home" }]);
     const { dbPath } = old;

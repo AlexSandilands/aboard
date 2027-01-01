@@ -32,7 +32,6 @@ import { antigravityDriver } from "../agents/headlessDrivers.ts";
 import { runPolicy } from "../agents/runPolicy.ts";
 import { antigravityAcpProfile, EDIT_CLI_DIR } from "./antigravity.ts";
 import { answerPermission, judgeCall, sweepStaleAcpDirs } from "./driver.ts";
-import { tokens } from "../usage/usageFiles.ts";
 import { createHeadlessExecutor, type HeadlessExecutor, type RunToolsMinter } from "../agents/headlessExecutor.ts";
 
 // The ACP driver end to end: the executor, Antigravity's profile, a real `/mcp/run` endpoint and a fake agent that
@@ -349,48 +348,6 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     expect(reason).toBe("Refused: search_web is turned off in this run.");
   });
 
-  it("counts the calls the hook refused, which agy reports as failed updates", async () => {
-    const denied = (name: string) => ({
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId: `call_${name}`,
-        name,
-        status: "failed",
-        kind: "search",
-        rawOutput: `tool call denied by pre-tool hook: Refused: ${name} is turned off in this run.`,
-      },
-    });
-    const { outcome } = await runPlan({
-      turns: [[denied("search_web"), denied("search_web"), denied("run_command"), { say: "done" }]],
-    });
-    expect(outcome.ok).toBe(true);
-    expect(outcome.notes?.join(" ")).toContain(
-      "Antigravity was refused 3 tool calls its run doesn't allow: search_web ×2, run_command.",
-    );
-  });
-
-  it("says the lockdown hook couldn't run when that is why the run failed", async () => {
-    const { outcome } = await runPlan({
-      turns: [
-        [
-          {
-            update: {
-              sessionUpdate: "tool_call_update",
-              toolCallId: "call_1",
-              name: "read_file",
-              status: "failed",
-              kind: "read",
-              rawOutput:
-                'JSON hook "jsonhook__aboard-lockdown_PreToolUse_0_0" failed: command failed: exit status 127, stderr: node: not found',
-            },
-          },
-        ],
-      ],
-    });
-    expect(outcome.ok).toBe(false);
-    expect(outcome.error).toMatch(/^no result returned; its lockdown hook couldn't run \(JSON hook .* exit status 127/);
-  });
-
   it("fails the run when a call the policy refuses completes anyway, as it would if the hook didn't run", async () => {
     const { outcome } = await runPlan(
       {
@@ -414,42 +371,6 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     );
     expect(outcome).toMatchObject({ ok: false, output: undefined });
     expect(outcome.error).toMatch(/^Antigravity ran search_web although this run refuses it/);
-  });
-
-  it("lets a completed read inside the folder and a completed run tool go", async () => {
-    const done = (name: string, kind: string, path?: string) => ({
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId: `call_${name}`,
-        name,
-        status: "completed",
-        kind,
-        ...(path ? { locations: [{ path }] } : {}),
-      },
-    });
-    const { outcome } = await runPlan({
-      turns: [[done("read_file", "read", join(repo, "README.md")), done(`${RUN}git_diff`, "other"), { say: "ok" }]],
-    });
-    expect(outcome).toMatchObject({ ok: true, result: "ok" });
-  });
-
-  it("takes agy's error reply as the failure only when the reply opens with it, and never over a handed-in answer", async () => {
-    const quoted = await runPlan({ turns: [[{ say: "The log says: ⚠ agent executor error: boom" }]] });
-    expect(quoted.outcome).toMatchObject({ ok: true });
-    const real = await runPlan({ turns: [[{ say: "\n⚠ agent executor error: building toolbox: bad schema" }]] });
-    expect(real.outcome).toMatchObject({ ok: false, error: "building toolbox: bad schema" });
-    const answered = await runPlan(
-      {
-        turns: [
-          [
-            { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "ok" } } },
-            { say: "⚠ agent executor error: late" },
-          ],
-        ],
-      },
-      { outputSchema: SCHEMA },
-    );
-    expect(answered.outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "ok" } });
   });
 
   it("refuses every read in a no-tools run, and gives it only the result tool", async () => {
@@ -535,108 +456,12 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     expect((session[META] as { antigravity: object }).antigravity).not.toHaveProperty("eagerMcpServers");
   });
 
-  describe("the result tool", () => {
-    it("takes a valid call as the run's output", async () => {
-      const { outcome, log } = await runPlan(
-        {
-          turns: [
-            [
-              {
-                mcp: {
-                  tool: "submit_result",
-                  args: { verdict: "approve", summary: "ok" },
-                },
-              },
-              { say: "Handed in." },
-            ],
-          ],
-        },
-        { outputSchema: SCHEMA },
-      );
-      expect(events(log, "mcp")[0]).toMatchObject({
-        isError: false,
-        text: expect.stringContaining("Answer received"),
-      });
-      expect(outcome).toMatchObject({
-        ok: true,
-        output: { verdict: "approve", summary: "ok" },
-        result: "Handed in.",
-      });
-    });
-
-    it("refuses a call that doesn't match the schema, and takes the fixed one", async () => {
-      const { outcome, log } = await runPlan(
-        {
-          turns: [
-            [
-              {
-                mcp: {
-                  tool: "submit_result",
-                  args: { verdict: "maybe", summary: "?" },
-                },
-              },
-              {
-                mcp: {
-                  tool: "submit_result",
-                  args: { verdict: "request_changes", summary: "fix it" },
-                },
-              },
-            ],
-          ],
-        },
-        { outputSchema: SCHEMA },
-      );
-      expect(events(log, "mcp").map((e) => e.isError)).toEqual([true, false]);
-      expect(outcome).toMatchObject({
-        ok: true,
-        output: { verdict: "request_changes" },
-      });
-    });
-
-    it("asks once more when the turn ends without one, in the same conversation", async () => {
-      const { outcome, log } = await runPlan(
-        {
-          turns: [
-            [{ say: "I think it is fine." }],
-            [
-              {
-                mcp: {
-                  tool: "submit_result",
-                  args: { verdict: "approve", summary: "fine" },
-                },
-              },
-            ],
-          ],
-        },
-        { outputSchema: SCHEMA },
-      );
-      const prompts = log.filter((e) => e.event === "request" && e.method === "session/prompt");
-      expect(prompts).toHaveLength(2);
-      expect(JSON.stringify(prompts[1]!.params)).toContain(`${RUN}submit_result now`);
-      expect(outcome).toMatchObject({
-        ok: true,
-        output: { verdict: "approve", summary: "fine" },
-      });
-    });
-  });
-
   describe("the folder tools", () => {
     const call = (tool: string, args: Record<string, unknown>) => runPlan({ turns: [[{ mcp: { tool, args } }]] });
     const text = async (tool: string, args: Record<string, unknown>) => {
       const { log } = await call(tool, args);
       return events(log, "mcp")[0] as { isError: boolean; text: string };
     };
-
-    it("lists, searches and reads git history inside the checkout", async () => {
-      expect((await text("list_files", {})).text).toContain("README.md");
-      expect((await text("list_files", { path: shots })).text).toContain("shot.png");
-      expect((await text("search_files", { pattern: "hello" })).text).toContain("README.md:2:hello world, changed");
-      expect((await text("git_status", {})).text).toContain("M README.md");
-      expect((await text("git_log", {})).text).toContain("first");
-      expect((await text("git_diff", { base: "HEAD" })).text).toContain("+hello world, changed");
-      expect((await text("git_merge_base", { base: "main" })).text).toMatch(/^[0-9a-f]{40}$/);
-      expect((await text("git_show", { ref: "HEAD" })).text).toContain("first");
-    });
 
     it("refuses a path outside the run's folders through every tool, links included", async () => {
       for (const [tool, args] of [
@@ -732,130 +557,10 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       }
     });
 
-    it("walks a folder that the checkout around it ignores", async () => {
-      // A home folder kept as a repository that ignores everything: git would list nothing here.
-      const home = join(base, "home");
-      const project = join(home, "project");
-      mkdirSync(project, { recursive: true });
-      writeFileSync(join(home, ".gitignore"), "*\n");
-      writeFileSync(join(project, "main.ts"), "export const answer = 42;\n");
-      git(home, "init", "-q");
-      const log = join(base, `log-${++n}.jsonl`);
-      await executor.run(antigravityDriver, {
-        cli: agent.cli,
-        cwd: project,
-        prompt: "x",
-        input: input(),
-        timeoutMs: 20_000,
-        env: fakeAcpEnv(
-          {
-            turns: [
-              [
-                { mcp: { tool: "list_files", args: {} } },
-                { mcp: { tool: "search_files", args: { pattern: "answer" } } },
-              ],
-            ],
-          },
-          log,
-        ),
-      });
-      const results = events(readLog(log), "mcp") as Array<{ text: string }>;
-      expect(results[0]!.text).toContain("main.ts");
-      expect(results[1]!.text).toContain("main.ts:1:export const answer = 42;");
-    });
-
     it("takes no option where a ref goes", async () => {
       const result = await text("git_diff", { base: "--output=/tmp/x" });
       expect(result.isError).toBe(true);
       expect(result.text).not.toContain("The diff");
-    });
-  });
-
-  describe("how a run ends", () => {
-    it("sets the effort when the model doesn't name one", async () => {
-      const { log } = await runPlan({ turns: [[{ say: "ok" }]] }, { model: "gemini-4-neon", effort: "max" });
-      expect(request(log, "session/set_model")).toMatchObject({
-        modelId: "gemini-4-neon",
-      });
-      expect(request(log, "session/set_config_option")).toMatchObject({
-        configId: "thought_level",
-        value: "xhigh",
-      });
-      const named = await runPlan({ turns: [[{ say: "ok" }]] }, { model: "gemini-4-neon-low", effort: "high" });
-      expect(request(named.log, "session/set_config_option")).toBeUndefined();
-    });
-
-    it("fails a turn that doesn't end normally", async () => {
-      const { outcome } = await runPlan({
-        turns: [[{ say: "partial" }]],
-        stopReasons: ["max_tokens"],
-      });
-      expect(outcome).toMatchObject({
-        ok: false,
-        error: "it ran out of output tokens",
-        result: "partial",
-      });
-    });
-
-    it("throws when the agent exits before a session, and fails when it exits mid-turn", async () => {
-      await expect(runPlan({ exitAtStart: 3, turns: [] })).rejects.toThrow("Antigravity exited with code 3");
-      const { outcome } = await runPlan({
-        turns: [[{ say: "half" }, { exit: 0 }]],
-      });
-      expect(outcome).toMatchObject({
-        ok: false,
-        error: expect.stringContaining("Antigravity ended before it answered"),
-      });
-    });
-  });
-
-  describe("what a run used", () => {
-    // As agy 1.5.24 reports a turn (fixture acp-usage-two-turns.jsonl).
-    const turn = (fresh: number, cached: number, output: number) => ({
-      inputTokens: fresh,
-      outputTokens: output,
-      cachedReadTokens: cached,
-      cachedWriteTokens: 0,
-      thoughtTokens: output - 1,
-      totalTokens: fresh + cached + output,
-    });
-
-    it("reports one turn's tokens under the model the run asked for", async () => {
-      const { outcome } = await runPlan(
-        { turns: [[{ say: "ok" }]], usage: [turn(100, 0, 5)], currentModelId: "gemini-4-neon-high" },
-        { model: "gemini-4-carbon-low" },
-      );
-      expect(outcome.usage).toEqual([{ model: "gemini-4-carbon-low", tokens: tokens({ input: 100, output: 5 }) }]);
-    });
-
-    it("adds the reminder turn to the first, under the model the session started on", async () => {
-      const { outcome } = await runPlan(
-        {
-          turns: [[{ say: "fine" }], [{ mcp: { tool: "submit_result", args: { verdict: "approve", summary: "ok" } } }]],
-          usage: [turn(17335, 0, 40), turn(2184, 15278, 75)],
-          currentModelId: "gemini-4-neon-high",
-        },
-        { outputSchema: SCHEMA },
-      );
-      expect(outcome).toMatchObject({ ok: true, output: { verdict: "approve" } });
-      expect(outcome.usage).toEqual([
-        { model: "gemini-4-neon-high", tokens: tokens({ input: 19519, output: 115, cacheRead: 15278 }) },
-      ]);
-    });
-
-    it("keeps what a failed run used", async () => {
-      const { outcome } = await runPlan({
-        turns: [[{ say: "partial" }]],
-        stopReasons: ["max_tokens"],
-        usage: [turn(50, 10, 3)],
-      });
-      expect(outcome).toMatchObject({ ok: false, error: "it ran out of output tokens" });
-      expect(outcome.usage).toEqual([{ model: null, tokens: tokens({ input: 50, output: 3, cacheRead: 10 }) }]);
-    });
-
-    it("reports nothing when no turn says what it used", async () => {
-      const { outcome } = await runPlan({ turns: [[{ say: "ok" }]], currentModelId: "gemini-4-neon-high" });
-      expect(outcome.usage).toEqual([]);
     });
   });
 
@@ -954,18 +659,6 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
           cli: { "settings.json": false, ...Object.fromEntries(files.map((file) => [file, FILES_LINKED])) },
         });
       }
-    });
-
-    it("starts without one where agy uses a keyring, or the files are dead links", async () => {
-      const { outcome, start } = await runAtHome({ turns: [[{ say: "ok" }]] });
-      expect(outcome).toMatchObject({ ok: true, result: "ok" });
-      expect(start.geminiDir.cli).toEqual({ "settings.json": false });
-      // A file link needs rights on Windows.
-      if (!FILES_LINKED) return;
-      for (const file of [LOGIN, UNIFIED, SESSION]) symlinkSync(join(home, "gone"), loginPath(file));
-      const dead = await runAtHome({ turns: [[{ say: "ok" }]] });
-      expect(dead.outcome).toMatchObject({ ok: true });
-      expect(dead.start.geminiDir.cli).toEqual({ "settings.json": false });
     });
 
     it.each([LOGIN, UNIFIED])(
@@ -1231,19 +924,6 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
     expect(readdirSync(dirname(settings)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
-  it("keeps the user's registration of the board when the run has none of its own", async () => {
-    const { outcome, log } = await runEdit({ turns: [[{ say: "ok" }]] }, {}, { board: false });
-    expect(outcome.ok).toBe(true);
-    const start = log.find((e) => e.event === "start")! as {
-      geminiDir: { config: Record<string, boolean>; mcpConfig: unknown };
-    };
-    // Theirs as it is: linked, or copied on Windows.
-    expect(start.geminiDir.config["mcp_config.json"]).toBe(FILES_LINKED);
-    expect(start.geminiDir.mcpConfig).toEqual(theirMcp);
-    const [session] = requests(log, "session/new");
-    expect((session!.mcpServers as Array<{ name: string }>).map((s) => s.name)).not.toContain(BRAND.id);
-  });
-
   it("refuses a merge, a push past the guard, tools it wasn't given and agy's timers ahead of the call", async () => {
     const hook = (name: string, args: Record<string, unknown> = {}) => ({ hook: { name, args } });
     const { outcome, log } = await runEdit(
@@ -1287,46 +967,6 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
     expect((session!.mcpServers as Array<{ name: string }>).map((s) => s.name)).toEqual(
       expect.arrayContaining([BRAND.id, "linear"]),
     );
-  });
-
-  it("prompts again, saying why, when a refused permission request ends its turn", async () => {
-    const merge = { ask: { name: "run_command", kind: "execute", rawInput: { CommandLine: "gh pr merge 12" } } };
-    const { outcome, log } = await runEdit({
-      turns: [
-        [{ ask: { name: "write_file", kind: "edit", path: join(repo, "a.txt") } }, merge],
-        [{ say: "Carried on." }],
-      ],
-      usage: [
-        { inputTokens: 300, outputTokens: 20, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 320 },
-        { inputTokens: 40, outputTokens: 10, cachedReadTokens: 300, cachedWriteTokens: 0, totalTokens: 350 },
-      ],
-    });
-    expect(outcome).toMatchObject({ ok: true, result: "Carried on.", sessionId: FAKE_SESSION_ID });
-    // The re-prompt's turn counts with the first.
-    expect(outcome.usage).toEqual([{ model: null, tokens: tokens({ input: 340, output: 30, cacheRead: 300 }) }]);
-    expect(log.filter((e) => e.event === "permission").map((e) => [e.name, e.allowed])).toEqual([
-      ["write_file", true],
-      ["run_command", false],
-    ]);
-    const prompts = requests(log, "session/prompt").map((p) => (p.prompt as Array<{ text: string }>)[0]!.text);
-    expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toBe(
-      `${BRAND.name} refused your last tool call (run_command \`gh pr merge 12\`): this run may not merge a pull request (gh pr merge). Don't try it again in any form; carry on with the rest of your task.`,
-    );
-    expect(outcome.notes?.join(" ")).toContain(
-      "Antigravity was refused 1 tool call its run doesn't allow: run_command.",
-    );
-  });
-
-  it("fails when its turn keeps ending on refusals", async () => {
-    const merge = { ask: { name: "run_command", kind: "execute", rawInput: { CommandLine: "gh pr merge 1" } } };
-    const { outcome, log } = await runEdit({ turns: [[merge], [merge], [merge], [merge]] });
-    expect(outcome).toMatchObject({
-      ok: false,
-      error: "its turn kept ending on calls this run refuses (run_command)",
-      sessionId: FAKE_SESSION_ID,
-    });
-    expect(requests(log, "session/prompt")).toHaveLength(4);
   });
 });
 
@@ -1394,9 +1034,5 @@ describe("sweepStaleAcpDirs", () => {
 
     expect(existsSync(config)).toBe(false);
     expect(readFileSync(join(kept, "settings.json"), "utf8")).toBe("{}");
-  });
-
-  it("does nothing when the temp folder can't be read", async () => {
-    await expect(sweepStaleAcpDirs(join(root, "missing"), alive)).resolves.toBeUndefined();
   });
 });

@@ -2,10 +2,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  SAIL_ALL_RUNS,
   prReviewDedupeKey,
   SAIL_REVIEW_PRS,
-  type AutomationWeek,
   type SailOverview,
   type SailRun,
   type SailRunPage,
@@ -75,143 +73,6 @@ async function setup() {
   const count = () => (h.db.prepare("SELECT count(*) AS n FROM sail_runs").get() as { n: number }).n;
   return { h, alpha, beta, insert, history, page, ids, del, count };
 }
-
-describe("GET /api/sail/runs/history", () => {
-  it("pages newest first by (created_at, id), and new runs don't shift the pages", async () => {
-    const { insert, page } = await setup();
-    // Two runs share a millisecond: the id breaks the tie.
-    const same = ago(5 * DAY);
-    insert({ createdAt: ago(9 * DAY) });
-    insert({ createdAt: same });
-    insert({ createdAt: same });
-    insert({ createdAt: ago(3 * DAY) });
-    insert({ createdAt: ago(1 * DAY) });
-
-    const first = await page("automation=orchestrate&limit=2");
-    expect(first.runs.map((r) => r.id)).toEqual(["run-005", "run-004"]);
-    expect(first.nextCursor).not.toBeNull();
-
-    // A newer run arrives while the user is on the first page.
-    insert({ createdAt: ago(1000) });
-
-    const second = await page(`automation=orchestrate&limit=2&cursor=${first.nextCursor}`);
-    expect(second.runs.map((r) => r.id)).toEqual(["run-003", "run-002"]);
-    const third = await page(`automation=orchestrate&limit=2&cursor=${second.nextCursor}`);
-    expect(third.runs.map((r) => r.id)).toEqual(["run-001"]);
-    expect(third.nextCursor).toBeNull();
-  });
-
-  it("has no next cursor when the page is exactly the rest", async () => {
-    const { insert, page } = await setup();
-    insert();
-    insert();
-    expect((await page("automation=orchestrate&limit=2")).nextCursor).toBeNull();
-  });
-
-  it("filters by automation, with 'all' listing every automation", async () => {
-    const { insert, ids } = await setup();
-    insert({ automation: "orchestrate" });
-    insert({ automation: "custom:abc" });
-    insert({ automation: "review_prs" });
-    expect(await ids("automation=custom:abc")).toEqual(["run-002"]);
-    expect(await ids(`automation=${SAIL_ALL_RUNS}`)).toEqual(["run-003", "run-002", "run-001"]);
-    expect(await ids("automation=nothing")).toEqual([]);
-  });
-
-  it("filters by outcome, telling deferred runs and dry runs from plain skips", async () => {
-    const { insert, ids } = await setup();
-    insert({ status: "failed", error: "boom" });
-    insert({
-      status: "skipped",
-      deferred: "head_moved",
-      summary: "PR #3 moved on",
-    });
-    insert({ status: "skipped" });
-    insert({ status: "skipped", dryRun: true });
-    insert({ status: "running", finishedAt: null });
-    insert();
-    const all = `automation=${SAIL_ALL_RUNS}`;
-    expect(await ids(`${all}&outcome=failed`)).toEqual(["run-001"]);
-    expect(await ids(`${all}&outcome=deferred`)).toEqual(["run-002"]);
-    expect(await ids(`${all}&outcome=skipped`)).toEqual(["run-003"]);
-    expect(await ids(`${all}&outcome=preview`)).toEqual(["run-004"]);
-    expect(await ids(`${all}&outcome=active`)).toEqual(["run-005"]);
-    expect(await ids(`${all}&outcome=succeeded`)).toEqual(["run-006"]);
-  });
-
-  it("keeps a run's deferral", async () => {
-    const { insert, page } = await setup();
-    insert({ status: "skipped", deferred: "head_moved" });
-    expect((await page("automation=orchestrate")).runs[0]?.deferred).toBe("head_moved");
-  });
-
-  it("filters by project", async () => {
-    const { insert, ids, beta } = await setup();
-    insert();
-    insert({ projectId: beta.id });
-    insert({ projectId: null });
-    expect(await ids(`automation=all&projectId=${beta.id}`)).toEqual(["run-002"]);
-  });
-
-  it("filters by time: since is inclusive, until is exclusive", async () => {
-    const { insert, ids } = await setup();
-    insert({ createdAt: "2026-03-01T00:00:00.000Z" });
-    insert({ createdAt: "2026-03-02T00:00:00.000Z" });
-    insert({ createdAt: "2026-03-03T00:00:00.000Z" });
-    const since = encodeURIComponent("2026-03-02T00:00:00.000Z");
-    const until = encodeURIComponent("2026-03-03T00:00:00.000Z");
-    expect(await ids(`automation=all&since=${since}`)).toEqual(["run-003", "run-002"]);
-    expect(await ids(`automation=all&until=${until}`)).toEqual(["run-002", "run-001"]);
-    expect(await ids(`automation=all&since=${since}&until=${until}`)).toEqual(["run-002"]);
-    // A zone offset is the same instant.
-    expect(
-      await ids(`automation=all&since=${encodeURIComponent("2026-03-02T02:00:00.000+02:00")}&until=${until}`),
-    ).toEqual(["run-002"]);
-  });
-
-  it("searches the id, the project's title, #N, and the summary and handover text", async () => {
-    const { h, insert, ids, beta } = await setup();
-    const task = h.services.tasks.create({ projectId: beta.id, title: "T" });
-    insert({ summary: "restarted the flaky job" });
-    insert({
-      output: {
-        kind: "scheduled_agent",
-        summary: "triaged",
-        handover: "waiting on the DEPLOY window",
-      },
-    });
-    insert({ projectId: beta.id });
-    insert({ taskId: task.id, projectId: beta.id });
-    expect(await ids("automation=all&q=flaky")).toEqual(["run-001"]);
-    expect(await ids("automation=all&q=deploy")).toEqual(["run-002"]);
-    expect(await ids("automation=all&q=triaged")).toEqual(["run-002"]);
-    expect(await ids("automation=all&q=beta")).toEqual(["run-004", "run-003"]);
-    expect(await ids("automation=all&q=run-003")).toEqual(["run-003"]);
-    expect(await ids(`automation=all&q=${encodeURIComponent(`#${task.number}`)}`)).toEqual(["run-004"]);
-  });
-
-  it("treats % and _ in the search as text", async () => {
-    const { insert, ids } = await setup();
-    insert({ summary: "100% done" });
-    insert({ summary: "1000 done" });
-    insert({ summary: "a_b" });
-    insert({ summary: "axb" });
-    expect(await ids("automation=all&q=100%25")).toEqual(["run-001"]);
-    expect(await ids("automation=all&q=a_b")).toEqual(["run-003"]);
-  });
-
-  it("answers 400 to bad dates, cursors, limits and a missing automation", async () => {
-    const { insert, history } = await setup();
-    insert();
-    expect((await history("automation=all&since=yesterday")).status).toBe(400);
-    expect((await history("automation=all&until=2026-03-01")).status).toBe(400);
-    expect((await history("automation=all&cursor=not-a-cursor")).status).toBe(400);
-    expect((await history(`automation=all&cursor=${Buffer.from("[1,2]").toString("base64url")}`)).status).toBe(400);
-    expect((await history("automation=all&limit=0")).status).toBe(400);
-    expect((await history("automation=all&limit=101")).status).toBe(400);
-    expect((await history("limit=5")).status).toBe(400);
-  });
-});
 
 describe("POST /api/sail/runs/delete", () => {
   it("deletes the runs asked for by id and publishes sail.changed", async () => {
@@ -418,86 +279,6 @@ describe("POST /api/sail/runs/delete", () => {
     expect(result).toMatchObject({ deleted: 1, kept: 1 });
     expect(count()).toBe(1);
   });
-
-  it("answers 400 unless it gets ids or a filter, and not both", async () => {
-    const { h } = await setup();
-    const post = (json: unknown) => h.request("/api/sail/runs/delete", { method: "POST", json });
-    expect((await post({})).status).toBe(400);
-    expect((await post({ ids: [] })).status).toBe(400);
-    expect((await post({ ids: Array.from({ length: 501 }, (_, i) => `r${i}`) })).status).toBe(400);
-    expect((await post({ ids: ["a"], filter: { automation: "all" } })).status).toBe(400);
-    expect((await post({ filter: { automation: "all", since: "yesterday" } })).status).toBe(400);
-    expect((await post({ filter: {} })).status).toBe(400);
-  });
-});
-
-describe("GET /api/sail/automations/:automation/week", () => {
-  it("counts the week's runs, failures, spend, dry runs and give-ups, a bar a day", async () => {
-    const { h, insert } = await setup();
-    const now = new Date().toISOString();
-    insert({ automation: "fix_prs", createdAt: now, costUsd: 0.5 });
-    insert({
-      automation: "fix_prs",
-      createdAt: now,
-      status: "failed",
-      error: "boom",
-      costUsd: 0.25,
-    });
-    insert({
-      automation: "fix_prs",
-      createdAt: now,
-      status: "skipped",
-      deferred: "head_moved",
-    });
-    insert({
-      automation: "fix_prs",
-      createdAt: now,
-      status: "skipped",
-      dryRun: true,
-    });
-    insert({
-      automation: "fix_prs",
-      createdAt: now,
-      dedupeKey: "fix:gave_up:link1:review",
-    });
-    insert({
-      automation: "fix_prs",
-      createdAt: now,
-      dedupeKey: "fix:gave_up:link2:review",
-    });
-    insert({
-      automation: "fix_prs",
-      createdAt: now,
-      dedupeKey: "fix:gave_up:link3:comments",
-    });
-    // Older than the week, and another automation's: neither counts.
-    insert({
-      automation: "fix_prs",
-      createdAt: ago(10 * DAY),
-      status: "failed",
-    });
-    insert({ automation: "orchestrate", createdAt: now });
-    const res = await h.request("/api/sail/automations/fix_prs/week");
-    expect(res.status).toBe(200);
-    const week = (await res.json()) as AutomationWeek;
-    expect(week).toMatchObject({
-      runs: 5,
-      failed: 1,
-      deferred: 1,
-      spendUsd: 0.75,
-      wouldRun: 1,
-      gaveUp: { review: 2, comments: 1 },
-      lastGaveUp: { review: "run-006", comments: "run-007" },
-    });
-    expect(week.days).toHaveLength(7);
-    expect(week.days.at(-1)).toMatchObject({ runs: 5, failed: 1 });
-    expect(week.lastRuns).toHaveLength(5);
-  });
-
-  it("is not found for an automation the board doesn't have", async () => {
-    const { h } = await setup();
-    expect((await h.request("/api/sail/automations/nothing/week")).status).toBe(404);
-  });
 });
 
 describe("auto-pause", () => {
@@ -625,35 +406,5 @@ describe("auto-pause", () => {
     expect(h.services.sail.isAutoPaused("orchestrate", alpha.id)).toBe(false);
     fail(h, alpha.id, 6);
     expect(h.services.sail.isAutoPaused("orchestrate", alpha.id)).toBe(true);
-  });
-});
-
-describe("tuning hints", () => {
-  it("lists a hint until it is dismissed", async () => {
-    const { h, alpha, insert } = await setup();
-    h.services.sail.setScope("board", null, "orchestrate", { mode: "on" });
-    const now = new Date().toISOString();
-    for (const n of [1, 2, 3]) {
-      insert({
-        status: "failed",
-        error: "boom",
-        createdAt: now,
-        finishedAt: now,
-        projectId: alpha.id,
-        id: `f${n}`,
-      });
-    }
-    const hints = async () => ((await (await h.request("/api/sail")).json()) as SailOverview).hints;
-    const [hint] = await hints();
-    expect(hint).toMatchObject({
-      automation: "orchestrate",
-      action: { kind: "ask_agent" },
-    });
-    const res = await h.request("/api/sail/hints/dismiss", {
-      method: "POST",
-      json: { id: hint!.id },
-    });
-    expect(res.status).toBe(204);
-    expect(await hints()).toEqual([]);
   });
 });

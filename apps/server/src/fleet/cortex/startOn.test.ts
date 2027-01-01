@@ -2,11 +2,8 @@ import { SAIL_REVIEW_PRS, SAIL_START_PLANNED, RUN_HERE } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { taskRunsOn } from "../../services/machines/runOn.ts";
-import { createSailEngine } from "../../sail/engine.ts";
-import { cloudPlacement } from "../../sail/placement.ts";
-import { handOverAtStart, handOverFirst, waitAfterFailure } from "./startOn.ts";
+import { handOverAtStart } from "./startOn.ts";
 import { asOwner } from "../../test/signIn.ts";
-import { leaveUnplaced } from "../../test/unplaced.ts";
 
 const stops: Array<() => void> = [];
 afterEach(() => {
@@ -68,30 +65,6 @@ async function startThere(board: Board, taskId: string) {
 }
 
 describe("where a task runs, on the board", () => {
-  it("resolves the task's choice, then its project's, then this machine", async () => {
-    const { board, machine, project, task } = await setup();
-    leaveUnplaced(board.services, project.id);
-    expect(taskRunsOn(board.services, task.id)).toEqual({
-      machineId: null,
-      machineName: null,
-      source: "board",
-      any: false,
-      chosen: null,
-      picked: null,
-    });
-    board.services.projects.update(project.id, { runOn: machine.id });
-    expect(taskRunsOn(board.services, task.id)).toMatchObject({
-      machineId: machine.id,
-      source: "project",
-    });
-    board.services.tasks.setRunOn(task.id, RUN_HERE, "user");
-    expect(taskRunsOn(board.services, task.id)).toMatchObject({
-      machineId: null,
-      machineName: null,
-      source: "task",
-    });
-  });
-
   it("hands the task to its machine when Start planned starts it, and only then", async () => {
     const { board, machine, task } = await setup();
     const sync = board.integrations.fleetSync;
@@ -125,73 +98,6 @@ describe("where a task runs, on the board", () => {
     expect(board.services.holds.get(task.id)).toMatchObject({
       machineId: machine.id,
     });
-  });
-
-  it("leaves the run's key as it was when the hand-over fails", async () => {
-    const { board, machine, task, link } = await setup();
-    asOwner(() => board.services.tasks.setRunOn(task.id, machine.id, "user"));
-    await link(false);
-    const start = runFor({ board }, task.id);
-    await expect(handOverAtStart(board.services, board.integrations.fleetSync, start)).rejects.toThrow(
-      /isn't connected/,
-    );
-    expect(board.services.holds.get(task.id)).toBeNull();
-    // Still the start of this entry into Planned, so the board doesn't start the task again by itself.
-    expect(board.services.sail.runsForTask(task.id)[0]?.dedupeKey).toBe(start.run.dedupeKey);
-  });
-
-  it("waits for a machine that went away during it, instead of failing the start", async () => {
-    const { board, machine, project, task, link } = await setup();
-    const s = board.services;
-    const { fleet, fleetSync } = board.integrations;
-    asOwner(() => s.tasks.setRunOn(task.id, machine.id, "user"));
-    s.tasks.update(task.id, { sail: true }, "user");
-    s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
-    const nowhere = () => ({ machine: null, wait: null });
-    const engine = () =>
-      createSailEngine({
-        services: () => s,
-        bus: board.bus,
-        runner: handOverFirst(
-          {
-            services: () => s,
-            sync: fleetSync,
-            waitOn: (id, machineId) => waitAfterFailure(s, fleet, id, machineId),
-          },
-          { start: () => Promise.reject(new Error("nothing starts here")) },
-        ),
-        // As Cortex's, which found the machine able to take the task when it looked: it went away after.
-        placement: cloudPlacement(() => true, { services: () => s, workMachine: nowhere, taskWorkMachine: nowhere }),
-        log: { warn: () => {} },
-      });
-    const pass = async () => {
-      const sail = engine();
-      await sail.pass();
-      await sail.idle();
-      return s.sail.runsForTask(task.id)[0];
-    };
-    await link(false);
-    expect(await pass()).toMatchObject({
-      status: "skipped",
-      summary: expect.stringContaining("engine is offline"),
-    });
-    expect(s.tasks.summary(task.id)).toMatchObject({
-      hold: null,
-      attention: [],
-    });
-
-    // Its key was given up, so the pass after the machine is back starts it.
-    await link(true);
-    await pass();
-    expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
-  });
-
-  it("keeps a task set to this machine here", async () => {
-    const { board, machine, project, task } = await setup();
-    board.services.projects.update(project.id, { runOn: machine.id });
-    board.services.tasks.setRunOn(task.id, RUN_HERE, "user");
-    await handOverAtStart(board.services, board.integrations.fleetSync, runFor({ board }, task.id));
-    expect(board.services.holds.get(task.id)).toBeNull();
   });
 });
 

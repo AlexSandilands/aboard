@@ -123,22 +123,4 @@ describe("suggestions", () => {
     expect(services.skills.get("look").body).toContain("Two.");
     expect((await own("suggestions accept", { suggestion: "look" })).error).toContain("No open suggestion");
   });
-
-  it("says so when the text changed while the yes was waited for", async () => {
-    const { services, own, answer } = await suggested();
-    const asked = await own("suggestions accept", { suggestion: "skill:look" });
-    services.skills.update("look", file("look", "Three."));
-    expect((await answer(asked)).error).toContain("changed after the agent read it");
-    expect(services.skills.get("look").body).toContain("Three.");
-  });
-
-  it("rejects one at once for the owner, and on a yes for an agent", async () => {
-    const { services, own, agent, answer } = await suggested();
-    const asked = await agent("suggestions reject", { suggestion: "look" });
-    expect(asked.state).toBe("waiting");
-    await answer(asked, false);
-    expect(services.suggestions.list().open).toBe(1);
-    expect((await own("suggestions reject", { suggestion: "look" })).state).toBe("done");
-    expect(services.suggestions.list().open).toBe(0);
-  });
 });

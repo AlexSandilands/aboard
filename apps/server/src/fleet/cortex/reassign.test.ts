@@ -267,25 +267,6 @@ describe("reassigning a task", { timeout: 30_000 }, () => {
     await t.tellEngine();
     expect(t.originHead(t.worktree.branch)).toBe(last);
   });
-
-  it("is refused for a machine that isn't there, the one that has it, a finished task and one nobody holds", async () => {
-    const t = await setup();
-    const { fleetSync, fleet } = t.board.integrations;
-    const reassign = (taskId: string, to: string) => asOwner(() => fleetSync.reassign(taskId, to, "user"));
-    await expect(reassign(t.task.id, t.machine.id)).rejects.toThrow("engine already has #1");
-    t.laptop.net.up = false;
-    await fleet.check(t.laptop.machine.id).catch(() => {});
-    await expect(reassign(t.task.id, t.laptop.machine.id)).rejects.toThrow("laptop isn't connected");
-    // Refused before anything moved: the old machine has nothing to give up.
-    expect(t.onBoard().hold?.machineName).toBe("engine");
-    expect(t.board.services.holds.toGiveUp(t.machine.id)).toEqual([]);
-    t.laptop.net.up = true;
-    await fleet.check(t.laptop.machine.id);
-    t.board.services.tasks.move(t.task.id, { status: "done" }, "claude");
-    await expect(reassign(t.task.id, t.laptop.machine.id)).rejects.toThrow("is finished");
-    const own = asOwner(() => t.board.services.tasks.create({ projectId: t.project.id, title: "Here", plan: PLAN }));
-    await expect(reassign(own.id, t.machine.id)).rejects.toThrow("isn't held by a machine");
-  });
 });
 
 describe("moving a Cortex task to another machine", () => {

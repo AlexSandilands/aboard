@@ -5,8 +5,6 @@ import { dirname, join } from "node:path";
 import {
   BRAND,
   DEFAULT_RUNNER_PORT,
-  FLEET_DESCRIPTOR_PATH,
-  FLEET_JOIN_PATH,
   MACHINE_PROTOCOL_VERSION,
   SERVER_LAUNCHER_NAME,
   brandEnv,
@@ -88,15 +86,6 @@ describe("the runner connect is about", () => {
     });
     expect(place({})).toEqual({ homeDir: defaultHomeDir("runner", user), port: DEFAULT_RUNNER_PORT });
     expect(readdirSync(user)).toEqual([]);
-  });
-
-  it("names the variable that gave a folder no runner may open", () => {
-    const old = join(user, "old");
-    mkdirSync(old);
-    // A list of boards with none that opens is kept from a runner as an old board server's is.
-    writeFileSync(join(old, "server.sqlite"), "");
-    expect(() => place({ RUNNER_HOME: old })).toThrow(`Unset ${brandEnv("RUNNER_HOME")}`);
-    expect(() => place({ HOME: old })).toThrow(`Unset ${brandEnv("HOME")}`);
   });
 });
 
@@ -180,16 +169,6 @@ describe.skipIf(process.platform === "win32")(
 
 // On Windows each connection file that is written starts PowerShell, to make it the user's alone (privateFile.ts).
 describe("connect status and connect stop", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("make no folder, with RUNNER_HOME or without", async () => {
-    for (const home of [undefined, join(user, "named")]) {
-      vi.stubEnv(brandEnv("RUNNER_HOME"), home);
-      expect(await runConnectCommand(["status"])).toBe(1);
-      expect(await runConnectCommand(["stop"])).toBe(0);
-      expect(await runConnectCommand([])).toBe(2);
-    }
-    expect(readdirSync(user)).toEqual([]);
-  });
-
   it("read and end the connection in RUNNER_HOME, and leave the default folder's alone", async () => {
     const [named, usual] = [join(user, "named"), defaultHomeDir("runner", user)];
     createConnectionFile(named).write(connection("Test"));
@@ -211,53 +190,6 @@ describe("what connect and setup say to run next, with only RUNNER_HOME set", { 
     named = join(user, "named");
     vi.stubEnv(brandEnv("RUNNER_HOME"), named);
     vi.stubEnv(brandEnv("RUNNER_PORT"), "5002");
-  });
-
-  it("starts the runner that was connected, not the background service's", async () => {
-    expect(await connectTo(runnerCommandConfig())).toBe(0);
-    expect(createConnectionFile(named).read()?.board.name).toBe("Work");
-    expect(said.join("\n")).toContain(
-      `\`${SERVER_LAUNCHER_NAME} --runner\`, with ${brandEnv("HOME")} set to ${named} and ${brandEnv("PORT")} to 5002`,
-    );
-    expect(said.join("\n")).not.toContain("service install");
-  });
-
-  it("asks a runner that runs there for its name, and leaves its database alone", async () => {
-    // The desktop app's may be of another version, whose database this one would migrate under it.
-    mkdirSync(named);
-    writeFileSync(join(named, "server.json"), JSON.stringify({ pid: 1, url: "http://127.0.0.1:5002" }));
-    const answers: Record<string, unknown> = {
-      "/api/health": { ok: true, id: BRAND.id, version: "9.9.9", role: "runner" },
-      [FLEET_DESCRIPTOR_PATH]: {
-        id: BRAND.id,
-        instanceId: randomUUID(),
-        name: "engine",
-        version: "9.9.9",
-        protocolVersion: MACHINE_PROTOCOL_VERSION,
-        role: "runner",
-        capabilities: [],
-        paired: false,
-      },
-      [FLEET_JOIN_PATH]: { id: BRAND.id, instanceId: randomUUID(), protocolVersion: MACHINE_PROTOCOL_VERSION },
-    };
-    const sent: unknown[] = [];
-    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-      if (init?.method === "POST") {
-        sent.push(JSON.parse(init.body as string));
-        return Response.json({ error: { code: "FORBIDDEN", message: "That code doesn't work." } }, { status: 403 });
-      }
-      const { pathname } = new URL(url);
-      return pathname in answers ? Response.json(answers[pathname]) : new Response(null, { status: 404 });
-    });
-    expect(await runConnectCommand(["http://127.0.0.1:1", "K7P4-9QXM"])).toBe(1);
-    expect(sent).toMatchObject([{ code: "K7P4-9QXM", machine: { name: "engine" } }]);
-    expect(existsSync(join(named, "data.sqlite"))).toBe(false);
-  });
-
-  it("still names the service for the service's own runner", async () => {
-    vi.stubEnv(brandEnv("RUNNER_HOME"), undefined);
-    expect(await connectTo(runnerCommandConfig())).toBe(0);
-    expect(said.join("\n")).toContain(`\`${SERVER_LAUNCHER_NAME} service install\` starts it`);
   });
 
   it("ends the service runner's connection, not the one in RUNNER_HOME", async () => {

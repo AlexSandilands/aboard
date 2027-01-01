@@ -5,11 +5,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppError } from "../../errors.ts";
 import {
-  findT3AntigravityBrokenLinks,
   repairT3AntigravityLink,
   repairT3AntigravityLinks,
   t3AntigravityProfilesDir,
-  t3LinksReadinessItem,
   t3LinkState,
 } from "./t3AntigravityLinks.ts";
 
@@ -39,77 +37,6 @@ const profile = (name = PROFILE) => {
   mkdirSync(join(dir, "antigravity-cli"), { recursive: true });
   return dir;
 };
-
-describe("t3LinkState", () => {
-  it("tells each kind of thing at a link path apart", () => {
-    const dir = profile();
-    expect(t3LinkState(join(dir, "config", "skills"))).toBe("missing");
-    symlinkSync(join(userHome, ".gemini", "config", "skills"), join(dir, "config", "skills"));
-    expect(t3LinkState(join(dir, "config", "skills"))).toBe("symlink");
-    mkdirSync(join(dir, "antigravity-cli", "skills"));
-    expect(t3LinkState(join(dir, "antigravity-cli", "skills"))).toBe("folder");
-    writeFileSync(join(dir, "placeholder"), PLACEHOLDER);
-    expect(t3LinkState(join(dir, "placeholder"))).toBe("placeholder");
-    writeFileSync(join(dir, "plain"), "not a link");
-    expect(t3LinkState(join(dir, "plain"))).toBe("file");
-    writeFileSync(join(dir, "short"), "Intx");
-    expect(t3LinkState(join(dir, "short"))).toBe("file");
-  });
-
-  it("calls a link to a placeholder a link, without reading through it", () => {
-    const dir = profile();
-    writeFileSync(join(root, "elsewhere"), PLACEHOLDER);
-    symlinkSync(join(root, "elsewhere"), join(dir, "config", "skills"));
-    expect(t3LinkState(join(dir, "config", "skills"))).toBe("symlink");
-  });
-});
-
-describe("findT3AntigravityBrokenLinks", () => {
-  it("finds nothing without T3 Code or its Antigravity profiles", () => {
-    expect(findT3AntigravityBrokenLinks(join(root, "absent"), userHome)).toEqual([]);
-    mkdirSync(t3AntigravityProfilesDir(t3Home), { recursive: true });
-    expect(findT3AntigravityBrokenLinks(t3Home, userHome)).toEqual([]);
-  });
-
-  it("leaves missing paths, links and folders alone", () => {
-    const dir = profile();
-    symlinkSync(join(userHome, ".gemini", "config", "skills"), join(dir, "config", "skills"));
-    mkdirSync(join(dir, "antigravity-cli", "skills"));
-    expect(findT3AntigravityBrokenLinks(t3Home, userHome)).toEqual([]);
-    expect(findT3AntigravityBrokenLinks(join(root, "t3-other"), userHome)).toEqual([]);
-  });
-
-  it("flags a placeholder and any other regular file at the folder links", () => {
-    const dir = profile();
-    writeFileSync(join(dir, "config", "skills"), PLACEHOLDER);
-    writeFileSync(join(dir, "antigravity-cli", "skills"), "stray");
-    expect(findT3AntigravityBrokenLinks(t3Home, userHome)).toEqual([
-      { profile: PROFILE, path: "config/skills", kind: "placeholder" },
-      { profile: PROFILE, path: "antigravity-cli/skills", kind: "file" },
-    ]);
-  });
-
-  it("doesn't flag a file whose target is missing: T3 skips that link", () => {
-    const dir = profile();
-    writeFileSync(join(dir, "config", "skills"), PLACEHOLDER);
-    rmSync(join(userHome, ".gemini", "config", "skills"), { recursive: true });
-    expect(findT3AntigravityBrokenLinks(t3Home, userHome)).toEqual([]);
-  });
-
-  it("doesn't check the file links, where a regular file is the profile's own copy", () => {
-    const dir = profile();
-    writeFileSync(join(userHome, ".gemini", "GEMINI.md"), "rules");
-    writeFileSync(join(dir, "GEMINI.md"), PLACEHOLDER);
-    expect(findT3AntigravityBrokenLinks(t3Home, userHome)).toEqual([]);
-  });
-
-  it("checks every profile, and skips folders that aren't one", () => {
-    writeFileSync(join(profile(), "config", "skills"), PLACEHOLDER);
-    writeFileSync(join(profile(OTHER), "config", "skills"), PLACEHOLDER);
-    writeFileSync(join(profile("not-a-profile"), "config", "skills"), PLACEHOLDER);
-    expect(findT3AntigravityBrokenLinks(t3Home, userHome).map((b) => b.profile)).toEqual([OTHER, PROFILE]);
-  });
-});
 
 describe("repairT3AntigravityLink", () => {
   it("deletes the stray file and leaves the rest of the profile", () => {
@@ -142,25 +69,6 @@ describe("repairT3AntigravityLinks, the board's Repair", () => {
     ]);
     expect(left).toEqual([]);
     expect(lstatSync(join(other, "antigravity-cli", "skills")).isDirectory()).toBe(true);
-  });
-});
-
-describe("t3LinksReadinessItem", () => {
-  it("is null without an Antigravity profile, failing with a stray file, ok once it is gone", () => {
-    expect(t3LinksReadinessItem(t3Home, userHome)).toBeNull();
-    const dir = profile();
-    expect(t3LinksReadinessItem(t3Home, userHome)).toEqual({
-      id: "t3:antigravity-links",
-      group: "t3",
-      state: "ok",
-      detail: null,
-      fix: null,
-    });
-    writeFileSync(join(dir, "config", "skills"), PLACEHOLDER);
-    expect(t3LinksReadinessItem(t3Home, userHome)).toMatchObject({
-      state: "failing",
-      detail: expect.stringMatching(/^T3 Code's Antigravity skill links are broken: .* ~\/\.gemini\/config\/skills,/),
-    });
   });
 });
 

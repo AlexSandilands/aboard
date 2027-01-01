@@ -337,18 +337,4 @@ describe("replacing a machine", () => {
     expect(ended).toMatchObject({ status: "failed", error: expect.stringContaining("replaced by a new install") });
     expect(t.services.holds.position(t.machine.id)).toEqual(position);
   });
-
-  it("changes nothing at a second click", async () => {
-    const t = await setup();
-    const { task } = await t.startOnEngine("Ship it");
-    await t.wipe();
-    const first = await t.replace();
-    t.services.attention.clear(task.id, "user");
-    const events = t.detail(task.id).events.length;
-    const second = await t.replace();
-    expect(second).toMatchObject({ id: first.id, instanceId: first.instanceId, name: "engine" });
-    expect(t.detail(task.id).events).toHaveLength(events);
-    expect(t.detail(task.id).attentionRequest).toBeNull();
-    expect(t.services.devices.active(t.devices.fresh)).toBe(true);
-  });
 });

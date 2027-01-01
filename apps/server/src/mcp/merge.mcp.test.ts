@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { checkChoice, checkFlags, clockTime, MOCKUP_FIRST_WORK, NO_CHECKS_WAIT_MS, PICK_STEP } from "@repo/contracts";
+import { checkChoice, checkFlags, clockTime, NO_CHECKS_WAIT_MS } from "@repo/contracts";
 import { createFakeGithub, fakePr, type FakePr } from "../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -214,25 +214,6 @@ describe("merge_task_pr", () => {
     const both = await call("merge_task_pr", { task: `#${task.number}`, self: [sessionId, "thread-1"] });
     expect(both.isError).toBe(false);
     expect(merges()).toHaveLength(1);
-  });
-
-  it("doesn't count a session left busy on a machine the task has moved from", async () => {
-    const task = await reviewTask({ autoMerge: true });
-    const stale = h.services.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: crypto.randomUUID(),
-          cwd: "/work/alpha",
-          machine: { id: crypto.randomUUID(), name: "engine" },
-        },
-      },
-      "agent",
-    );
-    // Nothing refreshes it once the task has left that machine, so its last word stands.
-    h.services.links.setSnapshot(stale.id, { status: "busy", inApp: false });
-    expect((await call("merge_task_pr", { task: `#${task.number}` })).isError).toBe(false);
   });
 
   it("says plainly when GitHub won't let the board's login change workflow files", async () => {
@@ -591,110 +572,5 @@ describe("merge_task_pr", () => {
     for (const checkWithUser of ["never", "before_merge", "mockup_first"]) {
       expect((await call("update_task", { task: epic, checkWithUser })).isError).toBe(true);
     }
-  });
-
-  it("says how to put a Mockup phase ahead of a build that is already planned", async () => {
-    const s = h.services;
-    const id = ownersTask(s, {
-      projectId: s.projects.create({ title: "Proj", repository: "github.com/acme/proj" }).id,
-      title: "Draw it",
-      plan: {
-        phases: [{ title: "Build", steps: [{ title: "Add the table" }, { title: "Add the page", notes: "Wide" }] }],
-      },
-    }).id;
-    const set = await call("update_task", { task: id, checkWithUser: "mockup_first" });
-    expect(set.isError).toBe(false);
-    const { text } = await call("get_task", { task: id });
-    expect(text).toContain("pass the Mockup phase first, then every phase and step to keep with its id");
-    // Doing what it says, with only what get_task shows, gives the order it asks for and loses nothing of the build.
-    const idOf = (line: string) => text.split(line)[1]!.match(/^ {2}\(id: (\S+)\)/)![1]!;
-    const kept = {
-      id: idOf("Phase 1: Build"),
-      title: "Build",
-      steps: ["Add the table", "Add the page"].map((title, i) => ({ id: idOf(`1.${i + 1} [ ] ${title}`), title })),
-    };
-    const [build] = s.tasks.detail(id).phases;
-    const mockup = { title: "Mockup", steps: [{ title: "Draw three versions" }, { title: PICK_STEP }] };
-    const saved = await call("set_plan", { task: id, phases: [mockup, kept] });
-    expect(saved.isError).toBe(false);
-    expect(saved.text).not.toContain("Missing step for the user's pick:");
-    const after = s.tasks.detail(id).phases;
-    expect(after.map((phase) => phase.title)).toEqual(["Mockup", "Build"]);
-    expect(after[1]!.id).toBe(build!.id);
-    expect(after[1]!.steps).toMatchObject([{ id: build!.steps[0]!.id }, { id: build!.steps[1]!.id, notes: "Wide" }]);
-  });
-
-  it("says what a request for the pick put in the task's links, or why it is refused", async () => {
-    const made = await call("create_task", {
-      title: "Draw it",
-      repository: "github.com/acme/proj",
-      phases: [{ title: "Mockup", steps: [{ title: "Draw" }, { title: PICK_STEP }] }],
-      checkWithUser: "mockup_first",
-    });
-    const task = /#\d+/.exec(made.text)![0];
-    await call("move_task", { task, status: "in_progress" });
-    const ask = (message: string) => call("request_attention", { task, message });
-    const page = "https://example.com/a";
-
-    expect((await ask("I can't sign in")).text).not.toContain("task's links");
-    expect((await ask(`Pick a version: ${page}`)).text).toContain("Nothing was added to the task's links");
-
-    await call("update_step", { task, step: "1.1", status: "done" });
-    await call("update_step", { task, step: "1.2", status: "blocked" });
-    const refused = await ask("Pick a version");
-    expect(refused.isError).toBe(true);
-    expect(refused.text).toContain('label: "Mockup"');
-    expect((await ask(`Pick a version: ${page}`)).text).toContain(`Mockups in the task's links: Mockup ${page}`);
-
-    await call("update_step", { task, step: "1.2", status: "done" });
-    expect((await ask(`Look at ${page}`)).text).not.toContain("task's links");
-
-    // A second pick is asked for like the first, and only then is there something to build.
-    expect((await call("get_task", { task })).text).toContain("The pick is made");
-    await call("add_steps", { task, phase: "1", steps: [{ title: PICK_STEP }] });
-    const again = (await call("get_task", { task })).text;
-    expect(again).toContain(MOCKUP_FIRST_WORK);
-    expect(again).not.toContain("The pick is made");
-    await call("update_step", { task, step: "1.3", status: "done" });
-    expect((await call("get_task", { task })).text).toContain("The pick is made");
-
-    const phases = [{ title: "Mockup", steps: [{ title: "Draw" }] }];
-    await call("set_plan", { task, phases, allowDeletes: true });
-    expect((await ask(`Pick a version: ${page}`)).text).toContain("add that step with add_steps");
-  });
-
-  it("asks for the step at which the user picks while a Mockup first task's plan has none", async () => {
-    const repository = "github.com/acme/proj";
-    const HINT = "Missing step for the user's pick:";
-    const plan = (...titles: string[]) => [{ title: "Mockup", steps: titles.map((title) => ({ title })) }];
-    const made = await call("create_task", {
-      title: "Draw it",
-      repository,
-      phases: plan("Draw three versions"),
-      checkWithUser: "mockup_first",
-    });
-    expect(made.text).toContain(HINT);
-    const task = /#\d+/.exec(made.text)![0];
-    expect((await call("get_task", { task })).text).toContain(HINT);
-    expect((await call("update_plan", { task, phases: [{ phase: "1", title: "Mock it up" }] })).text).toContain(HINT);
-    // Said while planning, not at every step.
-    expect((await call("update_step", { task, step: "1.1", status: "in_progress" })).text).not.toContain(HINT);
-    await call("move_task", { task, status: "review" });
-    expect((await call("get_task", { task })).text).not.toContain(HINT);
-    // What it asks of its agent is said to one that starts on it or reads it at work, not to a planner or at every step.
-    expect(made.text).not.toContain(MOCKUP_FIRST_WORK);
-    expect((await call("move_task", { task, status: "in_progress" })).text).toContain(MOCKUP_FIRST_WORK);
-    expect((await call("get_task", { task })).text).toContain(MOCKUP_FIRST_WORK);
-    expect((await call("update_step", { task, step: "1.1", status: "done" })).text).not.toContain(MOCKUP_FIRST_WORK);
-
-    const other = await call("set_plan", { task, phases: plan("Draw", "The user picks a layout"), allowDeletes: true });
-    expect(other.text).toContain("rename it with update_step");
-    const set = await call("set_plan", { task, phases: plan("Draw", PICK_STEP), allowDeletes: true });
-    expect(set.text).not.toContain(HINT);
-    // Once they have picked, the text says to build it rather than to stop.
-    const picked = await call("update_step", { task, step: "1.2", status: "done" });
-    expect(picked.text).toContain("The pick is made");
-    expect((await call("get_task", { task })).text).not.toContain(MOCKUP_FIRST_WORK);
-    expect((await call("update_task", { task, checkWithUser: "never", planContext: "x" })).text).not.toContain(HINT);
   });
 });

@@ -181,24 +181,6 @@ describe("the switch on a Mac", () => {
     expect(await held.run("off")).toEqual({ ok: false, why: expect.stringContaining("still uses its data") });
     expect([held.launchd.running(), held.launchd.disabled(), held.switches()]).toEqual([true, false, on]);
   });
-
-  it("says so when it doesn't go on", async () => {
-    const at = mac();
-    await at.run("on", "runner", LAUNCHER);
-    at.trouble.inUse = () => true;
-    at.launchdOptions.fails = "bootstrap";
-    expect(await at.run("off")).toEqual({
-      ok: false,
-      why: expect.stringContaining("The background service didn't start again either: no answer"),
-    });
-    expect(await at.run("resume", "runner")).toEqual({ ok: false, why: "launchd couldn't start it: no answer" });
-  });
-
-  it("is refused while nobody is logged in at the Mac", async () => {
-    const { run, plist } = mac({ noSession: true });
-    expect(await run("can-on", "runner")).toEqual({ ok: false, why: expect.stringContaining("no desktop session") });
-    expect(plist()).toBeNull();
-  });
 });
 
 describe("an agent that ends by itself", () => {

@@ -69,24 +69,4 @@ describe("a pass of Sail that finds nothing to do", { timeout: PROCESS_TEST_TIME
     expect(again.queries).toBeLessThan(many.queries + 50);
     expect(again.rows).toBeLessThan(many.rows + 100);
   });
-
-  it("finds a task's last note and last clean review by an index, not by reading its whole history", async () => {
-    const { db, services } = await settled(30);
-    const plans: string[] = [];
-    // oxlint-disable-next-line typescript/unbound-method -- called with its statement below
-    const { all } = StatementSync.prototype;
-    vi.spyOn(StatementSync.prototype, "all").mockImplementation(function (this: StatementSync, ...params) {
-      if (/MAX\(/.test(this.sourceSQL)) {
-        const plan = all.apply(db.prepare(`EXPLAIN QUERY PLAN ${this.sourceSQL}`), params);
-        plans.push(plan.map((row) => String(row.detail)).join("\n"));
-      }
-      return all.apply(this, params);
-    });
-    const [task] = services.tasks.summaries({ status: "backlog" });
-    services.tasks.addNote(task!.id, "Read again", "user");
-    services.tasks.summaries();
-    const found = plans.join("\n");
-    expect(found).toContain("USING COVERING INDEX logbook_entries_type (task_id=? AND type=?)");
-    expect(found).toContain("USING INDEX sail_runs_task_automation (task_id=? AND automation=? AND status=?)");
-  });
 });

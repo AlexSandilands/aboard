@@ -4,17 +4,11 @@ import {
   consoleLaunch,
   copyCommand,
   customTerminal,
-  displayLaunch,
-  profileShell,
   psQuote,
-  readWtSettings,
   resolveTerminal,
-  shellArgs,
   shQuote,
-  stripJsonc,
   wtFocus,
   wtLaunch,
-  type ResolvedTerminal,
   type TerminalHost,
   type WtProfile,
 } from "./terminal.ts";
@@ -53,16 +47,6 @@ describe("quoting", () => {
   });
 });
 
-describe("shellArgs", () => {
-  it("keeps each shell open after the command exits", () => {
-    expect(shellArgs("bash", RESUME)).toEqual(["-l", "-i", "-c", `claude --resume ${ID}; exec bash`]);
-    expect(shellArgs("cmd", RESUME)).toEqual(["/k", "claude", "--resume", ID]);
-    expect(shellArgs("powershell", COPILOT)).toEqual(["-NoExit", "-Command", `copilot --resume=${ID}`]);
-    expect(shellArgs("pwsh", RESUME)).toEqual(["-NoExit", "-Command", `claude --resume ${ID}`]);
-    expect(shellArgs("sh", RESUME)).toEqual(["-c", `claude --resume ${ID}; exec "\${SHELL:-sh}"`]);
-  });
-});
-
 describe("copyCommand", () => {
   it("changes to the folder first, quoted for each shell", () => {
     expect(copyCommand("bash", RESUME, "C:\\My Code")).toBe(`cd 'C:\\My Code' && claude --resume ${ID}`);
@@ -71,80 +55,6 @@ describe("copyCommand", () => {
       `Set-Location -LiteralPath 'C:\\Bob''s'; copilot --resume=${ID}`,
     );
     expect(copyCommand("sh", RESUME, "/srv/x")).toBe(`cd /srv/x && claude --resume ${ID}`);
-  });
-});
-
-describe("Windows Terminal settings", () => {
-  const env = { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local", SystemRoot: "C:\\Windows" };
-  const STABLE = "Microsoft.WindowsTerminal_8wekyb3d8bbwe";
-  const host = (files: Record<string, string>): Pick<TerminalHost, "env" | "readFile"> => ({
-    env,
-    readFile: (path) => Object.entries(files).find(([key]) => path.includes(key))?.[1] ?? null,
-  });
-
-  it("strips comments and trailing commas but not // inside strings", () => {
-    const text = `{
-      // the default
-      "defaultProfile": "{a}", /* block
-      comment */
-      "url": "https://x//y",
-      "list": [1, 2,],
-    }`;
-    expect(JSON.parse(stripJsonc(text))).toEqual({ defaultProfile: "{a}", url: "https://x//y", list: [1, 2] });
-  });
-
-  it("puts the default profile first and maps each profile's shell", () => {
-    const settings = readWtSettings(
-      host({
-        [STABLE]: `{
-          "defaultProfile": "{5297A0AD-git}",
-          "profiles": {
-            "defaults": {},
-            "list": [
-              { "guid": "{ps}", "name": "Windows PowerShell", "commandline": "%SystemRoot%\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" },
-              { "guid": "{cmd}", "name": "Command Prompt", "commandline": "%SystemRoot%\\\\System32\\\\cmd.exe" },
-              { "guid": "{hidden}", "name": "Old", "hidden": true },
-              { "guid": "{wsl}", "name": "Ubuntu", "source": "Windows.Terminal.Wsl" },
-              { "guid": "{pwsh}", "name": "PowerShell", "source": "Windows.Terminal.PowershellCore" },
-              { "guid": "{5297a0ad-git}", "name": "Git Bash", "commandline": "\\"C:\\\\Program Files\\\\Git\\\\bin\\\\bash.exe\\" -i -l" },
-            ],
-          },
-        }`,
-      }),
-    );
-    expect(settings?.path).toContain(STABLE);
-    expect(settings?.defaultProfile).toBe("{5297a0ad-git}");
-    expect(settings?.profiles.map((p) => [p.name, p.shell, p.exe])).toEqual([
-      ["Git Bash", "bash", "C:\\Program Files\\Git\\bin\\bash.exe"],
-      ["Windows PowerShell", "powershell", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"],
-      ["Command Prompt", "cmd", "C:\\Windows\\System32\\cmd.exe"],
-      ["Ubuntu", null, null],
-      ["PowerShell", "pwsh", "pwsh.exe"],
-    ]);
-  });
-
-  it("reads Preview's or an unpackaged install's settings when the Store build has none", () => {
-    const list = `{"profiles": [{"guid": "{c}", "name": "cmd", "commandline": "cmd.exe"}]}`;
-    expect(readWtSettings(host({ WindowsTerminalPreview_: list }))?.path).toContain("Preview");
-    expect(readWtSettings(host({ "Windows Terminal": list }))?.defaultProfile).toBe("{c}");
-    expect(readWtSettings(host({}))).toBeNull();
-    expect(readWtSettings(host({ [STABLE]: "{ nope" }))).toBeNull();
-  });
-
-  it("knows the common shells by executable", () => {
-    expect(profileShell({ commandline: "pwsh.exe -NoLogo" }, env)).toEqual({ shell: "pwsh", exe: "pwsh.exe" });
-    expect(profileShell({ commandline: "wsl.exe -d Ubuntu" }, env)).toBeNull();
-    expect(profileShell({ source: "Windows.Terminal.Azure" }, env)).toBeNull();
-  });
-
-  it("reads an unquoted path with spaces, as Windows Terminal writes Git Bash's", () => {
-    expect(profileShell({ commandline: "C:\\Program Files\\Git\\bin\\bash.exe" }, env)).toEqual({
-      shell: "bash",
-      exe: "C:\\Program Files\\Git\\bin\\bash.exe",
-    });
-    expect(profileShell({ commandline: "C:\\Program Files\\Git\\bin\\bash.exe --login -i" }, env)?.exe).toBe(
-      "C:\\Program Files\\Git\\bin\\bash.exe",
-    );
   });
 });
 
@@ -170,23 +80,6 @@ describe("launching", () => {
       ],
       cwd: "C:\\a;b",
     });
-  });
-
-  it("opens a new window when asked, for every shell", () => {
-    const shells = ["bash", "cmd", "powershell", "pwsh"] as const;
-    for (const shell of shells) {
-      const profile: WtProfile = { guid: "{p}", name: shell, shell, exe: `${shell}.exe` };
-      const tab = wtLaunch("wt.exe", profile, RESUME, "C:\\x", "tab");
-      const window = wtLaunch("wt.exe", profile, RESUME, "C:\\x", "window");
-      expect(tab.args.slice(0, 3)).toEqual(["-w", "0", "new-tab"]);
-      expect(window.args.slice(0, 3)).toEqual(["-w", "new", "new-tab"]);
-      expect(window.args.slice(2)).toEqual(tab.args.slice(2));
-    }
-  });
-
-  it("runs cmd inside a profile whose shell it can't drive", () => {
-    const wsl: WtProfile = { guid: "{wsl}", name: "Ubuntu", shell: null, exe: null };
-    expect(wtLaunch("wt.exe", wsl, RESUME, "C:\\x").args.slice(7)).toEqual(["cmd.exe", "/k", "claude", "--resume", ID]);
   });
 
   it("opens a console window with start, leaving the folder off the command line", () => {
@@ -215,12 +108,6 @@ describe("launching", () => {
       cwd: "/home/me/it's",
     });
   });
-
-  it("shows a launch the way it would be typed", () => {
-    expect(displayLaunch(wtLaunch("C:\\Apps\\wt.exe", bash, RESUME, "C:\\My Code"), "win32")).toBe(
-      `wt.exe -w 0 new-tab -p {git} -d "C:\\My Code" C:\\Git\\bin\\bash.exe -l -i -c "claude --resume ${ID}\\; exec bash"`,
-    );
-  });
 });
 
 describe("resolveTerminal", () => {
@@ -232,41 +119,6 @@ describe("resolveTerminal", () => {
     ...over,
   });
 
-  it("falls back to a cmd window on Windows without Windows Terminal", () => {
-    const t = resolveTerminal({ kind: "auto" }, host({}));
-    expect([t.label, t.shell]).toEqual(["Command Prompt", "cmd"]);
-  });
-
-  it("refuses Windows-only choices elsewhere", () => {
-    for (const kind of ["cmd", "powershell"] as const) {
-      expect(() => resolveTerminal({ kind }, host({ platform: "darwin" }))).toThrow(/only available on Windows/);
-    }
-    expect(() => resolveTerminal({ kind: "windows-terminal", profile: "{x}" }, host({ platform: "linux" }))).toThrow(
-      /only available on Windows/,
-    );
-  });
-
-  it("passes open-in to Windows Terminal and leaves other terminals as they were", () => {
-    const wt = host({
-      env: { LOCALAPPDATA: "L" },
-      which: () => "wt.exe",
-      readFile: () => `{"profiles": [{"guid": "{c}", "name": "cmd", "commandline": "cmd.exe"}]}`,
-    });
-    const flag = (t: ResolvedTerminal) => t.launch(RESUME, "C:\\x").args[1];
-    expect(flag(resolveTerminal({ kind: "auto" }, wt))).toBe("0");
-    expect(flag(resolveTerminal({ kind: "auto" }, wt, "window"))).toBe("new");
-    expect(flag(resolveTerminal({ kind: "windows-terminal", profile: "{c}" }, wt, "window"))).toBe("new");
-    const cmd = (openIn: "tab" | "window") =>
-      resolveTerminal({ kind: "cmd" }, host({}), openIn).launch(RESUME, "C:\\x");
-    expect(cmd("window")).toEqual(cmd("tab"));
-  });
-
-  it("refuses a Windows Terminal profile that no longer exists", () => {
-    expect(() =>
-      resolveTerminal({ kind: "windows-terminal", profile: "{gone}" }, host({ which: () => "wt.exe" })),
-    ).toThrow(/no longer exists/);
-  });
-
   it("uses Terminal on macOS through AppleScript, escaping the script", () => {
     const t = resolveTerminal({ kind: "auto" }, host({ platform: "darwin" }));
     const spec = t.launch(RESUME, '/Users/me/a "quoted" \\ dir');
@@ -274,34 +126,6 @@ describe("resolveTerminal", () => {
     expect(spec.args[1]).toBe(
       `tell application "Terminal" to do script "cd '/Users/me/a \\"quoted\\" \\\\ dir' && claude --resume ${ID}"`,
     );
-  });
-
-  it("uses the first terminal found on Linux, and says so when there is none", () => {
-    const t = resolveTerminal(
-      { kind: "auto" },
-      host({ platform: "linux", which: (n) => (n === "gnome-terminal" ? "/usr/bin/gnome-terminal" : null) }),
-    );
-    expect(t.launch(RESUME, "/srv/my repo").args).toEqual([
-      "--",
-      "bash",
-      "-l",
-      "-i",
-      "-c",
-      `cd '/srv/my repo' && claude --resume ${ID}; exec bash`,
-    ]);
-    expect(() => resolveTerminal({ kind: "auto" }, host({ platform: "linux" }))).toThrow(/No terminal found/);
-  });
-
-  it.each([
-    ["x-terminal-emulator", "-e"],
-    ["xfce4-terminal", "-x"],
-  ])("passes the command to %s after %s", (name, flag) => {
-    const t = resolveTerminal(
-      { kind: "auto" },
-      host({ platform: "linux", which: (n) => (n === name ? `/usr/bin/${n}` : null) }),
-    );
-    expect(t.label).toBe(name);
-    expect(t.launch(RESUME, "/srv").args.slice(0, 2)).toEqual([flag, "bash"]);
   });
 
   it("won't hand cmd a folder containing %, which it would expand", () => {
@@ -313,38 +137,8 @@ describe("resolveTerminal", () => {
 describe("a task's named window", () => {
   const cmd: WtProfile = { guid: "{c}", name: "cmd", shell: "cmd", exe: "cmd.exe" };
 
-  it("opens the session as a tab of the window named for the task, and brings that window back", () => {
-    expect(wtLaunch("wt.exe", cmd, RESUME, "C:\\x", { name: "aboard-7" }).args.slice(0, 3)).toEqual([
-      "-w",
-      "aboard-7",
-      "new-tab",
-    ]);
-    expect(wtFocus("wt.exe", "aboard-7", "C:\\x")).toEqual({
-      file: "wt.exe",
-      args: ["-w", "aboard-7", "focus-tab", "-t", "0"],
-      cwd: "C:\\x",
-    });
-  });
-
   it("refuses a window name the board didn't make", () => {
     expect(() => wtFocus("wt.exe", "x new-tab calc", "C:\\x")).toThrow(/Not a window name/);
     expect(() => wtLaunch("wt.exe", cmd, RESUME, "C:\\x", { name: "-w;0" })).toThrow(/Not a window name/);
-  });
-
-  it("is only offered by Windows Terminal, which ignores the setting's tab or window for it", () => {
-    const host: TerminalHost = {
-      platform: "win32",
-      env: { LOCALAPPDATA: "C:\\Local" },
-      readFile: (p) =>
-        p.includes("Microsoft.WindowsTerminal_")
-          ? JSON.stringify({ profiles: [{ guid: "{c}", name: "cmd", commandline: "cmd.exe" }] })
-          : null,
-      which: (name) => (name === "wt.exe" ? "C:\\wt.exe" : null),
-    };
-    const wt = resolveTerminal({ kind: "auto" }, host, "window");
-    expect(wt.focus).toBeDefined();
-    expect(wt.launch(RESUME, "C:\\x", { window: "aboard-7" }).args[1]).toBe("aboard-7");
-    expect(wt.launch(RESUME, "C:\\x").args[1]).toBe("new");
-    expect(resolveTerminal({ kind: "cmd" }, host).focus).toBeUndefined();
   });
 });

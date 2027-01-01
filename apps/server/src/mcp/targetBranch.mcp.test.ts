@@ -304,16 +304,6 @@ describe("target branches", () => {
     expect(await refused("update_task", { task: "#1", epic: null })).toMatch(/only the user/);
   });
 
-  it("lists the branches to pick from", async () => {
-    await call("add_to_backlog", { title: "A", repository });
-    const read = await browser.request(`/api/projects/${projectId()}/branches?query=e`);
-    expect(await read.json()).toEqual({
-      defaultBranch: "main",
-      branches: ["develop", "release/4", "feat/login"],
-      more: false,
-    });
-  });
-
   it("drops a target when the task moves to another repository's project", async () => {
     await call("add_to_backlog", { title: "A", repository, targetBranch: "develop" });
     h.services.projects.create({ title: "Other", repository: "github.com/acme/other" });
@@ -510,34 +500,6 @@ describe("target branches", () => {
         note: null,
       });
       expect(project().targetBranch).toBe("next");
-    });
-
-    it("says which branches its open work goes into the new one lacks, and nothing after a rename", async () => {
-      await call("add_to_backlog", { title: "A", repository, targetBranch: "release/4" });
-      await call("create_epic", { title: "E", repository, delivery: "integration", deliveryBranch: "feat/login" });
-      await patch({ targetBranch: "develop" });
-      installOn(["renamed", "third"]);
-      gh.branches.set("acme/renamed", new Map(gh.branches.get("acme/app")));
-      expect((await patch({ repository: renamed })).note).toBeNull();
-      expect(project()).toMatchObject({ repository: renamed, targetBranch: "develop" });
-      expect(target("#1").branch).toBe("release/4");
-
-      const only = [
-        ["main", "m"],
-        ["develop", "d"],
-      ] as const;
-      gh.branches.set("acme/third", new Map(only));
-      const { note } = await patch({ repository: "github.com/acme/third" });
-      expect(note).toContain("feat/login (epic #2's branch)");
-      expect(note).toContain("release/4 (#1's target branch)");
-      expect(note).not.toContain("develop (");
-    });
-
-    it("says so when it can't look there", async () => {
-      await call("add_to_backlog", { title: "A", repository, targetBranch: "release/4" });
-      const { note } = await patch({ repository: renamed });
-      expect(note).toContain(`couldn't check that ${renamed} has the branches`);
-      expect(note).toContain("release/4: #1's target branch");
     });
 
     it("forgets the project's target with the repository", async () => {

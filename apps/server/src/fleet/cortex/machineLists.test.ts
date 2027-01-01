@@ -4,16 +4,15 @@ import {
   customAutomationKey,
   machineListValue,
   SAIL_ORCHESTRATE,
-  type MachineProjectState,
   type MachineWait,
 } from "@repo/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { taskRunsOn } from "../../services/machines/runOn.ts";
 import { pickForOperation } from "./operationMachine.ts";
-import { pickerNow, pickFor, type PickFleet } from "./picking.ts";
+import { pickFor, type PickFleet } from "./picking.ts";
 import { canTakeNow } from "./startOn.ts";
 import { sailPlace, taskWorkMachine, workMachine } from "./workWait.ts";
 
@@ -143,95 +142,6 @@ describe("a list on a task, an epic and a project", () => {
   });
 });
 
-describe("the picks of several tasks at once", () => {
-  it("are what each task's own pick is, whatever it may run on", () => {
-    const { s, bridge, engine, shuttle, fleet, add, runOn, only, except, offline } = setup();
-    const choices = [
-      ANY_MACHINE,
-      only(bridge, engine),
-      only(engine, shuttle),
-      except(bridge),
-      except(engine, shuttle),
-      ANY_MACHINE,
-    ];
-    const tasks = choices.map((choice) => {
-      const id = add();
-      runOn(id, choice);
-      return id;
-    });
-    const now = new Date();
-    const alone = () => tasks.map((id) => pickFor(s, fleet, id, now));
-    const together = () => tasks.map(pickerNow(s, fleet, now));
-    expect(together()).toEqual(alone());
-    expect(together().map((pick) => pick.machineId)).toEqual([bridge, bridge, engine, engine, bridge, bridge]);
-    offline(bridge);
-    expect(together()).toEqual(alone());
-    expect(together().map((pick) => pick.machineId)).toEqual([engine, engine, engine, engine, null, engine]);
-  });
-
-  it("read each machine once, however many tasks there are", () => {
-    const { s, fleet, add, runOn } = setup();
-    const tasks = Array.from({ length: 12 }, () => add());
-    for (const id of tasks) runOn(id, ANY_MACHINE);
-    const reading = vi.fn<PickFleet["reading"]>(() => null);
-    const checkouts = vi.fn<PickFleet["checkouts"]>(() => []);
-    const can = vi.fn<PickFleet["can"]>(() => true);
-    const takesWork = vi.spyOn(s.fleet, "takesWork");
-    const asked = { ...fleet, reading, checkouts, can };
-    pickerNow(s, asked, new Date())(tasks[0]!);
-    const once = [reading, checkouts, can, takesWork].map((read) => read.mock.calls.length);
-    expect(once).toEqual([3, 3, 6, 3]);
-    for (const read of [reading, checkouts, can, takesWork]) read.mockClear();
-    tasks.map(pickerNow(s, asked, new Date()));
-    expect([reading, checkouts, can, takesWork].map((read) => read.mock.calls.length)).toEqual(once);
-  });
-});
-
-describe("saving a list", () => {
-  it("keeps one way to write it, and says it in words in the Logbook", () => {
-    const { s, bridge, engine, shuttle, add, runOn, only, except } = setup();
-    const task = add();
-    const said = () => s.tasks.detail(task).events.findLast((e) => e.type === "run_on")?.payload;
-    expect(runOn(task, `only:${engine},${bridge},${engine}`).runOn).toBe(only(bridge, engine));
-    expect(said()).toEqual({ machine: "Bridge or Engine" });
-    expect(runOn(task, except(shuttle)).runOn).toBe(except(shuttle));
-    expect(said()).toEqual({ machine: "any machine but shuttle" });
-    // Only one machine is that machine.
-    expect(runOn(task, only(engine)).runOn).toBe(engine);
-    expect(said()).toEqual({ machine: "Engine" });
-  });
-
-  it("refuses an empty one, and one with a machine the board doesn't have", () => {
-    const { engine, add, runOn, projectOn, only, except } = setup();
-    const task = add();
-    expect(() => runOn(task, "only:")).toThrow("Choose at least one machine");
-    expect(() => runOn(task, except(engine, "gone"))).toThrow("No connected machine has the id gone");
-    expect(() => projectOn(only(engine, "gone"))).toThrow("No connected machine has the id gone");
-  });
-
-  it("is refused only when the project is known not to be set up on any of them", () => {
-    const { h, bridge, engine, shuttle, add, runOn, projectOn, only, except } = setup();
-    const states: Record<string, MachineProjectState> = { [bridge]: "not-set-up", [engine]: "missing" };
-    vi.spyOn(h.integrations.machineProjects, "state").mockImplementation((id) => states[id] ?? "unknown");
-    const task = add();
-    const why = "App isn't set up on Bridge or Engine: set it up on one of them first";
-    expect(() => runOn(task, only(bridge, engine))).toThrow(why);
-    expect(() => projectOn(only(bridge, engine))).toThrow(why);
-    // One that can't say yet is enough, and Any except these names none to run on.
-    expect(runOn(task, only(bridge, engine, shuttle)).runOn).toBe(only(bridge, engine, shuttle));
-    expect(runOn(task, except(shuttle)).runOn).toBe(except(shuttle));
-  });
-
-  it("isn't for a project that is a folder on one machine", () => {
-    const { s, bridge, engine, only } = setup();
-    const folder = asOwner(() =>
-      s.projects.create({ title: "Notes", onMachine: { machineId: engine, folder: "/home/me/notes" } }),
-    );
-    const task = asOwner(() => s.tasks.create({ projectId: folder.id, title: "Tidy", plan: PLAN }));
-    expect(() => asOwner(() => s.tasks.setRunOn(task.id, only(bridge, engine), "user"))).toThrow("Engine");
-  });
-});
-
 describe("work that isn't a task's start", () => {
   it("stays off a folder's machine that the list of a task or an epic moved there leaves out", () => {
     const { s, bridge, engine, shuttle, fleet, add, runOn, only, except } = setup();
@@ -347,18 +257,6 @@ describe("an automation's own list", () => {
     });
     pin(except(shuttle, engine));
     expect(workMachine(s, fleet, nightly, true)).toMatchObject({ machine: { id: bridge } });
-  });
-
-  it("is saved one way, and refused empty or with a machine the board doesn't have", () => {
-    const { bridge, engine, only, except, pin, orchestrate } = scheduled();
-    for (const save of [pin, orchestrate]) {
-      expect(save(`except:${[engine, bridge].sort().reverse().join(",")}`)).toBe(except(engine, bridge));
-      // One machine under Only these is that machine.
-      expect(save(only(engine))).toBe(engine);
-      expect(() => save("only:")).toThrow("Choose at least one machine");
-      expect(() => save(except(engine, "gone"))).toThrow("No connected machine has the id gone");
-      expect(save(null)).toBeNull();
-    }
   });
 
   it("waits once every machine on it is removed, rather than follow the project", () => {

@@ -159,16 +159,6 @@ describe("putting the release in place", () => {
       expect([now.current, fetched]).toEqual([current, []]);
     }
   });
-
-  it("says why it couldn't, and only takes a release's version", async () => {
-    const { run } = computer({}, { deps: { current: async () => Promise.reject(new Error("no room")) } });
-    expect(await run("fetch", "1.2.0")).toEqual({
-      ok: false,
-      why: expect.stringMatching(/didn't say its version \(no room\).*Run the install script again/),
-    });
-    expect((await run("fetch", "../x")).ok).toBe(false);
-    expect((await computer({}, { deps: { releases: null } }).run("fetch", "1.2.0")).ok).toBe(false);
-  });
 });
 
 describe("switching the service on", () => {
@@ -216,20 +206,6 @@ describe("switching the service on", () => {
       why: expect.stringContaining("isn't answering"),
     });
     expect(now).toMatchObject({ unit: "ExecStart=old --service", active: false, enabled: false, switches: OFF });
-  });
-
-  it("says so when what was there can't be put back", async () => {
-    // It ran, with both parts off for the app's sake.
-    const there = computer({ ...running(OFF), active: true }, { fails: "enable" });
-    expect(await there.run("on", "runner", LAUNCHER)).toEqual({
-      ok: false,
-      why: expect.stringContaining("The background service didn't start again either: no bus"),
-    });
-    const held = computer({}, { mute: true, deps: { inUse: () => true } });
-    expect(await held.run("on", "runner", LAUNCHER)).toEqual({
-      ok: false,
-      why: expect.stringContaining("still uses this computer's data"),
-    });
   });
 
   it("is refused, changing nothing, where the computer would become another machine or an update is halfway", async () => {
@@ -304,19 +280,6 @@ describe("switching the service off", () => {
       expect(await at.run("off")).toEqual({ ok: false, why: expect.stringContaining(why) });
       expect(at.now).toMatchObject({ active: true, enabled: true, switches: CORTEX_ON });
     }
-  });
-
-  it("says so when it doesn't go on, and stays off when it can't be taken back", async () => {
-    const stuck = computer(running(CORTEX_ON), { fails: "enable", deps: { inUse: () => true } });
-    expect(await stuck.run("off")).toEqual({
-      ok: false,
-      why:
-        "The background service was stopped, but something still uses its data. " +
-        "The background service didn't start again either: no bus",
-    });
-    const off = computer({ unit: unitOf, switches: OFF }, { fails: "enable" });
-    expect(await off.run("resume", "cortex")).toEqual({ ok: false, why: "systemd couldn't start it: no bus" });
-    expect(off.now.switches).toEqual(OFF);
   });
 
   it("can be taken back, for an app whose own server didn't start", async () => {

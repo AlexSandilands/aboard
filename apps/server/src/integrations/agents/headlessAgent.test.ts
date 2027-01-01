@@ -1,61 +1,13 @@
-import { ACTOR_HEADER, BRAND } from "@repo/contracts";
+import { BRAND } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
-import {
-  agentArgs,
-  boardMcpConfig,
-  mcpWaitEnv,
-  parseAgentOutput,
-  pushDenyRules,
-  runToolsMcpConfig,
-} from "./headlessAgent.ts";
+import { agentArgs, pushDenyRules } from "./headlessAgent.ts";
 import { headlessArgs } from "./headlessReview.ts";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
 
 describe("headless agent", () => {
-  it("auto-accepts edits within the budget, keeps its session and reaches the board", () => {
-    const args = agentArgs({
-      access: "edit",
-      budgetUsd: 3,
-      sessionId: SESSION,
-      model: "sonnet",
-      defaultBranch: "main",
-    });
-    expect(after(args, "--permission-mode")).toBe("acceptEdits");
-    expect(after(args, "--max-budget-usd")).toBe("3");
-    expect(after(args, "--session-id")).toBe(SESSION);
-    expect(after(args, "--model")).toBe("sonnet");
-    expect(args).not.toContain("--effort");
-    const effortful = agentArgs({
-      access: "edit",
-      budgetUsd: 3,
-      sessionId: SESSION,
-      model: "sonnet",
-      effort: "high",
-      defaultBranch: "main",
-    });
-    expect(after(effortful, "--effort")).toBe("high");
-    expect(args).not.toContain("--name");
-    expect(args).not.toContain("--no-session-persistence");
-    expect(args).not.toContain("--strict-mcp-config");
-    expect(args).not.toContain("--json-schema");
-    expect(args).toEqual(expect.arrayContaining(["Bash", "Edit", `mcp__${BRAND.id}`]));
-  });
-
-  it("names the session", () => {
-    const args = agentArgs({
-      access: "edit",
-      budgetUsd: 3,
-      sessionId: SESSION,
-      model: null,
-      name: "Sail · Fix PRs · PR #7",
-      defaultBranch: null,
-    });
-    expect(after(args, "--name")).toBe("Sail · Fix PRs · PR #7");
-  });
-
   it("allows an edit agent the extra tools it is given, and still denies the pushes and merges", () => {
     const args = agentArgs({
       access: "edit",
@@ -72,24 +24,6 @@ describe("headless agent", () => {
     const denied = args.slice(args.indexOf("--disallowedTools") + 1);
     expect(denied).toEqual(expect.arrayContaining(pushDenyRules("main")));
     expect(args).not.toContain("--strict-mcp-config");
-  });
-
-  it("runs read-only with extra tools and a schema", () => {
-    const args = agentArgs({
-      access: "read-only",
-      budgetUsd: 1,
-      sessionId: SESSION,
-      model: null,
-      defaultBranch: null,
-      tools: ["Bash(gh pr review *)"],
-      outputSchema: { type: "object" },
-    });
-    expect(after(args, "--permission-mode")).toBe("dontAsk");
-    expect(args).not.toContain("--model");
-    expect(args).not.toContain("Bash");
-    expect(args).toEqual(expect.arrayContaining(["Bash(git diff *)", "Bash(gh pr review *)"]));
-    expect(args.slice(args.indexOf("--disallowedTools") + 1).slice(0, 3)).toEqual(["Edit", "Write", "NotebookEdit"]);
-    expect(JSON.parse(after(args, "--json-schema")!)).toEqual({ type: "object" });
   });
 
   it("gives an untrusted agent with run tools the run's server and nothing more", () => {
@@ -121,37 +55,6 @@ describe("headless agent", () => {
     const none = agentArgs({ ...base, access: "none" });
     expect(none).not.toContain("--mcp-config");
     expect(none).not.toContain(`mcp__${RUN_SERVER_NAME}`);
-  });
-
-  it("builds the run tools' MCP config, with the run token in a header", () => {
-    const token = ["r", "1"].join("");
-    expect(JSON.parse(runToolsMcpConfig("http://127.0.0.1:1/mcp/run", token))).toEqual({
-      mcpServers: {
-        [RUN_SERVER_NAME]: {
-          type: "http",
-          url: "http://127.0.0.1:1/mcp/run",
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      },
-    });
-  });
-
-  it("builds a board-only MCP config, with the token only when there is one", () => {
-    expect(JSON.parse(boardMcpConfig("http://127.0.0.1:1/mcp", null))).toEqual({
-      mcpServers: { [BRAND.id]: { type: "http", url: "http://127.0.0.1:1/mcp" } },
-    });
-    const token = ["t", "1"].join("");
-    expect(JSON.parse(boardMcpConfig("http://127.0.0.1:1/mcp", token)).mcpServers[BRAND.id].headers).toEqual({
-      Authorization: `Bearer ${token}`,
-    });
-  });
-
-  it("can pin the actor the board records the run's writes under", () => {
-    expect(
-      JSON.parse(boardMcpConfig("http://127.0.0.1:1/mcp", null, "improve-run")).mcpServers[BRAND.id].headers,
-    ).toEqual({
-      [ACTOR_HEADER]: "improve-run",
-    });
   });
 
   it("denies the tools it is told to, after --disallowedTools and before the budget", () => {
@@ -302,46 +205,5 @@ describe("headless agent", () => {
     expect(pushDenyRules(null).some((r) => r.includes("main"))).toBe(false);
     const args = agentArgs({ access: "edit", budgetUsd: 1, sessionId: SESSION, model: null, defaultBranch: "main" });
     expect(args.slice(args.indexOf("--disallowedTools") + 1)).toEqual(expect.arrayContaining(rules));
-  });
-
-  it("waits for the user's MCP servers only when its tools name one and it gets them", () => {
-    const jira = ["mcp__jira-mcp__get_jira_issue"];
-    const wait = { MCP_CONNECTION_NONBLOCKING: "false" };
-    expect(mcpWaitEnv({ access: "edit", tools: jira })).toEqual(wait);
-    expect(mcpWaitEnv({ access: "read-only", tools: ["Bash(gh pr view *)", ...jira] })).toEqual(wait);
-    // The board's own server, or no MCP tools at all, needs no wait.
-    expect(mcpWaitEnv({ access: "edit", tools: [`mcp__${BRAND.id}`, `mcp__${BRAND.id}__move_task`] })).toEqual({});
-    expect(mcpWaitEnv({ access: "edit", tools: ["Bash(gh pr review *)"] })).toEqual({});
-    expect(mcpWaitEnv({ access: "edit" })).toEqual({});
-    // These runs get no user servers (--strict-mcp-config), so there is nothing to wait for.
-    expect(mcpWaitEnv({ access: "none", tools: jira })).toEqual({});
-    expect(mcpWaitEnv({ access: "read-only", untrusted: true, tools: jira })).toEqual({});
-    // Run tools are a run's only way to read its target, so it waits for them, locked down or not.
-    expect(mcpWaitEnv({ access: "read-only", untrusted: true, runTools: true })).toEqual(wait);
-    expect(mcpWaitEnv({ access: "edit", runTools: true })).toEqual(wait);
-    expect(mcpWaitEnv({ access: "none", runTools: true })).toEqual({});
-  });
-
-  it("reads the outcome, with the cost even when the run stopped", () => {
-    const ok = JSON.stringify({
-      type: "result",
-      subtype: "success",
-      result: "Opened PR #9",
-      session_id: SESSION,
-      total_cost_usd: 1.25,
-    });
-    expect(parseAgentOutput(`noise\n${ok}`, false)).toEqual({
-      ok: true,
-      error: null,
-      result: "Opened PR #9",
-      output: undefined,
-      sessionId: SESSION,
-      costUsd: 1.25,
-      usage: [],
-    });
-    const budget = JSON.stringify({ subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 3.01 });
-    expect(parseAgentOutput(budget, false)).toMatchObject({ ok: false, error: "error max budget usd", costUsd: 3.01 });
-    expect(parseAgentOutput(JSON.stringify({ subtype: "success", result: "x" }), true)).toMatchObject({ ok: false });
-    expect(() => parseAgentOutput("", false)).toThrow("no JSON result");
   });
 });

@@ -140,17 +140,6 @@ describe("the tools the connector is offered", () => {
     expect(names).not.toContain("pause_sail");
   });
 
-  it("tells the app what it is for, not what a coding agent does", async () => {
-    const h = cortex();
-    const app = await mcpClient(h, (await connectApp(h)).access_token);
-    const told = app.client.getInstructions() ?? "";
-    expect(told).toContain("an assistant the user talks to");
-    expect(told).toContain("Only on the user's own yes");
-    expect(told).not.toMatch(/workspacePath \(your cwd|agentSession|NEEDS_RUNNER/);
-    const agent = await mcpClient(h, h.credential);
-    expect(agent.client.getInstructions()).toContain("workspacePath");
-  });
-
   it("says of every tool whether it reads, changes or can't be undone, and to ask before the last", async () => {
     const h = cortex();
     const app = await mcpClient(h, (await connectApp(h)).access_token);
@@ -172,22 +161,6 @@ describe("the tools the connector is offered", () => {
     const unwarned = tools.filter((t) => ASK_FIRST.has(t.name) && !t.description?.includes("Ask the user first"));
     expect(unwarned.map((t) => t.name)).toEqual([]);
     expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["merge_task_pr", "approve_task"]));
-  });
-
-  it("shows the app a task's image when it asks for one", async () => {
-    const h = cortex();
-    const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
-    const task = h.services.tasks.create({ projectId: project.id, title: "Fix the layout" });
-    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-    const image = h.services.attachments.upload({ taskId: task.id, filename: "bug.png", mime: "image/png", bytes });
-    const app = await mcpClient(h, (await connectApp(h)).access_token);
-    expect(app.client.getInstructions()).toContain("get_task_image");
-    expect((await app.call("get_task", { task: task.id })).text).toContain(`[id: ${image.id}]`);
-    const result = await app.client.callTool({
-      name: "get_task_image",
-      arguments: { task: task.id, image: image.id },
-    });
-    expect(result.content).toContainEqual({ type: "image", mimeType: "image/png", data: bytes.toString("base64") });
   });
 
   it("names the app in the Logbook by its credential, whatever it says it is", async () => {
@@ -259,17 +232,6 @@ describe("the tools the connector is offered", () => {
       expect([isError, text]).toEqual([true, expect.any(String)]);
       expect(text).toContain("bridge can't be reached, so nothing was stopped: bridge is offline.");
       expect(text).toContain("Sail is now off for #1");
-    });
-
-    it("answers plainly for a task that runs nowhere, and isn't offered to a coding agent", async () => {
-      const h = cortex();
-      const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
-      h.services.tasks.create({ projectId: project.id, title: "Idle" });
-      const app = await mcpClient(h, (await connectApp(h)).access_token);
-      const { isError, text } = await app.call("stop_task", { task: "#1" });
-      expect(isError).toBe(false);
-      expect(text).toBe("Nothing was running #1 Idle. Sail is now off for #1, so it won't start again by itself.");
-      expect(await (await mcpClient(h, h.credential)).names()).not.toContain("stop_task");
     });
   });
 

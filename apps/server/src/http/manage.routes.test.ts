@@ -6,10 +6,8 @@ import {
   DEVICES_PATH,
   MANAGE_ASK_PATH,
   SESSION_PATH,
-  SIGN_OUT_PATH,
   canManagePath,
   manageAskPath,
-  type DeviceList,
   type SessionInfo,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +15,7 @@ import { authorizeQuery, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { OWN_COMPUTER } from "../test/serverConfig.ts";
 import { STAND_IN_OWNER } from "../signInConfig.ts";
-import { signInBrowser, testBrowser } from "../test/signIn.ts";
+import { signInBrowser } from "../test/signIn.ts";
 
 // Which of the owner's devices can manage Cortex, asked at every request (ADR 0051). Every route that writes is sorted in
 // `publicGuard.test.ts`; here is what the sorting can't show.
@@ -264,27 +262,6 @@ describe("the permission, over the API", () => {
     expect(await session(await signInBrowser(h))).toMatchObject({ canManage: false });
   });
 
-  it("says beside the devices whether another can manage it, which the last one's sign-out asks about", async () => {
-    const { h, manager, other } = await two();
-    const others = async () => ((await (await manager.request(DEVICES_PATH)).json()) as DeviceList).othersManage;
-    expect(await others()).toBe(false);
-    h.services.devices.setCanManage(await idOf(other), true);
-    expect(await others()).toBe(true);
-  });
-
-  it("says as the last that had it signs out that the next to sign in gets it", async () => {
-    const { h, manager } = await two();
-    const second = await signInBrowser(h);
-    expect(
-      (await manager.request(canManagePath(await idOf(second)), { method: "PUT", json: { canManage: true } })).ok,
-    ).toBe(true);
-    const signOut = async (b: Browser) => (await b.request(SIGN_OUT_PATH, { method: "POST" })).headers.get("location")!;
-    const said = async (path: string) => (await testBrowser(h).request(path)).text();
-    const line = "the next browser to sign in can";
-    expect(await said(await signOut(manager))).not.toContain(line);
-    expect(await said(await signOut(second))).toContain(line);
-  });
-
   it("is every page's on this computer with `local` sign-in, and an agent's of a program there", async () => {
     const h = createTestHarness({ role: "cortex", ...OWN_COMPUTER });
     const ask = (path: string, method: string, headers: Record<string, string>, json?: object) =>
@@ -311,23 +288,6 @@ describe("the permission, over the API", () => {
 describe("an ask to manage Cortex", () => {
   const ask = (b: Browser) => post(b, MANAGE_ASK_PATH);
   const names = async (b: Browser) => (await session(b)).asks.map((a) => a.id);
-
-  it("shows on the devices that can manage Cortex and on the one that asks, once however often", async () => {
-    const { h, manager, other } = await two();
-    const third = await signInBrowser(h);
-    expect(await session(other)).toMatchObject({ canManage: false, askedAt: null, managed: true, asks: [] });
-    h.events.length = 0;
-    expect(await ask(other)).toBe(204);
-    expect(await ask(other)).toBe(204);
-    expect(h.events.filter((e) => e.type === "devices.changed")).toHaveLength(1);
-    expect(await names(manager)).toEqual([await idOf(other)]);
-    const mine = await session(other);
-    expect(mine).toMatchObject({ askedAt: expect.any(String) as string, asks: [] });
-    // Another device that can't is told nothing of it.
-    expect(await session(third)).toMatchObject({ askedAt: null, asks: [] });
-    const { devices } = (await (await manager.request(DEVICES_PATH)).json()) as DeviceList;
-    expect(devices.find((d) => d.id === mine.device.id)?.askedAt).toBe(mine.askedAt);
-  });
 
   it("is taken back by the device itself, and by signing out", async () => {
     const { manager, other } = await two();

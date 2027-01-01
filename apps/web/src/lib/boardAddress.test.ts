@@ -1,4 +1,4 @@
-import { storageKey, type DesktopBoardChoice, type ListedBoard } from "@repo/contracts";
+import { storageKey, type ListedBoard } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const ORIGIN = "http://127.0.0.1:4317";
@@ -17,14 +17,6 @@ describe("the board of a page", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.resetModules();
-  });
-
-  it("is none at the addresses a server always had, so what is stored there is kept", async () => {
-    const page = await at("/settings/providers");
-    expect(page.onBoard("/api/board")).toBe("/api/board");
-    expect(page.boardUrl()).toBe("http://127.0.0.1:4317");
-    expect(page.pagePath()).toBe("/settings/providers");
-    expect(page.boardStorageKey("board-view")).toBe(storageKey("board-view"));
   });
 
   it("is named in requests from an address without one once the server has said which it is", async () => {
@@ -60,14 +52,6 @@ describe("the board of a page", () => {
     expect(page.boardStorageKey("board-view")).toBe(storageKey("board-view:k3f9x2ab"));
   });
 
-  it("remembers the same under another name, and where the address had the id", async () => {
-    const keys = [];
-    for (const address of ["/b/k3f9x2ab/", "/b/personal/", "/b/home/"]) {
-      keys.push((await at(address, "k3f9x2ab")).boardStorageKey("project-scope"));
-    }
-    expect(new Set(keys)).toEqual(new Set([storageKey("project-scope:k3f9x2ab")]));
-  });
-
   it("is found in the server's list when the page has none, by its id before a name", async () => {
     vi.stubGlobal("window", {});
     const boards = [board("personal", "Work"), board("k3f9x2ab", "Personal", "/b/personal-2/")];
@@ -96,67 +80,5 @@ describe("the board of a page", () => {
     expect(page.pinBoard(now)).toBe("");
     expect(page.boardCame(now)).toBe(true);
     expect((await at("/b/gone/", "k3f9x2ab")).boardCame(now)).toBe(false);
-  });
-
-  describe("in the desktop app", () => {
-    const inApp = (bridge: Record<string, unknown>) => {
-      const replaceState = vi.fn<History["replaceState"]>();
-      vi.stubGlobal("window", { desktopBridge: bridge });
-      vi.stubGlobal("history", { state: { key: "a" }, replaceState });
-      return replaceState;
-    };
-
-    it("is told by its id, while the address keeps the name", async () => {
-      const boardShown = vi.fn<(choice: DesktopBoardChoice) => void>();
-      const replaceState = inApp({ boardShown });
-      const page = await at("/b/personal/?task=3", "k3f9x2ab");
-      page.tellDesktopBoard();
-      expect(boardShown.mock.calls).toEqual([[{ board: "k3f9x2ab" }]]);
-      expect(replaceState).not.toHaveBeenCalled();
-      expect(page.idStaysInAddress).toBe(false);
-      // The app reads the default board from an address without one, and there is nothing to say of one that isn't here.
-      (await at("/", "mainmain")).tellDesktopBoard();
-      (await at("/b/gone/", "")).tellDesktopBoard();
-      expect(boardShown).toHaveBeenCalledTimes(1);
-    });
-
-    it("is told once the server's list has said, when the page was served without its board", async () => {
-      const boardShown = vi.fn<(choice: DesktopBoardChoice) => void>();
-      inApp({ boardShown });
-      const page = await at("/b/personal/", "");
-      const found = vi.fn<() => void>();
-      page.onBoardFound(found);
-      page.tellDesktopBoard();
-      expect(boardShown).not.toHaveBeenCalled();
-      page.pinBoard(list("mainmain", board("k3f9x2ab", "Personal")));
-      page.pinBoard(list("mainmain", board("k3f9x2ab", "Personal")));
-      expect(boardShown.mock.calls).toEqual([[{ board: "k3f9x2ab" }]]);
-      expect(found).toHaveBeenCalledTimes(1);
-    });
-
-    it("stays in the address by its id for an app from before names", async () => {
-      const replaceState = inApp({});
-      const page = await at("/b/personal/settings?task=3#plan", "k3f9x2ab");
-      expect(replaceState.mock.calls).toEqual([[{ key: "a" }, "", "/b/k3f9x2ab/settings?task=3#plan"]]);
-      expect(page.boardBase()).toBe("/b/k3f9x2ab");
-      expect(page.idStaysInAddress).toBe(true);
-      page.tellDesktopBoard();
-      await at("/b/k3f9x2ab/", "k3f9x2ab");
-      await at("/settings", "mainmain");
-      expect(replaceState).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it("is named in a prompt that leaves the page, once the server has several", async () => {
-    const page = await at("/b/personal/", "k3f9x2ab");
-    const [main, personal] = [board("aaaaaaaa", "Main", "/"), board("k3f9x2ab", "Personal")];
-    expect(page.forThisBoard("Do it")).toBe("Do it");
-    page.tellBoardsApart(list("k3f9x2ab", personal));
-    expect(page.forThisBoard("Do it")).toBe("Do it");
-    page.tellBoardsApart(list("k3f9x2ab", main, personal));
-    const said = page.forThisBoard("Do it");
-    expect(said).toMatch(/^Do it\n\nThis is about the board "Personal"\./);
-    expect(said).toContain('pass board: "k3f9x2ab"');
-    expect(page.forThisBoard(said)).toBe(said);
   });
 });

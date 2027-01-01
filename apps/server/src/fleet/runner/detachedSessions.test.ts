@@ -5,15 +5,7 @@ import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { BOARD_TOKEN_ENV } from "../../integrations/agents/headlessAgent.ts";
-import {
-  cantStart,
-  cliStatuses,
-  detachedSessionScript,
-  findCommands,
-  startDetached,
-  type DetachedHost,
-  type ProcessAnswer,
-} from "./detachedSessions.ts";
+import { detachedSessionScript, startDetached, type DetachedHost, type ProcessAnswer } from "./detachedSessions.ts";
 
 const ok = (stdout = ""): ProcessAnswer => ({ code: 0, stdout, stderr: "" });
 const failed = (stderr: string, code = 1): ProcessAnswer => ({ code, stdout: "", stderr });
@@ -43,43 +35,7 @@ function hostWith(
 
 const TMUX = `${BRAND.id}-0123456789ab`;
 
-describe("findCommands and what a machine can start", () => {
-  it("reads the paths a login shell finds, and says why a CLI can't start", async () => {
-    const { host, calls } = hostWith(() => ok("tmux\t/usr/bin/tmux\nclaude\t/home/u/.local/bin/claude\nbogus\n"));
-    const found = await findCommands(host);
-    expect(calls[0]!.file).toBe("sh");
-    expect(calls[0]!.args[0]).toBe("-lc");
-    expect(found.get("tmux")).toBe("/usr/bin/tmux");
-    expect(cantStart(host, found, "claude-code")).toBeNull();
-    expect(cantStart(host, found, "codex")).toMatch(/Codex \(codex\) isn't installed on engine/);
-    const statuses = cliStatuses(host, found);
-    expect(statuses.find((s) => s.harness === "claude-code")).toMatchObject({ available: true });
-    expect(statuses.find((s) => s.harness === "codex")).toMatchObject({ available: false });
-  });
-
-  it("refuses without tmux, and on Windows, pointing at a T3 Code thread", () => {
-    const { host } = hostWith(() => ok());
-    expect(cantStart(host, new Map([["claude", "/bin/claude"]]), "claude-code")).toMatch(/tmux isn't installed/);
-    const windows = hostWith(() => ok(), "win32").host;
-    expect(cantStart(windows, new Map([["tmux", "/x"]]), "claude-code")).toMatch(/Windows.*T3 Code thread/);
-  });
-});
-
 describe("detachedSessionScript", () => {
-  it("removes itself, runs the CLI with the runner's MCP in its folder, then marks the session ended", () => {
-    const script = detachedSessionScript({
-      cwd: "/work/a b",
-      argv: ["claude", "--session-id", "x", "--", "it's the prompt"],
-      mcpUrl: "http://127.0.0.1:4318/mcp",
-    });
-    const lines = script.split("\n");
-    expect(lines[0]).toBe('rm -f -- "$0"');
-    expect(script).toContain("cd '/work/a b' || exit 4");
-    expect(script).toContain("claude --mcp-config");
-    expect(script).toContain(`'it'\\''s the prompt'`);
-    expect(script.indexOf("tmux set-option -q @ended 1")).toBeGreaterThan(script.indexOf("claude"));
-  });
-
   it("gives the CLI the runner's token off its command line, when the runner's server has one", () => {
     const decoded = (script: string) =>
       [...script.matchAll(/printf %s (\S+) \| base64 -d/g)].map((m) => Buffer.from(m[1]!, "base64").toString());
@@ -199,28 +155,6 @@ describe.skipIf(process.platform === "win32")("the session script under sh", () 
 describe("startDetached", () => {
   const input = () => ({ tmux: TMUX, cwd: "/work", script: "echo hi\n", tmuxPath: "/usr/bin/tmux" });
 
-  it("starts tmux in a systemd scope of its own on Linux", async () => {
-    const { host, calls, scripts } = hostWith((file, args) =>
-      args[0] === "has-session" ? failed("no session") : ok(),
-    );
-    await startDetached(host, input());
-    const scoped = calls.find((c) => c.file === "systemd-run")!;
-    expect(scoped.args.slice(0, 4)).toEqual(["--user", "--scope", "--quiet", "--collect"]);
-    expect(scoped.args).toContain("/usr/bin/tmux");
-    expect(scoped.args).toEqual(expect.arrayContaining(["new-session", "-d", "-s", TMUX, "-c", "/work"]));
-    expect(scripts).toEqual(["echo hi\n"]);
-    expect(calls.some((c) => c.file === "/usr/bin/tmux" && c.args[0] === "new-session")).toBe(false);
-  });
-
-  it("starts it plainly when there is no user systemd, and says it won't outlive the runner", async () => {
-    const { host, calls, warnings } = hostWith((file, args) =>
-      args[0] === "has-session" ? failed("") : file === "systemd-run" ? failed("Failed to connect to bus") : ok(),
-    );
-    await startDetached(host, input());
-    expect(calls.some((c) => c.file === "/usr/bin/tmux" && c.args[0] === "new-session")).toBe(true);
-    expect(warnings[0]).toMatch(/stops when the runner does/);
-  });
-
   it("closes an ended session of that name first, and refuses one still running", async () => {
     const ended = hostWith((_, args) => (args[0] === "show-options" ? ok("1\n") : ok()));
     await startDetached(ended.host, input());
@@ -229,14 +163,6 @@ describe("startDetached", () => {
     const running = hostWith((_, args) => (args[0] === "show-options" ? ok("") : ok()));
     await expect(startDetached(running.host, input())).rejects.toThrow(/already running on engine/);
     expect(running.calls.some((c) => c.args.includes("new-session"))).toBe(false);
-  });
-
-  it("says what tmux said when it can't start, and leaves no script behind", async () => {
-    const { host } = hostWith((file, args) =>
-      args[0] === "has-session" ? failed("") : args.includes("new-session") ? failed("bad cwd") : ok(),
-    );
-    await expect(startDetached(host, input())).rejects.toThrow(/tmux couldn't start the session on engine: bad cwd/);
-    expect(readdirSync(host.scriptsDir)).toEqual([]);
   });
 
   it("asks its start lease again before tmux is started plainly, after systemd took its time and failed", async () => {

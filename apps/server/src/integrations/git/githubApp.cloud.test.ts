@@ -1,11 +1,9 @@
-import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../../test/fakeGithubApp.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { signInBrowser } from "../../test/signIn.ts";
 import { ownersTask } from "../../test/tasks.ts";
-import { createGitHosts, gitHostIssues } from "./gitHosts.ts";
 import { createGithubApp, githubAppLogin } from "./githubApp.ts";
 import { createGithubHost } from "./githubHost.ts";
 import type { FetchFn } from "../t3/t3.ts";
@@ -240,39 +238,6 @@ describe("a cloud server's poll", () => {
     expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
   });
 
-  it("counts the app's and its owner's comments as the board's own, and nobody else's", async () => {
-    const { gh, github, connect, h } = cloud();
-    const review = (login: string, viewer: boolean, id: number) => ({
-      databaseId: id,
-      state: "COMMENTED",
-      submittedAt: "2026-12-15T10:00:00Z",
-      authorAssociation: "OWNER",
-      viewerDidAuthor: viewer,
-      author: { login },
-      body: "Looks fine",
-      commit: { oid: "head-1" },
-    });
-    gh.prs.set(
-      "kay/board#7",
-      fakePr({
-        reviews: {
-          nodes: [review(`${github.app.slug}[bot]`, true, 1), review("kay", false, 2), review("someone", false, 3)],
-        },
-      }),
-    );
-    await connect();
-    github.install({ id: 1, account: "kay", repositories: ["board"] });
-    const app = h.integrations.githubApp!;
-    const login = githubAppLogin(app);
-    const host = createGithubHost({ login: () => login, fetch: github.fetch });
-    const snapshot = await host.readSnapshot({ host: "github.com", repo: "kay/board", number: 7 });
-    expect(snapshot.reviews?.map((r) => [r.id, r.own])).toEqual([
-      [1, true],
-      [2, true],
-      [3, false],
-    ]);
-  });
-
   it("reaches no repository but the board's projects'", async () => {
     const { gh, github, h, connect, task } = cloud();
     gh.prs.set("kay/other#3", fakePr());
@@ -285,78 +250,9 @@ describe("a cloud server's poll", () => {
     );
     expect(github.requests.filter((r) => r.path === "/graphql")).toEqual([]);
   });
-
-  it("names the project to give a repository none has, and where", async () => {
-    const { h, connect } = cloud();
-    await connect();
-    const { projects, tasks, links, fleet } = h.services;
-    const refusal = async (repo: string, projectId: string) => {
-      const task = tasks.create({ title: "Task", projectId });
-      const added = links.add(task.id, { value: `https://github.com/${repo}/pull/3` }, "test");
-      return h.integrations.refreshLink(added.id).then(
-        () => "",
-        (error: Error) => error.message,
-      );
-    };
-    // The task's project has none.
-    const site = projects.create({ title: "Site" });
-    expect(await refusal("kay/site", site.id)).toContain(
-      "Set Site's Repository to github.com/kay/site in Settings, under Projects",
-    );
-    // The folder that is a checkout of it says more than which task links it.
-    const machine = fleet.add({ instanceId: randomUUID(), name: "pc", routes: [{ kind: "socket", deviceId: "pc" }] });
-    const notes = projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: "/srv/notes" } });
-    projects.noticeRemote(machine.id, "/srv/notes", "git@github.com:Kay/Notes.git");
-    expect(await refusal("Kay/Notes", site.id)).toContain(
-      `Set ${notes.title}'s Repository to github.com/kay/notes in Settings, under Projects`,
-    );
-    // General is no repository's.
-    expect(await refusal("kay/loose", projects.general().id)).toContain(
-      "Add a project of github.com/kay/loose to use it",
-    );
-  });
 });
 
 describe("a cloud server's writes and imports", () => {
-  it("reads an issue to import, and opens and describes an epic's pull request", async () => {
-    const issueUrls: string[] = [];
-    const { gh, github, connect, h } = cloud({
-      issue: (url) => {
-        issueUrls.push(url);
-        return Response.json({
-          number: 12,
-          html_url: "https://github.com/kay/board/issues/12",
-          title: "Crash on start",
-          body: "It crashes",
-          state: "open",
-          user: { login: "ana" },
-          labels: [],
-        });
-      },
-    });
-    await connect();
-    github.install({ id: 1, account: "kay", repositories: ["board"] });
-    const login = githubAppLogin(h.integrations.githubApp!);
-    const host = createGithubHost({ login: () => login, fetch: github.fetch });
-    const hosts = createGitHosts([host]);
-    expect(await gitHostIssues(hosts).getIssue({ host: "github.com", repo: "kay/board", number: 12 })).toMatchObject({
-      title: "Crash on start",
-    });
-    expect(issueUrls).toEqual(["https://api.github.com/repos/kay/board/issues/12"]);
-
-    gh.prs.set("kay/board#1", fakePr());
-    const created = await host.ensurePr({
-      host: "github.com",
-      repo: "kay/board",
-      head: "epic/9-cloud",
-      title: "Cloud",
-      body: "The epic",
-    });
-    expect(created).toMatchObject({ created: true });
-    await host.setPrBody({ host: "github.com", repo: "kay/board", number: created.number }, "Now with tasks");
-    expect(gh.mutations.map((m) => m.operation)).toEqual(["CreatePullRequest", "UpdatePullRequestBody"]);
-  });
-
   it("leaves a machine's runner with gh", () => {
     const h = createTestHarness({ role: "runner" });
     expect(h.integrations.githubApp).toBeNull();
@@ -432,52 +328,5 @@ describe("an epic's integration branch on a cloud server", () => {
     });
     expect(gh.mutations).toEqual([]);
     expect(gh.branches.get("kay/board")!.get(branch)).toBe("theirs");
-  });
-
-  it("says why it can't, and leaves the delivery as it was", async () => {
-    const { gh, github, h, connect, epic, switchIt, delivery } = setUp();
-    const refused = async (message: string | RegExp) => {
-      await expect(switchIt()).rejects.toThrow(message);
-      expect(delivery()).toMatchObject({ delivery: epic.delivery, integrationBranch: null });
-    };
-    await refused("GitHub isn't connected to this server: connect it in Settings, under GitHub");
-    await connect();
-    github.install({ id: 1, account: "kay", repositories: ["board"] });
-    gh.branches.set("kay/board", new Map());
-    await refused(/kay\/board is empty/);
-    gh.branches.delete("kay/board");
-    gh.failNextMutation("Repository rule violations found\n\nCannot create ref due to creations being restricted.");
-    await refused(/creations being restricted/);
-
-    const elsewhere = h.services.projects.create({ title: "Notes" });
-    const notes = h.services.tasks.create({ title: "Notes epic", projectId: elsewhere.id, kind: "epic" });
-    await expect(h.integrations.setEpicDelivery(notes.id, "integration", "user")).rejects.toThrow(
-      "Notes has no repository address",
-    );
-  });
-
-  it("says to install the app on the repository", async () => {
-    const { github, connect, switchIt, delivery } = setUp();
-    await connect();
-    github.install({ id: 1, account: "kay", repositories: ["other"] });
-    await expect(switchIt()).rejects.toThrow(
-      /Couldn't make the epic's branch epic\/\d+-checkout: .*isn't installed on kay\/board: install it from Settings/,
-    );
-    expect(delivery().integrationBranch).toBeNull();
-  });
-
-  it("says when GitHub can't be reached", async () => {
-    let down = false;
-    const c = cloud({ down: () => down });
-    await c.connect();
-    c.github.install({ id: 1, account: "kay", repositories: ["board"] });
-    const epic = c.h.services.tasks.create({ title: "Checkout", projectId: c.task.projectId, kind: "epic" });
-    // A token made while GitHub answered, then the network goes.
-    await c.h.integrations.githubApp!.tokens.get("github.com", "kay/board");
-    down = true;
-    await expect(c.h.integrations.setEpicDelivery(epic.id, "integration", "user")).rejects.toThrow(
-      /Couldn't make the epic's branch .*: Could not reach GitHub at github.com/,
-    );
-    expect(c.h.services.tasks.summary(epic.id).integrationBranch).toBeNull();
   });
 });

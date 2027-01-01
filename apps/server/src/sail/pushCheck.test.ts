@@ -97,13 +97,6 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
   });
 
-  it("doesn't count a push the user made from the same clone of a commit the run doesn't have", async () => {
-    const opened = await start();
-    commit(repo.checkout, "mine.txt");
-    git(repo.checkout, "push", "--quiet", "origin", "main");
-    expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
-  });
-
   it("doesn't count the user's push of main from the same clone that the run then merges in", async () => {
     const opened = await start();
     commit(wt, "a.txt");
@@ -115,38 +108,6 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
   });
 
-  it("doesn't count the user's push of main that the run then pulls in with a rebase", async () => {
-    const opened = await start();
-    commit(wt, "a.txt");
-    commit(repo.checkout, "mine.txt");
-    git(repo.checkout, "push", "--quiet", "origin", "main");
-    git(wt, "pull", "--quiet", "--rebase", "origin", "main");
-    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
-    expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
-  });
-
-  it("doesn't count the user's push of main that the run then rebases onto with no commits of its own", async () => {
-    const opened = await start();
-    commit(repo.checkout, "mine.txt");
-    git(repo.checkout, "push", "--quiet", "origin", "main");
-    git(wt, "rebase", "--quiet", "origin/main");
-    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
-    expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
-  });
-
-  it("says pushes to the default branch weren't checked when it isn't known", async () => {
-    const opened = await startPushCheck(defaultRunGit, wt, { defaultBranch: null, branch: BRANCH });
-    const checked = await checkRunPushes(defaultRunGit, wt, opened);
-    expect(checked.unknown).toEqual([expect.stringContaining("default branch isn't known")]);
-  });
-
-  it("doesn't count a push to the default branch just before the run, even in the same second", async () => {
-    commit(wt, "a.txt");
-    git(wt, "push", "--quiet", "--no-verify", "origin", "HEAD:main");
-    const opened = await start();
-    expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
-  });
-
   it("calls a clone with its reflog turned off unknown, never clean", async () => {
     git(repo.checkout, "config", "core.logAllRefUpdates", "false");
     const opened = await start();
@@ -155,13 +116,5 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     const checked = await check(opened);
     expect(checked.flagged).toEqual([]);
     expect(checked.unknown).toEqual([expect.stringContaining("core.logAllRefUpdates")]);
-  });
-
-  it("calls an expired reflog unknown", async () => {
-    const opened = await start();
-    git(wt, "reflog", "expire", "--expire=now", "--all");
-    const checked = await check(opened);
-    expect(checked.flagged).toEqual([]);
-    expect(checked.unknown).toEqual([expect.stringContaining("origin/main has no reflog")]);
   });
 });

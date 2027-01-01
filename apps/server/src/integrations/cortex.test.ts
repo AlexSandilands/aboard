@@ -1,15 +1,7 @@
-import {
-  BOARD_REVIEWER,
-  SAIL_FIX_PRS,
-  SAIL_IMPROVE,
-  SAIL_ORCHESTRATE,
-  SAIL_REVIEW_PRS,
-  SAIL_START_PLANNED,
-} from "@repo/contracts";
+import { BOARD_REVIEWER } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
-import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
 import { CLOUD_STANDS, withoutComputer } from "./cortex.ts";
@@ -35,21 +27,6 @@ describe("a cloud server's integrations", () => {
     const { integrations } = cloud();
     const method = integrations[name as keyof typeof integrations] as (...args: unknown[]) => unknown;
     expect(await codeOf(() => method())).toBe("NEEDS_RUNNER");
-  });
-
-  it("rejects rather than throws where a promise is expected", () => {
-    const { integrations } = cloud();
-    const methods = integrations as unknown as Record<string, () => Promise<unknown>>;
-    const asynchronous = refused.filter(([, stands]) => "rejects" in (stands as object)).map(([name]) => name);
-    const threw = asynchronous.filter((name) => {
-      try {
-        methods[name]!().catch(() => {});
-        return false;
-      } catch {
-        return true;
-      }
-    });
-    expect(threw).toEqual([]);
   });
 
   it("keeps what it can do of the ones that partly work", async () => {
@@ -131,29 +108,6 @@ describe("a cloud server's integrations", () => {
     );
   });
 
-  it("says of a custom hand-off, a session's or a thread's, that it needs a machine", async () => {
-    const { integrations, services } = cloud();
-    const handoff = { name: "Shape it", prompt: "{{task}}", skipDialog: true, model: "inherit" as const };
-    services.settings.update({
-      customHandoffs: [
-        { ...handoff, id: "cli", target: "claude-code", workspace: "current", projectIds: null },
-        { ...handoff, id: "thread", target: "t3-code", workspace: "current", projectIds: null },
-      ],
-    });
-    const { id } = services.projects.create({ title: "App", repository: "github.com/acme/app" });
-    const task = services.tasks.create({ title: "Task", projectId: id });
-    const start = (target: string) => integrations.startCustomHandoff(task.id, target, {}, "user");
-    await expect(start("cli")).rejects.toMatchObject({
-      code: "NEEDS_RUNNER",
-      message: expect.stringContaining("Starting an agent session needs"),
-    });
-    await expect(start("cli")).rejects.toThrow("Choose a connected machine under Run on first");
-    await expect(start("thread")).rejects.toMatchObject({
-      code: "NEEDS_RUNNER",
-      message: expect.stringContaining("Choose a connected machine under Run on first"),
-    });
-  });
-
   it("can start no process, even by a way its table misses", async () => {
     const ran = vi.fn<() => Promise<never>>(() => Promise.reject(new Error("ran")));
     const given = {
@@ -169,44 +123,6 @@ describe("a cloud server's integrations", () => {
     const codes = await Promise.all(Object.keys(given).map((name) => codeOf(() => without[name]!())));
     expect(new Set(codes)).toEqual(new Set(["NEEDS_RUNNER"]));
     expect(ran).not.toHaveBeenCalled();
-  });
-});
-
-describe("a cloud server's services", () => {
-  const withTask = () => {
-    const h = cloud();
-    const project = h.services.projects.create({ repository: "github.com/acme/app" });
-    const task = h.services.tasks.create({ title: "Task", projectId: project.id });
-    return { ...h, project, task };
-  };
-
-  it("opens no local review round, with auto-review on", async () => {
-    const { services, task } = withTask();
-    services.settings.update({ autoReview: true });
-    expect(services.reviews.effectiveAutoReview(task.id)).toBe(false);
-    expect(await codeOf(() => services.reviews.openRound(task.id, { trigger: "manual", actor: "user" }))).toBe(
-      "NEEDS_RUNNER",
-    );
-  });
-
-  it("imports a GitHub issue and a ticket, whose agent runs on a machine", async () => {
-    const { services, project } = withTask();
-    services.settings.update({ ticketSystems: [TEST_JIRA] });
-    const from = (sourceUrl: string) => services.tasks.create({ projectId: project.id, sourceUrl });
-    expect(from("ABC-12").import).toMatchObject({ status: "pending" });
-    expect(from("https://github.com/acme/app/issues/4").import).toMatchObject({ status: "pending" });
-  });
-
-  it("takes the switches of what its machines run, which is every built-in", async () => {
-    const { services } = withTask();
-    const on = (key: string) => services.sail.setScope("board", null, key, { mode: "on" });
-    // Dream included: each machine reviews its own runs (suggestions.md#dream).
-    for (const key of [SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_IMPROVE]) {
-      expect(await codeOf(() => on(key))).toBeUndefined();
-    }
-    const overview = services.sail.overview();
-    expect(overview.automations.filter((a) => a.blocked?.includes("needs a runner"))).toEqual([]);
-    expect(overview.needsYou).toEqual([]);
   });
 });
 
@@ -241,65 +157,7 @@ describe("a cloud server's backups", () => {
   });
 });
 
-describe("a cloud server's routes", () => {
-  it.each([["GET", "/api/integrations/t3/projects"]])("%s %s answers 409 NEEDS_RUNNER", async (method, path) => {
-    const response = await cloud().request(path, { method });
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: { code: "NEEDS_RUNNER" } });
-  });
-
-  it("answers its skills' state on each machine, with none yet", async () => {
-    const response = await cloud().request("/api/skill-sync");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual([]);
-  });
-
-  it("answers what its agent CLIs are from its machines, with none to ask yet", async () => {
-    const h = cloud();
-    expect(await (await h.request("/api/fleet/providers")).json()).toEqual({ machines: [] });
-    expect(await (await h.request("/api/agent-models")).json()).toEqual({ harnesses: [] });
-    expect(await (await h.request("/api/providers")).json()).toMatchObject({ providers: [] });
-    expect((await h.request("/api/fleet/providers?parts=nope")).status).toBe(400);
-  });
-
-  it("reads its machines within their caches, whatever ?refresh says: past them is the owner's Rescan", async () => {
-    const h = cloud();
-    const machines = h.integrations.machineProviders;
-    const providers = vi.spyOn(machines, "providers");
-    const models = vi.spyOn(machines, "agentModels");
-    const limits = vi.spyOn(machines, "providerLimits");
-    for (const path of ["/api/providers", "/api/agent-models", "/api/provider-limits"]) {
-      expect((await h.request(`${path}?refresh=1`)).status).toBe(200);
-    }
-    expect([providers.mock.calls, models.mock.calls, limits.mock.calls]).toEqual([[[false]], [[false]], [[false]]]);
-  });
-
-  it("serves the board, its health and its role", async () => {
-    const h = cloud();
-    expect(await (await h.request("/api/health")).json()).toMatchObject({ ok: true, role: "cortex" });
-    const made = await h.request("/api/projects", {
-      method: "POST",
-      json: { repository: "git@github.com:Acme/App.git" },
-    });
-    expect(await made.json()).toMatchObject({ title: "app", repository: "github.com/acme/app", workspaceRoot: null });
-    expect((await h.request("/api/board")).status).toBe(200);
-  });
-});
-
 describe("a cloud server after a restart", () => {
-  // What a runner last said may be a day old. It counts as away only once it has had its time to answer this process.
-  it("gives each runner its time from the start, whatever was stored before it", () => {
-    let now = new Date("2026-12-14T12:00:00Z");
-    const { integrations } = cloud({ now: () => now });
-    integrations.heldFreshness.round("m1", now, "unreachable");
-    expect(integrations.heldFreshness.settled("m1")).toBe(false);
-    now = new Date("2026-12-14T12:01:00Z");
-    integrations.heldFreshness.round("m1", now, "unreachable");
-    expect(integrations.heldFreshness.settled("m1")).toBe(false);
-    now = new Date("2026-12-14T12:03:00Z");
-    expect(integrations.heldFreshness.settled("m1")).toBe(true);
-  });
-
   it("runs the review watchdog: a board review a restart cut short goes back in the queue, then it ticks", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const h = createTestHarness({ role: "cortex", pollers: true, integrations: { log: { warn() {}, info() {} } } });

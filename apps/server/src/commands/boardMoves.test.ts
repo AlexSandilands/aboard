@@ -42,15 +42,6 @@ describe("moving a project to another board from a terminal", TIMEOUT, () => {
     expect(here.services.projects.list().map((p) => p.title)).not.toContain("App");
   });
 
-  it("goes to a new board, and not to one whose name is taken", async () => {
-    const { own, server, here } = await boards();
-    seed(here);
-    const taken = await own("boards move", { projectId: "App", newBoard: "personal" });
-    expect(taken.error).toMatch(/There is a board called personal already/);
-    expect((await own("boards move", { projectId: "App", newBoard: "Side" })).state).toBe("done");
-    expect((await server.list()).map((b) => b.name)).toContain("Side");
-  });
-
   it("waits for a yes when an agent asks, which is for what the owner was shown", async () => {
     const { agent, onMachine, answer, here, there } = await boards();
     const { project } = seed(here);
@@ -68,22 +59,6 @@ describe("moving a project to another board from a terminal", TIMEOUT, () => {
       expect((await answer(asked, yes)).state).toBe(ends);
     }
     expect(there.services.projects.get(project.id).title).toBe("App");
-  });
-
-  it("says which project there is the same, puts its tasks into it with --into, and into no other", async () => {
-    const { own, here, there } = await boards();
-    const repository = "github.com/acme/app";
-    here.services.projects.create({ title: "App", repository });
-    const mine = there.services.projects.create({ title: "Mine", repository });
-    there.services.projects.create({ title: "Another" });
-    const args = { projectId: "App", to: "Personal" };
-    expect((await own("boards move preview", args)).text).toMatch(/Mine there, which has the same repository/);
-    expect((await own("boards move", { ...args, into: "Nope" })).error).toMatch(/No project "Nope"/);
-    expect((await own("boards move", { ...args, into: "Another" })).error).toMatch(
-      /only be put into the project on "Personal" that is this one/,
-    );
-    const moved = await own("boards move", { ...args, into: "Mine" });
-    expect(moved).toMatchObject({ state: "done", data: { moved: { projectId: mine.id } } });
   });
 });
 

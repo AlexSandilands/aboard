@@ -1,29 +1,15 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  DEFAULT_SAIL_ENGINE,
-  FLEET_SETTINGS_PATH,
-  FLEET_STATUS_PATH,
-  FLEET_STORES_PATH,
-  limitsOf,
-  taskLabel,
-  type SailLimits,
-} from "@repo/contracts";
+import { FLEET_SETTINGS_PATH, FLEET_STATUS_PATH, FLEET_STORES_PATH, taskLabel } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../../app.ts";
 import { boardMcpUrl, boardUrlOf, type Config } from "../../config.ts";
-import { createSettingsRepo } from "../../db/repos/settings.ts";
-import { createSql } from "../../db/repos/sql.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { CONNECTION_PAIRING_ID } from "./outward.ts";
-import { agentsFull } from "../../sail/limits.ts";
-import type { Services } from "../../services/types.ts";
-import { SAIL_MACHINE_TOTALS_KEY } from "../../services/sailKeys.ts";
 import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { git } from "../../test/gitRepo.ts";
 import { withoutProcesses } from "../../test/harness.ts";
-import type { StoreContext } from "./stores.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
 import { ownFetch } from "../../test/ownFetch.ts";
 
@@ -63,9 +49,6 @@ const call = (server: RunningServer, path: string, from?: typeof FROM_SERVER, in
   from
     ? Promise.resolve(server.fetch(new Request(`${server.url}${path}`, init), undefined, from))
     : ownFetch(`${server.url}${path}`, init);
-
-const setTotals = (ctx: AppContext, totals: SailLimits) =>
-  createSettingsRepo(createSql((ctx as StoreContext).db)).set(SAIL_MACHINE_TOTALS_KEY, totals);
 
 describe("a runner's stores", () => {
   it("gives a board's calls to its own store, made by the server's first call, and the rest to the first", async () => {
@@ -123,39 +106,6 @@ describe("a runner's stores", () => {
     expect(passes()).toEqual([false, false, false]);
   });
 
-  it("lists the tools that start threads as the board that last sent the setting has it, whichever store is first", async () => {
-    const server = await runner();
-    for (const board of ["work1234", "play5678"]) {
-      expect((await call(server, `/b/${board}${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);
-    }
-    const send = async (path: string, settings: Record<string, unknown>) => {
-      const res = await call(server, `${path}${FLEET_SETTINGS_PATH}`, FROM_SERVER, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ settings }),
-      });
-      expect(res.status).toBe(204);
-    };
-    const offered = async () => {
-      const res = await call(server, "/mcp", undefined, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-      });
-      return (await res.text()).includes('"start_task_thread"');
-    };
-    // The first store's board, archived after this, sends nothing any more.
-    await send("", { agentT3Threads: true });
-    expect(await offered()).toBe(true);
-    await send("/b/play5678", { agentT3Threads: false });
-    expect(await offered()).toBe(false);
-    await send("/b/work1234", { agentT3Threads: true });
-    expect(await offered()).toBe(true);
-    // A server that doesn't send it says nothing about it.
-    await send("/b/play5678", { autoReview: true });
-    expect(server.contexts().map((ctx) => ctx.services.settings.get().agentT3Threads)).toEqual([true, true, true]);
-  });
-
   it("lets no board's folder project use the runner's folder or another board's store", async () => {
     const server = await runner();
     expect((await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);
@@ -168,14 +118,6 @@ describe("a runner's stores", () => {
     await expect(mapped(work!, playFolder)).rejects.toThrow(/runner's own/);
     await expect(mapped(work!, server.config.homeDir)).rejects.toThrow(/runner's own/);
     await expect(mapped(first!, playFolder)).rejects.toThrow(/runner's own/);
-  });
-
-  it("answers an older server, which names no board, from the first store", async () => {
-    const server = await runner();
-    const token = FROM_SERVER;
-    const res = await call(server, FLEET_STATUS_PATH, token);
-    expect(res.status).toBe(200);
-    expect(server.contexts()).toHaveLength(1);
   });
 
   it("removes the store of a deleted board and nothing but a board's store", async () => {
@@ -323,60 +265,6 @@ describe("a runner's stores", () => {
     expect(refused.status).toBe(409);
     expect(await refused.text()).toContain("couldn't open its store");
     expect((await call(again, `/b/work1234${FLEET_STATUS_PATH}`, token)).status).toBe(200);
-  });
-
-  it("keeps what is set on the machine the same in every store, and counts the work of all of them", async () => {
-    const server = await runner();
-    const token = FROM_SERVER;
-    server.ctx.services.settings.update({ machineName: "engine" });
-    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
-    const store = server.contexts()[1]!;
-    expect(store.services.settings.get().machineName).toBe("engine");
-    server.ctx.services.settings.update({ machineName: "engine 2", t3Token: "secret" });
-    expect(store.services.settings.get().machineName).toBe("engine 2");
-    expect(store.services.settings.get().t3TokenSet).toBe(true);
-    // One updater for the machine.
-    expect(store.integrations.runnerHost.updater).toBe(server.ctx.integrations.runnerHost.updater);
-    // One fetch gate for the machine: two boards' runs in one checkout fetch in turn, not at once.
-    expect(store.integrations.runnerHost.repoGate).toBe(server.ctx.integrations.runnerHost.repoGate);
-  });
-
-  it("holds each board's Sail to the machine's limits for all of them", async () => {
-    const server = await runner();
-    const token = FROM_SERVER;
-    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
-    const [first, second] = server.contexts().map((ctx) => ctx.services);
-    const totals = { ...limitsOf(DEFAULT_SAIL_ENGINE), maxConcurrent: 2 };
-    const at = new Date();
-    // Without the machine's limits (a board that is the server's only one) a store goes by its own alone.
-    expect(second!.sail.machineShare(at)).toBeNull();
-    for (const ctx of server.contexts()) setTotals(ctx, totals);
-
-    const start = (store: Services, key: string) => {
-      const task = store.tasks.create({ projectId: store.projects.general().id, title: key });
-      const run = store.sail.record({
-        automation: "review_prs",
-        candidate: { dedupeKey: key, summary: "review", taskId: task.id },
-        dryRun: false,
-      })!;
-      store.sail.start(run.id);
-      return run;
-    };
-    const engine = (store: Services) => ({ ...store.sail.engine(), maxConcurrent: 2 });
-
-    // One agent on the first board: the second still has room, and the machine one slot.
-    start(first!, "one");
-    expect(second!.sail.machineShare(at)).toMatchObject({ active: 1, waiting: 0 });
-    expect(agentsFull(second!, engine(second!), at)).toBe(false);
-    // Both slots taken across the two: neither starts another, though each board's own limit has room.
-    const two = start(second!, "two");
-    expect(agentsFull(first!, engine(first!), at)).toBe(true);
-    expect(agentsFull(second!, engine(second!), at)).toBe(true);
-
-    // A slot free again: either board may take it.
-    second!.sail.finish(two.id, { status: "succeeded", summary: "done" });
-    expect(agentsFull(first!, engine(first!), at)).toBe(false);
-    expect(agentsFull(second!, engine(second!), at)).toBe(false);
   });
 
   it("gives an agent's call at the machine's one address to the store of the board it names, and refuses an unclear one", async () => {

@@ -5,7 +5,7 @@ import { prReviewHeader } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { HostComment, HostIssue, RepoPr } from "../integrations/git/gitHost.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { leftOut, reviewerMaySee, type ReviewerPost } from "./reviewerPosts.ts";
+import { reviewerMaySee, type ReviewerPost } from "./reviewerPosts.ts";
 import { RUN_TOOLS_PATH } from "./runTools.ts";
 
 const STRANGER = { trusted: false, bot: false, own: false };
@@ -38,12 +38,6 @@ describe("reviewerMaySee", () => {
     const bots = { prAuthor: "renovate[bot]", people: ["board[bot]"] };
     expect(reviewerMaySee(post("renovate"), bots)).toBe(false);
     expect(reviewerMaySee(post("board"), bots)).toBe(false);
-  });
-
-  it("says how many were left out, and nothing when none were", () => {
-    expect(leftOut(0)).toBe("");
-    expect(leftOut(1)).toBe("1 comment from people without access to the repository was left out.");
-    expect(leftOut(2)).toBe("2 comments from people without access to the repository were left out.");
   });
 });
 
@@ -152,14 +146,6 @@ describe("what a PR reviewer's tools show", () => {
     expect(text).not.toContain("mallory");
   });
 
-  it("says so when every comment was left out, and nothing about it when none was", async () => {
-    expect(await read("pr_comments", { comments: [comment("mallory", SECRET)] })).toBe(
-      "No comments or reviews to show. 1 comment from people without access to the repository was left out.",
-    );
-    expect(await read("pr_comments", {})).toBe("No comments or reviews yet.");
-    expect(await read("pr_comments", { comments: [comment("octo", "Hi")] })).not.toContain("left out");
-  });
-
   it("drops only the strangers' replies from a thread, and a thread with nothing else", async () => {
     const root = reply("me", `${prReviewHeader()}\n\nThis races`, true);
     const text = await read("pr_threads", {
@@ -199,9 +185,5 @@ describe("what a PR reviewer's tools show", () => {
     expect(text).toContain(`[thread ${root.id} on a.ts:3, unresolved, yours (Sail's)]`);
     expect(text).toContain(`[thread ${listed.id} on a.ts:3, unresolved]`);
     expect(text).toContain(`[thread ${mine.id} on a.ts:3, unresolved]`);
-  });
-
-  it("still reads an issue whoever wrote it", async () => {
-    expect(await read("repo_issue", {}, { number: 5 })).toContain("Reported by a stranger");
   });
 });

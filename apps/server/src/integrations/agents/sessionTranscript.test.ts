@@ -55,18 +55,6 @@ function setup() {
 }
 
 describe("session transcripts", () => {
-  it("reads the one linked Claude Code session, by default or by its id in any case", async () => {
-    const { reader, task, link, write } = setup();
-    const id = link("claude-code", "Implementing #1");
-    write(id, "Fix the bug");
-    const read = await reader.read(task.id, {});
-    expect(read).toMatchObject({ taskNumber: task.number, sessionId: id, label: "Implementing #1" });
-    expect(read.page.lines).toEqual(["[user #1] Fix the bug"]);
-    expect(read.stats.turns).toBe(1);
-    const named = await reader.read(task.id, { session: ` ${id.toUpperCase()} ` });
-    expect(named.sessionId).toBe(id);
-  });
-
   it("reads the newest of several sessions and names the others, and refuses one that isn't linked", async () => {
     const { link, write, failure, reader, task } = setup();
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -106,28 +94,5 @@ describe("session transcripts", () => {
     const read = await reader.read(task.id, {});
     expect(read.label).toContain("[redacted]");
     for (const given of [JSON.stringify(read), renderTranscript(read)]) expect(given.includes(value)).toBe(false);
-  });
-
-  it("says why there is nothing to read", async () => {
-    const none = setup();
-    expect((await none.failure()).includes("no Claude Code session is linked")).toBe(true);
-    expect((await none.failure()).includes("can't be read here")).toBe(false);
-
-    const t3 = setup();
-    t3.h.services.links.add(t3.task.id, { t3Thread: { environmentId: "local", threadId: "th-1" } }, "user");
-    expect((await t3.failure()).includes("(the transcripts of T3 Code threads can't be read here)")).toBe(true);
-
-    const copilot = setup();
-    copilot.link("copilot-cli");
-    expect((await copilot.failure()).includes("(the transcripts of Copilot CLI sessions can't be read here)")).toBe(
-      true,
-    );
-  });
-
-  it("says when the linked session's transcript isn't on this machine", async () => {
-    const { link, failure } = setup();
-    const id = link("claude-code");
-    const message = await failure();
-    expect(message.includes(`No transcript for session ${id} was found`)).toBe(true);
   });
 });

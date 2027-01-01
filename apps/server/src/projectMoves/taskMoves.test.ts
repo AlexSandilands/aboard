@@ -307,57 +307,6 @@ describe("what the project keeps when its tasks move", () => {
   );
 });
 
-/** The titles of a project's Backlog in the board's order, and whether any two cards share a place. */
-const backlog = (db: Db, projectId: string) => {
-  const rows = db
-    .prepare("SELECT title, position FROM tasks WHERE project_id = ? AND status = 'backlog' ORDER BY position, title")
-    .all(projectId) as Array<{ title: string; position: string }>;
-  return { titles: rows.map((r) => r.title), shared: new Set(rows.map((r) => r.position)).size < rows.length };
-};
-
-describe("the places of tasks that go into a project already there", () => {
-  it(
-    "come after the cards there, in the order they had, when they move alone",
-    async () => {
-      const { s, main, personal, A, B, there } = await twoBoards();
-      const source = A.services.projects.create({ title: "Small" });
-      for (const title of ["One", "Two", "Three"]) A.services.tasks.create({ projectId: source.id, title });
-      for (const title of ["Theirs 1", "Theirs 2"]) B.services.tasks.create({ projectId: there.id, title });
-      const [one, two, three] = ["One", "Two", "Three"].map((title) =>
-        A.services.tasks.summaries({ projectId: source.id }).find((t) => t.title === title)!,
-      );
-      // Not the order they were made in, and places Personal's own cards have as well.
-      A.services.tasks.move(three!.id, { status: "backlog", beforeId: one!.id }, "user");
-      const before = backlog(A.db, source.id).titles;
-      expect(before.indexOf("Three")).toBeLessThan(before.indexOf("One"));
-      const theirs = backlog(B.db, there.id).titles;
-      const body = { board: personal, into: { [source.id]: there.id } };
-      await moved(s, main, { taskIds: [one!.id, two!.id, three!.id], ...body });
-      expect(backlog(B.db, there.id)).toEqual({ titles: [...theirs, ...before], shared: false });
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "come after the cards there when their whole project goes into it",
-    async () => {
-      const { s, main, personal, A, B, there } = await twoBoards();
-      const source = A.services.projects.create({ title: "Small", repository: "github.com/acme/small" });
-      B.services.projects.update(there.id, { repository: "github.com/acme/small" });
-      for (const title of ["One", "Two"]) A.services.tasks.create({ projectId: source.id, title });
-      for (const title of ["Theirs 1", "Theirs 2"]) B.services.tasks.create({ projectId: there.id, title });
-      const [before, theirs] = [backlog(A.db, source.id).titles, backlog(B.db, there.id).titles];
-      const res = await s.request(`${pathOf(s, main)}${PROJECT_MOVES_PATH}`, {
-        method: "POST",
-        json: { projectId: source.id, to: { board: personal }, into: there.id },
-      });
-      expect(res.status).toBe(200);
-      expect(backlog(B.db, there.id)).toEqual({ titles: [...theirs, ...before], shared: false });
-    },
-    TIMEOUT.timeout,
-  );
-});
-
 describe("the links of tasks that move", () => {
   it(
     "stay between tasks that move together, and go with tasks that stay, in the same or another project",

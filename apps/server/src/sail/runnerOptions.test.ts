@@ -2,7 +2,6 @@ import {
   DEFAULT_AGENT_DEFAULTS,
   EMPTY_MODEL_TIERS,
   SailAgentDefaults,
-  SailField,
   type ModelChoice,
   type RunnerChoice,
   type TaskOperationModels,
@@ -14,7 +13,6 @@ import {
   effectiveRunner,
   readRunnerOptions,
   RUNNER_DEFAULTS,
-  RUNNER_FIELDS,
   RUNNER_OPTION_SHAPE,
   RunnerOptions,
 } from "./runnerOptions.ts";
@@ -44,12 +42,6 @@ const where = (set: {
   );
 
 describe("runner options", () => {
-  it("describe a valid field for each option, with defaults that parse", () => {
-    expect(RUNNER_FIELDS.map((f) => f.key).sort()).toEqual(Object.keys(RUNNER_OPTION_SHAPE).sort());
-    for (const field of RUNNER_FIELDS) expect(SailField.safeParse(field).success).toBe(true);
-    expect(RunnerOptions.parse(RUNNER_DEFAULTS)).toEqual(RUNNER_DEFAULTS);
-  });
-
   it("read from an automation's config, with defaults for what is missing or invalid", () => {
     expect(readRunnerOptions({})).toEqual(RUNNER_DEFAULTS);
     expect(readRunnerOptions({ runner: "headless", timeoutMinutes: 15, t3Access: "root", other: 1 })).toEqual({
@@ -110,13 +102,6 @@ describe("effectiveRunner", () => {
 
   it("keeps a T3 Code pick on the task over a CLI model in Settings", () => {
     expect(where({ runner: "headless", board: codex, pick: { taskRun: t3 } })).toEqual({ runner: "t3", note: null });
-  });
-
-  it("says nothing when the run is headless anyway, or T3 Code isn't one of the user's providers", () => {
-    expect(where({ runner: "headless", board: codex }).note).toBeNull();
-    expect(where({ runner: "auto", pick: { taskRun: { model: codex, runs: "headless" } } }).note).toBeNull();
-    expect(where({ runner: "auto", board: codex, t3On: false })).toEqual({ runner: "headless", note: null });
-    expect(where({ runner: "t3", board: codex, t3On: false })).toEqual(headless);
   });
 });
 

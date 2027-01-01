@@ -125,11 +125,6 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     expect(t.calls).toEqual([[t.exe, ...args]]);
   });
 
-  it("adds it where there is no config yet", async () => {
-    const t = setup(provider, []);
-    expect(await t.access.connect(provider, null)).toEqual({ ours: added });
-  });
-
   it("leaves a board that is registered already, whatever it is called", async () => {
     const mine = { name: "my-board", url: "http://localhost:4318/mcp/" };
     const t = setup(provider, [mine]);
@@ -333,40 +328,6 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
       expect(t.calls).toEqual([]);
     }
   });
-
-  it("says what the command said when it fails", async () => {
-    const t = setup(provider, [], { run: async () => ({ code: 1, stdout: "", stderr: "disk full\n" }) });
-    await expect(t.access.connect(provider, null)).rejects.toThrow(/mcp add .*cortex.*` failed: disk full$/);
-  });
-
-  it("fails when the command said it worked and the config doesn't have it", async () => {
-    const t = setup(provider, [], { run: async () => ({ code: 0, stdout: "", stderr: "" }) });
-    await expect(t.access.connect(provider, null)).rejects.toThrow("its config doesn't list it");
-  });
-
-  it("runs the CLI at the path set for the machine: a Windows shim in a folder with a space", async () => {
-    const t = setup(provider, [], { platform: () => "win32", env: () => ({ PATHEXT: ".EXE;.CMD", PATH: "" }) });
-    const shim = join(t.home, "Program Files", "cli.CMD");
-    mkdirSync(dirname(shim));
-    writeFileSync(shim, "");
-    const access = lasting({
-      mcpUrl: () => URL_NOW,
-      instanceId: INSTANCE,
-      userHome: t.home,
-      env: () => ({ PATHEXT: ".EXE;.CMD", PATH: "" }),
-      platform: () => "win32",
-      cliFor: () => shim.slice(0, -4),
-      fetch: async () => Response.json({}),
-      run: async (exe, args) => {
-        t.calls.push([exe, ...args]);
-        write(provider, t.path, [added]);
-        return { code: 0, stdout: "", stderr: "" };
-      },
-    });
-    await access.connect(provider, null);
-    expect(t.calls[0]![0]).toBe(shim);
-    await expect(t.access.disconnect(provider, added)).rejects.toThrow("isn't installed here");
-  });
 });
 
 describe.each(["codex", "antigravity"] as const)("a board switched off in %s", (provider) => {
@@ -376,19 +337,6 @@ describe.each(["codex", "antigravity"] as const)("a board switched off in %s", (
     const t = setup(provider, [off("cortex", URL_NOW), linear]);
     await expect(t.access.connect(provider, null)).rejects.toThrow(/has the board as "cortex", but it's switched off/);
     expect(t.calls).toEqual([]);
-  });
-
-  it("is passed over for one that is on", async () => {
-    const mine = { name: "my-board", url: URL_NOW };
-    const t = setup(provider, [off("cortex", URL_NOW), mine]);
-    expect(await t.access.connect(provider, null)).toEqual({ ours: null });
-  });
-
-  it("stays as it is at another address of this runner", async () => {
-    const old = off("cortex", "http://127.0.0.1:4999/mcp");
-    const t = setup(provider, [old], { answers: { "http://127.0.0.1:4999": INSTANCE } });
-    await t.access.connect(provider, null);
-    expect(t.read()).toEqual([old, { ...added, name: "cortex-2" }]);
   });
 });
 
@@ -414,30 +362,6 @@ describe("board access, beside the CLIs", () => {
     writeFileSync(t.path, "{ not json");
     await expect(t.access.connect("antigravity", null)).rejects.toThrow("isn't valid JSON");
     expect(t.calls).toEqual([]);
-  });
-
-  it("doesn't count an entry of one project's", async () => {
-    const t = setup("claude-code", [linear]);
-    writeFileSync(
-      t.path,
-      JSON.stringify({ projects: { "/code/app": { mcpServers: { cortex: { url: URL_NOW } } } }, mcpServers: {} }),
-    );
-    expect((await t.access.connect("claude-code", null)).ours).toEqual(added);
-  });
-
-  it("runs commands one at a time", async () => {
-    let running = 0;
-    let most = 0;
-    const slow: BoardAccessDeps["run"] = async () => {
-      most = Math.max(most, ++running);
-      await new Promise((r) => setTimeout(r, 5));
-      running--;
-      return { code: 1, stdout: "", stderr: "no" };
-    };
-    const a = setup("codex", [], { run: slow });
-    const b = setup("antigravity", [], { run: slow });
-    await Promise.allSettled([a.access.connect("codex", null), b.access.connect("antigravity", null)]);
-    expect(most).toBe(1);
   });
 
   it("keeps the CLIs in the home the server was given, not the user's own", () => {

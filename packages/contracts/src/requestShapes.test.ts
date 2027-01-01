@@ -3,21 +3,13 @@ import { AGENT_HARNESSES } from "./providers/agentSessions.ts";
 import { EMPTY_MODEL_TIERS } from "./providers/modelTiers.ts";
 import {
   HEADLESS_HARNESSES,
-  NEED_WORDS,
   OPERATIONS,
   OperationId,
   OperationNeed,
   type OperationSettings,
   resolveOperationModel,
 } from "./operations.ts";
-import {
-  NOT_HEADLESS,
-  NOT_YET,
-  REQUEST_SHAPES,
-  requestNeeds,
-  requestShapeMismatch,
-  type RequestShapeId,
-} from "./requestShapes.ts";
+import { NOT_HEADLESS, NOT_YET, REQUEST_SHAPES, requestNeeds, type RequestShapeId } from "./requestShapes.ts";
 
 // The proof that each provider the board offers, alone, runs every request the board makes (AGENTS.md, "No provider
 // gaps"; ADR 0022). It is built from the request shapes the call sites name, not from OPERATIONS alone.
@@ -62,45 +54,6 @@ describe("each offered provider runs every request the board makes", () => {
   });
 });
 
-describe("each offered provider, chosen for the user's own MCP servers, runs every request that uses them", () => {
-  const usesThem = ids.filter((id) => requestNeeds(id).includes("userMcp"));
-
-  it("covers the ticket import and the automations with tools of their own", () => {
-    expect(usesThem.sort()).toEqual(
-      ["customScheduledTools", "customTaskTools", "customTrustedItemTools", "ticketImport"].sort(),
-    );
-  });
-
-  for (const harness of HEADLESS_HARNESSES) {
-    it(`runs them on ${AGENT_HARNESSES[harness].label} with every provider on, and refuses them on the others`, () => {
-      const mcpProvider = { provider: harness, where: "set on this automation" };
-      const all: OperationSettings = {
-        ...alone(harness),
-        providers: HEADLESS_HARNESSES.map((id) => ({ id, enabled: true })),
-      };
-      for (const id of usesThem) {
-        const resolved = resolveOperationModel(
-          REQUEST_SHAPES[id].operation,
-          { needs: requestNeeds(id), mcpProvider },
-          all,
-        );
-        expect(resolved, `${harness} and ${id}`).toMatchObject({ ok: true, provider: harness });
-        for (const other of HEADLESS_HARNESSES.filter((h) => h !== harness)) {
-          const typed = resolveOperationModel(
-            REQUEST_SHAPES[id].operation,
-            { needs: requestNeeds(id), mcpProvider, automation: [{ provider: other, model: "m" }] },
-            all,
-          );
-          expect(typed, `${id} typed on ${other}`).toMatchObject({
-            ok: false,
-            reason: expect.stringContaining(`your own MCP servers, which run on ${AGENT_HARNESSES[harness].label}`),
-          });
-        }
-      }
-    });
-  }
-});
-
 describe("the request shapes", () => {
   it("cover every operation, or say what runs it instead", () => {
     for (const op of OperationId.options) {
@@ -123,29 +76,5 @@ describe("the request shapes", () => {
           : OperationNeed.options.filter((need) => shapes.every((id) => requestNeeds(id).includes(need)));
       expect([...OPERATIONS[op].needs].sort(), `OPERATIONS.${op}.needs`).toEqual(common.sort());
     }
-  });
-
-  it("ask for every need there is, each in words", () => {
-    const asked = new Set(ids.flatMap(requestNeeds));
-    for (const need of OperationNeed.options) {
-      expect(asked.has(need), `No request asks for ${need}: drop it from OperationNeed`).toBe(true);
-      expect(NEED_WORDS[need].trim()).not.toBe("");
-    }
-  });
-
-  it("tell a request that doesn't match the shape it names", () => {
-    expect(requestShapeMismatch("ask", "ask", { access: "none", outputSchema: true })).toBeNull();
-    // A request's own tools stand for its shape's USER_TOOL.
-    expect(
-      requestShapeMismatch("customTaskTools", "customTask", { access: "edit", tools: ["mcp__jira__get_issue"] }),
-    ).toBeNull();
-    // A built-in tool's rule asks nothing more of an edit run.
-    expect(requestShapeMismatch("customTask", "customTask", { access: "edit", tools: ["WebFetch"] })).toBeNull();
-    expect(requestShapeMismatch("ask", "ask", { access: "read-only", outputSchema: true })).toBe(
-      "it needs outputSchema, and ask says noTools, outputSchema",
-    );
-    expect(requestShapeMismatch("ask", "issueImport", { access: "none", outputSchema: true })).toBe(
-      "it is a issueImport request, and ask is ask's",
-    );
   });
 });

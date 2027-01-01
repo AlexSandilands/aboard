@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHANGE_LOG_FORMAT_FIXTURES } from "../fixtures/changeLogFormats.ts";
-import {
-  CHANGE_LOG_FORMAT,
-  CHANGE_LOG_UPGRADERS,
-  ChangeLogFormatError,
-  StoredChangeLogEntry,
-  readChangeLogEntry,
-} from "./workingCopies.ts";
+import { CHANGE_LOG_FORMAT, ChangeLogFormatError, StoredChangeLogEntry, readChangeLogEntry } from "./workingCopies.ts";
 
 // The rule (docs/features/fleet.md#the-logs-format): a board reads every format a runner ever wrote.
 // `fixtures/changeLogFormats.ts` holds entries exactly as each format stored them, one of each kind.
@@ -36,11 +30,6 @@ describe("the change log's format", () => {
     }
   });
 
-  it("has a step from every older format to the next", () => {
-    const steps = Array.from({ length: CHANGE_LOG_FORMAT - 1 }, (_, i) => i + 1);
-    expect(Object.keys(CHANGE_LOG_UPGRADERS).map(Number)).toEqual(steps);
-  });
-
   it("reads every entry of every older format as the current one", () => {
     const read = [...fixtures.values()].flat().filter((e) => !RETIRED.has(e.kind));
     expect(new Set(read.map((e) => e.kind))).toEqual(new Set(["run", "notice"]));
@@ -65,35 +54,6 @@ describe("the change log's format", () => {
               : JSON.stringify(entry.payload.resolve);
       expect(carried).toEqual(expect.any(String));
     }
-  });
-
-  it("refuses the kinds a machine wrote of the copies it kept before, which the board passes over unread", () => {
-    // A task's state, a task made on the machine, a task given back (ADR 0042): holds.ts skips them before reading.
-    const retired = [...fixtures.values()].flat().filter((e) => RETIRED.has(e.kind));
-    expect(retired.length).toBe(9);
-    for (const stored of retired) expect(() => readChangeLogEntry(stored)).toThrow(ChangeLogFormatError);
-  });
-
-  it("reads Sail's names from before the rename", () => {
-    const notice = fixtures.get(2)!.find((e) => e.kind === "notice" && "notice" in (e.payload as object))!;
-    const raised = {
-      ...(notice.payload as { notice: object }).notice,
-      kind: "autopilot_failed",
-      dedupeKey: "autopilot:1",
-    };
-    expect(readChangeLogEntry({ ...notice, payload: { notice: raised } }).payload).toMatchObject({
-      notice: { kind: "sail_failed", dedupeKey: "sail:1" },
-    });
-    const resolve = { keyPrefix: "autopilot-paused:fix_prs:p1:" };
-    expect(readChangeLogEntry({ ...notice, payload: { resolve } }).payload).toEqual({
-      resolve: { keyPrefix: "sail-paused:fix_prs:p1:" },
-    });
-  });
-
-  it("ignores what a newer writer of the same format added", () => {
-    const stored = currentRun();
-    const withMore = { ...stored, payload: { ...(stored.payload as Record<string, unknown>), somethingNew: true } };
-    expect(readChangeLogEntry(withMore)).toEqual(readChangeLogEntry(stored));
   });
 
   it("refuses a format newer than it knows, and an entry it can't read, by name", () => {

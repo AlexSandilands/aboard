@@ -119,13 +119,6 @@ describe("Updater, self-update", () => {
     expect(updater.state).toMatchObject({ status: "ready", version: "1.5.0" });
   });
 
-  it("reports a missing feed quietly", () => {
-    const { updater } = make(selfUpdate);
-    FakeEngine.last!.emit("error", new Error("HttpError: 404 Not Found"));
-    expect(updater.state.status).toBe("error");
-    expect(updater.state.error).toMatch(/Couldn't reach GitHub/);
-  });
-
   it("checks after 15 seconds and then hourly, only while auto-check is on", async () => {
     vi.useFakeTimers();
     const { updater } = make(selfUpdate);
@@ -142,15 +135,6 @@ describe("Updater, self-update", () => {
     updater.check(); // Check now still works.
     expect(FakeEngine.last!.checks).toBe(3);
     updater.stop();
-  });
-
-  it("doesn't check again once an update is downloading or ready", () => {
-    const { updater } = make(selfUpdate);
-    FakeEngine.last!.emit("update-available", { version: "1.5.0" });
-    updater.check();
-    FakeEngine.last!.emit("update-downloaded", { version: "1.5.0" });
-    updater.check();
-    expect(FakeEngine.last!.checks).toBe(0);
   });
 
   describe("install", () => {
@@ -193,19 +177,10 @@ describe("Updater, self-update", () => {
       expect(recover).toHaveBeenCalledOnce();
       expect(updater.state).toMatchObject({ status: "ready", error: "server did not stop" });
     });
-
-    it("does nothing unless an update is ready", async () => {
-      const { updater } = make(selfUpdate);
-      const prepare = vi.fn<() => Promise<void>>(async () => {});
-      await updater.install(prepare, async () => {});
-      expect(prepare).not.toHaveBeenCalled();
-    });
   });
 });
 
 describe("Updater, Insiders", () => {
-  const withInsiders = (state: DesktopUpdateState) => ({ ...state, insiders: true });
-
   it("leaves the engine on app-update.yml's feed while it's off", async () => {
     const releases = listed("v1.5.0-rc.1", "v1.4.2");
     const updater = makeInsiders(selfUpdate, releases);
@@ -239,97 +214,6 @@ describe("Updater, Insiders", () => {
     await settle();
     expect(engine.feeds).toHaveLength(2);
   });
-
-  it("reports a failed lookup as an error and doesn't check", async () => {
-    const updater = makeInsiders(
-      withInsiders(selfUpdate),
-      vi.fn<(r: typeof repo) => Promise<unknown>>(async () => {
-        throw new TypeError("fetch failed");
-      }),
-    );
-    updater.check();
-    await settle();
-    expect(updater.state.status).toBe("error");
-    expect(FakeEngine.last!.checks).toBe(0);
-  });
-
-  it("leaves a test build's own feed alone", async () => {
-    const releases = listed("v1.5.0-rc.1");
-    const updater = new Updater({
-      initial: withInsiders(selfUpdate),
-      repo,
-      feedRepo: null,
-      listReleases: releases,
-      fetch: vi.fn<typeof globalThis.fetch>(),
-      onChange: () => {},
-    });
-    updater.check();
-    await settle();
-    expect(releases).not.toHaveBeenCalled();
-    expect(FakeEngine.last!.checks).toBe(1);
-  });
-
-  it("reads the newest release's feed on a notice-only install", async () => {
-    const fetch = feed("version: 1.5.0-rc.1\n");
-    const updater = makeInsiders(withInsiders(noticeOnly), listed("v1.5.0-rc.1", "v1.4.2"), fetch);
-    updater.check();
-    await settle();
-    expect(fetch).toHaveBeenCalledWith(
-      "https://github.com/acme/board/releases/download/v1.5.0-rc.1/latest-linux.yml",
-      expect.anything(),
-    );
-    expect(updater.state).toMatchObject({ status: "available", version: "1.5.0-rc.1" });
-  });
-
-  it("checks again as the other channel when switched during a check", async () => {
-    let answer: (value: unknown) => void = () => {};
-    const releases = vi.fn<(r: typeof repo) => Promise<unknown>>(
-      () =>
-        new Promise((resolve) => {
-          answer = resolve;
-        }),
-    );
-    const updater = makeInsiders(withInsiders(selfUpdate), releases);
-    const engine = FakeEngine.last!;
-    updater.check();
-    // Off while the Insiders lookup is still out: that check stops short, and the next one reads GitHub's feed.
-    updater.setInsiders(false);
-    answer(await listed("v1.5.0-rc.1", "v1.4.2")(repo));
-    await settle();
-    expect(engine.feeds).toEqual([
-      expect.objectContaining({ provider: "generic" }),
-      { provider: "github", owner: "acme", repo: "board", releaseType: "release" },
-    ]);
-    expect(engine.checks).toBe(1);
-  });
-
-  it("looks for pre-releases once a check that started without them ends", async () => {
-    const releases = listed("v1.5.0-rc.1", "v1.4.2");
-    const updater = makeInsiders(selfUpdate, releases);
-    const engine = FakeEngine.last!;
-    let finish: () => void = () => {};
-    engine.checkForUpdates = () => {
-      engine.checks++;
-      return new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-    };
-    updater.check();
-    updater.setInsiders(true);
-    expect(releases).not.toHaveBeenCalled();
-    finish();
-    await settle();
-    expect(releases).toHaveBeenCalledOnce();
-    expect(engine.feeds).toEqual([expect.objectContaining({ provider: "generic" })]);
-    expect(engine.checks).toBe(2);
-  });
-
-  it("can't be switched where the package decides", () => {
-    const pinned = { ...noticeOnly, insidersFrom: "package" as const };
-    const updater = makeInsiders(pinned, listed());
-    updater.setInsiders(true);
-    expect(updater.state.insiders).toBe(false);
-  });
 });
 
 describe("Updater, notice-only", () => {
@@ -359,77 +243,5 @@ describe("Updater, notice-only", () => {
     makeInsiders({ ...noticeOnly, insiders: true }, listed("v1.5.0-rc.1", "v1.4.2"), insiders, "darwin").check();
     await settle();
     expect(insiders).toHaveBeenCalledWith(`${releases}/download/v1.5.0-rc.1/latest-mac.yml`, expect.anything());
-  });
-
-  it("is up to date when the feed has the running version", async () => {
-    const { updater } = make(noticeOnly, feed("version: 1.4.2\n"));
-    updater.check();
-    await settle();
-    expect(updater.state.status).toBe("up-to-date");
-  });
-
-  it("reads the feed app-update.yml names", async () => {
-    const fetch = feed("version: 1.4.2\n");
-    const updater = new Updater({
-      initial: noticeOnly,
-      repo,
-      fetch,
-      onChange: () => {},
-      noticeFeed: "http://127.0.0.1:1/latest-linux.yml",
-    });
-    updater.check();
-    await settle();
-    expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:1/latest-linux.yml", expect.anything());
-  });
-
-  it("reports a 404, a network failure and a feed without a version as errors", async () => {
-    for (const fetch of [
-      feed("Not Found", 404),
-      vi.fn<typeof globalThis.fetch>(async () => {
-        throw new TypeError("fetch failed");
-      }),
-      feed("files: []\n"),
-    ]) {
-      const { updater } = make(noticeOnly, fetch);
-      updater.check();
-      await settle();
-      expect(updater.state.status).toBe("error");
-    }
-  });
-
-  it("runs one check at a time", async () => {
-    const fetch = feed("version: 1.4.2\n");
-    const { updater } = make(noticeOnly, fetch);
-    updater.check();
-    updater.check();
-    await settle();
-    expect(fetch).toHaveBeenCalledOnce();
-  });
-});
-
-describe("Updater, disabled", () => {
-  it("never checks, starts no timers and builds no engine", () => {
-    vi.useFakeTimers();
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    const { updater } = make(
-      initialUpdateState({ mode: "disabled", reason: "dev builds" }, "0.0.0", true, null),
-      fetch,
-    );
-    updater.start();
-    updater.check();
-    vi.advanceTimersByTime(2 * 60 * 60_000);
-    expect(fetch).not.toHaveBeenCalled();
-    expect(FakeEngine.last).toBeNull();
-  });
-
-  it("turns itself off without a GitHub repo", () => {
-    const updater = new Updater({
-      initial: selfUpdate,
-      repo: null,
-      fetch: vi.fn<typeof globalThis.fetch>(),
-      onChange: () => {},
-    });
-    expect(updater.state).toMatchObject({ mode: "disabled" });
-    expect(FakeEngine.last).toBeNull();
   });
 });

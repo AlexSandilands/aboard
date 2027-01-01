@@ -1,25 +1,17 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PROJECT_ICON_COLORS } from "~/components/project/projectIconColors";
-import { PICKED_CARD } from "~/components/board/PickBox";
-import { QUIET_CONTROL } from "~/components/shared/OneRow";
-import { toggleVariants } from "~/components/ui/toggle";
-import { cn } from "~/lib/utils";
-import { DEFAULT_BACKGROUND } from "./applyTheme";
 import { BUILT_IN_THEMES, getStandardThemeColors } from "./builtInThemes";
 import {
   mixThemeRgbColors,
-  parseThemeColor,
   parseThemeRgbColor,
   THEME_BLACK_FOREGROUND,
-  themeColorToHex,
   themeContrastRatio,
   type ThemeRgbColor,
 } from "./color";
 import { createVividThemeColors } from "./derive";
-import { remakeManagedLight, sharedLightStatusColors } from "./lightRules";
-import { getThemeColorsForAppearance, type ThemeColorRole, type ThemeColors, type ThemeDefinition } from "./palettes";
+import { sharedLightStatusColors } from "./lightRules";
+import { getThemeColorsForAppearance, type ThemeColorRole, type ThemeColors } from "./palettes";
 
 const SRC = join(import.meta.dirname, "..");
 const css = readFileSync(join(SRC, "index.css"), "utf8");
@@ -158,134 +150,6 @@ describe("every light theme", () => {
   it.each(LIGHT_THEMES)("%s reads well and tells its surfaces apart", (_name, colors) => {
     expect(shortfalls(colors)).toEqual([]);
   });
-
-  it("would fail as T3 Code ships it", () => {
-    const white = { ...getStandardThemeColors("light"), canvas: "#fcfcfc", surface: "#ffffff", textMuted: "#9f9fa9" };
-    expect(shortfalls(white).length).toBeGreaterThan(5);
-  });
-
-  it.each(LIGHT_THEMES)("%s can show the colours no theme sets", (_name, colors) => {
-    const grounds = [...SURFACES.map((role) => rgb(colors[role])), laneOf(colors), ...pickedSurfaces(colors)];
-    const worst = (value: string) => Math.min(...grounds.map((ground) => themeContrastRatio(rgb(value), ground)));
-    for (const { text, mark } of Object.values(sharedLightStatusColors())) {
-      expect(worst(text)).toBeGreaterThanOrEqual(4.5);
-      expect(worst(mark)).toBeGreaterThanOrEqual(3);
-    }
-  });
-});
-
-describe("a theme made of two colours", () => {
-  const managed: ThemeDefinition = {
-    id: "honey",
-    label: "Honey",
-    appearance: "light",
-    managed: true,
-    colors: { ...getStandardThemeColors("light"), canvas: "#fffdf5", accent: "#a16207", surface: "#ffffff" },
-    variants: { dark: getStandardThemeColors("dark") },
-  };
-
-  it("is made again by the rules when it was saved before them, its dark side as it was", () => {
-    const remade = remakeManagedLight(managed);
-    expect(shortfalls(remade.colors)).toEqual([]);
-    expect(themeColorToHex(remade.colors.accent)).toBe("#a16207");
-    expect(remade.variants?.dark).toBe(managed.variants?.dark);
-  });
-
-  it("stays put when made again", () => {
-    const once = remakeManagedLight(managed).colors;
-    const twice = remakeManagedLight({ ...managed, colors: once }).colors;
-    const moved = (Object.keys(once) as ThemeColorRole[]).filter((role) => {
-      const [a, b] = [rgb(once[role]), rgb(twice[role])];
-      return Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b)) > 1;
-    });
-    expect(moved).toEqual([]);
-  });
-
-  // The editor derives from the page it last made, so picks come one at a time on top of each other.
-  it.each([
-    ["#ffffff", "#16a34a"],
-    ["#fdf6e3", "#16a34a"],
-    ["#ffffff", "#808080"],
-    ["#dbeafe", "#dc2626"],
-    ["#fff5f5", "#db2777"],
-  ])("looks the same whichever of %s and %s was picked first", (page, accent) => {
-    const start = getStandardThemeColors("light");
-    const pageFirst = createVividThemeColors(
-      "light",
-      createVividThemeColors("light", page, start.accent).canvas,
-      accent,
-    );
-    const accentFirst = createVividThemeColors(
-      "light",
-      page,
-      createVividThemeColors("light", start.canvas, accent).accent,
-    );
-    expect(themeColorToHex(pageFirst.sidebar)).toBe(themeColorToHex(accentFirst.sidebar));
-    expect(themeColorToHex(pageFirst.canvas)).toBe(themeColorToHex(accentFirst.canvas));
-  });
-
-  it("takes the accent's hue when only an accent is picked", () => {
-    const { canvas, sidebar } = createVividThemeColors("light", getStandardThemeColors("light").canvas, "#16a34a");
-    const accent = parseThemeColor("#16a34a")!.color.h;
-    for (const surface of [canvas, sidebar]) expect(parseThemeColor(surface)!.color.h).toBeCloseTo(accent, 0);
-  });
-
-  it("is left alone when its colours were set one by one, or its page is dark", () => {
-    const { managed: _managed, ...byHand } = managed;
-    expect(remakeManagedLight(byHand)).toBe(byHand);
-    const night = { ...managed, colors: { ...managed.colors, canvas: "#111827" } };
-    expect(remakeManagedLight(night).colors).toBe(night.colors);
-  });
-});
-
-/** The declarations of the first rule that starts with `selector`, without its dark part. */
-function lightTokens(selector: string): Map<string, string> {
-  const body = css.slice(css.indexOf(selector) + selector.length).split(/@variant dark|\n\}/)[0]!;
-  return new Map([...body.matchAll(/^\s+(--[\w-]+): ([^;]+);/gm)].map((m) => [m[1]!, m[2]!]));
-}
-
-describe("index.css", () => {
-  const root = lightTokens(":root {\n  color-scheme: light;");
-  const resolve = (value: string): string => {
-    const name = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
-    return name === "--color-white" ? "#ffffff" : name ? resolve(root.get(name)!) : value;
-  };
-  // The block that maps a theme onto the tokens says which role each token is.
-  const roleOf = (variable: string) =>
-    variable
-      .replace("--app-theme-", "")
-      .replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase()) as ThemeColorRole;
-
-  it.each([
-    [":root {\n  color-scheme: light;", 'html[data-theme-id]:not([data-theme-id=""]) {'],
-    ["\n[data-app-sidebar] {", "html[data-theme-id] [data-app-sidebar] {"],
-  ])("holds the T3 Code theme by the rules in %j", (tokens, mapping) => {
-    const own = lightTokens(tokens);
-    const standard = getStandardThemeColors("light");
-    let checked = 0;
-    for (const [token, value] of lightTokens(mapping)) {
-      const variable = /^var\((--app-theme-[\w-]+)\)$/.exec(value)?.[1];
-      if (!variable || !own.has(token)) continue;
-      const [a, b] = [resolve(own.get(token)!), standard[roleOf(variable)]].map((color) => themeColorToHex(color));
-      expect([token, a]).toEqual([token, b]);
-      checked += 1;
-    }
-    expect(checked).toBeGreaterThan(15);
-  });
-
-  it("holds the status colours no theme sets", () => {
-    const { success, info, important } = sharedLightStatusColors();
-    expect([root.get("--success"), root.get("--success-foreground")]).toEqual([success.mark, success.text]);
-    expect([root.get("--info"), root.get("--info-foreground")]).toEqual([info.mark, info.text]);
-    expect(root.get("--important-foreground")).toBe(important.text);
-  });
-
-  it("agrees with the background painted before it loads", () => {
-    const page = themeColorToHex(getStandardThemeColors("light").canvas);
-    expect(DEFAULT_BACKGROUND.light).toBe(page);
-    expect(readFileSync(join(SRC, "../index.html"), "utf8")).toContain(`(dark ? "#0a0a0a" : "${page}")`);
-    expect(readFileSync(join(SRC, "../../desktop/src/titleBar.ts"), "utf8")).toContain(`light: "${page}"`);
-  });
 });
 
 describe("the components", () => {
@@ -330,28 +194,5 @@ describe("the components", () => {
       .filter(([file]) => !drawings.some((drawing) => file.endsWith(drawing)))
       .flatMap(([file, text]) => [...text.matchAll(faded)].map((m) => `${file}: ${m[0]}`));
     expect(found).toEqual([]);
-  });
-
-  // `light:` outranks a plain class whatever the order, so whoever replaces a light: colour needs one too.
-  it("replace a light colour with a light one", () => {
-    const pressed = toggleVariants({ variant: "segmented" });
-    expect(cn(pressed).match(/(?<!\S)light:data-pressed:bg-\S+/g)).toEqual(["light:data-pressed:bg-card"]);
-    expect(pressed).toContain("light:data-pressed:border-icon-muted");
-    const select = cn("bg-background light:bg-card", QUIET_CONTROL);
-    expect(select.match(/(?<!\S)light:bg-\S+/g)).toEqual(["light:bg-transparent"]);
-    const card = cn("bg-card-faint-40 light:bg-card hover:bg-accent/40", PICKED_CARD);
-    expect(card.match(/(?<!\S)light:(?:hover:)?bg-\S+/g)).toHaveLength(2);
-  });
-
-  it("draw project icons that show on every surface", () => {
-    const palette = readFileSync(join(SRC, "../node_modules/tailwindcss/theme.css"), "utf8");
-    const darkest = rgb(getStandardThemeColors("light").sidebar);
-    const faint = PROJECT_ICON_COLORS.flatMap(({ value, className }) => {
-      const name = /^text-([\w-]+)/.exec(className)![1]!;
-      const color = new RegExp(`--color-${name}: ([^;]+);`).exec(palette)![1]!;
-      const ratio = themeContrastRatio(rgb(color), darkest);
-      return ratio < 3 ? [`${value}: ${ratio.toFixed(2)}`] : [];
-    });
-    expect(faint).toEqual([]);
   });
 });

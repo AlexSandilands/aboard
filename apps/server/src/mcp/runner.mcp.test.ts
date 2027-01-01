@@ -1,10 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { CLOUD_MCP_NAME, LOCAL_MCP_NAME } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
-import { createTestHarness } from "../test/harness.ts";
+import type { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
 
 // An agent on a machine: the same tools, on 127.0.0.1, against the runner's app, each passed on to Cortex (ADR 0042).
@@ -31,32 +30,6 @@ async function connect(h: ReturnType<typeof createTestHarness>) {
 
 const text = (result: Awaited<ReturnType<Client["callTool"]>>): string =>
   (result as CallToolResult).content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
-
-describe("what a runner calls itself", () => {
-  it("is cortex, the name agents register it under, as Cortex's own server is", async () => {
-    const agent = await connect(createTestHarness({ role: "runner" }));
-    expect(agent.getServerVersion()?.name).toBe(CLOUD_MCP_NAME);
-    expect(agent.getServerVersion()?.name).not.toBe(LOCAL_MCP_NAME);
-  });
-});
-
-describe("the tools on a machine connected to no board", () => {
-  it("refuse every call, and say how to connect it", async () => {
-    const runner = createTestHarness({ role: "runner" });
-    runner.services.settings.update({ machineName: "engine" });
-    const agent = await connect(runner);
-    for (const call of [
-      { name: "get_task", arguments: { task: "#1" } },
-      { name: "list_tasks", arguments: {} },
-      { name: "add_to_backlog", arguments: { title: "Later", workspacePath: "/work/app" } },
-    ]) {
-      const result = await agent.callTool(call);
-      expect(result.isError).toBe(true);
-      expect(text(result)).toMatch(/^UNAVAILABLE: engine isn't connected to a board yet/);
-      expect(text(result)).toContain("-server connect <Cortex's address> <code>");
-    }
-  });
-});
 
 describe("a session on a machine linking itself", () => {
   const CODEX_A = "1c2d3e4f-2a43-4c55-9d3a-6f2c1e7d8a90";

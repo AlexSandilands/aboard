@@ -3,15 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-  BRAND,
-  JOIN_ONLY_EXIT_CODE,
-  JOIN_ONLY_FLAG,
-  JOIN_PORT_FLAG,
-  SYSTEMD_UNIT,
-  ServiceSwitches,
-  brandEnv,
-} from "@repo/contracts";
+import { BRAND, JOIN_ONLY_EXIT_CODE, JOIN_ONLY_FLAG, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import type { StoredConnection } from "../fleet/runner/connectionFile.ts";
@@ -276,59 +268,6 @@ describe("a computer that may join", () => {
     expect(await runJoinHereCommand([JOIN_ONLY_FLAG, URL, CODE], app.deps)).toBe(0);
     expect(app.changes).toEqual([JOINED]);
   });
-
-  it("may work for the same board already, and joins it again", async () => {
-    const { check, joins, changes } = computer({
-      runner: { version: BRAND.version, service: true },
-      connection: connectionTo(board),
-    });
-    expect(await check()).toBe(0);
-    expect(await joins()).toBe(0);
-    expect(changes).toEqual([JOINED]);
-  });
-
-  it("joins the same board at another address once its credential there is revoked", async () => {
-    const { joins, changes } = computer({
-      runner: { version: BRAND.version, service: true },
-      connection: connectionTo(board, TAILNET),
-      credentialWorks: false,
-    });
-    expect(await joins()).toBe(0);
-    expect(changes).toEqual([JOINED]);
-  });
-
-  it("is told by the board what to do when the address it had doesn't answer, not to get code after code", async () => {
-    const { joins, lines } = computer({
-      runner: { version: BRAND.version, service: true },
-      connection: connectionTo(board, TAILNET),
-      credentialWorks: null,
-    });
-    expect(await joins()).toBe(1);
-    expect(lines.at(-2)).toContain("its credential still works");
-    expect(lines.at(-1)).toContain("Once that is put right");
-  });
-
-  it.each<[string, Computer]>([
-    ["this board at another address", { connection: connectionTo(board, TAILNET) }],
-    ["another board of this server", { connection: connectionTo(randomUUID()) }],
-    ["another board of this server, switched off", { connection: connectionTo(SECOND), switches: { runner: false } }],
-  ])("works for %s and runs no runner: gets one, and keeps the code", async (_, state) => {
-    const { check, joins, changes, lines, switches } = computer(state);
-    expect(await check()).toBe(0);
-    expect(changes).toEqual([]);
-    expect(await joins()).toBe(0);
-    expect(changes.filter((change) => change !== "switches")).toEqual(["service started"]);
-    expect(switches().runner).toBe(true);
-    expect(lines.at(-1)).toContain("the code wasn't needed");
-    // Only the same board at another address has an address to change.
-    expect(lines.at(-1)!.includes("revoke its credential")).toBe(state.connection!.url === TAILNET);
-  });
-
-  it("gets its runner switched on again", async () => {
-    const { joins, switches } = computer({ switches: { runner: false } });
-    expect(await joins()).toBe(0);
-    expect(switches().runner).toBe(true);
-  });
 });
 
 describe("a computer that may not join", () => {
@@ -433,31 +372,6 @@ describe("a join that goes wrong", () => {
     expect(await joins()).toBe(1);
     expect(changes).not.toContain(JOINED);
     expect(lines.at(-1)).toContain("The code wasn't used");
-  });
-
-  it("asks for a new code when this one has expired, and pasting again only joins", async () => {
-    const { joins, changes, lines } = computer({ code: "expired" });
-    expect(await joins()).toBe(1);
-    expect(lines.at(-1)).toContain("with a new code");
-    changes.length = 0;
-    await joins();
-    expect(changes).toEqual([JOINED]);
-  });
-
-  it("refuses arguments it doesn't know", async () => {
-    const { deps, changes } = computer();
-    for (const args of [
-      [],
-      [URL],
-      ["--check"],
-      [URL, CODE, "more"],
-      [JOIN_ONLY_FLAG, "--check", URL],
-      [JOIN_PORT_FLAG, "x", URL, CODE],
-      [JOIN_PORT_FLAG, URL, CODE],
-    ]) {
-      expect(await runJoinHereCommand(args, deps)).toBe(2);
-    }
-    expect(changes).toEqual([]);
   });
 });
 

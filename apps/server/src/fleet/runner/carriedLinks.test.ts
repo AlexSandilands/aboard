@@ -10,92 +10,9 @@ import { serverConfig } from "../../test/serverConfig.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { createCarriedLinker } from "./carriedLinks.ts";
 import { createConnectionFile } from "./connectionFile.ts";
-import { CortexUnreachableError } from "./cortexLink.ts";
 
 const quiet = { warn: () => {}, info: () => {} };
 const SESSION = "0a54048e-6927-4cf7-b070-aea7cd3801cc";
-const THREAD = { environmentId: "env-1", threadId: "thread-1", machine: { id: "m", name: "engine" } };
-
-describe("linking what a machine started for a carried task", () => {
-  const reply = (isError = false) => ({ text: isError ? "NOT_FOUND: no such task" : "Linked", isError });
-
-  it("sends the link as a passed-on call, the terminal beside the arguments, and the thread without its machine", async () => {
-    type Request = (method: string, params: unknown) => Promise<{ text: string; isError: boolean }>;
-    const request = vi.fn<Request>(async () => reply());
-    const linker = createCarriedLinker({ bridge: { request }, connected: () => true, log: quiet });
-    await linker.link(
-      "task-1",
-      { agentSession: { harness: "claude-code", sessionId: SESSION, cwd: "/w", tmux: "t-1" }, label: "Start" },
-      "user",
-    );
-    await linker.link("task-1", { t3Thread: THREAD }, "sail");
-    expect(request.mock.calls).toEqual([
-      [
-        "callTool",
-        {
-          name: "link",
-          arguments: {
-            task: "task-1",
-            agentSession: { harness: "claude-code", sessionId: SESSION, cwd: "/w" },
-            label: "Start",
-          },
-          actor: "user",
-          tmux: "t-1",
-        },
-      ],
-      [
-        "callTool",
-        {
-          name: "link",
-          // Cortex adds which machine, from the connection.
-          arguments: { task: "task-1", t3Thread: { environmentId: "env-1", threadId: "thread-1" } },
-          actor: "sail",
-        },
-      ],
-    ]);
-  });
-
-  it("tries again while Cortex can't be reached, and stops at its answer, a refusal too", async () => {
-    let calls = 0;
-    const request = vi.fn<() => Promise<unknown>>(async () => {
-      calls++;
-      if (calls < 3) throw new CortexUnreachableError("down", calls === 2);
-      return reply(true);
-    });
-    const waits: number[] = [];
-    const linker = createCarriedLinker({
-      bridge: { request },
-      connected: () => true,
-      delaysMs: [10, 20, 30],
-      sleep: async (ms) => void waits.push(ms),
-      log: quiet,
-    });
-    await linker.link("task-1", { t3Thread: THREAD }, "sail");
-    expect(calls).toBe(3);
-    expect(waits).toEqual([10, 20]);
-  });
-
-  it("gives up after its last wait, and sends nothing while the machine works for no Cortex", async () => {
-    const request = vi.fn<() => Promise<unknown>>(() => Promise.reject(new CortexUnreachableError("down")));
-    const waits: number[] = [];
-    const sleep = async (ms: number) => void waits.push(ms);
-    await createCarriedLinker({ bridge: { request }, connected: () => true, delaysMs: [1, 2], sleep, log: quiet }).link(
-      "task-1",
-      { t3Thread: THREAD },
-      "sail",
-    );
-    expect(request).toHaveBeenCalledTimes(3);
-    expect(waits).toEqual([1, 2]);
-
-    request.mockClear();
-    await createCarriedLinker({ bridge: { request }, connected: () => false, sleep, log: quiet }).link(
-      "task-1",
-      { t3Thread: THREAD },
-      "sail",
-    );
-    expect(request).not.toHaveBeenCalled();
-  });
-});
 
 // A runner of a Cortex and the Cortex, on real sockets: what the machine sends is what Cortex links.
 

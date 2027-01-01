@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, sep } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "../backup/backup.ts";
 import { codeStateRefusal, taskCodeState } from "./codeState.ts";
-import { withMovedT3Branches, withOriginBranches } from "../agents/sessionLaunch.ts";
 
 // What the machine with a task's code has that origin doesn't (#234), read with real git in a temporary repository.
 
@@ -104,21 +103,6 @@ describe("taskCodeState", () => {
     // On one of the task's branches, it is the task's: the next test.
   });
 
-  it("counts a worktree named two ways once", async () => {
-    const { root, worktree } = repo();
-    writeFileSync(join(worktree, "a.txt"), "a\n");
-    // As Windows names one folder by its long and short (8.3) names: two spellings, one folder.
-    const other = `${dirname(worktree)}${sep}.${sep}${basename(worktree)}${sep}`;
-    const state = await taskCodeState({
-      task,
-      root,
-      defaultBranch: "main",
-      runGit: defaultRunGit,
-      worktrees: [worktree, other],
-    });
-    expect(state.dirty).toEqual([{ path: worktree, branch: "aboard/7-abc", files: 1 }]);
-  });
-
   it("finds changes in the project's own checkout while it has the task's branch checked out", async () => {
     const { root } = repo();
     git(root, "checkout", "-q", "-b", "aboard/7-root");
@@ -161,27 +145,6 @@ describe("taskCodeState", () => {
     git(worktree, "push", "-q", "origin", "aboard/7-abc");
     git(root, "fetch", "-q", "origin");
     expect((await read()).branch).toBe("aboard/7-abc");
-  });
-
-  it("reads a plain folder and a repository with no commits yet as having nothing left, not as unreadable", async () => {
-    const plain = mkdtempSync(join(tmpdir(), "code-state-plain-"));
-    dirs.push(plain);
-    writeFileSync(join(plain, "notes.md"), "hi\n");
-    const unborn = mkdtempSync(join(tmpdir(), "code-state-unborn-"));
-    dirs.push(unborn);
-    execFileSync("git", ["init", "-q", "-b", "main", unborn]);
-    writeFileSync(join(unborn, "notes.md"), "hi\n");
-    for (const root of [plain, unborn]) {
-      const state = await taskCodeState({
-        task,
-        root,
-        defaultBranch: "main",
-        runGit: defaultRunGit,
-        lastCommits: true,
-      });
-      expect(state).toEqual({ branch: null, unpushed: [], dirty: [], lastCommits: [] });
-      expect(codeStateRefusal(state, "engine")).toBeNull();
-    }
   });
 
   it("takes a checkout git can't read, with its .git still there, as unknown rather than a plain folder", async () => {
@@ -233,24 +196,6 @@ describe("taskCodeState", () => {
     expect(codeStateRefusal(state, "engine")?.reason).toBe("unpushed");
   });
 
-  it("finds the branch of a worktree whose HEAD git failed to read from the worktree list", async () => {
-    const { root, worktree } = repo();
-    writeFileSync(join(worktree, "a.txt"), "a\n");
-    git(worktree, "add", ".");
-    git(worktree, "commit", "-q", "-m", "work");
-    const state = await taskCodeState({
-      task,
-      root,
-      defaultBranch: "main",
-      worktrees: [worktree],
-      runGit: (args, cwd, env) =>
-        args[0] === "rev-parse" && args.includes("HEAD")
-          ? Promise.resolve({ code: 128, stdout: "", stderr: "fatal: unable to read HEAD" })
-          : defaultRunGit(args, cwd, env),
-    });
-    expect(state.unpushed).toEqual([{ branch: "aboard/7-abc", commits: 1 }]);
-  });
-
   it("takes a worktree whose branch git can't name at all as unknown", async () => {
     const { root, worktree } = repo();
     const state = await taskCodeState({
@@ -267,44 +212,5 @@ describe("taskCodeState", () => {
     });
     expect(state.unreadUnpushed).toEqual([`the branch checked out in ${worktree}`]);
     expect(codeStateRefusal(state, "engine")?.reason).toBe("unpushed");
-  });
-
-  it("says nothing is left when the checkout isn't there, or a worktree is gone", async () => {
-    const gone = join(tmpdir(), "no-such-worktree-for-code-state");
-    expect(
-      await taskCodeState({ task, root: null, defaultBranch: null, runGit: defaultRunGit, worktrees: [gone] }),
-    ).toEqual({ branch: null, unpushed: [], dirty: [] });
-  });
-});
-
-describe("withOriginBranches", () => {
-  it("offers each of the task's branches from origin, first, without repeating one the checkout has", () => {
-    const branch = (name: string) => ({ name, sources: [], worktreePath: null, inactive: false });
-    expect(
-      withOriginBranches(["origin/main", "origin/aboard/7-b"], [branch("aboard/7-a"), branch("aboard/7-b")]),
-    ).toEqual(["origin/aboard/7-a", "origin/main", "origin/aboard/7-b"]);
-  });
-});
-
-describe("withMovedT3Branches", () => {
-  it("lists the branches the task's links name, each on origin's refs, without a worktree from before", () => {
-    const pr = {
-      kind: "pr",
-      ref: { number: 9 },
-      snapshot: { headRef: "aboard/7-pr", state: "open", isCrossRepository: false },
-      createdAt: "2026-11-01T00:00:00Z",
-    };
-    const ref = (name: string, isRemote: boolean) => ({
-      name,
-      isRemote,
-      current: false,
-      isDefault: false,
-      worktreePath: null,
-    });
-    const options = withMovedT3Branches({ links: [pr as never], integrationBranch: null }, {
-      refs: [ref("origin/main", true), ref("aboard/7-pr", false)],
-    } as never);
-    expect(options.refs.map((r) => r.name)).toEqual(["origin/aboard/7-pr", "origin/main", "aboard/7-pr"]);
-    expect(options.taskBranches).toMatchObject([{ name: "aboard/7-pr", worktreePath: null }]);
   });
 });

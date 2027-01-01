@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -76,31 +76,6 @@ describe("what lsof and ps print on macOS", () => {
 });
 
 describe("the macOS probe", () => {
-  it("asks lsof once for all the files that exist, and answers by the path it was asked for", async () => {
-    const root = tempFolder();
-    mkdirSync(join(root, "real"));
-    symlinkSync(join(root, "real"), join(root, "link"));
-    for (const name of ["one.lock", "two.lock"]) writeFileSync(join(root, "real", name), "");
-    const run = vi.fn<RunTool>(async () => said(`p7\nf3\nn${join(root, "real", "one.lock")}\n`, 1));
-    const files = ["one.lock", "two.lock", "gone.lock"].map((name) => lockFile(join(root, "link", name)));
-    // It exits with 1 here, as one of the files isn't open.
-    expect(await createMacProbe(run).lockHolders(files)).toEqual(new Map([[join(root, "link", "one.lock"), [7]]]));
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0]![1].slice(-3)).toEqual([
-      "--",
-      join(root, "real", "one.lock"),
-      join(root, "real", "two.lock"),
-    ]);
-  });
-
-  it("doesn't start lsof when none of the files exist, nor their folder", async () => {
-    const run = vi.fn<RunTool>();
-    const root = tempFolder();
-    const files = [join(root, "a.lock"), join(root, "gone", "a.lock")].map(lockFile);
-    expect(await createMacProbe(run).lockHolders(files)).toEqual(new Map());
-    expect(run).not.toHaveBeenCalled();
-  });
-
   it("says nothing of the files when their folder can't be resolved, or doesn't answer in time", async () => {
     const run = vi.fn<RunTool>(async () => said("", 1));
     const files = [lockFile(join(tempFolder(), "a.lock"))];

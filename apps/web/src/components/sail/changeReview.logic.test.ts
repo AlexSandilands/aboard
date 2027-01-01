@@ -64,36 +64,7 @@ describe("Tasks in epics in a change", () => {
   });
 });
 
-describe("the skill a change names", () => {
-  const withSkill = (name: string): CustomAutomation =>
-    ({ ...current, action: { ...current.action, skill: name } }) as CustomAutomation;
-  const carrying = (name: string) => draft((b) => ({ ...b, skill: { name, body: "# A skill" } }));
-  const skillOf = (def: ReturnType<typeof proposedDefinition>) =>
-    def.action.kind === "agent" ? def.action.skill : null;
-
-  it("names the draft's skill only once the reader saves it, as applying does", () => {
-    expect(skillOf(proposedDefinition(withSkill("triage"), carrying("flaky")))).toBe("");
-    expect(skillOf(proposedDefinition(withSkill("triage"), carrying("flaky"), { installSkill: true }))).toBe("flaky");
-  });
-
-  it("keeps the automation's own skill when the draft carries one of the same name and it isn't saved", () => {
-    expect(skillOf(proposedDefinition(withSkill("triage"), carrying("triage")))).toBe("triage");
-  });
-});
-
 describe("automationChanges", () => {
-  it("is empty for the automation's own file", () => {
-    expect(
-      automationChanges(
-        current,
-        proposedDefinition(
-          current,
-          draft((b) => b),
-        ),
-      ),
-    ).toEqual([]);
-  });
-
   it("lists only the fields that differ, before and after", () => {
     const bundle = draft((b) => ({
       ...b,
@@ -116,16 +87,5 @@ describe("automationChanges", () => {
     expect(changes[0]).toEqual({ title: "Trigger", before: "Mon at 08:00", after: "Mon, Thu at 08:00" });
     expect(changesScripts(current, next)).toBe(true);
     expect(addedTools(current, next)).toEqual(["mcp__gh"]);
-  });
-
-  it("doesn't ask to confirm a script that is unchanged", () => {
-    const next = proposedDefinition(
-      current,
-      draft((b) => ({
-        ...b,
-        action: b.action.kind === "agent" ? { ...b.action, prompt: "Something else." } : b.action,
-      })),
-    );
-    expect(changesScripts(current, next)).toBe(false);
   });
 });

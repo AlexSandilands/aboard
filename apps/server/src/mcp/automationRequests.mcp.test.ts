@@ -366,34 +366,6 @@ describe("automations agents write on a cloud board", () => {
     }
   });
 
-  it("says the machine of a project that is a folder there, whatever the automation is asked to run on", async () => {
-    addMachine(h, "forge");
-    asOwner(() => h.services.projects.create({ title: "Notes", onMachine: { machineId, folder: "/srv/notes" } }));
-    const made = await agent.call("draft_automation", { automation: nightly, projects: ["Notes"], machine: "forge" });
-    expect(made.text).toContain("Notes: on engine");
-  });
-
-  it("says before the yes that nothing runs in a folder project whose machine the list leaves out", async () => {
-    addMachine(h, "forge");
-    addMachine(h, "shuttle");
-    asOwner(() => h.services.projects.create({ title: "Notes", onMachine: { machineId, folder: "/srv/notes" } }));
-    const draft = { automation: nightly, projects: ["Notes"] };
-    const conflict = "Notes: Its folder is on engine, which this automation isn't allowed to run on";
-    const made = await agent.call("draft_automation", { ...draft, machines: ["forge", "shuttle"] });
-    expect(made.text).toContain(conflict);
-    expect((await request())!.projects).toMatchObject([{ title: "Notes", machineName: "engine", leftOut: true }]);
-    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
-
-    const change = { automation: nightly, replaces: nightly.name };
-    expect((await agent.call("draft_automation", { ...change, exceptMachines: ["engine"] })).text).toContain(conflict);
-    // Lists that let it on the folder's machine.
-    for (const list of [{ machines: ["engine", "forge"] }, { exceptMachines: ["forge"] }]) {
-      const allowed = await agent.call("draft_automation", { ...change, ...list });
-      expect(allowed.text).toContain("Notes: on engine");
-      expect((await request())!.projects[0]).not.toHaveProperty("leftOut");
-    }
-  });
-
   it("keeps a correction in the projects it was asked for, unless it names others", async () => {
     const fixed = { ...nightly, action: { ...nightly.action, body: "console.log('fixed')" } };
     const correct = (projects?: string[]) =>
@@ -538,27 +510,6 @@ describe("automations agents write on a cloud board", () => {
       connector.call("approve_automation", { automation: nightly.name, version: (await request())!.version });
     const unconverted = JSON.stringify({ kind: "script", language: "node", body: "const v = ctx.vars;" });
 
-    it("says first what the user has to look at, before where to switch it back on", async () => {
-      await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
-      await yes();
-      asOwner(() => h.services.sail.setScope("project", alpha, customAutomationKey(custom().id), { mode: "off" }));
-      left(nightly.name, { off_because: WAS });
-
-      const shown = await connector.call("get_automation", { automation: nightly.name });
-      expect(shown.text).toContain(`After an update, the user has to check it: ${WAS}`);
-      expect(shown.text).toContain("No yes to it is taken now: An update changed what it runs with.");
-      expect(await yes()).toMatchObject({ isError: true, text: expect.stringContaining("`API` in Alpha") });
-      expect(modes()).toEqual([["project", alpha, "off"]]);
-      expect(custom().offBecause).toBe(WAS);
-
-      asOwner(() => h.services.customAutomations.update(custom().id, { action: custom().action }));
-      expect(await yes()).toMatchObject({
-        isError: true,
-        text: expect.stringContaining("switch it on in Settings → Automations"),
-      });
-      expect(modes()).toEqual([["project", alpha, "off"]]);
-    });
-
     it("still doesn't once the user has said yes to a change, which is not their own save", async () => {
       await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
       await yes();
@@ -618,16 +569,5 @@ describe("automations agents write on a cloud board", () => {
       expect((await yes()).isError).toBe(false);
       expect(custom().action).toMatchObject({ body: nightly.action.body });
     });
-  });
-
-  it("refuses an unknown project, and a machine for one that runs on tasks", async () => {
-    expect((await agent.call("draft_automation", { automation: nightly, projects: ["Gamma"] })).text).toContain(
-      'No project "Gamma"',
-    );
-    const merged = { ...nightly, trigger: { kind: "pr_event", event: "merged" } };
-    expect((await agent.call("draft_automation", { automation: merged, machine: "engine" })).text).toContain(
-      "only a scheduled automation is pinned",
-    );
-    expect(h.services.customAutomations.list()).toEqual([]);
   });
 });

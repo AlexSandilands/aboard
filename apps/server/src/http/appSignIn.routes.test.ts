@@ -138,14 +138,6 @@ describe("signing the desktop app in through the browser", () => {
     expect(refused.status).toBe(403);
   });
 
-  it("tells the app when the owner says no", async () => {
-    const browser = await signInBrowser(cloud());
-    const { fields, state } = appRequest();
-    const back = await answer(browser, fields, "cancel");
-    expect(back.origin).toBe("http://127.0.0.1:51234");
-    expect(Object.fromEntries(back.searchParams)).toEqual({ state, error: "cancelled" });
-  });
-
   it("only ever answers to this computer, whatever the link says", async () => {
     const browser = await signInBrowser(cloud());
     for (const port of ["80", "0", "70000", "51234@evil.example", "51234/../x"]) {

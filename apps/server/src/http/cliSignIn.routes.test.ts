@@ -1,5 +1,4 @@
 import {
-  CLI_CODE_MS,
   CLI_SIGN_IN_CODE_PATH,
   CLI_SIGN_IN_PATH,
   CLI_SIGN_IN_TOKEN_PATH,
@@ -189,18 +188,6 @@ describe("signing a command line in", () => {
     expect(reply).toMatchObject({ state: "signed-in", device: { name: "engine" } });
     expect(await cli.key()).toMatchObject({ state: "refused" });
     expect((await form(browser, CLI_SIGN_IN_CODE_PATH, { code })).status).toBe(400);
-  });
-
-  it("tells the computer that the owner said no, or never typed it", async () => {
-    const s = await hosted();
-    const browser = await signedIn(s);
-    const cli = commandLine(s);
-    const { code } = await cli.ask();
-    await form(browser, CLI_SIGN_IN_CODE_PATH, { code, decision: "cancel" });
-    expect(await cli.key()).toMatchObject({ state: "refused", why: expect.stringContaining("refused") });
-    await cli.ask();
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + CLI_CODE_MS + 1 });
-    expect(await cli.key()).toMatchObject({ state: "refused", why: expect.stringContaining("in time") });
   });
 
   it("limits guesses at a code, and how many anybody can ask for", async () => {

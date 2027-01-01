@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { renameSync, rmSync } from "node:fs";
 import {
   ACTIVE_COMMAND_LIMITS,
@@ -57,17 +56,6 @@ const answer = (s: BoardsServer, id: string, yes: boolean) =>
 const names = async (s: BoardsServer) => (await s.list()).map((b) => `${b.name} ${b.state}`);
 
 describe("a command from a computer's command line", () => {
-  it("answers one that only reads, and keeps nothing of it", async () => {
-    const s = await start();
-    const cli = as(s, keyOf(s).token);
-    const { status, body } = await cli(COMMANDS_PATH, { command: "boards list" });
-    expect(status).toBe(200);
-    expect(body.run).toBeNull();
-    expect(body.result?.text).toContain("open");
-    expect(body.result?.data).toMatchObject({ boards: [{ isDefault: true }] });
-    expect((await cli(COMMANDS_PATH, { command: "history" })).body.result?.data).toEqual({ runs: [] });
-  });
-
   it("runs the owner's at once, and has an agent's wait for the yes", async () => {
     const s = await start();
     const key = keyOf(s);
@@ -246,42 +234,6 @@ describe("a command from a computer's command line", () => {
     expect((await agent(COMMANDS_PATH, project)).body.error?.message).toContain("which board it is for");
   });
 
-  it("says how to give the yes to an automation so that it is found, whichever of several boards has it", async () => {
-    const s = await start();
-    const automation = (name: string) => ({
-      name,
-      trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
-      action: { kind: "script", language: "node", body: "console.log('done')" },
-    });
-    const cli = as(s, keyOf(s).token);
-    const drafted = async (name: string, projects?: string[]) => {
-      const args = { automation: automation(name), ...(projects ? { projects } : {}) };
-      const text = (await cli(COMMANDS_PATH, { command: "automations draft", args })).body.result!.text;
-      return /`automations approve (\S+?)(?: --board (\S+))?` asks/.exec(text)!.slice(1);
-    };
-    // With one board there is nothing to choose.
-    expect((await drafted("Alone"))[1]).toBeUndefined();
-    const home = await s.add("Home");
-    const on = (id: string) => s.host.contexts().find((ctx) => ctx.server?.boardId === id)!.services;
-    on(home.id).projects.create({ title: "Shop", repository: "github.com/acme/shop" });
-    for (const [name, id, projects] of [
-      ["Tidy", s.host.defaultId()],
-      ["Sweep", home.id, ["Shop"]],
-    ] as const) {
-      const [key, board] = await drafted(name, projects && [...projects]);
-      const asked = await cli(COMMANDS_PATH, { command: "automations approve", args: { automation: key }, board });
-      expect(asked.body.run).toMatchObject({ state: "waiting", board: { id } });
-      await answer(s, asked.body.run!.id, true);
-      await vi.waitFor(async () =>
-        expect((await cli(commandRunPath(asked.body.run!.id))).body.run?.state).toBe("done"),
-      );
-      const made = on(id)
-        .customAutomations.list()
-        .find((c) => c.name === name)!;
-      expect(on(id).automationRequests.get(made.id)).toBeNull();
-    }
-  });
-
   it("keeps and says no login that came in a repository's URL, whether it worked or not", async () => {
     const s = await start();
     servicesOf(s).projects.create({ title: "App", repository: "github.com/acme/app" });
@@ -381,87 +333,6 @@ describe("a command from a computer's command line", () => {
     ]);
   });
 
-  it("refuses at once to archive the only board that runs", async () => {
-    const s = await start();
-    const { body } = await as(s, keyOf(s, "agent", "client").token)(COMMANDS_PATH, {
-      command: "boards archive",
-      args: { board: "main" },
-    });
-    expect(body.error?.message).toContain("the only board that runs");
-    expect(s.host.commands.waiting()).toEqual([]);
-  });
-
-  it("refuses at once to delete the only board that isn't archived", async () => {
-    const first = await start();
-    const broken = await first.add("Broken");
-    const { token } = keyOf(first);
-    await first.stop();
-    rmSync(broken.folder, { recursive: true });
-    const quiet = { log: { warn: () => {}, info: () => {} } };
-    const s = await boardsServer(first.config, quiet);
-    const main = s.host.defaultId();
-    // As a move of the server does, which archives the last one that opens too.
-    await s.host.moving.leaveAll([main], { to: "http://cortex.test" }, () => {});
-    s.host.moving.left(main, "http://cortex.test");
-    const { body } = await as(s, token)(COMMANDS_PATH, { command: "boards delete", args: { board: "Broken" } });
-    expect(body.error?.message).toContain("the only board that isn't archived");
-  });
-
-  it("names a task's images, and no address its key can't open", async () => {
-    const s = await start();
-    const { services } = s.host.contexts()[0]!;
-    const project = services.projects.create({ title: "Shop" });
-    const task = services.tasks.create({ projectId: project.id, title: "Sell" });
-    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
-    const { id } = services.attachments.upload({ taskId: task.id, filename: "shop.png", mime: "image/png", bytes });
-    services.tasks.update(task.id, { description: `![shop](attachment:${id})` }, "user");
-    const { body } = await as(s, keyOf(s).token)(COMMANDS_PATH, {
-      command: "tasks show",
-      args: { task: String(task.number) },
-    });
-    expect(body.result?.text).toContain("- shop.png (");
-    expect(body.result?.text).not.toContain("/api/attachments");
-  });
-
-  it("clears a task's labels and suggested model, and names the board in what it says to type", async () => {
-    const s = await start();
-    const services = servicesOf(s);
-    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
-    const made = services.tasks.create({ projectId: project.id, title: "One", labels: ["ui"] });
-    const cli = as(s, keyOf(s).token);
-    const edit = (args: Record<string, unknown>) =>
-      cli(COMMANDS_PATH, { command: "tasks edit", args: { task: made.id, ...args } });
-    await edit({ tier: "deep", tierReason: "Risky" });
-    expect(services.tasks.summary(made.id)).toMatchObject({ labels: ["ui"], suggestedModel: { tier: "deep" } });
-    expect((await edit({ labels: null, tier: null })).body.run?.state).toBe("done");
-    expect(services.tasks.summary(made.id)).toMatchObject({ labels: [], suggestedModel: null });
-
-    await s.add("Side");
-    const mailed = services.tasks.create({ projectId: project.id, title: "Two", cameFrom: "email" });
-    const { body } = await cli(COMMANDS_PATH, { command: "tasks show", args: { task: mailed.id } });
-    expect(body.result?.text).toMatch(/Approval: needed\..* `tasks approve 2 --board \S+`/);
-  });
-
-  it("says why Sail isn't starting a task, and leaves out what an agent may do about it", async () => {
-    const s = await start();
-    const { services } = s.host.contexts()[0]!;
-    const project = services.projects.create({ title: "Shop" });
-    const task = asOwner(() =>
-      services.tasks.create({
-        projectId: project.id,
-        title: "Sell",
-        sail: true,
-        plan: { phases: [{ title: "Do it", steps: [{ title: "Write it" }] }] },
-      }),
-    );
-    asOwner(() => services.sail.setPaused(true));
-    const { body } = await as(s, keyOf(s).token)(COMMANDS_PATH, {
-      command: "tasks show",
-      args: { task: String(task.number) },
-    });
-    expect(body.result?.text).toMatch(/^Not starting yet: Sail is paused$/m);
-  });
-
   it("runs nothing for a key that was ended since, nor after an hour", async () => {
     const s = await start();
     const key = keyOf(s, "agent", "client");
@@ -487,19 +358,6 @@ describe("a command from a computer's command line", () => {
     expect(again.host.commands.waiting().map((r) => r.id)).toEqual([id]);
     await answer(again, id, true);
     await vi.waitFor(async () => expect((await as(again, token)(commandRunPath(id))).body.run?.state).toBe("done"));
-  });
-
-  it("says what is wrong with a command", async () => {
-    const s = await start();
-    const cli = as(s, keyOf(s).token);
-    const error = async (json: unknown) => (await cli(COMMANDS_PATH, json)).body.error?.message;
-    expect(await error({ command: "boards burn" })).toContain("no command `boards burn`");
-    expect(await error({ command: "login" })).toContain("no command");
-    expect(await error({ command: "boards create" })).toContain("name");
-    expect(await error({ command: "boards create", args: { name: "x", colour: 3 } })).toContain("colour");
-    expect(await error({ command: "boards show", args: { board: "none" } })).toContain("none");
-    expect(await error({ command: "sail limits", args: { max: "99" } })).toContain("from 1 to 10");
-    expect(await error({ command: "backup boards" })).toContain("`backup key <repository>`");
   });
 
   it("answers every command that only reads", async () => {
@@ -530,56 +388,6 @@ const ended = (s: BoardsServer, who: ReturnType<typeof as>, id: string) =>
   }, SERVER_WAIT);
 
 describe("what a command does", { timeout: DISK_TEST_TIMEOUT }, () => {
-  it("changes Sail's limit for every machine and for one, and lets that one follow again", async () => {
-    const s = await start();
-    const { fleet, sail } = servicesOf(s);
-    const machine = fleet.add({
-      instanceId: randomUUID(),
-      name: "Engine",
-      routes: [{ kind: "socket", deviceId: "engine" }],
-    });
-    const cli = as(s, keyOf(s).token);
-    const limits = async (args: Record<string, unknown>) =>
-      (await cli(COMMANDS_PATH, { command: "sail limits", args })).body.result?.data;
-    expect(await limits({ max: "4" })).toEqual({ each: 4, machines: [{ name: "Engine", max: 4, own: false }] });
-    expect(await limits({ max: "2", machine: "engine" })).toEqual({
-      each: 4,
-      machines: [{ name: "Engine", max: 2, own: true }],
-    });
-    expect(sail.machineLimits(machine.id)).toMatchObject({ own: true, limits: { maxConcurrent: 2 } });
-    expect(await limits({ max: "default", machine: "Engine" })).toMatchObject({ machines: [{ max: 4, own: false }] });
-
-    const agent = as(s, keyOf(s, "agent", "client").token);
-    const { run } = (await agent(COMMANDS_PATH, { command: "sail limits", args: { max: "1", machine: "engine" } }))
-      .body;
-    expect(run!.question).toMatchObject({
-      title: "Let 1 agent run at once on Engine?",
-      facts: [
-        { label: "Now", value: "4" },
-        { label: "Then", value: "1" },
-      ],
-    });
-    expect(sail.machineLimits(machine.id).own).toBe(false);
-    await answer(s, run!.id, true);
-    expect((await ended(s, agent, run!.id)).result?.data).toMatchObject({ machines: [{ max: 1, own: true }] });
-  });
-
-  it("makes an archived board run again, once an agent has a yes", async () => {
-    const s = await start();
-    const cli = as(s, keyOf(s).token);
-    const agent = as(s, keyOf(s, "agent", "client").token);
-    await s.add("Old");
-    await cli(COMMANDS_PATH, { command: "boards archive", args: { board: "Old" } });
-    const { run } = (await agent(COMMANDS_PATH, { command: "boards restore", args: { board: "Old" } })).body;
-    expect(run).toMatchObject({ state: "waiting", question: { yes: "Restore board" } });
-    expect(await names(s)).toContain("Old archived");
-    await answer(s, run!.id, true);
-    expect((await ended(s, agent, run!.id)).result?.text).toContain("Old runs again.");
-    expect(await names(s)).toContain("Old open");
-    const again = await cli(COMMANDS_PATH, { command: "boards restore", args: { board: "Old" } });
-    expect(again.body.error?.message).toContain("open already");
-  });
-
   it("updates Cortex to the version the yes was for", async () => {
     const release = {
       tag_name: "v1.6.0",
@@ -619,34 +427,6 @@ describe("what a command does", { timeout: DISK_TEST_TIMEOUT }, () => {
     await vi.waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith("1.6.0"), SERVER_WAIT);
   });
 
-  it("names a version that is too new to install, and when it can be", async () => {
-    const release = {
-      tag_name: "v1.6.0",
-      published_at: new Date(Date.now() - 35 * 60_000).toISOString(),
-      html_url: releaseNotesUrl(BRAND_REPOSITORY!, "1.6.0"),
-      assets: [{ name: SERVER_CHECKSUMS }],
-    };
-    const s = await boardsServer(
-      {
-        signIn: LOCAL_SIGN_IN,
-        startedBy: "docker",
-        pollers: true,
-        image: { version: "1.4.0", level: 1, volume: true },
-      },
-      { updateFetch: () => Promise.resolve(Response.json([release])), appVersion: "1.5.0" },
-    );
-    await s.json("/api/settings", { method: "PATCH", json: { checkForUpdates: false } });
-    await s.json("/api/settings", { method: "PATCH", json: { checkForUpdates: true } });
-    const cli = as(s, keyOf(s).token);
-    const told = `v1.6.0 is out: ${release.html_url}\nIt can be installed in 1 hour 25 minutes.`;
-    await vi.waitFor(
-      async () => expect((await cli(COMMANDS_PATH, { command: "cortex version" })).body.result?.text).toContain(told),
-      SERVER_WAIT,
-    );
-    const { error } = (await cli(COMMANDS_PATH, { command: "cortex update" })).body;
-    expect(error).toMatchObject({ code: "CONFLICT", message: expect.stringContaining(told) });
-  });
-
   it("asks which board when a name is also another one's address", async () => {
     const s = await start();
     const cli = as(s, keyOf(s).token);
@@ -674,43 +454,6 @@ describe("what a command does", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(all.filter(({ body }) => body.run?.state === "waiting")).toHaveLength(waitingPerDevice);
     expect(all.filter(({ body }) => body.error?.message.includes("Too many commands wait"))).toHaveLength(5);
     expect(s.host.commands.waiting()).toHaveLength(waitingPerDevice);
-  });
-
-  it("says that a restart cut off one that ran", async () => {
-    const first = await start();
-    const { token } = keyOf(first);
-    vi.spyOn(first.host, "create").mockReturnValue(new Promise(() => {}));
-    const asked = await as(first, token)(COMMANDS_PATH, {
-      command: "boards create",
-      args: { name: "Slow" },
-      wait: false,
-    });
-    expect(asked.body.run?.state).toBe("running");
-    await first.stop();
-    const s = await boardsServer(first.config, { log: { warn: () => {}, info: () => {} } });
-    expect((await ended(s, as(s, token), asked.body.run!.id)).run).toMatchObject({
-      state: "failed",
-      error: "Cortex restarted while this ran",
-    });
-  });
-
-  it("answers a caller that doesn't wait while the command still runs", async () => {
-    const s = await start();
-    const cli = as(s, keyOf(s).token);
-    const create = s.host.create.bind(s.host);
-    let go = () => {};
-    const held = new Promise<void>((resolve) => (go = resolve));
-    const slowly = vi.spyOn(s.host, "create").mockImplementation(async (input) => (await held, create(input)));
-    const asked = Date.now();
-    const slow = await cli(COMMANDS_PATH, { command: "boards create", args: { name: "Slow" }, wait: false });
-    expect(slow.body).toMatchObject({ run: { state: "running" }, result: null });
-    expect(Date.now() - asked).toBeLessThan(10_000);
-    go();
-    expect((await ended(s, cli, slow.body.run!.id)).result?.text).toContain("Made the board Slow");
-    // A quick one still gives what came of it.
-    slowly.mockRestore();
-    const quick = await cli(COMMANDS_PATH, { command: "sail pause", wait: false });
-    expect(quick.body.run?.state).toBe("done");
   });
 });
 

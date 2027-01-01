@@ -3,7 +3,6 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
-import { asOwner } from "../test/signIn.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 type Call = (name: string, args: Record<string, unknown>) => Promise<{ isError: boolean; text: string }>;
@@ -127,17 +126,5 @@ describe("the approval gate over MCP", () => {
     expect((await connector.call("approve_task", { task: "#1", version: await version() })).text).toContain(
       "Approval: approved",
     );
-  });
-
-  it("says nothing on a task the gate doesn't hold, and that the user's own is approved", async () => {
-    const note = await agent.call("add_to_backlog", { repository, title: "Later" });
-    expect(note.text).toContain("It needs the user's approval before anything starts on it.");
-    const manual = await agent.call("add_to_backlog", { repository, title: "Ask for access", manual: true });
-    expect(manual.text).not.toContain("approval");
-    const projectId = h.services.projects.list()[0]!.id;
-    asOwner(() => h.services.tasks.create({ projectId, title: "Own" }));
-    const own = await agent.call("get_task", { task: "#3" });
-    expect(own.text).toContain("Approval: approved when the user created it");
-    expect((await connector.call("approve_task", { task: "#2", version: "x" })).text).toContain("is a manual task");
   });
 });

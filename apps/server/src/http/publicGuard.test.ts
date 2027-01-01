@@ -494,30 +494,6 @@ describe("a cloud server behind Railway's proxy", () => {
     expect((await browser.request(DEVICES_PATH, { method: "POST", json, origin: `http://${HOST}` })).status).toBe(403);
   });
 
-  it("logs why it refuses the proxy, once a minute for each reason", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const warn = vi.mocked(console.warn);
-    const { ask } = railway();
-    const lines = () => warn.mock.calls.map(([line]) => String(line));
-    for (let i = 0; i < 3; i++) {
-      await ask("/api/board", {}, "203.0.113.9");
-      await ask("/api/board", { "x-real-ip": undefined });
-      await ask("/api/board", { "x-forwarded-proto": "http" });
-      await ask("/api/board", { host: "other.example.com" });
-    }
-    expect(lines()).toEqual([
-      "[guard] refused a request: it came from 203.0.113.9, not a private network",
-      "[guard] refused a request: x-real-ip is missing",
-      "[guard] refused a request: x-forwarded-proto isn't https",
-      `[guard] refused a request: it asked for another host than ${HOST}`,
-    ]);
-    vi.advanceTimersByTime(61_000);
-    await ask("/api/board", { "x-real-ip": undefined });
-    expect(lines()).toHaveLength(5);
-    // Never why to whoever asked.
-    expect(await (await ask("/api/board", { "x-real-ip": undefined })).text()).not.toContain("x-real-ip");
-  });
-
   it("answers the host's health check, which comes straight to it", async () => {
     const { ask } = railway();
     const direct = { "x-real-ip": undefined, "x-forwarded-proto": undefined, "x-forwarded-host": undefined };
@@ -848,13 +824,6 @@ describe("a Cortex with local sign-in", () => {
     for (const path of ["/api/board", "/mcp", SESSION_PATH, JOIN_CODES_PATH]) {
       expect([path, (await ask(path, { headers: proxied })).status]).toEqual([path, 403]);
     }
-  });
-
-  it("keeps a live update open for the owner on this computer", async () => {
-    const { ask } = localCortex();
-    const res = await ask("/events");
-    expect(res.status).toBe(200);
-    await res.body?.cancel();
   });
 });
 

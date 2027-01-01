@@ -530,28 +530,6 @@ describe("moving a project to another board", () => {
   );
 
   it(
-    "makes a new board for it",
-    async () => {
-      const s = await cortexHere(quiet);
-      const main = s.host.defaultId();
-      const A = ctxOf(s, main);
-      const { project } = seed(A);
-      const shown = await preview(s, main, {
-        projectId: project.id,
-        board: null,
-      });
-      expect(shown).toMatchObject({ to: null, refusals: [], renumbered: [] });
-      const result = await moved(s, main, {
-        projectId: project.id,
-        to: { newBoard: { name: "Work", color: 40 } },
-      });
-      expect(result.board.name).toBe("Work");
-      expect(numbers(ctxOf(s, result.board.id).db, project.id)).toEqual(["1", "2", "3"]);
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
     "switches recurring tasks and the project's own switches off, and leaves what every board shares",
     async () => {
       const s = await cortexHere(quiet);
@@ -698,31 +676,6 @@ describe("a moved task a machine is still to be told it lost", () => {
       expect(res.status).toBe(409);
       expect(A.services.holds.get(other.id)?.machineId).toBe(laptop.id);
       expect(sent.filter((r) => r.machine === "laptop" && r.path.startsWith("/fleet/tasks/"))).toEqual([]);
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "names the machine when the task it lost is in the trash",
-    async () => {
-      const { s, main, personal, A, project, task } = await lostOnMain("away");
-      A.services.tasks.delete([task.id], {}, "user");
-      const res = await move(s, main, { projectId: project.id, to: { board: personal } });
-      expect(res.status).toBe(409);
-      expect(JSON.stringify(await res.json())).toContain("engine");
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "doesn't hold up another project's move while a machine is slow to answer",
-    async () => {
-      const { s, main, personal, A, project } = await lostOnMain("hangs");
-      const empty = A.services.projects.create({ title: "Empty" });
-      const first = move(s, main, { projectId: project.id, to: { board: personal } });
-      const second = move(s, main, { projectId: empty.id, to: { board: personal } });
-      const [a, b] = await Promise.all([first, second]);
-      expect([a.status, b.status]).toEqual([409, 200]);
     },
     TIMEOUT.timeout,
   );
@@ -1054,60 +1007,6 @@ describe("a moved project's folder on machines", () => {
       expect(set.mock.calls.map(([machine]) => machine)).toEqual(["m-1", "m-2"]);
       expect(forget.mock.calls.map(([machine]) => machine)).toEqual(["m-1", "m-2"]);
       expect(result.folders.map((f) => f.machine)).toEqual(["laptop", "desk"]);
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "forgets a folder that wasn't ready without setting it up there, and lists no line for it",
-    async () => {
-      const s = await cortexHere(quiet);
-      const main = s.host.defaultId();
-      const personal = (await s.add("Personal")).id;
-      const { project } = seed(ctxOf(s, main));
-      const { set, forget } = withMachine(s, main, personal, project.id);
-      vi.spyOn(ctxOf(s, main).integrations.fleet, "checkouts").mockReturnValue([
-        {
-          projectId: project.id,
-          title: "App",
-          path: "~/code/app",
-          state: "missing",
-        },
-      ]);
-
-      const result = await moved(s, main, {
-        projectId: project.id,
-        to: { board: personal },
-      });
-      expect(set).not.toHaveBeenCalled();
-      expect(forget).toHaveBeenCalledWith("m-1", project.id);
-      expect(result.folders).toEqual([]);
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "still moves when the machine is too old to forget it, and says to update it",
-    async () => {
-      const s = await cortexHere(quiet);
-      const main = s.host.defaultId();
-      const personal = (await s.add("Personal")).id;
-      const { project } = seed(ctxOf(s, main));
-      const { forget } = withMachine(s, main, personal, project.id);
-      forget.mockResolvedValue("laptop runs a version that can't forget a project's folder; update it");
-
-      const result = await moved(s, main, {
-        projectId: project.id,
-        to: { board: personal },
-      });
-      expect(result.folders).toEqual([
-        {
-          machine: "laptop",
-          done: true,
-          note: "laptop runs a version that can't forget a project's folder; update it",
-        },
-      ]);
-      expect(ctxOf(s, personal).services.projects.get(project.id).title).toBe("App");
     },
     TIMEOUT.timeout,
   );

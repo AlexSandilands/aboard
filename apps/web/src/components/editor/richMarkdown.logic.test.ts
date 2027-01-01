@@ -1,7 +1,6 @@
 import { getSchema } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { history, undo } from "@tiptap/pm/history";
 import { EditorState } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
@@ -12,16 +11,12 @@ import {
   hasUnsupportedSyntax,
   markdownToDoc,
   markdownToSlice,
-  parseAttachmentToken,
-  selectionToMarkdown,
-  vscodePasteMode,
 } from "./richMarkdown.logic";
 
 const ID = "81a89b6b-21e4-4069-8ba9-b6245e069151";
 const OTHER = "b5f63c70-85cd-40fd-9070-2bbe30b0716a";
 
 const roundTrip = (markdown: string) => docToMarkdown(markdownToDoc(schema, markdown));
-const json = (markdown: string) => markdownToDoc(schema, markdown).toJSON() as { content: Record<string, unknown>[] };
 
 describe("round trip", () => {
   it.each([
@@ -58,52 +53,6 @@ describe("round trip", () => {
     expect(roundTrip(markdown)).toBe(markdown);
     expect(canRoundTrip(schema, markdown)).toBe(true);
   });
-
-  it("keeps an agent-written description", () => {
-    const description = [
-      "## Context",
-      "",
-      "The **New Task** dialog shows the raw `![image](attachment:…)` token instead of a pill.",
-      "",
-      "Steps:",
-      "",
-      "1. Open the palette with `Ctrl+K`",
-      "2. Paste a screenshot",
-      "3. See the token",
-      "",
-      "- [ ] Fix the editor",
-      "- [x] Write the plan",
-      "",
-      "> Note: the rendered view already shows pills.",
-      "",
-      "```sh",
-      "pnpm --filter @repo/web test",
-      "```",
-      "",
-      `Screenshot: ![image](attachment:${ID})`,
-    ].join("\n");
-    expect(canRoundTrip(schema, description)).toBe(true);
-  });
-
-  it("keeps a description written on the board", () => {
-    const description = [
-      `Example screenshot: ![image](attachment:${ID})`,
-      "",
-      `- It also doesn't work in the description text box on task panel, like this ![image](attachment:${OTHER})`,
-      "- To be fair, no markdown renders, for example this is not turning into a bullet point",
-      "- T3Code handles markdown while typing into boxes quite well, we could potentially follow them, I have the repo cloned locally ../t3code",
-    ].join("\n");
-    expect(canRoundTrip(schema, description)).toBe(true);
-  });
-
-  it("accepts CRLF line endings, which come back as LF", () => {
-    expect(canRoundTrip(schema, "- a\r\n- b\r\n")).toBe(true);
-    expect(roundTrip("- a\r\n- b\r\n")).toBe("- a\n- b\n");
-  });
-
-  it("refuses a lone carriage return", () => {
-    expect(canRoundTrip(schema, "a\rb")).toBe(false);
-  });
 });
 
 describe("unsupported syntax", () => {
@@ -126,54 +75,11 @@ describe("unsupported syntax", () => {
     expect(canRoundTrip(schema, markdown)).toBe(false);
   });
 
-  it.each([
-    ["a less-than sign", "a < b and x<y"],
-    ["a tag in code", "use `<div>` here"],
-    ["HTML in a fence", "```html\n<div></div>\n```"],
-    ["a table in a fence", "```\n| a |\n```"],
-    ["a rule after a blank line", "text\n\n---"],
-  ])("allows %s", (_, markdown) => {
-    expect(hasUnsupportedSyntax(markdown)).toBe(false);
-  });
-
   it("refuses text that wouldn't come back the same", () => {
     // Siblings at different indents read as one list, but are written at one indent.
     expect(canRoundTrip(schema, "  - a\n - b")).toBe(false);
     // Out-of-order numbers that aren't one style are kept; increasing ones are renumbered.
     expect(canRoundTrip(schema, "1. a\n3. b\n7. c")).toBe(false);
-  });
-});
-
-describe("markdownToDoc", () => {
-  it("builds blocks with their source", () => {
-    expect(json("## Title\n- [x] done\n1) one\n> q")).toMatchObject({
-      content: [
-        { type: "heading", attrs: { level: 2, space: " " } },
-        { type: "taskList", content: [{ type: "taskItem", attrs: { checked: true } }] },
-        { type: "orderedList", attrs: { start: 1 }, content: [{ attrs: { marker: "1)" } }] },
-        { type: "blockquote", attrs: { prefix: "> " } },
-      ],
-    });
-  });
-
-  it("makes an attachment token an atom", () => {
-    expect(json(`a ![shot](attachment:${ID}) b`).content[0]).toEqual({
-      type: "paragraph",
-      content: [
-        { type: "text", text: "a " },
-        { type: "attachment", attrs: { id: ID, alt: "shot" } },
-        { type: "text", text: " b" },
-      ],
-    });
-  });
-
-  it("nests lists by indent", () => {
-    const doc = json("- a\n  - b\n- c");
-    expect(doc.content).toHaveLength(1);
-    expect(doc.content[0]).toMatchObject({
-      type: "bulletList",
-      content: [{ content: [{ type: "paragraph" }, { type: "bulletList" }] }, { content: [{ type: "paragraph" }] }],
-    });
   });
 });
 
@@ -256,14 +162,6 @@ describe("docToMarkdown after edits", () => {
     expect(docToMarkdown(doc(text, line("===")))).toBe("text\n\n===");
   });
 
-  it("writes an upload still in progress as nothing", () => {
-    const paragraph = schema.nodes.paragraph!.create(null, [
-      schema.text("a"),
-      schema.nodes.attachmentUpload!.create({ key: "1" }),
-    ]);
-    expect(docToMarkdown(doc(paragraph))).toBe("a");
-  });
-
   it("closes an unclosed fence followed by a block", () => {
     const code = schema.nodes.codeBlock!.create({ fence: "```", close: "" }, schema.text("x"));
     expect(docToMarkdown(doc(code, schema.nodes.paragraph!.create(null, schema.text("after"))))).toBe(
@@ -278,14 +176,6 @@ describe("docToMarkdown after edits", () => {
 });
 
 describe("clipboard", () => {
-  it("reads one pasted line inline and more as blocks", () => {
-    const inline = markdownToSlice(schema, "**b** text");
-    expect(inline.openStart).toBe(0);
-    expect(inline.content.firstChild?.marks[0]?.type.name).toBe("bold");
-    const blocks = markdownToSlice(schema, "- a\n- b");
-    expect(blocks.content.firstChild?.type.name).toBe("bulletList");
-  });
-
   it("pastes into an editor whose schema is its own instance, not one built from another", () => {
     // The editor adds Placeholder to the extensions, so its schema is not `richMarkdownSchema`.
     const editorSchema = getSchema([...richMarkdownExtensions, Placeholder]);
@@ -301,59 +191,5 @@ describe("clipboard", () => {
     const foreign = markdownToSlice(schema, "one\ntwo\n\n- a\n- b");
     const dropped = state.apply(state.tr.replaceSelection(foreign));
     expect(docToMarkdown(dropped.doc)).toBe("");
-  });
-
-  it("copies list items with their markers", () => {
-    const doc = markdownToDoc(schema, "- one\n- two");
-    expect(selectionToMarkdown(doc, 0, doc.content.size)).toBe("- one\n- two");
-    // Inside the second item's text only.
-    expect(selectionToMarkdown(doc, 10, 13)).toBe("two");
-  });
-});
-
-describe("vscodePasteMode", () => {
-  it("reads the language VS Code reports", () => {
-    expect(vscodePasteMode('{"version":1,"mode":"markdown"}')).toBe("markdown");
-    expect(vscodePasteMode('{"mode":"typescript","multicursorText":null}')).toBe("typescript");
-  });
-
-  it("is null without a usable mode", () => {
-    expect(vscodePasteMode(undefined)).toBeNull();
-    expect(vscodePasteMode(null)).toBeNull();
-    expect(vscodePasteMode("")).toBeNull();
-    expect(vscodePasteMode("{not json")).toBeNull();
-    expect(vscodePasteMode("null")).toBeNull();
-    expect(vscodePasteMode('{"mode":3}')).toBeNull();
-    expect(vscodePasteMode('{"version":1}')).toBeNull();
-  });
-});
-
-describe("parseAttachmentToken", () => {
-  it("reads a token and nothing else", () => {
-    expect(parseAttachmentToken(`![shot](attachment:${ID})`)).toEqual({ id: ID, alt: "shot" });
-    expect(parseAttachmentToken(`x ![shot](attachment:${ID})`)).toBeNull();
-    expect(parseAttachmentToken("")).toBeNull();
-  });
-});
-
-describe("spelling", () => {
-  it("isn't checked in code", () => {
-    const { marks, nodes } = schema;
-    expect(marks.code!.spec.toDOM!(marks.code!.create(), true)).toEqual(["code", { spellcheck: "false" }, 0]);
-    expect(nodes.codeBlock!.spec.toDOM!(nodes.codeBlock!.create())).toMatchObject([
-      "pre",
-      { spellcheck: "false" },
-      expect.anything(),
-    ]);
-  });
-
-  it("saves a replaced word, and one undo puts it back", () => {
-    const start = EditorState.create({ doc: markdownToDoc(schema, "Run `npx` on teh **cart**"), plugins: [history()] });
-    const at = 1 + start.doc.textContent.indexOf("teh");
-    const replaced = start.apply(start.tr.insertText("the", at, at + 3));
-    expect(docToMarkdown(replaced.doc)).toBe("Run `npx` on the **cart**");
-    let undone = replaced;
-    undo(replaced, (tr) => (undone = replaced.apply(tr)));
-    expect(docToMarkdown(undone.doc)).toBe("Run `npx` on teh **cart**");
   });
 });

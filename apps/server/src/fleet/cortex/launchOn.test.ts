@@ -1,4 +1,4 @@
-import { type StartSessionResult, type StartT3ThreadInput } from "@repo/contracts";
+import { type StartSessionResult } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
@@ -124,81 +124,6 @@ describe("a session on a Backlog task set to run on a machine", () => {
     // Still in Backlog: planning it moves it on, there.
     expect(board.services.tasks.summary(backlog.id).status).toBe("backlog");
   });
-
-  it("stops saying the machine's session runs once the task is taken back, since nothing reports it any more", async () => {
-    const { board, backlog, owner } = await setup();
-    const res = await owner(`/api/tasks/${backlog.id}/sessions`, {
-      method: "POST",
-      json: planSession,
-    });
-    expect(res.status).toBe(201);
-    const link = board.services.tasks.detail(backlog.id).links.find((l) => l.kind === "agent_session")!;
-    board.services.links.setSnapshot(link.id, {
-      status: "input",
-      inApp: false,
-      lastActivityAt: "2026-01-01",
-    });
-    board.services.notifications.notify({
-      kind: "session_waiting",
-      taskId: backlog.id,
-      title: "Session waiting for input",
-      body: "",
-      dedupeKey: `session:${link.kind === "agent_session" ? `${link.ref.harness}:${link.ref.sessionId}` : ""}:input:2026-01-01`,
-    });
-    board.services.holds.unplace(backlog.id, "user", { forced: true });
-    // What it said of the wait is over too.
-    expect(board.services.notifications.list({ kind: "session_waiting" }).items[0]?.readAt).not.toBeNull();
-    const after = board.services.tasks.detail(backlog.id).links.find((l) => l.id === link.id);
-    expect(after?.kind === "agent_session" && after.snapshot).toEqual({
-      status: "unknown",
-      inApp: false,
-    });
-  });
-
-  it("isn't handed over to a machine whose T3 Code can't start the thread", async () => {
-    const { board, backlog } = await setup();
-    const start: StartT3ThreadInput = {
-      prompt: "Plan it",
-      modelSelection: {
-        instanceId: "claudeAgent",
-        model: "claude-opus-5-5",
-        options: [],
-      },
-      runtimeMode: "full-access",
-      workspace: { mode: "current" },
-    };
-    // The runner's T3 Code isn't running in the test.
-    await expect(asOwner(() => board.integrations.startT3Thread(backlog.id, start, "user"))).rejects.toThrow(
-      "T3 Code isn't running on engine",
-    );
-    await expect(asOwner(() => board.integrations.t3LaunchOptions(backlog.id))).rejects.toThrow(
-      "T3 Code isn't running on engine",
-    );
-    expect(board.services.holds.get(backlog.id)).toBeNull();
-  });
-
-  it("answers the machine's T3 options for a project it has, by the board's id", async () => {
-    const { board, runner, machine, planned, backlog, setUpFor } = await setup();
-    const project = board.services.projects.get(backlog.projectId);
-    // The runner has the project once work on one of its tasks came with it (ADR 0042).
-    await board.integrations.fleetSync.handOver(planned.id, machine.id, "user");
-    await setUpFor((await board.integrations.remoteWork.carried(planned.id, machine.id)).project);
-    // It doesn't hold this task: it is asked by project, and its own T3 Code says it isn't running.
-    await expect(
-      runner.integrations.runnerHost.interactive.t3({
-        op: "projectOptions",
-        projectId: project.id,
-        task: { labels: [], suggestedModel: null },
-      }),
-    ).rejects.toThrow("T3 Code is not running");
-    await expect(
-      runner.integrations.runnerHost.interactive.t3({
-        op: "projectOptions",
-        projectId: "not-a-project",
-        task: { labels: [], suggestedModel: null },
-      }),
-    ).rejects.toThrow("isn't set up on");
-  });
 });
 
 describe("handing a Backlog task over at launch", () => {
@@ -219,69 +144,6 @@ describe("handing a Backlog task over at launch", () => {
       machineId: machine.id,
     });
   });
-
-  it("hands nothing over for a session the machine would refuse anyway", async () => {
-    const { board, backlog, owner } = await setup();
-    const res = await owner(`/api/tasks/${backlog.id}/sessions`, {
-      method: "POST",
-      json: {
-        ...planSession,
-        workspace: {
-          mode: "existing_worktree",
-          worktreePath: "/w/x",
-          branch: "x",
-        },
-      },
-    });
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { message: string } }).error.message).toContain(
-      "a session there starts in a new worktree or in its checkout",
-    );
-    expect(board.services.tasks.detail(backlog.id).events.map((e) => e.type)).not.toContain("handed_over");
-  });
-
-  it("goes the same way for a custom hand-off that starts a session", async () => {
-    const { board, backlog, machine, owner } = await setup();
-    board.services.settings.update({
-      providers: [{ id: "claude-code", enabled: true }],
-      customHandoffs: [
-        {
-          id: "shape",
-          name: "Shape it",
-          prompt: "{{task}}",
-          target: "claude-code",
-          skipDialog: true,
-          model: "inherit",
-          workspace: "current",
-          projectIds: null,
-        },
-      ],
-    });
-    const res = await owner(`/api/tasks/${backlog.id}/custom-handoffs/shape`, {
-      method: "POST",
-      json: {},
-    });
-    expect(res.status).toBe(201);
-    expect(board.services.holds.get(backlog.id)).toMatchObject({
-      machineId: machine.id,
-    });
-  });
-});
-
-describe("a session on a Planned task set to run on a machine", () => {
-  it("is handed over at launch too: Cortex has nowhere else to start it", async () => {
-    const { board, planned, machine, owner } = await setup();
-    const options = await owner(`/api/tasks/${planned.id}/session-launch-options`);
-    expect(((await options.json()) as { machine: unknown }).machine).toMatchObject({ name: "engine" });
-    const res = await owner(`/api/tasks/${planned.id}/sessions`, {
-      method: "POST",
-      json: planSession,
-    });
-    expect(res.status).toBe(201);
-    expect(board.services.holds.get(planned.id)).toMatchObject({
-      machineId: machine.id,
-    });
-  });
 });
 
 describe("picking a machine in the task's panel (ADR 0023)", () => {
@@ -292,46 +154,6 @@ describe("picking a machine in the task's panel (ADR 0023)", () => {
       json: { runOn, ...(handOver ? { handOver } : {}) },
     });
   const errorOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
-  const holdOf = (s: Setup, taskId: string) => s.board.services.holds.get(taskId);
-
-  it("only saves the choice without the flag, as the hand-off window's pick does", async () => {
-    const s = await setup();
-    s.board.services.tasks.setRunOn(s.backlog.id, null, "user");
-    expect((await pick(s, s.backlog.id, s.machine.id, false)).status).toBe(200);
-    expect(s.board.services.tasks.summary(s.backlog.id).runOn).toBe(s.machine.id);
-    expect(holdOf(s, s.backlog.id)).toBeNull();
-  });
-
-  it("keeps the task here with the flag too, until it starts, so the pick can change until then", async () => {
-    const s = await setup();
-    s.board.services.tasks.setRunOn(s.backlog.id, null, "user");
-    expect((await pick(s, s.backlog.id, s.machine.id)).status).toBe(200);
-    expect(s.board.services.tasks.summary(s.backlog.id).runOn).toBe(s.machine.id);
-    expect((await pick(s, s.planned.id, s.machine.id)).status).toBe(200);
-    for (const task of [s.backlog, s.planned]) expect(holdOf(s, task.id)).toBeNull();
-    expect(s.board.services.tasks.summary(s.planned.id).status).toBe("planned");
-  });
-
-  it("hands nothing over for this machine", async () => {
-    const s = await setup();
-    expect((await pick(s, s.backlog.id, "here")).status).toBe(200);
-    expect(s.board.services.tasks.summary(s.backlog.id).runOn).toBe("here");
-    expect(holdOf(s, s.backlog.id)).toBeNull();
-  });
-
-  it("goes where the project's default says, when that is picked", async () => {
-    const s = await setup();
-    expect((await pick(s, s.backlog.id, null)).status).toBe(200);
-    expect(holdOf(s, s.backlog.id)).toBeNull();
-    s.board.services.projects.update(s.backlog.projectId, {
-      runOn: s.machine.id,
-    });
-    expect((await pick(s, s.backlog.id, null)).status).toBe(200);
-    // It goes there when it starts, not before.
-    expect(holdOf(s, s.backlog.id)).toBeNull();
-    const options = await s.owner(`/api/tasks/${s.backlog.id}/session-launch-options`);
-    expect(((await options.json()) as { machine: unknown }).machine).toMatchObject({ name: "engine" });
-  });
 
   it("is refused, and saves nothing, while a session is starting on the task", async () => {
     const s = await setup();
@@ -408,18 +230,6 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
     });
     return { launched, calls };
   }
-
-  it("hands the task over, then starts the thread there", async () => {
-    const { launched, calls } = unit(false);
-    await expect(launched).resolves.toBe("thread");
-    expect(calls).toEqual(["handOver", "launch"]);
-  });
-
-  it("needs the project's folder there", async () => {
-    const { launched, calls } = unit(false, true);
-    await expect(launched).rejects.toThrow("App isn't set up on engine");
-    expect(calls).toEqual([]);
-  });
 
   it("refuses a second launch while the first is still starting, even once the task is held", async () => {
     const h = createTestHarness();

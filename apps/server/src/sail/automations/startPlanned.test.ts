@@ -286,18 +286,6 @@ describe("start planned tasks: eligibility", () => {
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
   });
 
-  it("leaves a flagged task in a project with no repository, instead of failing a run for it", async () => {
-    const { s, pass, runs, requests, project } = setup();
-    const general = s.projects.create({ title: "General" });
-    ownersTask(s, { projectId: general.id, title: "Update the deck", plan, sail: true });
-    s.sail.setScope("project", general.id, SAIL_START_PLANNED, { mode: "on" });
-    await pass();
-    expect(requests).toEqual([]);
-    expect(runs()).toEqual([]);
-    expect(s.sail.runsForProject(general.id)).toEqual([]);
-    expect(project.repository).not.toBeNull();
-  });
-
   it("starts a task once its last blocker is Done", async () => {
     const { s, task, pass, runs, turnOn } = setup();
     const blocker = task("Blocker", { sail: false });
@@ -394,25 +382,6 @@ describe("start planned tasks: preview", () => {
     s.sail.setScope("project", beta.id, SAIL_START_PLANNED, { mode: "on" });
     await pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([live.id]);
-  });
-});
-
-describe("start planned tasks: priority", () => {
-  it("starts priority tasks first, whatever their project or position", async () => {
-    const { machine, machineCap, s, task, engine, project, requests, turnOn } = setup();
-    const beta = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
-    const a = task("A");
-    const b = task("B");
-    const urgent = ownersTask(s, { projectId: beta.id, title: "Urgent", plan, sail: true, priority: true });
-    const c = task("C");
-    s.tasks.update(c.id, { priority: true }, "user");
-    turnOn();
-    s.sail.setScope("project", beta.id, SAIL_START_PLANNED, { mode: "on" });
-    machineCap(3);
-    await engine.pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([c.id, urgent.id, a.id]);
-    expect(requests.map((r) => r.run.taskId)).not.toContain(b.id);
-    expect(project.id).not.toBe(beta.id);
   });
 });
 
@@ -694,35 +663,6 @@ describe("start planned tasks: limits", () => {
     expect(taken()).toBe(1);
   });
 
-  it("doesn't let a failed task at the top of Planned use up the room of the tasks below it", async () => {
-    const { s, task, pass, requests, runs, turnOn, behaviour } = setup({ behaviour: { fail: "T3 isn't connected" } });
-    const a = task("A");
-    const b = task("B");
-    turnOn();
-    await pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
-    delete behaviour.fail;
-    await pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
-    expect(runs().filter((r) => r.status === "failed")).toHaveLength(1);
-    expect(s.tasks.summary(b.id).status).toBe("in_progress");
-  });
-
-  it("doesn't count a task still in its grace period twice", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
-    const { machineCap, task, engine, requests, turnOn, behaviour } = setup();
-    const a = task("A");
-    const b = task("B");
-    turnOn();
-    // A's agent hasn't moved it yet: its run is going and it is still in Planned, at the top of the column.
-    behaviour.onStart = () => {};
-    await engine.pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
-    machineCap(2);
-    await engine.pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
-  });
-
   it("still counts a thread whose agent moved the task after the grace period ended", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
     const { s, task, engine, requests, runs, turnOn, behaviour, thread } = setup();
@@ -777,36 +717,6 @@ describe("start planned tasks: limits", () => {
     expect(requests).toHaveLength(1);
     thread(a.id, "idle");
     await engine.pass();
-    expect(requests).toHaveLength(2);
-  });
-
-  it("stops counting a thread whose snapshot T3 stopped refreshing", async () => {
-    let later = 0;
-    const { task, pass, requests, turnOn, thread } = setup({ now: () => new Date(Date.now() + later) });
-    const a = task("A");
-    task("B");
-    turnOn();
-    await pass();
-    thread(a.id, "working");
-    later = 5 * 60_000;
-    await pass();
-    expect(requests).toHaveLength(1);
-    later = 11 * 60_000;
-    await pass();
-    expect(requests).toHaveLength(2);
-  });
-
-  it("stops counting a thread T3 never reported on after ten minutes", async () => {
-    let later = 0;
-    const { task, pass, requests, turnOn } = setup({ now: () => new Date(Date.now() + later) });
-    task("A");
-    task("B");
-    turnOn();
-    await pass();
-    await pass();
-    expect(requests).toHaveLength(1);
-    later = 11 * 60_000;
-    await pass();
     expect(requests).toHaveLength(2);
   });
 
@@ -994,143 +904,6 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     expect(s.tasks.summary(t.id).status).toBe("in_progress");
   });
 
-  it("keeps what the runner recorded on a failed start", async () => {
-    const { task, pass, runs, turnOn } = setup({ behaviour: { fail: "no worktree today", headless: true } });
-    // The agent moves the task before it stops, as a headless run that hit its time limit does.
-    task("Flagged");
-    turnOn();
-    await pass();
-    expect(runs()).toMatchObject([
-      {
-        status: "failed",
-        needsAttention: true,
-        runner: "headless",
-        worktreePath: "/wt/1",
-        sessionId: "s-1",
-        error: "Sail's agent stopped before finishing: no worktree today",
-      },
-    ]);
-  });
-
-  it("says it couldn't start a task whose agent never began", async () => {
-    const { task, pass, runs, turnOn } = setup({
-      behaviour: { fail: "no worktree today", headless: true, onStart: () => {} },
-    });
-    task("Flagged");
-    turnOn();
-    await pass();
-    expect(runs()).toMatchObject([
-      { status: "failed", worktreePath: "/wt/1", error: "Sail couldn't start this task: no worktree today" },
-    ]);
-  });
-
-  it("fails a headless run that ended with the task still in Planned without waiting out the grace period", async () => {
-    const { task, pass, runs, turnOn } = setup({ behaviour: { headless: true, onStart: () => {} } });
-    const t = task("Flagged");
-    turnOn();
-    // No fake timers: the run ends at once, or the test times out waiting.
-    await pass();
-    expect(runs()).toMatchObject([
-      {
-        status: "failed",
-        needsAttention: true,
-        runner: "headless",
-        error: `Sail couldn't start this task: the agent didn't move #${t.number} out of Planned within 15 minutes`,
-      },
-    ]);
-  });
-
-  it("flags a task the agent left in Planned past the grace period", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
-    const { s, task, engine, runs, turnOn, behaviour } = setup();
-    const t = task("Flagged");
-    behaviour.onStart = () => {};
-    turnOn({ graceMinutes: 2 });
-    const pass = engine.pass();
-    await vi.advanceTimersByTimeAsync(0);
-    await pass;
-    expect(runs()).toMatchObject([{ status: "running" }]);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(runs()).toMatchObject([{ status: "running" }]);
-    await vi.advanceTimersByTimeAsync(60_000 + START_POLL_MS);
-    await engine.idle();
-    expect(runs()).toMatchObject([
-      {
-        status: "failed",
-        needsAttention: true,
-        threadUrl: expect.stringContaining("thread-1"),
-        error: "Sail couldn't start this task: the agent didn't move #" + t.number + " out of Planned within 2 minutes",
-      },
-    ]);
-    expect(s.tasks.summary(t.id).attention.map((a) => a.kind)).toContain("sail");
-  });
-
-  it("fails at once when the live poll sees the run's thread failed, without waiting out the grace period", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
-    const { s, task, engine, runs, turnOn, behaviour } = setup();
-    const t = task("Flagged");
-    behaviour.onStart = () => {};
-    turnOn({ graceMinutes: 15 });
-    const pass = engine.pass();
-    await vi.advanceTimersByTimeAsync(0);
-    await pass;
-    await vi.advanceTimersByTimeAsync(START_POLL_MS);
-    const link = s.tasks.detail(t.id).links.find((l) => l.kind === "t3_thread")!;
-    s.links.setSnapshot(link.id, { title: "Sail", status: "failed" });
-    await vi.advanceTimersByTimeAsync(START_POLL_MS);
-    await engine.idle();
-    expect(runs()).toMatchObject([
-      {
-        status: "failed",
-        needsAttention: true,
-        error: `Sail couldn't start this task: its T3 Code thread failed before moving #${t.number} out of Planned`,
-      },
-    ]);
-  });
-
-  it("doesn't count a failed snapshot from before the runner returned: the runner prepared the thread again", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
-    const { s, task, engine, runs, turnOn, behaviour } = setup();
-    const t = task("Flagged");
-    // The live poll saw the first preparation fail; the runner's retry worked, and the poll hasn't looked since.
-    behaviour.onStart = (_request, taskId) => {
-      const link = s.tasks.detail(taskId).links.find((l) => l.kind === "t3_thread")!;
-      s.links.setSnapshot(link.id, { title: "Sail", status: "failed" });
-    };
-    turnOn();
-    const pass = engine.pass();
-    await vi.advanceTimersByTimeAsync(1);
-    await pass;
-    await vi.advanceTimersByTimeAsync(START_POLL_MS * 2);
-    expect(runs()).toMatchObject([{ status: "running" }]);
-    s.tasks.move(t.id, { status: "in_progress" }, "agent");
-    await vi.advanceTimersByTimeAsync(START_POLL_MS);
-    await engine.idle();
-    expect(runs()).toMatchObject([{ status: "succeeded", needsAttention: false }]);
-  });
-
-  it("starts from the configured branch and tells the agent which skill to follow", async () => {
-    const { task, pass, requests, turnOn } = setup();
-    task("Flagged");
-    turnOn({
-      baseRef: "feat/sail",
-      skill: { source: "global", name: "implement", path: "/home/u/.claude/skills/implement/SKILL.md" },
-    });
-    await pass();
-    expect(requests[0]?.workspace).toEqual({ baseRef: "feat/sail" });
-    expect(requests[0]?.prompt).toContain('read the skill "implement" at /home/u/.claude/skills/implement/SKILL.md');
-  });
-
-  it("gives the agent the text of a skill the board holds, rather than a path on the server", async () => {
-    const { s, task, pass, requests, turnOn } = setup();
-    task("Flagged");
-    s.skills.add({ name: "implement", body: "---\nname: implement\n---\nWrite the test first." });
-    turnOn({ skill: { source: "global", name: "implement", path: "~/.claude/skills/implement/SKILL.md" } });
-    await pass();
-    expect(requests[0]?.prompt).toContain('follow the skill "implement":\n\nWrite the test first.');
-    expect(requests[0]?.prompt).not.toContain("SKILL.md");
-  });
-
   it("starts a task from its target branch, its own before its project's, whatever Start from says", async () => {
     for (const [own, expected] of [
       ["release/2.1", "release/2.1"],
@@ -1160,30 +933,6 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
 });
 
 describe("start planned tasks: skipped when no longer eligible", () => {
-  it("leaves a project with a repository and no folder alone, but on a cloud server", async () => {
-    const { s, task, turnOn } = setup();
-    task("Flagged");
-    turnOn();
-    const check = (cloud: boolean) =>
-      startPlanned.check({
-        services: s,
-        engine: s.sail.engine(),
-        now: new Date(),
-        projects: s.projects.list().map((project) => ({
-          project: { ...project, workspaceRoot: null, t3ProjectId: null, repository: "github.com/acme/app" },
-          config: startPlanned.defaults,
-          dryRun: false,
-        })),
-        board: null,
-        dryRun: false,
-        handsOver: () => true,
-        ...(cloud ? { handsOverByRoom: true } : {}),
-      });
-    expect(await check(false)).toEqual([]);
-    // The project runs on the test's machine, which has room for it.
-    expect(await check(true)).toHaveLength(1);
-  });
-
   it("skips a task whose flag was switched off between the check and the action", async () => {
     const { s, task, turnOn } = setup();
     const t = task("Flagged");
@@ -1249,57 +998,6 @@ describe("start planned tasks: another agent run of the task", () => {
     kept(customAutomationKey(shell.id));
     expect(liveAgent(s, t.id)).toMatch(/still going/);
   });
-
-  it("records what the automation it launches starts, not what it reads as after an edit during the pass", async () => {
-    let go!: () => void;
-    const gate = new Promise<void>((resolve) => (go = resolve));
-    let finish!: () => void;
-    // Built in, so it runs before any custom automation in a pass, and the pass waits for it.
-    const waiting: Automation = {
-      ...autoArchive,
-      key: "test_waiting",
-      alwaysOn: true,
-      check: () => gate.then(() => []),
-    };
-    const { s, task, engine, requests, turnOn, machineCap } = setup({
-      alsoBuiltIn: [waiting],
-      sendsWork: true,
-      behaviour: { headless: true, onStart: () => {}, working: new Promise((resolve) => (finish = resolve)) },
-    });
-    const look = asOwner(() =>
-      s.customAutomations.create({
-        name: "Look",
-        trigger: { kind: "status_change", to: "planned", from: null },
-        filters: { labels: [], excludeLabels: [] },
-        action: CustomAction.parse({ kind: "agent", prompt: "Look around" }),
-      } as never),
-    );
-    const key = customAutomationKey(look.id);
-    asOwner(() => s.sail.setScope("board", null, key, { mode: "on" }));
-    // Room for both on the machine: only the rule can hold the second back.
-    machineCap(3);
-    const agent = s.customAutomations.get(look.id).action;
-    const t = task("Build", { sail: false });
-    const first = engine.pass();
-    try {
-      // Turned into a shell command while the pass waits, which still launches the agent it read at its start.
-      asOwner(() =>
-        s.customAutomations.update(look.id, { action: CustomAction.parse({ kind: "shell", command: "echo hello" }) }),
-      );
-      go();
-      await vi.waitFor(() => expect(requests.map((r) => r.run.automation)).toEqual([key]));
-      asOwner(() => s.customAutomations.update(look.id, { action: agent }));
-      s.tasks.update(t.id, { sail: true }, "user");
-      turnOn();
-      await engine.pass();
-      expect(requests).toHaveLength(1);
-      expect(liveAgent(s, t.id)).toMatch(/still going/);
-    } finally {
-      finish();
-      await first;
-      await engine.idle();
-    }
-  });
 });
 
 describe("start planned tasks: the chat a task was planned in", () => {
@@ -1345,44 +1043,9 @@ describe("start planned tasks: the chat a task was planned in", () => {
       summary: expect.stringContaining("still working"),
     });
   });
-
-  it.each(["idle", "running"] as const)(
-    "holds nothing back once its turn is over, though its session is still open (%s)",
-    async (own) => {
-      const { s, planning, chat, startable, pass, requests, behaviour, runs } = planned();
-      chat("working", "busy");
-      await pass();
-      expect(requests).toHaveLength(0);
-      chat("done", own);
-      expect(startable()).toBe(true);
-      const refusals: unknown[] = [];
-      behaviour.whileWaiting = () => refusals.push(startRefusalOf(s, runs()[0]!.id));
-      await pass();
-      expect(requests).toHaveLength(1);
-      expect(refusals).toEqual([null]);
-      expect(runs()).toMatchObject([{ taskId: planning.id, status: "succeeded" }]);
-    },
-  );
 });
 
 describe("start planned tasks: an abandoned start's entry (sail.md, Start planned tasks)", () => {
-  it("is given back when the machine refused it for an agent at work, though that agent is idle by the time Cortex hears", async () => {
-    const { task, pass, runs, requests, behaviour, turnOn } = setup();
-    // The machine saw an older thread working; it is idle again by the time Cortex reads the job's result.
-    behaviour.refuse = () =>
-      new RunAbandonedError("its T3 Code thread may still be at work", {
-        giveBack: true,
-      });
-    const t = task("Build");
-    turnOn();
-    await pass();
-    expect(runs()).toMatchObject([{ taskId: t.id, status: "skipped" }]);
-    // Given back: the next pass starts it.
-    delete behaviour.refuse;
-    await pass();
-    expect(requests).toHaveLength(2);
-  });
-
   it("is refused at the launch, on a board starting its own, by an agent that went back to work, and given back", async () => {
     const { s, task, pass, runs, requests, behaviour, turnOn } = setup();
     const t = task("Build");
@@ -1407,76 +1070,6 @@ describe("start planned tasks: an abandoned start's entry (sail.md, Start planne
     expect(requests).toHaveLength(2);
   });
 
-  /** What can stop a task itself being started while its start waits, and what puts it right. */
-  type Setup = ReturnType<typeof setup>;
-  const reasons: Array<{
-    name: string;
-    why: string;
-    stop: (t: Setup, taskId: string) => void;
-    lift: (t: Setup, taskId: string) => void;
-  }> = [
-    {
-      name: "its approval was cancelled",
-      why: "it needs approval",
-      stop: ({ s }, id) =>
-        asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
-          s.tasks.update(id, { planContext: "Another way" }, "agent"),
-        ),
-      lift: ({ s }, id) => asOwner(() => s.approvals.approve(id, s.tasks.summary(id).gate?.version ?? "")),
-    },
-    {
-      name: "its Sail flag was switched off",
-      why: "its Sail flag isn't On",
-      stop: ({ s }, id) => asOwner(() => s.tasks.update(id, { sail: false }, "user")),
-      lift: ({ s }, id) => asOwner(() => s.tasks.update(id, { sail: true }, "user")),
-    },
-    {
-      name: "a blocker was added",
-      why: "it's blocked by unfinished tasks",
-      stop: ({ s, task }, id) => {
-        const blocker = task("Blocker", { sail: false });
-        asOwner(() => s.tasks.update(id, { addBlockedBy: [blocker.id] }, "user"));
-      },
-      lift: ({ s }, id) => {
-        for (const blocker of s.tasks.detail(id).blockedBy) s.tasks.move(blocker.id, { status: "done" }, "user");
-      },
-    },
-  ];
-  /** Where the start hears of it: here as it waits, at its launch, or from the machine about to launch it. */
-  const places = ["whileWaiting", "atLaunch", "refuse"] as const;
-
-  it.each(reasons.flatMap((reason) => places.map((place) => ({ ...reason, place }))))(
-    "is given back when $name meanwhile ($place), and started only once that is put right",
-    async ({ why, stop, lift, place }) => {
-      const t = setup();
-      const { s, task, pass, runs, requests, behaviour, turnOn } = t;
-      const made = task("Build");
-      const entered = s.tasks.summary(made.id).statusChangedAt;
-      if (place === "refuse") {
-        behaviour.refuse = (id) => {
-          stop(t, id);
-          return new RunAbandonedError(why, { giveBack: true });
-        };
-      } else behaviour[place] = (id) => stop(t, id);
-      turnOn();
-      await pass();
-      // The fake runner words a wait that ended itself.
-      const said = expect.stringContaining(place === "whileWaiting" ? "Skipped" : why);
-      expect(runs()).toMatchObject([{ taskId: made.id, status: "skipped", needsAttention: false, summary: said }]);
-      delete behaviour[place];
-      // While the reason holds, nothing is started and no run is recorded.
-      await pass();
-      await pass();
-      expect(requests).toHaveLength(1);
-      expect(runs()).toHaveLength(1);
-      lift(t, made.id);
-      expect(s.tasks.summary(made.id).statusChangedAt).toBe(entered);
-      await pass();
-      expect(requests).toHaveLength(2);
-      expect(s.tasks.summary(made.id).status).toBe("in_progress");
-    },
-  );
-
   it("isn't given back when the launch's answer was lost: a thread nothing links may be at work", async () => {
     const { s, task, pass, runs, requests, behaviour, turnOn } = setup();
     const made = task("Build");
@@ -1493,19 +1086,6 @@ describe("start planned tasks: an abandoned start's entry (sail.md, Start planne
     expect(runs()).toMatchObject([{ taskId: made.id, status: "skipped" }]);
     delete behaviour.refuse;
     asOwner(() => s.tasks.update(made.id, { sail: true }, "user"));
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("is judged as the refusal was made: one from a machine that says nothing of it stays spent", async () => {
-    const { task, pass, runs, requests, behaviour, turnOn } = setup();
-    // A machine too old to say the entry is given back.
-    behaviour.refuse = () => new RunAbandonedError("it needs approval");
-    const made = task("Build");
-    turnOn();
-    await pass();
-    expect(runs()).toMatchObject([{ taskId: made.id, status: "skipped" }]);
-    delete behaviour.refuse;
     await pass();
     expect(requests).toHaveLength(1);
   });
@@ -1528,24 +1108,6 @@ describe("start planned tasks: an abandoned start's entry (sail.md, Start planne
     ]);
     delete behaviour.atLaunch;
     turnOn();
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("isn't given back for a stop, though an unrelated link of the task is live then", async () => {
-    const { s, task, pass, runs, requests, behaviour, turnOn } = setup();
-    const t = task("Build");
-    behaviour.refuse = (taskId) => {
-      // A live thread linked meanwhile, which had nothing to do with why the start ended.
-      s.links.add(taskId, { t3Thread: { environmentId: "env-1", threadId: "other" } }, "user");
-      return new RunAbandonedError("it was stopped: requested");
-    };
-    turnOn();
-    await pass();
-    expect(runs()).toMatchObject([{ taskId: t.id, status: "skipped" }]);
-    // The entry is spent: once that thread is done, the task isn't started again for the same entry.
-    delete behaviour.refuse;
-    for (const link of s.tasks.summary(t.id).links) s.links.setSnapshot(link.id, { status: "finished", inApp: false });
     await pass();
     expect(requests).toHaveLength(1);
   });

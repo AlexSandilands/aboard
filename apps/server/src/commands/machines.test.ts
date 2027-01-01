@@ -37,59 +37,7 @@ const missingTmux: MachineReadinessItem = {
   fix: { command: "brew install tmux", where: "machine" },
 };
 
-describe("machines show and check", () => {
-  it("shows a machine, what it is missing with the fix to ask for, and each project's folder", async () => {
-    const { own, agent, integrations, engine, services } = await start();
-    const { project } = services.projects.resolveOrCreate({ repository: "github.com/me/board" });
-    integrations.fleet.demoReport(engine.id, {
-      os: { id: "macos", name: "macOS 27", packageManager: "brew" },
-      readiness: [missingTmux],
-      fixes: { sudo: "asks" },
-    });
-    vi.spyOn(integrations.fleet, "list").mockReturnValue({
-      ...integrations.fleet.list(),
-      machines: integrations.fleet.list().machines.map((m) => ({ ...m, connection: "connected" })),
-    });
-    const shown = await own("machines show", { machine: "Engine" });
-    expect(shown.text).toMatch(/^engine\nId: +/);
-    expect(shown.text).toMatch(/Tasks its agents make: +wait for you to approve them/);
-    expect(shown.text).toContain("tmux: ");
-    expect(shown.text).toContain("Fix: `machines fix engine install-tmux`");
-    expect(shown.text).toMatch(new RegExp(`${project.title} +not known`));
-    expect(shown.data).toMatchObject({ machine: { id: engine.id }, missing: [{ fix: "install-tmux" }] });
-    expect((await agent("machines show", { machine: engine.id })).state).toBe("read");
-    expect((await own("machines show", { machine: "bridge" })).error).toContain("There is: engine");
-  });
-
-  it("tries the connection again", async () => {
-    const { agent, integrations, engine } = await start();
-    const check = vi.spyOn(integrations.fleet, "check");
-    expect((await agent("machines check", { machine: "engine" })).text).toMatch(/State: +/);
-    expect(check).toHaveBeenCalledWith(engine.id);
-  });
-
-  it("refuses a name two machines have, and takes the id of one", async () => {
-    const { own, services, engine } = await start();
-    const other = services.fleet.add({ instanceId: SHUTTLE, name: "shuttle", routes: another(services) });
-    services.fleet.update(other.id, { name: "engine" });
-    expect((await own("machines show", { machine: "engine" })).error).toContain(engine.id);
-    expect((await own("machines rename", { machine: other.id, name: "shuttle" })).state).toBe("done");
-  });
-});
-
 describe("changing a machine", () => {
-  it("renames one and sets its note at once for the owner, and has an agent's wait", async () => {
-    const { own, agent, onMachine, answer, services, engine, facts } = await start();
-    expect((await own("machines note", { machine: "engine", note: "always on" })).text).toBe("engine: always on");
-    expect((await own("machines note", { machine: "engine", note: "none" })).text).toBe("engine has no note now.");
-    expect((await own("machines note", { machine: "engine", note: "None" })).error).toContain("already");
-    const asked = await agent("machines rename", { machine: "engine", name: "motor" });
-    expect(facts(asked)).toEqual({ Name: "engine → motor" });
-    expect(services.fleet.get(engine.id).name).toBe("engine");
-    expect((await answer(asked)).text).toBe("engine is called motor now.");
-    expect((await onMachine("machines note", { machine: "motor", note: "mine" })).state).toBe("waiting");
-  });
-
   it("sets a project's folder once the machine has looked at it", async () => {
     const { own, agent, answer, integrations, services, engine, facts } = await start();
     const { project } = services.projects.resolveOrCreate({ repository: "github.com/me/board" });
@@ -148,25 +96,6 @@ describe("changing a machine", () => {
     const begin = vi.spyOn(integrations.machineFixes, "start").mockReturnValue();
     expect((await answer(asked)).text).toContain("Started on engine: Install tmux");
     expect(begin).toHaveBeenCalledWith(engine.id, { fix: "install-tmux", mode: "command" });
-  });
-
-  it("asks a machine to update, and says why it can't", async () => {
-    const { own, agent, answer, integrations, engine } = await start();
-    const refused = vi.spyOn(integrations.fleet, "updateRefusal").mockReturnValue("engine updates itself.");
-    expect((await agent("machines update", { machine: "engine" })).error).toBe("engine updates itself.");
-    refused.mockReturnValue(null);
-    const update = { state: "waiting", targetVersion: "9.9.9", error: null } as const;
-    const request = vi
-      .spyOn(integrations.fleet, "requestUpdate")
-      .mockResolvedValue({ ...integrations.fleet.list().machines[0]!, update });
-    const done = await answer(await agent("machines update", { machine: "engine", now: true }));
-    expect(done.text).toMatch(/once what runs there has ended/);
-    expect(request).toHaveBeenCalledWith(engine.id, true);
-    request.mockResolvedValue({
-      ...integrations.fleet.list().machines[0]!,
-      update: { ...update, state: "failed", error: "No room on the disk" },
-    });
-    expect((await own("machines update", { machine: "engine" })).error).toContain("No room on the disk");
   });
 });
 

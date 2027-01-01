@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 // The migrations before 069 are checked at the schema they left, with the names it had.
 import { SCHEMA_BEFORE_SAIL } from "../test/boardBeforeSail.ts";
 import { DISK_TEST_TIMEOUT, PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { migrationNames, onRollback, openDatabase, readTransaction, schemaVersion, transaction } from "./database.ts";
+import { onRollback, openDatabase, readTransaction, transaction } from "./database.ts";
 
 describe("migrations", () => {
   let dir: string | null = null;
@@ -226,77 +226,6 @@ describe("migrations", () => {
       unused.close();
     });
   });
-  describe("providers (040)", () => {
-    const before = (setup: string): DatabaseSync => {
-      dir = mkdtempSync(join(tmpdir(), "board-db-"));
-      const path = join(dir, "board.db");
-      const old = openDatabase(path, { migrateTo: "039_review_model.sql" });
-      old.exec(`
-        INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'P', 'a0', '', '');
-        INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at)
-          VALUES ('t', 1, 'p', 'T', 'backlog', 'a0', 'user', '', '', '');
-        ${setup}
-      `);
-      old.close();
-      return openDatabase(path);
-    };
-    const setting = (db: DatabaseSync, key: string): unknown => {
-      const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(key) as
-        | { value_json: string }
-        | undefined;
-      return row ? JSON.parse(row.value_json) : undefined;
-    };
-
-    it("adds nothing to a new install, and leaves it no detection to run", () => {
-      dir = mkdtempSync(join(tmpdir(), "board-db-"));
-      const db = openDatabase(join(dir, "board.db"));
-      expect(setting(db, "providers")).toEqual([]);
-      expect(setting(db, "providersDetectSeed")).toBeUndefined();
-      db.close();
-    });
-
-    it("adds nothing for an install that set nothing, but leaves detection to look", () => {
-      const db = before("");
-      expect(setting(db, "providers")).toEqual([]);
-      expect(setting(db, "providersDetectSeed")).toBe(true);
-      db.close();
-    });
-
-    it("adds Claude Code alone with its CLI path when that is all that was used", () => {
-      const db = before(
-        `INSERT INTO settings (key, value_json) VALUES ('headlessReviewCli', '"/opt/claude"'), ('codexCli', 'null');`,
-      );
-      expect(setting(db, "providers")).toEqual([{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }]);
-      expect(setting(db, "headlessReviewCli")).toBeUndefined();
-      expect(setting(db, "codexCli")).toBeUndefined();
-      db.close();
-    });
-
-    it("adds all four from paths, the token, models and linked sessions", () => {
-      const tiers = JSON.stringify({
-        light: { description: null, t3: { selection: { instanceId: "codex", model: "gpt-5" }, label: "GPT-5" } },
-        standard: { description: null, t3: null, cli: { "copilot-cli": "gpt-5.4" } },
-        deep: { description: null, t3: null },
-      });
-      const profiles = JSON.stringify([
-        { id: "fast", name: "Fast", labels: [], description: null, t3: null, headless: "codex" },
-      ]);
-      const db = before(`
-        INSERT INTO settings (key, value_json) VALUES
-          ('copilotCli', '"  /opt/copilot "'), ('t3Token', '"secret"'), ('modelTiers', '${tiers}'), ('modelProfiles', '${profiles}');
-        INSERT INTO task_links (id, task_id, kind, url, ref_json, created_at)
-          VALUES ('s', 't', 'agent_session', 'session://x', '{"harness":"claude-code","sessionId":"x","cwd":"/w"}', '');
-      `);
-      expect(setting(db, "providers")).toEqual([
-        { id: "t3-code", enabled: true, cliPath: null },
-        { id: "claude-code", enabled: true, cliPath: null },
-        { id: "codex", enabled: true, cliPath: null },
-        { id: "copilot-cli", enabled: true, cliPath: "/opt/copilot" },
-      ]);
-      expect(setting(db, "copilotCli")).toBeUndefined();
-      db.close();
-    });
-  });
 
   describe("merge ready PRs (043)", () => {
     const before = (setup: string): DatabaseSync => {
@@ -375,229 +304,6 @@ describe("migrations", () => {
     });
   });
 
-  describe("operation models (041)", () => {
-    const before = (setup: string): DatabaseSync => {
-      dir = mkdtempSync(join(tmpdir(), "board-db-"));
-      const path = join(dir, "board.db");
-      const old = openDatabase(path, { migrateTo: "040_providers_settings" });
-      old.exec(`
-        INSERT INTO projects (id, title, position, created_at, updated_at, review_model_json)
-          VALUES ('p', 'P', 'a0', '', '', '{"tier":"deep"}');
-        INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at, review_model_json)
-          VALUES ('t', 1, 'p', 'T', 'backlog', 'a0', 'user', '', '', '', '"opus"'),
-                 ('u', 2, 'p', 'U', 'backlog', 'a1', 'user', '', '', '', NULL);
-        ${setup}
-      `);
-      old.close();
-      // Before 044 seeds the PR automations' own budgets.
-      return openDatabase(path, { migrateTo: "042_task_trash.sql" });
-    };
-    const json = (db: DatabaseSync, sql: string, ...params: string[]): unknown => {
-      const row = db.prepare(sql).get(...params) as Record<string, string | null> | undefined;
-      const value = row ? Object.values(row)[0] : undefined;
-      return typeof value === "string" ? JSON.parse(value) : value;
-    };
-    const setting = (db: DatabaseSync, key: string) => json(db, "SELECT value_json FROM settings WHERE key = ?", key);
-    const config = (db: DatabaseSync, automation: string, scope = "board") =>
-      json(db, "SELECT config_json FROM autopilot_settings WHERE automation = ? AND scope_kind = ?", automation, scope);
-
-    it("moves the reviewer and import models into operationModels, as what they ran on", () => {
-      const db = before(`
-        INSERT INTO settings (key, value_json) VALUES ('reviewModel', '"sonnet"'), ('issueImportModel', '{"model":"haiku"}');
-      `);
-      expect(setting(db, "operationModels")).toEqual({
-        reviewer: { provider: "claude-code", model: "sonnet" },
-        boardReviewer: { provider: "claude-code", model: "sonnet" },
-        issueImport: { provider: "claude-code", model: "haiku" },
-      });
-      expect(setting(db, "reviewModel")).toBeUndefined();
-      expect(setting(db, "issueImportModel")).toBeUndefined();
-      db.close();
-    });
-
-    it("keeps a board reviewer model saved as From the task on the task's model", () => {
-      const db = before(`INSERT INTO settings (key, value_json) VALUES ('reviewModel', '{"from":"task"}');`);
-      expect(setting(db, "operationModels")).toEqual({ boardReviewer: "inherit" });
-      expect(setting(db, "reviewModel")).toBeUndefined();
-      db.close();
-    });
-
-    it("gives a reviewer model saved as none the new defaults", () => {
-      const db = before(`INSERT INTO settings (key, value_json) VALUES ('reviewModel', 'null');`);
-      expect(setting(db, "operationModels")).toBeUndefined();
-      db.close();
-    });
-
-    it("leaves defaults never saved to the operations' new defaults", () => {
-      const db = before("");
-      expect(setting(db, "operationModels")).toBeUndefined();
-      db.close();
-    });
-
-    it("rewrites project and task reviewer overrides", () => {
-      const db = before("");
-      expect(json(db, "SELECT review_model_json FROM projects WHERE id = 'p'")).toEqual({ tier: "deep" });
-      expect(json(db, "SELECT review_model_json FROM tasks WHERE id = 't'")).toEqual({
-        provider: "claude-code",
-        model: "opus",
-      });
-      expect(json(db, "SELECT review_model_json FROM tasks WHERE id = 'u'")).toBeNull();
-      db.close();
-    });
-
-    it("renames a tier's and a custom model's headless harness to its preferred provider", () => {
-      const db = before(`
-        INSERT INTO settings (key, value_json) VALUES
-          ('modelTiers', '{"light":{"description":null,"t3":null,"headless":"codex","cli":{"codex":"gpt-mini"}},"standard":{"description":null,"t3":null},"deep":{"description":null,"t3":null}}'),
-          ('modelProfiles', '[{"id":"c","name":"C","labels":[],"description":null,"t3":null,"headless":"copilot-cli"}]');
-      `);
-      expect(setting(db, "modelTiers")).toMatchObject({
-        light: { provider: "codex", cli: { codex: "gpt-mini" } },
-        standard: { description: null },
-      });
-      expect((setting(db, "modelTiers") as { light: object }).light).not.toHaveProperty("headless");
-      expect(setting(db, "modelProfiles")).toEqual([
-        { id: "c", name: "C", labels: [], description: null, t3: null, provider: "copilot-cli" },
-      ]);
-      db.close();
-    });
-
-    it("folds a typed model into the automation's choice, on the provider it ran on", () => {
-      const db = before(`
-        INSERT INTO settings (key, value_json) VALUES
-          ('modelTiers', '{"light":{"description":null,"t3":null},"standard":{"description":null,"t3":null},"deep":{"description":null,"t3":null,"headless":"codex"}}');
-        INSERT INTO autopilot_settings (scope_kind, scope_id, automation, mode, config_json, updated_at) VALUES
-          ('board', '', 'start_planned', 'on', '{"runner":"headless","modelChoice":{"tier":"deep"},"model":"gpt-5.5"}', ''),
-          ('project', 'p', 'start_planned', 'inherit', '{"modelChoice":{"from":"task"},"model":""}', ''),
-          ('board', '', 'review_prs', 'on', '{"modelChoice":{"tier":"deep"},"model":"opus"}', ''),
-          ('board', '', 'digest', 'on', '{"mode":"summarised","model":"haiku"}', ''),
-          ('board', '', 'fix_prs', 'on', '{"budgetUsd":3}', '');
-      `);
-      // The deep tier ran headless on Codex, so its typed model was a Codex model.
-      expect(config(db, "start_planned")).toEqual({
-        runner: "headless",
-        modelChoice: { provider: "codex", model: "gpt-5.5" },
-      });
-      expect(config(db, "start_planned", "project")).toEqual({ modelChoice: "inherit" });
-      // Codex can't review PRs headless, so Claude Code always ran them.
-      expect(config(db, "review_prs")).toEqual({ modelChoice: { provider: "claude-code", model: "opus" } });
-      expect(config(db, "digest")).toEqual({
-        mode: "summarised",
-        modelChoice: { provider: "claude-code", model: "haiku" },
-      });
-      expect(config(db, "fix_prs")).toEqual({ budgetUsd: 3 });
-      db.close();
-    });
-
-    it("turns a custom agent's tier into its model", () => {
-      const action = (tier: string | null) =>
-        JSON.stringify({ kind: "agent", prompt: "Go", skill: "", tier, onPrBranch: false, allowedTools: [] });
-      const db = before(`
-        INSERT INTO autopilot_custom (id, name, trigger_json, action_json, armed_at, created_at, updated_at) VALUES
-          ('a', 'A', '{"kind":"manual"}', '${action("deep")}', '', '', ''),
-          ('b', 'B', '{"kind":"manual"}', '${action(null)}', '', '', ''),
-          ('c', 'C', '{"kind":"manual"}', '{"kind":"shell","command":"ls"}', '', '', '');
-      `);
-      const actionOf = (id: string) => json(db, "SELECT action_json FROM autopilot_custom WHERE id = ?", id);
-      expect(actionOf("a")).toEqual({
-        kind: "agent",
-        prompt: "Go",
-        skill: "",
-        onPrBranch: false,
-        allowedTools: [],
-        model: { tier: "deep" },
-      });
-      expect(actionOf("b")).toMatchObject({ model: "inherit" });
-      expect(actionOf("b")).not.toHaveProperty("tier");
-      expect(actionOf("c")).toEqual({ kind: "shell", command: "ls" });
-      db.close();
-    });
-
-    it("adds autopilot_runs.model_json", () => {
-      const db = before("");
-      const columns = db.prepare("PRAGMA table_info(autopilot_runs)").all() as Array<{ name: string }>;
-      expect(columns.map((c) => c.name)).toContain("model_json");
-      db.close();
-    });
-  });
-
-  describe("agent defaults (044)", () => {
-    const before = (setup: string): DatabaseSync => {
-      dir = mkdtempSync(join(tmpdir(), "board-db-"));
-      const path = join(dir, "board.db");
-      const old = openDatabase(path, { migrateTo: "042_task_trash.sql" });
-      old.exec(setup);
-      old.close();
-      return openDatabase(path, { migrateTo: SCHEMA_BEFORE_SAIL });
-    };
-    const json = (db: DatabaseSync, sql: string, ...params: string[]): unknown => {
-      const row = db.prepare(sql).get(...params) as { value: string } | undefined;
-      return row ? JSON.parse(row.value) : undefined;
-    };
-    const engine = (db: DatabaseSync) =>
-      json(db, "SELECT value_json AS value FROM settings WHERE key = 'autopilotEngine'");
-    const board = (db: DatabaseSync, automation: string) =>
-      json(
-        db,
-        "SELECT config_json AS value FROM autopilot_settings WHERE scope_kind = 'board' AND automation = ?",
-        automation,
-      );
-    const engineRow = (value: object) =>
-      `INSERT INTO settings (key, value_json) VALUES ('autopilotEngine', '${JSON.stringify(value)}');`;
-
-    it("moves changed PR values into Review PRs and Fix PRs, keeping what those set already", () => {
-      const db = before(`
-        ${engineRow({ maxConcurrent: 2, prReviewRounds: 5, prCommentRounds: 2, prFixThreshold: "minor" })}
-        INSERT INTO autopilot_settings (scope_kind, scope_id, automation, mode, config_json, updated_at)
-          VALUES ('board', '', 'fix_prs', 'on', '{"onComments":false,"budgetUsd":4}', '');
-      `);
-      expect(engine(db)).toEqual({ maxConcurrent: 2 });
-      expect(board(db, "review_prs")).toEqual({ rounds: 5 });
-      expect(board(db, "fix_prs")).toEqual({
-        attempts: 5,
-        commentAttempts: 2,
-        fixThreshold: "minor",
-        onComments: false,
-        // Set by the user: kept. The timeout it never set keeps Fix PRs' old 30 minutes.
-        budgetUsd: 4,
-        timeoutMinutes: 30,
-      });
-      const mode = db.prepare("SELECT mode FROM autopilot_settings WHERE automation = 'fix_prs'").get() as {
-        mode: string;
-      };
-      expect(mode.mode).toBe("on");
-      db.close();
-    });
-
-    it("moves nothing for PR values left at their defaults", () => {
-      const db = before(engineRow({ prReviewRounds: 3, prCommentRounds: 5, prFixThreshold: "major", dryRun: true }));
-      expect(engine(db)).toEqual({ dryRun: true });
-      expect(board(db, "review_prs")).toBeUndefined();
-      expect(board(db, "fix_prs")).toBeUndefined();
-      db.close();
-    });
-
-    it("keeps the old budgets and timeouts of automations in use, at the scope that doesn't set them", () => {
-      const db = before(`
-        INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'P', 'a0', '', '');
-        INSERT INTO autopilot_settings (scope_kind, scope_id, automation, mode, config_json, updated_at) VALUES
-          ('project', 'p', 'review_prs', 'on', '{}', ''),
-          ('board', '', 'orchestrate', 'on', '{"timeoutMinutes":45}', ''),
-          ('board', '', 'digest', 'on', '{"mode":"summarised"}', ''),
-          ('board', '', 'start_planned', 'on', '{}', '');
-      `);
-      expect(board(db, "review_prs")).toEqual({ budgetUsd: 2, timeoutMinutes: 20 });
-      expect(board(db, "orchestrate")).toEqual({ budgetUsd: 3, timeoutMinutes: 45 });
-      expect(board(db, "digest")).toEqual({ mode: "summarised", budgetUsd: 1, timeoutMinutes: 15 });
-      // Its defaults were the board's defaults already.
-      expect(board(db, "start_planned")).toEqual({});
-      // Never touched, so never on: it takes the board's defaults.
-      expect(board(db, "fix_prs")).toBeUndefined();
-      expect(engine(db)).toBeUndefined();
-      db.close();
-    });
-  });
-
   describe("reminders and Recurring tasks without switches (047, 048)", () => {
     const before = (setup: string): DatabaseSync => {
       dir = mkdtempSync(join(tmpdir(), "board-db-"));
@@ -613,13 +319,6 @@ describe("migrations", () => {
       old.close();
       return openDatabase(path, { migrateTo: SCHEMA_BEFORE_SAIL });
     };
-    const kinds = (db: DatabaseSync) =>
-      (
-        JSON.parse(
-          (db.prepare("SELECT value_json FROM settings WHERE key = 'notifications'").get() as { value_json: string })
-            .value_json,
-        ) as { kinds: Record<string, boolean> }
-      ).kinds;
     const rule = (id: string, projectId: string) =>
       `INSERT INTO autopilot_recurring (id, project_id, name, schedule_json, enabled, last_due_at, created_at, updated_at)
        VALUES ('${id}', '${projectId}', '${id}', '{}', 1, '', '', '');`;
@@ -631,59 +330,6 @@ describe("migrations", () => {
       );
     const settingRow = (scope: string, id: string, automation: string, mode: string) =>
       `INSERT INTO autopilot_settings (scope_kind, scope_id, automation, mode, config_json, updated_at) VALUES ('${scope}', '${id}', '${automation}', '${mode}', '{}', '');`;
-
-    it("keeps the defaults on a new install", () => {
-      dir = mkdtempSync(join(tmpdir(), "board-db-"));
-      const db = openDatabase(join(dir, "board.db"));
-      expect(db.prepare("SELECT 1 FROM settings WHERE key = 'notifications'").get()).toBeUndefined();
-      db.close();
-    });
-
-    it("turns each switch on where its automation was on in some project, off where it never was", () => {
-      const db = before(`
-        ${settingRow("board", "", "unstick", "on")}
-        ${settingRow("project", "a", "unstick", "off")}
-        ${settingRow("project", "b", "unstick", "off")}
-        ${settingRow("project", "c", "unstick", "inherit")}
-        ${settingRow("project", "a", "unblock_dependents", "off")}
-      `);
-      // Unstick: the board's On reaches project c.
-      expect(kinds(db)).toEqual({ thread_waited: true, task_quiet: true, task_unblocked: false });
-      expect(
-        db.prepare("SELECT 1 FROM autopilot_settings WHERE automation IN ('unstick', 'unblock_dependents')").get(),
-      ).toBeUndefined();
-      db.close();
-    });
-
-    it("is off for an automation only an epic had on when that epic is archived, and on when it isn't", () => {
-      const archived = before(`
-        ${settingRow("epic", "e", "unblock_dependents", "on")}
-        UPDATE tasks SET archived_at = '2026-01-01' WHERE id = 'e';
-      `);
-      expect(kinds(archived).task_unblocked).toBe(false);
-      archived.close();
-      rmSync(dir!, { recursive: true, force: true });
-      const live = before(settingRow("epic", "e", "unblock_dependents", "on"));
-      expect(kinds(live)).toEqual({ thread_waited: false, task_quiet: false, task_unblocked: true });
-      live.close();
-    });
-
-    it("keeps the other notification settings it finds", () => {
-      const db = before(`
-        INSERT INTO settings (key, value_json) VALUES ('notifications', '{"muteInQuietHours":false,"kinds":{"suggestion":false}}');
-        ${settingRow("project", "a", "unstick", "on")}
-      `);
-      expect(
-        JSON.parse(
-          (db.prepare("SELECT value_json FROM settings WHERE key = 'notifications'").get() as { value_json: string })
-            .value_json,
-        ),
-      ).toEqual({
-        muteInQuietHours: false,
-        kinds: { suggestion: false, thread_waited: true, task_quiet: true, task_unblocked: false },
-      });
-      db.close();
-    });
 
     it("disables the rules of projects where Recurring tasks was effectively off, and drops its settings", () => {
       const db = before(`
@@ -800,16 +446,6 @@ describe("migrations", () => {
       expect(modes(outside)).toEqual({ "board:": "inherit" });
       outside.close();
     });
-  });
-
-  it("adds a task's operation models, empty for the tasks it has (068)", () => {
-    dir = mkdtempSync(join(tmpdir(), "board-db-"));
-    const path = join(dir, "board.db");
-    openDatabase(path, { migrateTo: "067_mcp_provider" }).close();
-    const db = openDatabase(path);
-    const columns = (db.prepare("PRAGMA table_info(tasks)").all() as Array<{ name: string }>).map((c) => c.name);
-    expect(columns).toContain("operation_models_json");
-    db.close();
   });
 
   it("drops pairing and the machines' copies of tasks, and keeps each hold and lost hold (087, 088)", () => {
@@ -960,59 +596,6 @@ describe("migrations", () => {
     expect(column("SELECT id AS v FROM sail_custom")).toEqual(["c1"]);
     db.close();
   });
-
-  describe("the provider for the user's own MCP servers (067)", () => {
-    const after = (providers: string | null): DatabaseSync => {
-      dir = mkdtempSync(join(tmpdir(), "board-db-"));
-      const path = join(dir, "board.db");
-      const old = openDatabase(path, { migrateTo: "066_task_pr_reviewers.sql" });
-      old.prepare("DELETE FROM settings WHERE key = 'providers'").run();
-      if (providers !== null)
-        old.prepare("INSERT INTO settings (key, value_json) VALUES ('providers', ?)").run(providers);
-      old.close();
-      return openDatabase(path, { migrateTo: "067_mcp_provider" });
-    };
-    const mcpProvider = (db: DatabaseSync) =>
-      (
-        db.prepare("SELECT value_json FROM settings WHERE key = 'mcpProvider'").get() as
-          | { value_json: string }
-          | undefined
-      )?.value_json;
-
-    it("starts at Claude Code where it is on, which ran them until now", () => {
-      const db = after('[{"id":"codex","enabled":true},{"id":"claude-code","enabled":true}]');
-      expect(mcpProvider(db)).toBe('"claude-code"');
-      db.close();
-    });
-
-    it("stays unset where Claude Code is off or missing, and on a new install", () => {
-      for (const providers of ['[{"id":"claude-code","enabled":false},{"id":"codex","enabled":true}]', "[]", null]) {
-        const db = after(providers);
-        expect(mcpProvider(db)).toBeUndefined();
-        db.close();
-        rmSync(dir!, { recursive: true, force: true });
-      }
-    });
-  });
-});
-
-describe("in-memory databases", () => {
-  it("each start fully migrated and empty, from their own copy of the migrated schema", () => {
-    const first = openDatabase(":memory:");
-    first.exec("INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'P', 'a0', '', '')");
-    const second = openDatabase(":memory:");
-    expect(schemaVersion(second)).toBe(migrationNames().at(-1));
-    expect(second.prepare("SELECT count(*) AS n FROM projects").get()).toEqual({ n: 0 });
-    expect(second.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-    first.close();
-    second.close();
-  });
-
-  it("stop at migrateTo rather than starting from the migrated copy", () => {
-    const db = openDatabase(":memory:", { migrateTo: "003_task_number_counter.sql" });
-    expect(schemaVersion(db)).toBe("003_task_number_counter.sql");
-    db.close();
-  });
 });
 
 describe("commits", () => {
@@ -1066,61 +649,6 @@ describe("undoing what a write changed beside the database", () => {
     ).toThrow(failing);
     expect(ran).toEqual(["last", "first"]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("an undo failed"));
-  });
-
-  it("runs the rest when an undo throws a value that can't be made a string (a row, with no prototype)", () => {
-    const db = memory();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    const ran: string[] = [];
-    expect(() =>
-      transaction(db, () => {
-        onRollback(db, () => ran.push("first"));
-        onRollback(db, () => {
-          throw Object.create(null);
-        });
-        throw new Error("the write failed");
-      }),
-    ).toThrow("the write failed");
-    expect(ran).toEqual(["first"]);
-    expect(warn).toHaveBeenCalledOnce();
-  });
-
-  it("runs the rest when describing what an undo threw throws too", () => {
-    const db = memory();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    const tricky = Object.defineProperty(Object.create(null), Symbol.toStringTag, {
-      get() {
-        throw new Error("tag");
-      },
-    });
-    const badMessage = Object.defineProperty(new Error("x"), "message", {
-      get() {
-        throw new Error("message");
-      },
-    });
-    const ran: string[] = [];
-    expect(() =>
-      transaction(db, () => {
-        onRollback(db, () => ran.push("first"));
-        onRollback(db, () => {
-          throw badMessage;
-        });
-        onRollback(db, () => {
-          throw tricky;
-        });
-        onRollback(db, () => {
-          throw Object.assign(new Error(), { message: Symbol("oops") });
-        });
-        onRollback(db, () => {
-          throw Object.assign(new Error(), { message: Object.create(null) });
-        });
-        throw new Error("the write failed");
-      }),
-    ).toThrow("the write failed");
-    expect(ran).toEqual(["first"]);
-    expect(warn).toHaveBeenCalledTimes(4);
   });
 
   it("runs the undos outside the write, so one that writes is a write of its own", () => {

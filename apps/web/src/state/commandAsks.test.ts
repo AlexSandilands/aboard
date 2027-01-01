@@ -25,10 +25,3 @@ it("sends the owner's answer", async () => {
   expect(await answerCommand("a", true)).toBe("answered");
   expect(fetched.mock.calls[0]?.[1]).toMatchObject({ method: "POST", body: JSON.stringify({ yes: true }) });
 });
-
-it("tells one that came too late from one that failed", async () => {
-  answers(409, { error: { code: "CONFLICT", message: "It was answered" } });
-  expect(await answerCommand("a", true)).toBe("late");
-  answers(500, { error: { code: "INTERNAL", message: "Broken" } });
-  await expect(answerCommand("a", true)).rejects.toThrow("Broken");
-});

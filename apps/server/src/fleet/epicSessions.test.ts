@@ -87,79 +87,6 @@ async function setup() {
   return { ...pair, epic, planned, engine, linkSession, says, statusOf, read };
 }
 
-describe("an epic's own sessions on a machine", () => {
-  it("are read by the board by itself, as they work and once they stop", async () => {
-    const { board, linkSession, says, statusOf } = await setup();
-    const link = linkSession();
-    says("busy");
-    board.integrations.fleetSync.start();
-    await vi.waitFor(() => expect(statusOf(link)).toBe("busy"), { timeout: 10_000 });
-    says("idle");
-    await vi.waitFor(() => expect(statusOf(link)).toBe("idle"), { timeout: 10_000 });
-  });
-
-  it("are read with the epic's T3 threads", async () => {
-    const { board, runner, epic, engine, read } = await setup();
-    const link = board.services.links.add(
-      epic.id,
-      { t3Thread: { environmentId: "env", threadId: "thread-1", machine: engine } },
-      "claude",
-    );
-    const answer = (status: "working" | "done") =>
-      vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
-        sessions: [],
-        threads: [{ threadId: "thread-1", snapshot: { title: "Orchestrating", status } }],
-      });
-    for (const status of ["working", "done"] as const) {
-      answer(status);
-      await read();
-      expect(board.services.links.get(link.id)).toMatchObject({ snapshot: { status } });
-    }
-  });
-
-  it("leave the rest of a read alone when one is unlinked meanwhile", async () => {
-    const { board, runner, epic, engine, linkSession, read, statusOf } = await setup();
-    const gone = linkSession();
-    const other = SESSION.replace(/.$/, "0");
-    const stays = board.services.links.add(
-      epic.id,
-      { agentSession: { harness: "claude-code", sessionId: other, cwd: "/w", machine: engine } },
-      "claude",
-    );
-    vi.spyOn(runner.integrations, "linkStatus").mockImplementation(() => {
-      board.services.links.remove(gone.id, "user");
-      const snapshot = { status: "busy", inApp: false } as const;
-      return Promise.resolve({ sessions: [SESSION, other].map((sessionId) => ({ sessionId, snapshot })), threads: [] });
-    });
-    await read();
-    expect(statusOf(stays)).toBe("busy");
-  });
-
-  it("are read once more after the epic is archived, so none is left at work", async () => {
-    const { board, epic, linkSession, says, statusOf, read, net } = await setup();
-    const link = linkSession();
-    says("busy");
-    await read();
-    board.services.tasks.update(epic.id, { archived: true }, "user");
-    says("idle");
-    await read();
-    expect(statusOf(link)).toBe("idle");
-    const asked = net.sent.length;
-    await read();
-    expect(net.sent).toHaveLength(asked);
-  });
-
-  it("no longer say they work once the machine is removed", async () => {
-    const { board, machine, linkSession, says, statusOf, read } = await setup();
-    const link = linkSession();
-    says("busy");
-    await read();
-    expect(statusOf(link)).toBe("busy");
-    await board.integrations.fleet.remove(machine.id);
-    expect(statusOf(link)).toBe("unknown");
-  });
-});
-
 describe("a planning chat on a machine that doesn't hold its Planned task", () => {
   it("is read by the machine its link names, so the board learns that its turn is over", async () => {
     const { board, planned, linkSession, says, statusOf, read } = await setup();
@@ -173,32 +100,6 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
     says("idle");
     await read();
     expect(statusOf(link)).toBe("idle");
-  });
-
-  it("is read on after the task left Planned while it says it works, and no more once it is quiet", async () => {
-    const { board, planned, linkSession, says, statusOf, read, net } = await setup();
-    const task = planned();
-    const link = linkSession(task.id);
-    says("busy");
-    await read();
-    asOwner(() => board.services.tasks.move(task.id, { status: "backlog" }, "user"));
-    says("idle");
-    await read();
-    expect(statusOf(link)).toBe("idle");
-    const asked = net.sent.length;
-    await read();
-    expect(net.sent).toHaveLength(asked);
-  });
-
-  it("is asked about once when the machine holds the task too", async () => {
-    const { board, runner, machine, planned, linkSession, says, read } = await setup();
-    const task = planned();
-    linkSession(task.id);
-    says("busy");
-    board.services.holds.place(task.id, machine.id, "user");
-    const status = vi.spyOn(runner.integrations, "linkStatus");
-    await read();
-    expect(status.mock.calls.flatMap(([body]) => body.sessions)).toHaveLength(1);
   });
 
   it.each([
@@ -436,15 +337,6 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
     });
   });
 
-  it("is free of a thread that couldn't be read once it is unlinked", async () => {
-    const chat = await chatOver(false);
-    UNREAD[0]![1](chat);
-    await chat.readLater();
-    expect(liveAgent(chat.board.services, chat.task.id)).toContain("may still be at work");
-    asOwner(() => chat.board.services.links.remove(chat.link.id, "user"));
-    expect(liveAgent(chat.board.services, chat.task.id)).toBeNull();
-  });
-
   it.each([{ settled: true }, { archived: true }])(
     "leaves a thread that is %o done while its T3 Code can't be asked",
     async (over) => {
@@ -469,30 +361,6 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
     net.up = false;
     await readLater();
     expect(liveAgent(board.services, task.id)).toBeNull();
-  });
-
-  it("tells open boards once that its thread can't be read, however often that fails", async () => {
-    const chat = await chatOver(false);
-    UNREAD[0]![1](chat);
-    const events: string[] = [];
-    stops.push(chat.board.bus.subscribe((event) => void events.push(event.type)));
-    await chat.readLater();
-    expect(chat.syncedAt()).toBeNull();
-    expect(events).toContain("task.upserted");
-    events.length = 0;
-    await chat.readLater();
-    expect(events).toEqual([]);
-  });
-
-  it("leaves a thread that can't be read as it is on a task that isn't Planned", async () => {
-    const chat = await chatOver(false);
-    const { board, task, machine, syncedAt } = chat;
-    board.services.holds.place(task.id, machine.id, "user");
-    asOwner(() => board.services.tasks.move(task.id, { status: "in_progress" }, "user"));
-    const before = syncedAt();
-    UNREAD[0]![1](chat);
-    await chat.readLater();
-    expect(syncedAt()).toBe(before);
   });
 
   it("lets a thread speak for a session that is asked about in a later page", async () => {

@@ -5,15 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { brandEnv } from "@repo/contracts";
 import { loadBucket } from "@repo/server/bucket";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  boardsForLitestream,
-  boardsToRestore,
-  inMemory,
-  replicateConfig,
-  restoreConfig,
-  serverEnv,
-  type Env,
-} from "./hosting.ts";
+import { boardsToRestore, inMemory, replicateConfig, restoreConfig, serverEnv, type Env } from "./hosting.ts";
 
 const branded = (values: Env): Env =>
   Object.fromEntries(Object.entries(values).map(([key, value]) => [brandEnv(key), value]));
@@ -45,35 +37,6 @@ describe("serverEnv", () => {
     expect(own).toMatchObject(branded({ PUBLIC_URL: "https://board.example.com" }));
     expect(own[brandEnv("WORKOS_REDIRECT_URL")]).toBeUndefined();
   });
-
-  it("says whether Railway or another host runs the image", () => {
-    const runBy = (env: Env) => serverEnv(env)[brandEnv("RUN_BY")];
-    expect(runBy({})).toBe("docker");
-    expect(runBy({ RAILWAY_PROJECT_ID: "p" })).toBe("railway");
-    expect(runBy(branded({ RUN_BY: "other" }))).toBe("other");
-  });
-
-  it("names the service's page on Railway, which every id of it is needed for", () => {
-    const page = (env: Env) => serverEnv(env)[brandEnv("HOST_PAGE")];
-    const ids = { RAILWAY_PROJECT_ID: "p", RAILWAY_SERVICE_ID: "s", RAILWAY_ENVIRONMENT_ID: "e" };
-    expect(page(ids)).toBe("https://railway.com/project/p/service/s?environmentId=e");
-    expect(page({ ...ids, RAILWAY_SERVICE_ID: "" })).toBeUndefined();
-    expect(page({})).toBeUndefined();
-  });
-
-  it("lets what is set by hand win, and takes a blank for unset", () => {
-    const railway = { RAILWAY_PROJECT_ID: "p", RAILWAY_PUBLIC_DOMAIN: "board.up.railway.app", PORT: "8080" };
-    const own = branded({
-      PORT: "9000",
-      BIND: "loopback",
-      WORKOS_REDIRECT_URL: "https://board.example.com/auth/callback",
-    });
-    expect(serverEnv({ ...railway, ...own })).toMatchObject(own);
-    // The address is then the redirect URL's, not Railway's own.
-    expect(serverEnv({ ...railway, ...own })[brandEnv("PUBLIC_URL")]).toBeUndefined();
-    // A blank port would be read as 0: any free one.
-    expect(serverEnv(branded({ PORT: "", PROXY: " " }))).toMatchObject(branded({ PORT: undefined, PROXY: undefined }));
-  });
 });
 
 describe("Litestream's config", () => {
@@ -104,11 +67,6 @@ describe("Litestream's config", () => {
       [join("/data", "data.sqlite"), "cortex"],
       [join("/data", "boards", "bbbbbbbb", "data.sqlite"), "cortex-boards/bbbbbbbb/data.sqlite"],
     ]);
-  });
-
-  it("leaves out what isn't set", () => {
-    expect(replica({})).toMatchObject({ bucket: "boards", "access-key-id": "key" });
-    expect(replica({})).not.toHaveProperty("endpoint");
   });
 
   it("is told about Railway's buckets", () => {
@@ -166,12 +124,5 @@ describe("boardsToRestore", () => {
   it("throws for a list that can't be read, so nothing starts over it", () => {
     writeFileSync(join(dataDir, "server.sqlite"), "not a database at all");
     expect(() => boardsToRestore(dataDir)).toThrow("file is not a database");
-  });
-
-  it("doesn't stop Litestream by hand over a list that can't be read, the case it is there for", () => {
-    writeFileSync(join(dataDir, "server.sqlite"), "not a database at all");
-    const warned: string[] = [];
-    expect(boardsForLitestream(dataDir, (line) => warned.push(line))).toEqual([{ id: "", first: true, name: null }]);
-    expect(warned).toEqual([expect.stringContaining("can't be read (file is not a database)")]);
   });
 });

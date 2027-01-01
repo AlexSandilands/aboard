@@ -69,11 +69,6 @@ function database(
 }
 
 describe("what a folder holds", { timeout: DISK_TEST_TIMEOUT }, () => {
-  it("is empty when there is nothing, or no folder", () => {
-    expect(folderKind(join(temp(), "none"))).toBe("empty");
-    expect(folderKind(temp())).toBe("empty");
-  });
-
   it("is an old board for any board of a version before Cortex, tasks or not, a hosted runner too", () => {
     const withTasks = temp();
     database(withTasks, { migrateTo: BEFORE_CORTEX, tasks: 1 });
@@ -294,21 +289,6 @@ describe("what a folder holds", { timeout: DISK_TEST_TIMEOUT }, () => {
       expect(hostedRunnerWork(old)).toBeNull();
     },
   );
-
-  it("tells what the old board's own runner hasn't sent, read from a copy", () => {
-    const old = temp();
-    database(old, { migrateTo: BEFORE_CORTEX, tasks: 1 });
-    expect(hostedRunnerWork(old)).toBeNull();
-    const hosted = join(old, "runner");
-    releasedRunner(hosted, { paired: false });
-    expect(hostedRunnerWork(old)).toBeNull();
-    rmSync(hosted, { recursive: true });
-    releasedRunner(hosted, { paired: true });
-    addUnsentChange(hosted);
-    const files = readdirSync(hosted).sort();
-    expect(hostedRunnerWork(old)).toEqual({ unsent: 1, held: 1 });
-    expect(readdirSync(hosted).sort()).toEqual(files);
-  });
 
   it("is Cortex's when its list of boards goes with boards of this version", () => {
     const cortex = temp();

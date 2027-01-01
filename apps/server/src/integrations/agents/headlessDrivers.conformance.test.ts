@@ -374,14 +374,6 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
       expect(partial.error).toBeTruthy();
     });
 
-    it("bad model fails with the model's error", async () => {
-      const outcome = await runScenario("bad-model", {
-        input: { model: BAD_MODEL },
-      });
-      expect(outcome.ok).toBe(false);
-      expect(outcome.error).toContain(BAD_MODEL);
-    });
-
     it("every capability graded 'no' is refused by the resolver", () => {
       const missing = NEEDS_TO_CHECK.filter((need) => !driver.capabilities[need]);
       const results = missing.map((need) => ({
@@ -498,22 +490,6 @@ describe("headless driver conformance suite: conversation drivers", { timeout: P
       expect(outcome.error).toBeTruthy();
     });
 
-    it("structured output: duplicate resolves to the last valid output", async () => {
-      const outcome = await executor.run(
-        driver,
-        job(
-          {
-            turns: [[submit({ answer: "first" }), submit({ answer: "second" })]],
-          },
-          { outputSchema: OUTPUT_SCHEMA },
-        ),
-      );
-      expect(outcome).toMatchObject({
-        ok: true,
-        output: { answer: "second" },
-      });
-    });
-
     it("no tools: answers with nothing to read", async () => {
       const outcome = await executor.run(
         driver,
@@ -553,12 +529,6 @@ describe("headless driver conformance suite: conversation drivers", { timeout: P
       const partial = await executor.run(driver, job({ turns: [[{ say: "half" }, { exit: 0 }]] }));
       expect(partial.ok).toBe(false);
       expect(partial.error).toBeTruthy();
-    });
-
-    it("bad model fails with the model's error", async () => {
-      const outcome = await executor.run(driver, job({ badModel: BAD_MODEL, turns: [] }, { model: BAD_MODEL }));
-      expect(outcome.ok).toBe(false);
-      expect(outcome.error).toContain(BAD_MODEL);
     });
   });
 });

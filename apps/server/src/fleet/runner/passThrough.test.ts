@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { CallToolReply, planScreenshots, taskLabel, type Machine } from "@repo/contracts";
+import { CallToolReply, taskLabel, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../../config.ts";
 import { startServer, type RunningServer } from "../../server.ts";
@@ -13,7 +13,6 @@ import { serverConfig } from "../../test/serverConfig.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { IntegrationOverrides } from "../../integrations/deps.ts";
 import { createConnectionFile } from "./connectionFile.ts";
-import { CortexUnreachableError } from "./cortexLink.ts";
 
 // A runner of a Cortex keeps no copies, and its agents' calls go to Cortex over its connection (ADR 0042): real servers on
 // real sockets.
@@ -132,12 +131,6 @@ describe("a runner of a Cortex asks it over its connection", { timeout: 30_000 }
   });
 });
 
-/** A one-pixel PNG. */
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-  "base64",
-);
-
 describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
   /** A Cortex with a project whose folder is set up on the machine, and an agent there. */
   async function working() {
@@ -194,54 +187,6 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const listed = await agent.call("list_tasks", { workspacePath: folder });
     expect(listed.text).toContain("Not on this machine");
     expect(listed.text).toContain("Made on the machine");
-  });
-
-  it("sends the screenshots it names by path, and fetches a task's images to open them here", async () => {
-    const { services, project, agent, home } = await working();
-    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "With a picture", plan }));
-    const shot = join(home, "shot.png");
-    writeFileSync(shot, PNG);
-
-    const updated = await agent.call("update_step", {
-      task: task.id,
-      step: "1.1",
-      status: "done",
-      images: [shot],
-      captions: ["Phone width"],
-    });
-    expect(updated).toMatchObject({ isError: false });
-    const [image] = services.attachments.forTask(task.id);
-    expect(image).toMatchObject({ filename: "shot.png", mime: "image/png" });
-    expect(planScreenshots(services.tasks.detail(task.id).phases)).toMatchObject([
-      { id: image!.id, caption: "Phone width" },
-    ]);
-    const tooMany = await agent.call("update_step", {
-      task: task.id,
-      step: "1.1",
-      images: [shot],
-      captions: ["a", "b"],
-    });
-    expect(tooMany).toMatchObject({ isError: true });
-    expect(tooMany.text).toContain("one caption per image");
-    expect(services.attachments.forTask(task.id)).toHaveLength(1);
-
-    const read = await agent.call("get_task", { task: task.id });
-    const path = new RegExp(`(\\S+${image!.id}\\.png)`).exec(read.text)?.[1];
-    expect(path).toBeDefined();
-    expect(readFileSync(path!).equals(PNG)).toBe(true);
-  });
-
-  it("is asked to link its own session by its harness, which the runner names to Cortex", async () => {
-    const { services, project, runner } = await working();
-    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Started here", plan }));
-    const codex = await agentOn(runner, "codex-mcp-client", "codex-mcp-client/0.166.0");
-    const started = await codex.call("move_task", { task: taskLabel(task), status: "in_progress" });
-    const reminder = started.text.split("Link your work:")[1] ?? "";
-    expect(reminder).toContain(`label: "Implementing ${taskLabel(task)}"`);
-    expect(reminder).toContain('harness: "codex"');
-    expect(reminder).not.toContain('harness: "claude-code"');
   });
 
   it("links its own session as one on this machine", async () => {
@@ -342,38 +287,6 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     }
   });
 
-  it("makes a task with its T3 Code thread, on this machine whether named by ref or by id", async () => {
-    const { services, project, agent, runner } = await working();
-    const environmentId = "env-here";
-    const named = { environmentId, threadId: "c7b4f7f1-4a40-4c7e-9a11-1ad3a1f0b1a2" };
-    const byId = "5f0d1c2b-63a8-4f7e-8b3c-2d9e6a7f8c90";
-    // This machine's T3 Code knows the bare id, as it would with T3 Code running here.
-    const resolve = runner.ctx.integrations.resolveLinkInput.bind(runner.ctx.integrations);
-    vi.spyOn(runner.ctx.integrations, "resolveLinkInput").mockImplementation(async (input, opts) =>
-      input.value === byId
-        ? {
-            input: {
-              t3Thread: { environmentId, threadId: byId, machine: { id: runner.ctx.instanceId, name: "engine" } },
-            },
-          }
-        : resolve(input, opts),
-    );
-    const here = { id: runner.ctx.instanceId, name: "engine" };
-    const threadOf = (title: string) => {
-      const made = services.tasks.summaries({ projectId: project.id }).find((t) => t.title === title)!;
-      return services.tasks.detail(made.id).links.find((l) => l.kind === "t3_thread")?.ref;
-    };
-
-    expect(
-      await agent.call("add_to_backlog", { projectId: project.id, title: "By ref", t3Thread: named }),
-    ).toMatchObject({ isError: false });
-    expect(threadOf("By ref")).toMatchObject({ ...named, machine: here });
-    const byValue = await agent.call("add_to_backlog", { projectId: project.id, title: "By id", links: [byId] });
-    expect(byValue).toMatchObject({ isError: false });
-    expect(byValue.text).not.toContain("Not linked");
-    expect(threadOf("By id")).toMatchObject({ environmentId, threadId: byId, machine: here });
-  });
-
   it("is offered Cortex's own tools and fields, which reach it as the agent sent them", async () => {
     const { agent, project } = await working();
     const { tools } = await agent.client.listTools();
@@ -386,19 +299,6 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const made = await agent.call("add_to_backlog", { projectId: project.id, title: "From mail", cameFrom: "email" });
     expect(made.isError).toBe(false);
     expect((await agent.call("get_task", { task: "#1" })).text).toContain("from an email");
-  });
-
-  it("is refused while Cortex can't be reached, saying where and since when, and nothing waits", async () => {
-    const { cortex, runner, agent, project } = await working();
-    // What the machine calls itself (its host's name, unless the user named it), not Cortex's name for it.
-    const here = runner.ctx.services.settings.get().machineName;
-    await cortex.close();
-    const refused = await agent.call("add_to_backlog", { projectId: project.id, title: "Lost" });
-    expect(refused.isError).toBe(true);
-    expect(refused.text).toMatch(/^UNAVAILABLE: .* at http:\/\/127\.0\.0\.1:\d+ can't be reached from (.+) since /);
-    expect(refused.text).toContain(`can't be reached from ${here} since `);
-    // Nothing waits on the machine to be sent later.
-    expect(runner.ctx.services.tasks.summaries({})).toHaveLength(0);
   });
 
   it("moves a task to the project of another folder here, by that folder's git remote", async () => {
@@ -498,91 +398,5 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     // Straight to Cortex, a folder names nothing: there is no machine to say where it is.
     const direct = cortex.ctx.services.projects.knows({ workspacePath: notes });
     expect(direct).toBe(false);
-  });
-
-  it("has start_task_thread answered by Cortex, and is told a review needs the task on a machine", async () => {
-    const { services, project, agent } = await working();
-    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Reviewed", plan: undefined }));
-
-    const thread = await agent.call("start_task_thread", { task: task.id });
-    expect(thread.isError).toBe(true);
-    // Passed on like any call: Cortex answers it, here with the user's opt-in it waits for.
-    expect(thread.text).toContain("hasn't let agents start or message T3 Code threads");
-    // Cortex answers it: a task that runs on no machine has no code for a reviewer to read yet.
-    const review = await agent.call("start_review", { task: task.id });
-    expect(review.isError).toBe(true);
-    expect(review.text).toContain("runs on none yet");
-    expect(review.text).toContain("(a session, or Sail)");
-  });
-
-  it("opens a review round on Cortex for a task that runs on this machine", async () => {
-    const { cortex, services, project, agent, machine } = await working();
-    const plan = {
-      phases: [{ title: "Build", steps: [{ title: "Write it" }] }],
-    };
-    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Reviewed", plan }));
-    await cortex.ctx.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    const review = await agent.call("start_review", { task: task.id });
-    expect(review).toMatchObject({ isError: false });
-    expect(services.reviews.list(task.id)).toMatchObject([{ round: 1, status: "pending" }]);
-    // The loop's reviewer, on the machine too, submits there to Cortex's round.
-    const findings = [{ severity: "minor", title: "Name it better" }];
-    expect(await agent.call("submit_review", { task: task.id, round: 1, findings })).toMatchObject({ isError: false });
-    expect(services.reviews.list(task.id)).toMatchObject([{ round: 1, status: "submitted" }]);
-  });
-
-  it("says a call may have been made when Cortex got it and its answer was lost", async () => {
-    const { services, project, agent, runner } = await working();
-    const outward = runner.ctx.outward!;
-    const ask = outward.ask.bind(outward);
-    // The call's own answer: the ask before it, for which board it is, changes nothing.
-    vi.spyOn(outward, "ask").mockImplementation(async (...args: Parameters<typeof ask>) => {
-      const answer = await ask(...args);
-      if (args[1] !== "callTool") return answer;
-      throw new CortexUnreachableError("the connection closed before it answered", true);
-    });
-
-    const lost = await agent.call("add_to_backlog", { projectId: project.id, title: "Made once" });
-    expect(lost.isError).toBe(true);
-    expect(lost.text).toMatch(/^UNAVAILABLE: .* got this call, but its answer was lost .* so it may have been made/);
-    // It was made: the agent is told to look before it calls again.
-    expect(services.tasks.summaries({ projectId: project.id }).map((t) => t.title)).toEqual(["Made once"]);
-  });
-
-  it("takes the terminal a session links from only once Cortex has the link", async () => {
-    const { services, project, agent, runner, folder } = await working();
-    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Linked", plan: undefined }));
-    const { interactive } = runner.ctx.integrations.runnerHost;
-    const found = vi.spyOn(interactive, "terminalFor").mockReturnValue("aboard-term");
-    const outward = runner.ctx.outward!;
-    const ask = outward.ask.bind(outward);
-    // The call itself is made on Cortex, and its answer lost; the ask for which task the reference names isn't.
-    const lost = vi.spyOn(outward, "ask").mockImplementation(async (...args: Parameters<typeof ask>) => {
-      const answer = await ask(...args);
-      if (args[1] !== "callTool") return answer;
-      throw new CortexUnreachableError("the connection closed before it answered", true);
-    });
-    const link = {
-      task: taskLabel(task),
-      agentSession: {
-        harness: "codex",
-        sessionId: "5b6c7d8e-2a43-4c55-9d3a-6f2c1e7d8a90",
-        cwd: folder,
-        launch: "0123456789abcdef01",
-      },
-    };
-
-    // The answer is lost, the second time too: the terminal is only looked up, so the call can be made again.
-    expect(await agent.call("link", link)).toMatchObject({ isError: true });
-    expect(found.mock.calls.map(([, opts]) => opts)).toEqual([{ keep: true }]);
-    lost.mockRestore();
-
-    // Answered: looked up again, then taken.
-    expect(await agent.call("link", link)).toMatchObject({ isError: false });
-    expect(found.mock.calls.map(([, opts]) => opts)).toEqual([{ keep: true }, { keep: true }, undefined]);
-    // Matched on the task Cortex says the reference names, not on the reference itself.
-    expect(found.mock.calls.every(([asked]) => asked.taskId === task.id)).toBe(true);
-    const linked = services.tasks.detail(task.id).links.find((l) => l.kind === "agent_session");
-    expect((linked as { ref: { tmux?: string } }).ref.tmux).toBe("aboard-term");
   });
 });

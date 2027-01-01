@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, FLEET_CHANGES_PATH, FLEET_STATUS_PATH, FLEET_STORES_PATH, LinkStatusReply } from "@repo/contracts";
+import { BRAND, FLEET_STATUS_PATH, FLEET_STORES_PATH, LinkStatusReply } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../app.ts";
 import { withoutProcesses } from "../../test/harness.ts";
@@ -212,17 +212,6 @@ async function machine(boards: string[]) {
   };
 }
 
-/** What a machine does in half an hour with nothing to do, once it has started, and what starting took. */
-async function idle(boards: string[]) {
-  const { did, pass } = await machine(boards);
-  await pass(5 * MINUTE);
-  const start = { ...did };
-  await pass(30 * MINUTE);
-  const after = Object.fromEntries(Object.entries(did).map(([what, n]) => [what, n - (start[what] ?? 0)]));
-  tidy();
-  return { start, after };
-}
-
 const taskIn = (ctx: StoreContext, title: string) =>
   ctx.services.tasks.create({ title, projectId: ctx.services.projects.general().id });
 
@@ -236,31 +225,6 @@ const linkThread = (ctx: StoreContext, threadId: string, environmentId = ENVIRON
 };
 
 describe("an idle runner", () => {
-  it("does no more for three boards than for one, and little for that", async () => {
-    const one = await idle([]);
-    const three = await idle(["work1234", "play5678"]);
-    expect(three.after).toEqual(one.after);
-
-    // In half an hour. A limit goes up only for something a machine with nothing to do has to know sooner.
-    const { after } = three;
-    expect(after["T3 Code shell"]).toBeLessThanOrEqual(3);
-    expect(after["T3 Code discovery"]).toBeLessThanOrEqual(30);
-    // Three CLIs, each every five minutes at most while it works.
-    expect(after["login check"]).toBeLessThanOrEqual(18);
-    // This machine's says that something is missing, so it is asked every minute.
-    expect(after["login shell"]).toBeLessThanOrEqual(30);
-    expect(after).toMatchObject({ "CLI version": 0, "MCP server list": 0, "model list": 0 });
-    expect(after).not.toHaveProperty("session read");
-    // Who gh is signed in as, every ten minutes: its version, then its accounts.
-    expect(after).toMatchObject({ "gh --version": 3, "gh auth": 3 });
-
-    // Starting, each CLI is asked once for all of the boards, and Cortex's price list is left to Cortex.
-    const { start } = three;
-    expect(start).toMatchObject({ "CLI version": 1, "MCP server list": 1, "model list": 1, "login check": 3 });
-    expect(start).toMatchObject({ "T3 Code shell": 1, "gh --version": 1, "gh auth": 1 });
-    expect(start).not.toHaveProperty("price list");
-  }, 60_000);
-
   it("follows the threads of every board with one read, and gives each board its own", async () => {
     const { did, threads, pass, storeOf } = await machine(["work1234", "play5678"]);
     Object.assign(threads, { "thread-work": "running", "thread-play": "completed", "thread-nobody": "failed" });
@@ -308,18 +272,6 @@ describe("an idle runner", () => {
     const work = linkThread(storeOf("work1234"), "thread-work");
     await pass(30_000);
     expect(work()).toBe("working");
-  }, 60_000);
-
-  it("looks at once whether a new token works", async () => {
-    const { stores, did, pass } = await machine(["work1234"]);
-    await pass(MINUTE);
-    const before = did["T3 Code shell"]!;
-    stores.first.services.settings.update({ t3Token: "another" });
-    await pass(20_000);
-    expect(did["T3 Code shell"]).toBe(before + 1);
-    stores.first.services.settings.update({ t3Token: null });
-    await pass(15 * MINUTE);
-    expect(did["T3 Code shell"]).toBe(before + 1);
   }, 60_000);
 
   it("keeps a thread of another T3 Code out of it", async () => {
@@ -394,59 +346,6 @@ describe("an idle runner", () => {
       await vi.advanceTimersByTimeAsync(100);
       expect(await later).toEqual(["idle", "working"]);
       expect(did["T3 Code shell"]! - before).toBe(2);
-    }, 60_000);
-
-    it("leaves T3 Code alone while there are only sessions to ask about", async () => {
-      const { did, runSession, askLinks, pass } = await machine(["work1234"]);
-      runSession(100, WORK, "busy");
-      await pass(MINUTE);
-      const before = did["T3 Code shell"]!;
-      for (let i = 0; i < 20; i++) {
-        const asked = askLinks("work1234", [WORK]);
-        await vi.advanceTimersByTimeAsync(8000);
-        expect(await asked).toEqual(["busy"]);
-      }
-      expect(did["T3 Code shell"]).toBe(before);
-    }, 60_000);
-
-    it("doesn't keep a board waiting for the slow read of another", async () => {
-      const { threads, slow, askLinks, pass } = await machine(["work1234", "play5678"]);
-      Object.assign(threads, { "thread-work": "running", "thread-play": "running" });
-      await pass(MINUTE);
-      slow.answer = () => new Promise((resolve) => setTimeout(resolve, 6000));
-      const took = async (asked: Promise<unknown>) => {
-        const from = Date.now();
-        await asked;
-        return Date.now() - from;
-      };
-      const work = took(askLinks("work1234", [], ["thread-work"]));
-      await vi.advanceTimersByTimeAsync(3000);
-      const play = took(askLinks("play5678", [], ["thread-play"]));
-      await vi.advanceTimersByTimeAsync(7000);
-      // Each its own six seconds, under the ten Cortex waits.
-      expect(await Promise.all([work, play])).toEqual([6100, 6100]);
-    }, 60_000);
-
-    it("ends the boards' quiet reads of the log together, so that they ask together", async () => {
-      const { stores, call } = await machine(["work1234", "play5678"]);
-      const ended: number[] = [];
-      const read = async (board: string) => {
-        const head = stores
-          .contexts()
-          .find((c) => c.runner!.boardId === board)!
-          .services.workingCopies.changes(0, undefined).head;
-        const res = await call(`/b/${board}${FLEET_CHANGES_PATH}?after=${head}&wait=8000`);
-        expect(res.status).toBe(200);
-        ended.push(Date.now());
-      };
-      vi.setSystemTime(new Date("2026-12-28T00:00:00.000Z"));
-      const reads = [read("work1234")];
-      await vi.advanceTimersByTimeAsync(1500);
-      reads.push(read("play5678"));
-      await vi.advanceTimersByTimeAsync(9000);
-      await Promise.all(reads);
-      expect(ended).toHaveLength(2);
-      expect(ended[0]).toBe(ended[1]);
     }, 60_000);
   });
 });

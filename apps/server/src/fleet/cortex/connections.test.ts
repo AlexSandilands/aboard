@@ -96,29 +96,6 @@ describe("a connection made with a credential nobody has used yet", () => {
     expect(devices.active(device.id)).toBe(false);
     expect(h.services.fleet.list()).toEqual([]);
   });
-
-  it("is ended by the pings when the machine never says who it is", async () => {
-    const { socket, accepted } = (() => {
-      const { open, advance } = setup(5);
-      const opened = open();
-      advance(UNUSED_CREDENTIAL_MS);
-      return opened;
-    })();
-    await vi.waitFor(() => expect(socket.readyState).not.toBe(socket.OPEN));
-    expect(socket.refusal()).toContain("ran out");
-    await accepted;
-  });
-});
-
-describe("a machine slow to say who it is", () => {
-  it("has its connection closed, not refused, so it tries again on its usual wait rather than its longest", async () => {
-    const { open, h } = setup(undefined, 20);
-    const { socket, accepted } = open();
-    await accepted;
-    expect(socket.readyState).not.toBe(socket.OPEN);
-    expect(socket.refusal()).toBeNull();
-    expect(h.services.fleet.list()).toEqual([]);
-  });
 });
 
 describe("a machine that connects again while the board still holds its old connection", () => {

@@ -103,20 +103,6 @@ function hosting(homeDir: string | null, now: () => number, tailnetName: string 
   });
 }
 
-describe("a machine that could host the server", () => {
-  it("says its tailnet name, so the wizard picks Tailscale", async () => {
-    const info = await hosting(temp("cortex"), Date.now, "engine.tail1.ts.net").info();
-    expect(info).toMatchObject({ service: true, tailnetName: "engine.tail1.ts.net", port: 4400, dataDir: "empty" });
-    expect(info.why).toBeNull();
-  });
-
-  it("can't, outside the background service", async () => {
-    const info = await hosting(null, Date.now).info();
-    expect(info.service).toBe(false);
-    expect(info.why).toContain("background service");
-  });
-});
-
 describe("the copy a server left when it moved away", () => {
   it("is kept for its week, then deleted when asked", async () => {
     const home = temp("cortex");

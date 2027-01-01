@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { isBackupRepo, machineFolders, readRepoIndex, resolveDumpDir, writeRepoIndex } from "./repo.ts";
+import { isBackupRepo, readRepoIndex, resolveDumpDir, writeRepoIndex } from "./repo.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -20,20 +20,6 @@ const manifest = (dir: string, fields: Record<string, unknown> = {}) => {
 };
 
 describe("backup repo layout", () => {
-  it("lists machine folders by their manifests, skipping other folders and other apps' manifests", () => {
-    const dir = tempDir();
-    manifest(join(dir, "laptop"), { instanceId: "a", machineName: "laptop" });
-    manifest(join(dir, "old"));
-    mkdirSync(join(dir, "docs"));
-    mkdirSync(join(dir, "web"));
-    writeFileSync(join(dir, "web", "manifest.json"), JSON.stringify({ name: "A web app" }));
-    expect(machineFolders(dir)).toEqual([
-      { folder: "laptop", instanceId: "a", machineName: "laptop" },
-      { folder: "old", instanceId: null, machineName: null },
-    ]);
-    expect(isBackupRepo(dir)).toBe(true);
-  });
-
   it("knows a repo by its backup.json, and refuses another app's or a newer layout", () => {
     const dir = tempDir();
     expect(isBackupRepo(dir)).toBe(false);

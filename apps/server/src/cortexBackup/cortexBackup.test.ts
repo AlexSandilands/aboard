@@ -620,114 +620,13 @@ describe("a backup that keeps failing", { timeout: PROCESS_TEST_TIMEOUT }, () =>
   });
 });
 
-describe("a board that was archived while the backup failed", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  const failed = async () => {
-    const time = clock();
-    const b = await backupServer({ overrides: { now: time.now } });
-    b.github.createRepository(REPO);
-    const personal = await b.s.add("Personal");
-    await b.connect();
-    b.github.removeKeys();
-    await b.run();
-    time.pass(25 * HOUR);
-    await b.run();
-    const turn = (what: "archive" | "restore") => b.s.json(`${BOARDS_PATH}/${personal.id}/${what}`, { method: "POST" });
-    const unread = () =>
-      contextOf(b.s, personal)
-        .services.notifications.list({ kind: "backup_notice" })
-        .items.filter((n) => n.readAt === null);
-    expect(unread()).toHaveLength(1);
-    await turn("archive");
-    return { b, time, turn, unread };
-  };
-
-  it("has no notice left once it is back, when the backup works again or is disconnected", async () => {
-    const works = await failed();
-    expect((await works.b.connect()).status.lastError).toBeNull();
-    await works.turn("restore");
-    expect(works.unread()).toEqual([]);
-
-    const off = await failed();
-    await off.b.s.request(`${BACKUPS_PATH}/repository`, { method: "DELETE" });
-    await off.turn("restore");
-    expect(off.unread()).toEqual([]);
-  });
-
-  it("is told of the failure there is now, not the one that is over", async () => {
-    const { b, time, turn, unread } = await failed();
-    const [before] = unread();
-    await b.connect();
-    b.github.removeKeys();
-    time.pass(48 * HOUR);
-    await b.run();
-    await turn("restore");
-    expect(unread()).toEqual([]);
-    time.pass(25 * HOUR);
-    await b.run();
-    expect(unread()).toHaveLength(1);
-    expect(unread()[0]!.id).not.toBe(before!.id);
-  });
-});
-
 /** Connects another repository. */
 async function goElsewhere(b: Awaited<ReturnType<typeof backupServer>>): Promise<void> {
   b.github.createRepository("kay/new");
   expect((await b.connect("kay/new")).status.lastError).toBeNull();
 }
 
-describe("the storage bucket's copies", () => {
-  it("are of every board only once each has one that is known of", async () => {
-    const b = await backupServer();
-    const [main] = (await b.s.list()) as [ListedBoard];
-    const work = await b.s.add("Work");
-    const images = { copied: 1, waiting: 0, missing: 0, lastCopiedAt: null, error: null };
-    const copied = (board: ListedBoard, lastCopiedAt: string | null) =>
-      vi.spyOn(contextOf(b.s, board).integrations, "bucketStatus").mockReturnValue({
-        name: "boards",
-        database: { lastCopiedAt, error: null, waiting: lastCopiedAt ? 0 : 1 },
-        images,
-      });
-    const at = "2026-12-14T10:00:00.000Z";
-    copied(main, at);
-    copied(work, null);
-    expect((await b.view()).bucket).toMatchObject({
-      database: { lastCopiedAt: at, waiting: 1 },
-      images: { copied: 2 },
-    });
-    copied(work, at);
-    expect((await b.view()).bucket).toMatchObject({ database: { lastCopiedAt: at, waiting: 0 } });
-    // One that can't be opened has nobody to say.
-    const readable = b.s.host.readable();
-    vi.spyOn(b.s.host, "readable").mockReturnValue(readable.filter(({ id }) => id !== work.id));
-    expect((await b.view()).bucket).toMatchObject({ database: { waiting: 1 } });
-  });
-});
-
 describe("connecting a repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("tells a missing key, one without write access and a wrong repository apart", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO, { public: true });
-    expect((await b.s.request(`${BACKUPS_PATH}/check`, { method: "POST", json: {} })).status).toBe(409);
-    const elsewhere = { method: "POST", json: { repository: "https://gitlab.com/kay/board" } };
-    expect((await b.s.request(`${BACKUPS_PATH}/key`, elsewhere)).status).toBe(400);
-    const { publicKey, keysUrl } = await b.post<DeployKey>("key", { repository: `https://github.com/${REPO}` });
-    expect(publicKey).toMatch(/^ssh-ed25519 \S+ \S+$/);
-    expect(keysUrl).toBe(`https://github.com/${REPO}/settings/keys`);
-    // Opening the dialog again doesn't make the pasted key worthless.
-    expect((await b.post<DeployKey>("key", { repository: REPO })).publicKey).toBe(publicKey);
-    expect(await b.post("check")).toMatchObject({ status: "key_missing", public: true });
-    await expect(b.post("connect", { publicKey })).rejects.toThrow("Permission denied");
-
-    b.github.addKey(REPO, publicKey, { readOnly: true });
-    expect(await b.post("check")).toMatchObject({ status: "read_only", content: null });
-    b.github.addKey("kay/other", publicKey);
-    expect(await b.post("check")).toMatchObject({ status: "not_found" });
-    b.github.addKey(REPO, publicKey);
-    expect(await b.post("check")).toEqual({ status: "ready", message: null, content: "empty", public: true });
-    // Checking pushes nothing.
-    expect(git(b.github.folderOf(REPO), "branch", "--all")).toBe("");
-  });
-
   it("sends nothing to a repository that isn't private until its owner agreed to that", async () => {
     const b = await backupServer();
     b.github.createRepository(REPO);

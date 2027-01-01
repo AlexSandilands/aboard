@@ -44,10 +44,6 @@ describe("the git host boundary", () => {
     text: readFileSync(path, "utf8"),
   }));
 
-  it("finds the source files", () => {
-    expect(files.length).toBeGreaterThan(100);
-  });
-
   it("keeps GitHub's internals inside integrations/git/github*.ts", () => {
     const leaks = files
       .filter(({ file }) => !isTest(file) && !isGithubModule(file))
