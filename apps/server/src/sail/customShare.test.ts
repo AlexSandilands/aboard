@@ -35,6 +35,7 @@ function setup(aheadMs = 2 * 3_600_000) {
   homes.push(home);
   const h = createTestHarness({ userHome: home, integrations: { automations: [] } });
   const agentRuns: RunnerRequest[] = [];
+  const clock = { aheadMs };
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
@@ -45,7 +46,7 @@ function setup(aheadMs = 2 * 3_600_000) {
       },
     },
     // Two hours on by default, so the hourly slot after the automation was made has come.
-    now: () => new Date(Date.now() + aheadMs),
+    now: () => new Date(Date.now() + clock.aheadMs),
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
@@ -57,7 +58,7 @@ function setup(aheadMs = 2 * 3_600_000) {
     writeFileSync(join(skillDir(name), "SKILL.md"), body);
   };
   const json = async <T>(res: Response) => (await res.json()) as T;
-  return { ...h, home, engine, agentRuns, skillDir, installSkill, json };
+  return { ...h, home, engine, clock, agentRuns, skillDir, installSkill, json };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -369,9 +370,13 @@ describe("a required tool slot", () => {
 
     // Emptying the slot of an automation that is already on stops it rather than starting an agent without its tools.
     s.services.customAutomations.update(custom.id, { action: triageAction() });
-    s.services.customAutomations.rearm(custom.id, [project.id]);
+    s.clock.aheadMs += 3_600_000;
     await s.engine.pass();
     await s.engine.idle();
-    expect(s.agentRuns).toHaveLength(1);
+    expect(s.agentRuns, "the next hour's run, without its tools").toHaveLength(1);
+    s.services.customAutomations.update(custom.id, { action: filled });
+    await s.engine.pass();
+    await s.engine.idle();
+    expect(s.agentRuns, "filled again").toHaveLength(2);
   });
 });
