@@ -591,9 +591,11 @@ describe("a moved task's start grants", () => {
       // The board it left answers for it no more.
       expect([grants(A), grants(B)]).toEqual([[], [first]]);
       // What engine's store for Personal keeps says nothing of the job in Main's.
-      const there = B.services.holds;
-      there.acknowledged(task.id, engine.id, there.fence(task.id) + 1);
-      there.cleanedUp(task.id, engine.id, there.grantedAt(task.id, engine.id));
+      const saysItIsOver = ({ services }: Ctx) => {
+        services.holds.acknowledged(task.id, engine.id, services.holds.fence(task.id) + 1);
+        services.holds.cleanedUp(task.id, engine.id, services.holds.grantedAt(task.id, engine.id));
+      };
+      saysItIsOver(B);
       expect(holds(B)).toBe(true);
       // The wall clock jumps three minutes; seconds have passed.
       wall += 3 * 60_000;
@@ -610,6 +612,7 @@ describe("a moved task's start grants", () => {
         .run(task.id, engine.id, new Date(start + 60_000).toISOString());
       await moved(s, personal, { projectId: project.id, to: { board: main } });
       expect(grants(A)).toEqual([{ machine_id: engine.id, granted_at: new Date(wall).toISOString() }]);
+      saysItIsOver(A);
       wall += START_GRANT_MS + START_GRANT_SLACK_MS;
       steady += START_GRANT_MS + START_GRANT_SLACK_MS - 1;
       expect(holds(A)).toBe(true);
