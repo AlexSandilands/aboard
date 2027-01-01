@@ -81,7 +81,8 @@ runner, on a made-up machine "Workstation" that never connects.
   No PRs, sessions or review rounds are backdated, so those charts stay flat.
 - `large-stats`: a year of use with 500 tasks, for measuring how fast the stats page opens (add `--prod --bundle`).
 - `sail`: the showcase board with Sail set up for Settings → Automations: five automations on for the board
-  in Preview (so no agent ever starts), a failed run, an agent's draft and a custom automation with an empty tool slot.
+  in Preview (so no agent ever starts), a failed run, an agent's draft, a custom automation with an empty tool slot
+  and one paused by three checks that couldn't reach GitHub.
 - `crowded`: the `sail` board plus eighteen empty projects, past the eight Where it runs shows without a search
   box, so its rows scroll and it shows the search.
 - `epics`: for the links on cards and epic headers: cards with one and five sessions, three PRs and one waiting for the

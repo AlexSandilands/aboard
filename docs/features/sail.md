@@ -457,7 +457,7 @@ How each automation is doing, on its detail in Settings → Automations and in N
   `sail_failed` notification. The engine then leaves the project out of the automation's check (a custom
   automation's check script doesn't run there either) and drops its candidates; other projects go on. The overview
   lists the pauses (`autoPaused`): the list row's subline reads **Paused** (amber) "in storefront", the detail's Where it
-  runs a row per project with the reason and **Resume**, and Needs you the same. Resume
+  runs a row per project with the reason, when it resumes by itself if it does, and **Resume**, and Needs you the same. Resume
   (`POST /api/sail/auto-pauses/resume`, `{ automation, projectId }`; 409 when it isn't paused) lifts it, counts
   failures again only from then (`counted_from`), marks the notification read, and calls `onEnabled` as lifting Pause
   all does, so automations with a schedule of their own don't catch up. Board-wide runs (no project) never pause.
