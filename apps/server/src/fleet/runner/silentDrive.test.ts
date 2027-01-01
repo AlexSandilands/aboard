@@ -423,7 +423,9 @@ describe("giving up a task while the worktree of one of its threads doesn't open
     const carried = { task: m.app.services.tasks.summary(task.id), project: cloned("app") };
     const gitIn: string[] = [];
     let silent = true;
-    let stops = 0;
+    const toStop = ["the thread"];
+    /** Until a give-up that answered is over: one asked for before that joins it. */
+    const over = () => new Promise((done) => setImmediate(done));
     const release = createRunnerRelease({
       services: () => m.app.services,
       jobs: { runningFor: () => false, sentSince: () => [] },
@@ -433,7 +435,7 @@ describe("giving up a task while the worktree of one of its threads doesn't open
       },
       worktreesDir: m.folder("worktrees"),
       instanceId: m.app.instanceId,
-      stopper: { stop: () => Promise.resolve({ stopped: stops++ === 0 ? ["the thread"] : [], left: [] }) },
+      stopper: { stop: () => Promise.resolve({ stopped: toStop.splice(0), left: [] }) },
       threadWorktree: () => Promise.resolve(nas),
       folderGate: (folder) => Promise.resolve(silent && folder === nas ? nas : null),
       log: { warn() {}, info() {} },
@@ -443,7 +445,28 @@ describe("giving up a task while the worktree of one of its threads doesn't open
     expect(await release.codeState({ carried, worktrees: [] })).toMatchObject({ unreadDirty: [nas] });
     expect(gitIn).not.toContain(nas);
     silent = false;
-    expect((await release.giveUp(task.id, carried, 2)).stopped).toEqual(["the thread"]);
+    const first = await release.giveUp(task.id, carried, 2);
+    expect(first.stopped).toEqual(["the thread"]);
     expect(gitIn).toContain(nas);
+
+    // Its answer may have been lost: the same loss is told the same again, and a later one only what is its own.
+    await over();
+    expect(await release.giveUp(task.id, carried, 2)).toMatchObject({ id: first.id, stopped: ["the thread"] });
+    expect((await release.giveUp(task.id, carried, 4)).stopped).toEqual([]);
+
+    // What a loss never got to answer is said by the next one that does.
+    silent = true;
+    toStop.push("a command");
+    await expect(release.giveUp(task.id, carried, 6)).rejects.toThrow("didn't open");
+    silent = false;
+    expect((await release.giveUp(task.id, carried, 8)).stopped).toEqual(["a command"]);
+
+    // Asked about that loss again, it fails: a later one says only what was stopped since, not what was answered.
+    await over();
+    silent = true;
+    toStop.push("a run");
+    await expect(release.giveUp(task.id, carried, 8)).rejects.toThrow("didn't open");
+    silent = false;
+    expect((await release.giveUp(task.id, carried, 10)).stopped).toEqual(["a run"]);
   });
 });
