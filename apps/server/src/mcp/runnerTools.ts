@@ -3,7 +3,14 @@ import type { CarriedFile, T3ThreadRef } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ZodRawShape } from "zod";
-import { CortexUnreachableError, beforeTheCall, unanswered, type CortexLink } from "../fleet/runner/cortexLink.ts";
+import type { AppContext } from "../app.ts";
+import {
+  CallNotSentError,
+  CortexUnreachableError,
+  beforeTheCall,
+  unanswered,
+  type CortexLink,
+} from "../fleet/runner/cortexLink.ts";
 import type { AgentBoards } from "../fleet/runner/agentBoards.ts";
 import { askHeld, askInTime, callSignal } from "../fleet/runner/heldAsk.ts";
 import { FOLDER_ARGUMENTS, type FolderArgument, namedFolder, withHomeFolders } from "../fleet/runner/namedFolder.ts";
@@ -71,6 +78,30 @@ interface Prepared {
   terminal: { tmux: string; take: () => void } | null;
   /** The `origin` read for each folder the arguments now name, which Cortex records as the folder's remote. */
   origins: Record<string, string>;
+}
+
+/**
+ * A run's call with each folder it names that is a project set up here as that project on the board, whose server can't
+ * look up this machine's folders. Any other folder goes as it was, for the server to answer that it knows none: a run on
+ * text anyone can write is told nothing of other folders here, and names no project it couldn't before.
+ */
+export async function withBoardProjects(app: AppContext, args: Args): Promise<Args> {
+  const { services, runner } = app;
+  let out = withHomeFolders(args);
+  for (const ids of FOLDER_ARGUMENTS) {
+    const path = out[ids.folder];
+    if (typeof path !== "string") continue;
+    const named = await namedFolder(path, callSignal(), runner?.runGit, runner?.folderGate).catch((error: unknown) => {
+      if (error instanceof CallNotSentError) throw error;
+      return null;
+    });
+    const project = named && findProject(services, { workspacePath: path }, undefined, named.gitTop);
+    const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
+    if (!boardId) continue;
+    const { [ids.folder]: _folder, ...rest } = out;
+    out = { ...rest, [ids.projectId]: boardId };
+  }
+  return out;
 }
 
 /**

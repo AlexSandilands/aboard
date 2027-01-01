@@ -2977,7 +2977,8 @@ wakes Cortex's open read of the change log when an entry is appended.
 
 An agent of a run Cortex sent (Orchestrate's look over a project, a custom automation) asks this way too. Its run tools
 on the machine pass each board tool on with the run's id (`callRunTool`, `findRunPr`), and Cortex answers only for a run
-it sent to that machine itself and that is still going ([Cortex](cortex.md#work-without-a-task)).
+it sent to that machine itself and that is still going ([Cortex](cortex.md#work-without-a-task)). A folder such a call
+names goes as the board's project when it is one set up on the machine (`withBoardProjects`); any other goes as it was.
 
 ### Numbers given by a machine
 

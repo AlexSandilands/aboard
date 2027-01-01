@@ -803,7 +803,9 @@ the same context (no task), and decides whether an agent runs at all and for wha
   five minutes.
 - **Anything else on stdout fails the whole check** (a stray \`Done!\` is enough): send logs to stderr. A non-zero exit
   fails it too, and the user sees one failed run, with the last error on stderr as its reason: end with the one that
-  stopped it, in its own words (git's, ssh's).
+  stopped it, in its own words (git's, ssh's). In Python, capture a command's stderr and print it last:
+  \`subprocess.run(check=True)\` ends with the exit status alone. The same goes for Node's \`stdio: "inherit"\`.
+  A failed command is named there without its arguments, as they may hold credentials.
 - **Three failed checks in a row pause the automation** in that project until the user resumes it, or for 30 minutes
   when each was only the network or a git lock. A check that works in between starts that count again.
 - **The board remembers, your script doesn't have to.** Each item is remembered by its key: a key that already has a

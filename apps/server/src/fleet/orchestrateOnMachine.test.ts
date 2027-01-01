@@ -3,9 +3,11 @@ import {
   PROVIDERS,
   SAIL_ORCHESTRATE,
   SAIL_TASK_SESSIONS,
+  customAutomationKey,
   type AgentHarness,
   type PrRef,
 } from "@repo/contracts";
+import { basename, dirname } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { asRequester } from "../services/requester.ts";
 import { RUN_TOOLS_PATH, type RunHost } from "../mcp/runTools.ts";
@@ -25,6 +27,7 @@ const zone = process.env.TZ;
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   if (zone === undefined) delete process.env.TZ;
   else process.env.TZ = zone;
 });
@@ -73,7 +76,7 @@ async function setup(own: IntegrationOverrides = {}) {
     async start(request, update) {
       started.push(request);
       update?.({ runner: "headless", sessionId: "11111111-2222-4333-8444-555555555555", costUsd: 0.5 });
-      if (request.run.automation === SAIL_ORCHESTRATE) await agent.does(request);
+      if (request.run.automation !== SAIL_TASK_SESSIONS) await agent.does(request);
       return { runner: "headless", result: "Done", output: { summary: "Looked", handover: "Watching the stall" } };
     },
   };
@@ -259,6 +262,55 @@ describe("the tools of a look on a machine", () => {
     const notes = (id: string) => board.services.tasks.detail(id).events.filter((e) => e.type === "note");
     expect(notes(task.id)).toMatchObject([{ actor: "orchestrate", payload: { text: "Asked for a session" } }]);
     expect(notes(elsewhere.id)).toEqual([]);
+  });
+
+  it("find the project by the short name of its folder, which a check item's prompt gives", async () => {
+    const { board, runner, machine, project, runOn, later, pass, agent, call } = await setup({
+      runScript: () =>
+        Promise.resolve({
+          exitCode: 0,
+          output: "",
+          timedOut: false,
+          stdout: '{"key":"red"}',
+          stdoutTruncated: false,
+          stderr: "",
+        }),
+    });
+    runOn(machine.id);
+    asOwner(() => board.services.tasks.create({ projectId: project.id, title: "In the app" }));
+    const other = asOwner(() =>
+      board.services.projects.create({ title: "Other", repository: "github.com/acme/other" }),
+    );
+    asOwner(() => board.services.tasks.create({ projectId: other.id, title: "In the other" }));
+    const custom = asOwner(() =>
+      board.services.customAutomations.create({
+        name: "Main is red",
+        trigger: { kind: "schedule", schedule: { kind: "minutes", everyMinutes: 5 } },
+        projectIds: [project.id],
+        action: { kind: "agent", prompt: "Look in {{project.path}}", check: { language: "node", body: "print" } },
+      }),
+    );
+    asOwner(() => board.services.sail.setScope("project", project.id, customAutomationKey(custom.id), { mode: "on" }));
+    const folder = runner.services.workingCopies.checkoutOf({ id: project.id, ...COPIED })!;
+    vi.stubEnv("HOME", dirname(folder));
+    vi.stubEnv("USERPROFILE", dirname(folder));
+    const said: Array<{ text: string; isError: boolean }> = [];
+    agent.does = async (request) => {
+      if (request.run.automation !== customAutomationKey(custom.id)) return;
+      expect(request.runTools?.board).toMatchObject({ onServer: true });
+      said.push(await call(request, "list_tasks", { workspacePath: `~/${basename(folder)}` }));
+      said.push(await call(request, "list_tasks", { workspacePath: "~/not-set-up" }));
+    };
+    later(5);
+    // The first pass starts the check; one after it has ended starts the item's agent.
+    await vi.waitFor(async () => {
+      await pass();
+      expect(said).toHaveLength(2);
+    });
+    expect(said[0]).toMatchObject({ isError: false });
+    expect(said[0]!.text).toContain("In the app");
+    expect(said[0]!.text).not.toContain("In the other");
+    expect(said[1]!.text).not.toMatch(/In the (app|other)/);
   });
 
   it("answer nothing a machine makes up: another tool, another run, one that ended", async () => {

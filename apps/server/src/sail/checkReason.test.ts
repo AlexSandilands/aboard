@@ -7,6 +7,10 @@ const SSH_DOWN = "ssh: connect to host github.com port 22: Connection timed out"
 const SSH_ADVICE =
   "fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.";
 
+const LOCK = "fatal: Unable to create '/repo/.git/index.lock': File exists.";
+const LOCKED = `${LOCK}\n\nAnother git process seems to be running in this repository, or the lock file may be stale\n`;
+const LOCKED_BEFORE = `${LOCK}\n\nAnother git process seems to be running in this repository, e.g.\nan editor opened by 'git commit'. Please make sure all processes\nare terminated then try again. If it still fails, a git process\nmay have crashed in this repository earlier:\nremove the file manually to continue.\n`;
+
 /** An error nobody caught, as Node prints it. */
 const uncaught = (message: string, fields = "") =>
   `/tmp/check.cjs:12\n    throw error;\n    ^\n\n${message}\n    at run (/tmp/check.cjs:12:11)\n    at node:internal/main/run_main_module:36:49${fields}\n\nNode.js v24.1.0\n`;
@@ -18,7 +22,7 @@ describe("why a check script failed", () => {
     [
       "a command that failed in Node, without its stack and fields",
       uncaught(`Error: Command failed: git fetch\n${DOWN}\n`, " {\n  status: 128,\n  stderr: 'x'\n}"),
-      `Error: Command failed: git fetch\n${DOWN}`,
+      `Error: Command failed: git\n${DOWN}`,
     ],
     [
       "the cause Node gives below",
@@ -33,16 +37,9 @@ describe("why a check script failed", () => {
       "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\n[TypeError: fetch failed] {\n  [cause]: Error: getaddrinfo ENOTFOUND api.github.com\n      at lookup (node:dns:1:1) {\n    code: 'ENOTFOUND'\n  }\n}\n\nNode.js v24.1.0\n",
       "TypeError: fetch failed\nCaused by: Error: getaddrinfo ENOTFOUND api.github.com",
     ],
-    [
-      "what git said itself, above Node's error",
-      `${DOWN}\n${uncaught("Error: Command failed: git fetch", " {\n  status: 128,\n  stderr: null\n}")}`,
-      `${DOWN}\nError: Command failed: git fetch`,
-    ],
-    [
-      "what ssh said itself, above Python's error",
-      `${SSH_DOWN}\n${SSH_ADVICE}\nTraceback (most recent call last):\n  File "check.py", line 3, in <module>\n    run()\nsubprocess.CalledProcessError: Command '['git', 'fetch']' returned non-zero exit status 128.\n`,
-      SSH_DOWN,
-    ],
+    ["a lock with git's advice after it", LOCKED, LOCK],
+    ["a lock with an older git's advice after it", LOCKED_BEFORE, LOCK],
+    ["a lock a command in Node met", uncaught(`Error: Command failed: git add .\n${LOCKED_BEFORE}\n`), LOCK],
   ])("is %s, which passes by itself", (_what, stderr, said) => {
     expect(checkReason(stderr)).toContain(said);
     expect(isPassingError(`The check exited with 1: ${checkReason(stderr)}`)).toBe(true);
@@ -55,9 +52,25 @@ describe("why a check script failed", () => {
       "TypeError: x is undefined",
     ],
     [
-      "another command that failed after a network warning",
-      `${DOWN}\n${uncaught("Error: Command failed: node build.js")}`,
-      "Error: Command failed: node build.js",
+      "a git command that failed in silence after a network warning",
+      `${DOWN}\n${uncaught("Error: Command failed: git show-ref --verify --quiet refs/heads/x", " {\n  status: 1,\n  stderr: null\n}")}`,
+      "Error: Command failed: git",
+    ],
+    ["an indented error after a network warning", `${DOWN}\n  No release branch\n`, "No release branch"],
+    [
+      "an indented error with a stack after a network warning",
+      `${DOWN}\n  No release branch\n    at run (/tmp/check.cjs:12:11)\n`,
+      "No release branch",
+    ],
+    [
+      "a lock file git may not write",
+      "fatal: Unable to create '/repo/.git/index.lock': Permission denied\n",
+      "fatal: Unable to create '/repo/.git/index.lock': Permission denied",
+    ],
+    [
+      "a lock after a folder git may not write",
+      `error: /repo/.git/objects: Permission denied\n${LOCKED_BEFORE}`,
+      "error: /repo/.git/objects: Permission denied",
     ],
     ["a last line after a network warning", `Error: ${DOWN}\nNo token is set\n`, "No token is set"],
     [
@@ -73,6 +86,36 @@ describe("why a check script failed", () => {
   ])("is %s, which stays", (_what, stderr, said) => {
     expect(checkReason(stderr)).toBe(said);
     expect(isPassingError(checkReason(stderr))).toBe(false);
+  });
+
+  it.each([
+    ["curl's -u in Node", uncaught("Error: Command failed: curl -u me:hunter2 https://a.test\ncurl: (22) 401")],
+    [
+      "a command over several lines",
+      uncaught("Error: Command failed: curl \\\n  -u me:hunter2 \\\n  a.test\ncurl: (22) 401"),
+    ],
+    ["a script of several lines", uncaught("Error: Command failed: set -e\ncurl -u me:hunter2 a.test\ncurl: (22) 401")],
+    ["an API key", uncaught('Error: Command failed: curl -H "X-API-Key: hunter2" a.test\ncurl: (22) 401')],
+    [
+      "git's extra header",
+      uncaught("Error: Command failed: git -c http.extraHeader='Authorization: Basic aHVudGVyMg==' fetch"),
+    ],
+    ["a value set for the command", uncaught("Error: Command failed: PGPASS=hunter2 psql")],
+    [
+      "a list in Python",
+      "subprocess.CalledProcessError: Command '['curl', '-u', 'me:hunter2', 'a.test']' returned non-zero exit status 22.\n",
+    ],
+    [
+      "a shell line in Python",
+      "subprocess.TimeoutExpired: Command 'curl -H \"X-API-Key: hunter2\" a.test' timed out after 5 seconds\n",
+    ],
+    ["a header said on its own", "rejected X-API-Key: hunter2\n"],
+    ["a command set -x printed", "+ deploy --key hunter2\n"],
+    ["a lasting cause", `curl -H 'X-API-Key: hunter2': permission denied\n${DOWN}\n`],
+  ])("keeps %s out", (_what, stderr) => {
+    const reason = checkReason(stderr)!;
+    expect(reason).not.toMatch(/hunter2|aHVudGVyMg/);
+    expect(reason).toMatch(/Command|X-API-Key|deploy/);
   });
 
   it("is short, holds no credentials, and is nothing when nothing was said", () => {

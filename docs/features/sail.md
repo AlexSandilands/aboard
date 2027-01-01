@@ -2192,7 +2192,8 @@ schedule takes one for now (`checkCustomDefinition`); task triggers would need a
 - **A failed check** (non-zero exit, timeout, a missing interpreter, output past `STDOUT_MAX`, a bad line) becomes one
   candidate `check-failed:<projectId>:<slot stamp>:<updatedAt>` (`CHECK_FAILED_KEY_PREFIX`) with `startsNoAgent`, which `act`
   records as a failed run with the error (for a non-zero exit, with the reason read from the end of stderr by `checkReason`, so that
-  a network failure is known as a [passing error](#passing-errors); only what ended the script is taken, and a lasting cause said anywhere in stderr
+  a network failure is known as a [passing error](#passing-errors); only what ended the script is taken, so a command that failed in silence or wrote to stderr itself has no cause from the
+  lines above it, which may be an earlier warning's; a failed command is named without its arguments, and credentials are masked; a lasting cause said anywhere in stderr
   wins), the tail of what it printed to stderr (or, with nothing there, of all its output) and the exit code. No task, so nothing is flagged; the
   automation's run history shows it. `act` then forgets the failure, and that run's key keeps the slot's check from
   running again until it is retried (which retires the key), the automation is edited (a new `updatedAt`) or the next
