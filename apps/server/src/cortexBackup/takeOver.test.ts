@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardConfig } from "../boards/folders.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
+import { createSettingsRepo } from "../db/repos/settings.ts";
+import { createSql } from "../db/repos/sql.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { createKeyPair } from "../integrations/backup/deployKey.ts";
 import { BOARD_SECRETS_SALT, createSealedStore } from "../services/access/secrets.ts";
@@ -67,7 +69,8 @@ function ownBackup(s: BoardsServer, github: Github, own: Own, cookieSecret?: str
   github.addKey(repository, key.publicKey);
   const db = openDatabase(dbPath);
   try {
-    const { settings } = createRepos(db);
+    // With keys only a version from before knows.
+    const settings = createSettingsRepo<string>(createSql(db));
     settings.set("backupEnabled", true);
     settings.set("backupRemote", `git@github.com:${repository}.git`);
     settings.set("backupIntervalMinutes", 360);

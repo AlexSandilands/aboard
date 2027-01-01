@@ -5,6 +5,8 @@ import type { ServerStore } from "../boards/store.ts";
 import { INSTANCE_ID_KEY } from "../context.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
+import { createSettingsRepo } from "../db/repos/settings.ts";
+import { createSql } from "../db/repos/sql.ts";
 import { KEY_IN_USE, NEXT_KEY } from "../integrations/backup/githubKeys.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import {
@@ -24,6 +26,7 @@ import { letGoOfClone, wasPushed } from "./unpushed.ts";
 const TAKEN_KEY = "boardBackupsTaken";
 /** What a board's backup kept in its own settings. */
 const OLD_SETTINGS = ["backupEnabled", "backupDir", "backupRemote", "backupIntervalMinutes"] as const;
+const oldSettings = (db: Db) => createSettingsRepo<(typeof OLD_SETTINGS)[number]>(createSql(db));
 
 interface BoardFiles {
   id: string;
@@ -148,8 +151,9 @@ function settle(
     if (keyStays) log.warn(`[backup] the key for ${connected} can't be read: replace it in Settings`);
   }
   transaction(db, () => {
-    const { settings, secrets: rows } = createRepos(db);
-    for (const key of OLD_SETTINGS) settings.delete(key);
+    const { secrets: rows } = createRepos(db);
+    const old = oldSettings(db);
+    for (const key of OLD_SETTINGS) old.delete(key);
     rows.remove(NEXT_KEY);
     if (!keyStays) rows.remove(KEY_IN_USE);
   });
@@ -160,7 +164,7 @@ function read(board: BoardFiles, { cookieSecret, now }: { cookieSecret: string |
   const db = openDatabase(board.dbPath);
   try {
     const { settings, secrets } = createRepos(db);
-    const [enabled, , remote] = OLD_SETTINGS.map((key) => settings.get(key));
+    const [enabled, , remote] = OLD_SETTINGS.map((key) => oldSettings(db).get(key));
     const found = enabled === true ? githubRepositoryOf(typeof remote === "string" ? remote : "") : null;
     const name = settings.get("machineName");
     const instanceId = settings.get(INSTANCE_ID_KEY);

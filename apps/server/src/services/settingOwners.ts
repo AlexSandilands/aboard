@@ -10,9 +10,8 @@ import type { AppSettings } from "@repo/contracts";
 export type SettingOwner = "shared" | "board" | "server";
 
 /** The settings the user makes in Settings: a new one doesn't compile until it is in here. */
-const USERS: Readonly<
-  Record<Exclude<keyof AppSettings, "t3TokenSet" | "machineNameIsDefault"> | "t3Token", SettingOwner>
-> = {
+type UsersSetting = Exclude<keyof AppSettings, "t3TokenSet" | "machineNameIsDefault"> | "t3Token";
+const USERS: Readonly<Record<UsersSetting, SettingOwner>> = {
   ticketSystems: "shared",
   githubPolling: "shared",
   t3LinkTarget: "shared",
@@ -45,8 +44,8 @@ const USERS: Readonly<
   timeZone: "server",
 };
 
-/** What else is kept beside them, by key: a test reads the code for one that is missing here. */
-const OTHERS: Readonly<Record<string, SettingOwner>> = {
+/** What else is kept beside them, by key. */
+const OTHERS = {
   // Sail's engine, and what the user said to it.
   sailEngine: "shared",
   sailPaused: "shared",
@@ -71,7 +70,13 @@ const OTHERS: Readonly<Record<string, SettingOwner>> = {
   githubBots: "server",
   boardAccess: "server",
   boardAccessJoined: "server",
-};
+} as const satisfies Record<string, SettingOwner>;
+
+/**
+ * The keys a service reads and writes settings by (`SettingsRepo`). One that isn't listed here doesn't compile: it would
+ * be taken for the board's, and each board would have its own with nothing to say so.
+ */
+export type SettingKey = UsersSetting | keyof typeof OTHERS;
 
 export const SETTING_OWNERS: Readonly<Record<string, SettingOwner>> = { ...USERS, ...OTHERS };
 

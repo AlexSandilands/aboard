@@ -26,8 +26,8 @@ two boards drifted apart from the day the second was made. The new Settings page
 | Every board's | Every key of `AppSettings` not listed below; Sail's engine, limits, Pause Sail, Improve prompts and dismissed hints; its switches for every project; the custom automations; the skills |
 | The board's | Projects, tasks, saved views, General, label colours, templates, recurring tasks, suggestions; a project's and an epic's own Sail switches; the backup settings and the machine's name (until the Backups page is rebuilt); instance ids and other bookkeeping |
 
-`services/settingOwners.ts` lists every key with its owner. A key of `AppSettings` missing there doesn't compile, and a
-test reads the source for any other key that is missing.
+`services/settingOwners.ts` lists every key with its owner. A key of `AppSettings` missing there doesn't compile, and neither
+does reading or writing any other key that is missing.
 
 ### Where it is
 

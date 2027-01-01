@@ -511,7 +511,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     const restored = openDatabase(dbPath);
     try {
       expect(createRepos(restored).sailSettings.all()).toHaveLength(sail_settings.length);
-      expect(createRepos(restored).settings.get("sailLastPlaces")).toBeUndefined();
+      expect(createRepos(restored).settings.all().has("sailLastPlaces")).toBe(false);
     } finally {
       restored.close();
     }

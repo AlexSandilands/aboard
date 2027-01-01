@@ -132,7 +132,7 @@ const CHECKS_ONLY_KEY_PREFIXES = [
 /** Pause and the runs in flight: what sail.changed and the board snapshot carry. */
 export function loadSailStatus(repos: Repos): SailStatus {
   return {
-    paused: repos.settings.all().get(SAIL_PAUSED_KEY) === true,
+    paused: repos.settings.get(SAIL_PAUSED_KEY) === true,
     active: repos.sailRuns
       .withStatus(SAIL_ACTIVE_STATUSES)
       .map(
@@ -1127,7 +1127,7 @@ export function createSailService(
 
   /** Stored as a list of keys; one the board no longer has (a deleted custom automation) drops out here. */
   const improveOptIns = (): string[] => {
-    const stored = repos.settings.all().get(SAIL_IMPROVE_KEY);
+    const stored = repos.settings.get(SAIL_IMPROVE_KEY);
     const keys = new Set(Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : []);
     return deps
       .automations()
@@ -1136,7 +1136,7 @@ export function createSailService(
   };
 
   const dismissedHints = (): string[] => {
-    const stored = repos.settings.all().get(SAIL_DISMISSED_HINTS_KEY);
+    const stored = repos.settings.get(SAIL_DISMISSED_HINTS_KEY);
     return Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : [];
   };
 

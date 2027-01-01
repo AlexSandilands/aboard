@@ -653,7 +653,7 @@ export function createProjectsService(
   };
 
   const storedGeneralId = (): string | null => {
-    const id = repos.settings.all().get(GENERAL_PROJECT_KEY);
+    const id = repos.settings.get(GENERAL_PROJECT_KEY);
     return typeof id === "string" ? id : null;
   };
 

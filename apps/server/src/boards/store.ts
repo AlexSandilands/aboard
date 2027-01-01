@@ -11,7 +11,7 @@ import { createSailSettingsRepo } from "../db/repos/sailSettings.ts";
 import { createSecretsRepo } from "../db/repos/secrets.ts";
 import { createServerMovesRepo, type ServerMovesRepo } from "../db/repos/serverMoves.ts";
 import { createServerMachinesRepo, type ServerMachinesRepo } from "../db/repos/serverMachines.ts";
-import { createSettingsRepo } from "../db/repos/settings.ts";
+import { createSettingsRepo, type SettingsRepo } from "../db/repos/settings.ts";
 import { createSkillsRepo } from "../db/repos/skills.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { openServerDatabase } from "../db/serverDatabase.ts";
@@ -19,6 +19,8 @@ import type { ServerData } from "../services/core.ts";
 
 /** The server's own database (ADR 0033): its boards, the devices that may use them, and the settings they share. */
 export interface ServerStore extends ServerData {
+  /** With what the server notes for itself alone (its boards, a bring), which `settingOwners.ts` doesn't list. */
+  settings: SettingsRepo<string>;
   boards: BoardsRepo;
   /** The machines connected to the server, which work for all of its boards (ADR 0038). */
   machines: ServerMachinesRepo;
@@ -50,7 +52,7 @@ export function openServerStore(path: string): ServerStore {
     devices: createDevicesRepo(sql, { inServer: true }),
     connectors: createConnectorAccessRepo(sql),
     passkeys: createPasskeysRepo(sql),
-    settings: createSettingsRepo(sql),
+    settings: createSettingsRepo<string>(sql),
     sailSettings: createSailSettingsRepo(sql),
     sailCustom: createSailCustomRepo(sql),
     skills: createSkillsRepo(sql),
