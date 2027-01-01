@@ -124,6 +124,15 @@ describe("autoLaunchSettings", () => {
     });
   });
 
+  it("works in a new worktree from the default branch, and in the project's folder only when that isn't a repository", () => {
+    expect(autoLaunchSettings(options(), { work: true })).toMatchObject({
+      launch: { workspace: { mode: "new_worktree", baseRef: "main", startFromOrigin: true } },
+    });
+    const noRepo = options({ refs: { isRepo: false, refs: [] } });
+    expect(autoLaunchSettings(noRepo, { work: true })).toMatchObject({ launch: { workspace: { mode: "current" } } });
+    expect(autoLaunchSettings(noRepo, { work: true, baseRef: "main" })).toMatchObject({ ok: false });
+  });
+
   it("lowers the access to an automation's ceiling but never raises it past T3's default", () => {
     const mode = (settings: Record<string, unknown>, maxRuntimeMode: "approval-required" | "full-access") => {
       const result = autoLaunchSettings(options({ settings }), { work: true, maxRuntimeMode });

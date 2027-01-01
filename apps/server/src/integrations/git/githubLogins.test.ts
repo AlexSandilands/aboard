@@ -25,13 +25,11 @@ const OTHER_TOKEN = "bearer fake-credential-ana";
 type Harness = Parameters<typeof createTestHarness>[0];
 
 /** GitHub, taking both `gh`'s token and the tokens of the app the owner may connect, and saying which came. */
-function setup(config: Harness = OWN_COMPUTER, opts: { runGh?: RunGh; rest?: FetchFn } = {}) {
+function setup(config: Harness = OWN_COMPUTER, opts: { runGh?: RunGh } = {}) {
   const gh = createFakeGithub();
   gh.prs.set("kay/board#7", fakePr());
   const api: FetchFn = (url, init) =>
-    url.endsWith("/graphql")
-      ? gh.fetch(url, init)
-      : (opts.rest?.(url, init) ?? Promise.resolve(Response.json({}, { status: 404 })));
+    url.endsWith("/graphql") ? gh.fetch(url, init) : Promise.resolve(Response.json({}, { status: 404 }));
   const github = createFakeGithubApp({ owner: "Kay", api });
   const by: string[] = [];
   const githubFetch: FetchFn = (url, init) => {
@@ -157,34 +155,6 @@ describe("changing the login while the server runs", () => {
     expect(runGh.mock.calls.filter(([args]) => args[1] === "token")).toHaveLength(1);
   });
 
-  it("goes over to the account gh was switched to as soon as Settings shows it", async () => {
-    const { runGh, switchAccount } = switchedGh();
-    const s = setup(OWN_COMPUTER, { runGh });
-    const headOid = "a".repeat(40);
-    s.gh.prs.set("kay/board#7", fakePr({ headRefOid: headOid }));
-    await s.refresh();
-    expect(new Set(s.by.splice(0))).toEqual(new Set(["gh"]));
-    switchAccount();
-    expect((await read(s)).gh?.accounts).toMatchObject([{ host: "github.com", login: "ana" }]);
-    await s.host().postReview(PR, { body: "Looks fine", reviewedSha: headOid, comments: [] });
-    expect(s.gh.mutations.map((m) => m.operation)).toEqual(["PostPullRequestReview"]);
-    expect(new Set(s.by)).toEqual(new Set(["gh as ana"]));
-  });
-
-  it("goes over to an account that is out of requests while the one before still works", async () => {
-    const { runGh, switchAccount } = switchedGh("HTTP 403: API rate limit exceeded");
-    const s = setup(OWN_COMPUTER, { runGh });
-    const headOid = "a".repeat(40);
-    s.gh.prs.set("kay/board#7", fakePr({ headRefOid: headOid }));
-    await s.refresh();
-    s.by.splice(0);
-    switchAccount();
-    expect((await read(s)).gh?.accounts).toMatchObject([{ login: "ana", rateLimit: { resource: "core" } }]);
-    // `core` is what ran out: a review spends GraphQL's own limit.
-    await s.host().postReview(PR, { body: "Looks fine", reviewedSha: headOid, comments: [] });
-    expect(new Set(s.by)).toEqual(new Set(["gh as ana"]));
-  });
-
   it("refuses a write once gh is switched to an expired account, rather than post as the one before", async () => {
     const { runGh, switchAccount } = switchedGh("HTTP 401: Bad credentials");
     const s = setup(OWN_COMPUTER, { runGh });
@@ -197,8 +167,8 @@ describe("changing the login while the server runs", () => {
     expect(s.by).toEqual([]);
   });
 
-  it("goes over on every board of the server once one of them sees the switch", async () => {
-    const { runGh, switchAccount } = switchedGh();
+  it("posts as the account gh was switched to on every board once one sees it, though that one is out of requests", async () => {
+    const { runGh, switchAccount } = switchedGh("HTTP 403: API rate limit exceeded");
     const s = setup(OWN_COMPUTER, { runGh });
     const headOid = "a".repeat(40);
     s.gh.prs.set("kay/board#7", fakePr({ headRefOid: headOid }));
@@ -217,18 +187,24 @@ describe("changing the login while the server runs", () => {
     try {
       await boards.create({ name: "Work", color: 200 });
       const [one, other] = boards.contexts();
-      const post = () =>
-        (other!.integrations.runTools.gitHost("github.com") as GitHost).postReview(PR, {
-          body: "Looks fine",
-          reviewedSha: headOid,
-          comments: [],
-        });
-      await post();
-      expect(new Set(s.by.splice(0))).toEqual(new Set(["gh"]));
+      /** Who each board posts a review as: `core` is what ran out, and a review spends GraphQL's own limit. */
+      const postedAs = async () => {
+        const as: string[][] = [];
+        for (const board of [one!, other!]) {
+          s.by.splice(0);
+          const host = board.integrations.runTools.gitHost("github.com") as GitHost;
+          await host.postReview(PR, { body: "Looks fine", reviewedSha: headOid, comments: [] });
+          as.push([...new Set(s.by)]);
+        }
+        return as;
+      };
+      expect(await postedAs()).toEqual([["gh"], ["gh"]]);
       switchAccount();
-      expect((await read({ h: { app: createApp(one!) } })).gh?.accounts).toMatchObject([{ login: "ana" }]);
-      await post();
-      expect(new Set(s.by)).toEqual(new Set(["gh as ana"]));
+      expect((await read({ h: { app: createApp(one!) } })).gh?.accounts).toMatchObject([
+        { login: "ana", rateLimit: { resource: "core" } },
+      ]);
+      expect(await postedAs()).toEqual([["gh as ana"], ["gh as ana"]]);
+      expect(s.gh.mutations.map((m) => m.operation)).toEqual(Array(4).fill("PostPullRequestReview"));
     } finally {
       boards.close();
       rmSync(config.homeDir, { recursive: true, force: true });

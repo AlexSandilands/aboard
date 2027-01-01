@@ -1,8 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { BRAND, type BoardEvent } from "@repo/contracts";
+import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus } from "../bus.ts";
 import { openDatabase } from "../db/database.ts";
@@ -18,23 +17,12 @@ afterEach(() => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
-function setup(opts: { runGh?: RunGh; fetch?: FetchFn; githubFetch?: FetchFn; withDb?: boolean } = {}) {
+function setup(opts: { runGh?: RunGh; fetch?: FetchFn; githubFetch?: FetchFn } = {}) {
   const t3Home = mkdtempSync(join(tmpdir(), `${BRAND.id}-int-`));
   homes.push(t3Home);
   mkdirSync(join(t3Home, "userdata"));
   writeFileSync(join(t3Home, "userdata", "server-runtime.json"), JSON.stringify({ origin: "http://127.0.0.1:3773" }));
-  if (opts.withDb) {
-    const t3db = new DatabaseSync(join(t3Home, "userdata", "statev2.sqlite"));
-    t3db.exec(`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT NOT NULL, workspace_root TEXT NOT NULL,
-      project_icon_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)`);
-    t3db.exec(`INSERT INTO projection_projects VALUES
-      ('t3-a', 'Alpha', 'C:\\Work\\Alpha', '{"kind":"monogram","text":"AL","color":"teal"}', '2026-01-01', '2026-01-01', NULL),
-      ('t3-b', 'Beta', 'C:\\Work\\Beta', NULL, '2026-01-02', '2026-01-02', NULL)`);
-    t3db.close();
-  }
   const bus = new EventBus();
-  const events: BoardEvent[] = [];
-  bus.subscribe((e) => events.push(e));
   let services: Services | null = null;
   // A machine's runner, as the services below are: it reaches GitHub through gh and T3 Code on its own computer. Cortex
   // reaches GitHub through its app instead (githubApp.cloud.test.ts).
@@ -81,7 +69,7 @@ function setup(opts: { runGh?: RunGh; fetch?: FetchFn; githubFetch?: FetchFn; wi
     attachmentsDir: mkdtempSync(join(tmpdir(), "attachments-")),
     userHome: "/nonexistent",
   });
-  return { services, integrations, events };
+  return { services, integrations };
 }
 
 describe("createIntegrations with real services", () => {

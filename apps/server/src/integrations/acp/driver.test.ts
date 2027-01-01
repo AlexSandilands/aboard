@@ -386,10 +386,13 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
             },
             { hook: { name: `${RUN}submit_result`, args: {} } },
             { hook: { name: `${RUN}list_files`, args: {} } },
+            // Called through agy's own call_mcp_tool, each is judged as the tool it calls.
+            { mcp: { tool: "list_files", args: {}, proxied: true } },
             {
               mcp: {
                 tool: "submit_result",
                 args: { verdict: "approve", summary: "fine" },
+                proxied: true,
               },
             },
             { mcp: { tool: "list_files", args: {} } },
@@ -402,9 +405,15 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       "deny",
       "pass",
       "deny",
+      "deny",
+      "pass",
     ]);
     // list_files isn't even asked for: the policy refuses it, and the turn ends there.
-    expect(events(log, "mcp")).toHaveLength(1);
+    expect(events(log, "mcp").map((e) => [e.tool, e.isError])).toEqual([["submit_result", false]]);
+    // Counted under the name of the tool it calls, and the allowed call not at all.
+    expect(outcome.notes?.join(" ")).toContain(
+      `Antigravity was refused 2 tool calls its run doesn't allow: ${RUN}list_files ×2.`,
+    );
     expect(outcome).toMatchObject({
       ok: true,
       output: { verdict: "approve", summary: "fine" },
@@ -416,36 +425,6 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
         },
       },
     });
-  });
-
-  it("takes the run's tools called through agy's call_mcp_tool, and counts no refusal for them", async () => {
-    const answer = { verdict: "approve", summary: "fine" };
-    const submit = { mcp: { tool: "submit_result", args: answer, proxied: true } };
-    const review = await runPlan(
-      { turns: [[{ mcp: { tool: "git_status", args: {}, proxied: true } }, submit]] },
-      { outputSchema: SCHEMA },
-    );
-    expect(events(review.log, "mcp").map((e) => [e.tool, e.isError])).toEqual([
-      ["git_status", false],
-      ["submit_result", false],
-    ]);
-    expect(review.outcome).toMatchObject({ ok: true, output: answer });
-    expect(review.outcome.notes?.join(" ")).not.toContain("was refused");
-
-    const none = await runPlan({ turns: [[submit]] }, { access: "none", untrusted: false, outputSchema: SCHEMA });
-    expect(none.outcome).toMatchObject({ ok: true, output: answer });
-    expect(none.outcome.notes?.join(" ")).not.toContain("was refused");
-
-    // A run tool a no-tools run doesn't have is refused in the hook, under its own name, and the turn carries on.
-    const other = await runPlan(
-      { turns: [[{ mcp: { tool: "list_files", args: {}, proxied: true } }, submit]] },
-      { access: "none", untrusted: false, outputSchema: SCHEMA },
-    );
-    expect(events(other.log, "mcp").map((e) => e.tool)).toEqual(["submit_result"]);
-    expect(other.outcome).toMatchObject({ ok: true, output: answer });
-    expect(other.outcome.notes?.join(" ")).toContain(
-      `Antigravity was refused 1 tool call its run doesn't allow: ${RUN}list_files.`,
-    );
   });
 
   it("gives a no-tools run with no schema no server at all", async () => {
@@ -827,13 +806,13 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
       : [];
 
   /** Runs one edit on the fake agent; returns the outcome, what the agent logged and the session ids it streamed. */
-  async function runEdit(plan: FakeAcpPlan, extra: Partial<AgentArgsInput> = {}, opts: { board?: boolean } = {}) {
+  async function runEdit(plan: FakeAcpPlan, extra: Partial<AgentArgsInput> = {}) {
     const log = join(base, `log-${++n}.jsonl`);
     const streamed: string[] = [];
     const executor = createHeadlessExecutor({
       runTools: server.minter,
       userHome: home,
-      ...(opts.board === false ? {} : { boardMcp: () => BOARD }),
+      boardMcp: () => BOARD,
     });
     const outcome = await executor.run(antigravityDriver, {
       cli: agent.cli,

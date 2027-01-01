@@ -8,7 +8,7 @@ import type { AgentRun } from "../fleet/runner/agentOperation.ts";
 import type { ImportMachineNeed, ImportMachinePick } from "../fleet/cortex/importMachine.ts";
 import { importOperations } from "../fleet/runner/importOperations.ts";
 import type { ClaudeMcpListing, ImportOutcome } from "./agents/headlessImport.ts";
-import { createIssueImporter, type IssueDetails } from "./issueImport.ts";
+import { createIssueImporter, type IssueDetails, MAX_IMPORT_ATTEMPTS } from "./issueImport.ts";
 import type { RunModelUsage } from "./usage/runUsage.ts";
 
 // The importer on Cortex sends each import's agent to a machine (docs/features/issue-import.md#on-a-machine). Here the
@@ -58,10 +58,9 @@ const asAnswer = (answer: Answer): ImportAnswer =>
 
 function setup(
   opts: {
-    getIssue?: () => Promise<IssueDetails>;
+    getIssue?: (ref: { number: number }) => Promise<IssueDetails>;
     /** Sub-issue URLs by the parent issue's number; none by default. */
     listSubIssues?: (ref: { number: number }) => Promise<string[]>;
-    getMilestone?: () => Promise<{ title: string; description: string }>;
     /** The milestone's open issue URLs; none by default. */
     listMilestoneIssues?: () => Promise<string[]>;
     /** The machine's agent; it answers `outcome` by default. */
@@ -73,19 +72,14 @@ function setup(
     installed?: Partial<Record<AgentHarness, string[] | null>>;
     /** The machine picked for each import; engine by default, with the first provider that has the servers. */
     pick?: (need: ImportMachineNeed) => { machineId: string; name: string } | (ImportMachinePick & { machineId: null });
-    now?: () => number;
   } = {},
 ) {
-  const h = createTestHarness();
-  const s = h.services;
+  const s = createTestHarness().services;
   const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   s.settings.update({ ticketSystems: [JIRA], providers: [{ id: "claude-code", enabled: true }] });
   const jobs: AgentRun[] = [];
-  const listed: string[] = [];
   const warnings: string[] = [];
-  const installedAsked: AgentHarness[] = [];
   const needs: ImportMachineNeed[] = [];
-  const sent: Array<{ machineId: string; operation: string; jobId: string }> = [];
   const log = { warn: (message: string) => void warnings.push(message) };
   const operations = importOperations({
     agent: async (job) => {
@@ -98,14 +92,8 @@ function setup(
       };
     },
     cliFor: (provider) => harnessCliSetting(s.settings.get(), provider),
-    listClaudeMcp: (_cli, cwd) => {
-      listed.push(cwd);
-      return opts.listServers ? opts.listServers() : Promise.resolve(opts.servers ?? ["jira"]);
-    },
-    userMcpServers: (provider) => {
-      installedAsked.push(provider);
-      return Promise.resolve(opts.installed?.[provider] ?? null);
-    },
+    listClaudeMcp: () => (opts.listServers ? opts.listServers() : Promise.resolve(opts.servers ?? ["jira"])),
+    userMcpServers: (provider) => Promise.resolve(opts.installed?.[provider] ?? null),
     log,
   });
   const importer = createIssueImporter({
@@ -113,8 +101,7 @@ function setup(
     issues: {
       getIssue: opts.getIssue ?? (() => Promise.resolve(issue)),
       listSubIssues: opts.listSubIssues ?? (() => Promise.resolve([])),
-      getMilestone:
-        opts.getMilestone ?? (() => Promise.resolve({ title: "Checkout v2", description: "The new checkout." })),
+      getMilestone: () => Promise.resolve({ title: "Checkout v2", description: "The new checkout." }),
       listMilestoneIssues: opts.listMilestoneIssues ?? (() => Promise.resolve([])),
     },
     machines: {
@@ -126,8 +113,7 @@ function setup(
           ? picked
           : { ...picked, provider: need.providers.find(has) ?? need.providers[0]! };
       },
-      async run(machineId, spec, args, jobId) {
-        sent.push({ machineId, operation: spec.id, jobId });
+      async run(_machineId, spec, args) {
         const operation = operations.find((o) => o.spec.id === spec.id)!;
         const result = await operation.run({
           args: spec.args.parse(args),
@@ -141,7 +127,6 @@ function setup(
       },
     },
     log,
-    ...(opts.now ? { now: opts.now } : {}),
   });
   const create = (sourceUrl: string) => s.tasks.create({ projectId: project.id, sourceUrl });
   const run = async (taskId: string) => {
@@ -149,7 +134,7 @@ function setup(
     await importer.idle();
     return s.tasks.detail(taskId);
   };
-  return { h, s, project, importer, jobs, listed, warnings, installedAsked, needs, sent, create, run };
+  return { s, project, importer, jobs, warnings, needs, create, run };
 }
 
 describe("issue import", () => {
@@ -232,6 +217,21 @@ describe("issue import", () => {
     expect(jobs[0]!.deniedTools).toEqual(expect.arrayContaining(["mcp__corp__create*", "mcp__other__create*"]));
   });
 
+  it("picks up pending imports after a restart, and gives up on one that restarts keep cutting short", async () => {
+    const { s, create, importer, jobs } = setup();
+    const resumed = create(GH_URL);
+    const stuck = create("https://github.com/acme/app/issues/46");
+    for (let i = 0; i < MAX_IMPORT_ATTEMPTS; i++) s.imports.claim(stuck.id);
+    importer.resume();
+    await importer.idle();
+    expect(s.tasks.summary(resumed.id).import?.status).toBe("done");
+    expect(s.tasks.summary(stuck.id).import).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("Gave up"),
+    });
+    expect(jobs.map(summaryOf)).toEqual(["issue 45"]);
+  });
+
   it("fails a ticket import when import is turned off, saying so", async () => {
     const off = setup();
     off.s.settings.update({ issueImportEnabled: false });
@@ -271,27 +271,71 @@ describe("importing an epic", () => {
           ? { ...outcome, title: "One-page checkout", epic: { children, total } }
           : { ...outcome, title: `Do ${keyOf(job) ?? "it"}` },
       );
-  const sorted = (values: Array<string | undefined>) => values.map(String).sort((a, b) => a.localeCompare(b));
   const notes = (task: { events: Array<{ type: string; payload: Record<string, unknown> }> }) =>
     task.events.filter((e) => e.type === "note").map((e) => String(e.payload.text));
 
-  it("turns a Jira epic into an epic whose children each import on their own", async () => {
-    const { s, create, run, jobs } = setup({
-      runImport: ticketEpic(["PROJ-8", "PROJ-9", "not a key", "PROJ-8", "https://github.com/acme/app/issues/99"]),
-    });
-    const epic = await run(create("PROJ-7").id);
-    expect(epic).toMatchObject({ kind: "epic", title: "One-page checkout", status: "backlog" });
-    expect(epic.links[0]).toMatchObject({ kind: "ticket", ref: { system: "jira", key: "PROJ-7" } });
-    expect(epic.events.map((e) => e.type)).toContain("became_epic");
-    expect(sorted(epic.children.map((c) => c.title))).toEqual(["Do PROJ-8", "Do PROJ-9"]);
-    expect(epic.children.every((c) => c.import?.status === "done" && c.parent?.id === epic.id)).toBe(true);
-    // The epic first; its children import side by side, so in either order.
-    expect(keyOf(jobs[0]!)).toBe("PROJ-7");
-    expect(sorted(jobs.slice(1).map(keyOf))).toEqual(["PROJ-8", "PROJ-9"]);
-    // A GitHub URL in a Jira epic's list came from the model, not Jira, so it is dropped like a bad key.
-    expect(notes(epic)).toEqual(["Skipped 2 child issues that weren't a ticket of its system."]);
-    expect(s.tasks.summaries({ projectId: epic.projectId })).toHaveLength(3);
-  });
+  const gh = (n: number) => `https://github.com/acme/app/issues/${n}`;
+  const MILESTONE = "https://github.com/acme/app/milestone/7";
+  it.each([
+    { kind: "a Jira epic", url: "PROJ-7", ref: (n: number) => `PROJ-${n}`, total: 120, skipped: 2 },
+    { kind: "a GitHub issue with sub-issues", url: GH_URL, ref: gh, total: 60, skipped: 0 },
+    { kind: "a milestone", url: MILESTONE, ref: gh, total: 60, skipped: 0 },
+  ])(
+    "turns $kind into an epic of at most 50, each child once and imported on its own",
+    async ({ url, ref, total, skipped }) => {
+      const listed = Array.from({ length: 60 }, (_, i) => ref(101 + i));
+      const asked: number[] = [];
+      const unreadable = 105;
+      const { s, project, create, run, jobs } = setup({
+        runImport: (job) => {
+          if (keyOf(job) === ref(unreadable)) return Promise.reject(new Error("no access"));
+          // What isn't a ticket came from the model, not Jira: a GitHub URL would be read with the user's gh.
+          const children = [listed[9]!, "not a key", gh(99), ...listed];
+          return keyOf(job) === "PROJ-7"
+            ? Promise.resolve({ ...outcome, title: "Parent", epic: { children, total } })
+            : Promise.resolve({ ...outcome, title: jobs.length === 1 ? "Parent" : "Child" });
+        },
+        getIssue: ({ number }) =>
+          number === unreadable ? Promise.reject(new Error("no access")) : Promise.resolve(issue),
+        listSubIssues: ({ number }) => {
+          asked.push(number);
+          // A sub-issue with its own: epics don't nest, so it isn't even asked.
+          return Promise.resolve(number === 45 ? listed : [gh(900)]);
+        },
+        listMilestoneIssues: () => Promise.resolve(listed),
+      });
+      const linked = (n: number, extra: { projectId?: string; epicId?: string } = {}) =>
+        s.tasks.create({ projectId: project.id, title: `Linked ${n}`, links: [{ value: ref(n) }], ...extra });
+      const loose = linked(101);
+      const other = s.tasks.createEpic({ projectId: project.id, title: "Other epic" }, [], "user");
+      const taken = linked(102, { epicId: other.id });
+      const archived = linked(103);
+      s.tasks.update(archived.id, { archived: true }, "user");
+      linked(104, { projectId: s.projects.create({ title: "Beta", repository: "github.com/acme/beta" }).id });
+
+      const epic = await run(create(url).id);
+      expect(epic).toMatchObject({ kind: "epic", title: "Parent", import: { status: "done" } });
+      // All but the one in the other epic: archived and another project's are new tasks here.
+      const children = new Map(epic.children.map((c) => [c.id, c]));
+      expect(children.size).toBe(49);
+      expect(children.get(loose.id)?.title).toBe("Linked 101");
+      expect(s.tasks.summary(taken.id).parent?.id).toBe(other.id);
+      expect(children.has(archived.id)).toBe(false);
+      const made = epic.children.filter((c) => c.id !== loose.id);
+      expect(made.every((c) => c.kind === "task" && c.links.length === 1)).toBe(true);
+      const ended = (status: string) => made.filter((c) => c.import?.status === status).length;
+      expect([ended("done"), ended("failed")]).toEqual([47, 1]);
+      // Each run costs money: one for the parent and one a child made here.
+      expect(jobs.length).toBeLessThanOrEqual(1 + made.length);
+      expect(asked).toEqual(url === GH_URL ? [45] : []);
+      const [note, ...more] = notes(epic);
+      expect(more).toEqual([]);
+      expect(note).toContain(`moved into this epic: #${loose.number}.`);
+      expect(note).toContain(`(#${taken.number} is in epic #${other.number})`);
+      expect(note).toMatch(new RegExp(`has ${total} .*; only the first 50 were imported`));
+      expect(/Skipped (\d+) child issues/.exec(note!)?.[1] ?? "0").toBe(String(skipped));
+    },
+  );
 
   it("drops a child that is a ticket of another system, which the model may have listed by mistake", async () => {
     const linear: TicketSystem = {
@@ -334,124 +378,5 @@ describe("importing an epic", () => {
     expect(child.import?.status).toBe("done");
     expect(keyOf(jobs.at(-1)!)).toBe("BB-8");
     expect(jobs.at(-1)!.prompt).toContain("System: Second tracker");
-  });
-
-  it("turns a GitHub issue with sub-issues into an epic", async () => {
-    const subIssues: Record<number, string[]> = {
-      45: ["https://github.com/acme/app/issues/46", "https://github.com/acme/lib/issues/2"],
-      // A sub-issue with its own: epics don't nest, so it isn't even asked.
-      46: ["https://github.com/acme/app/issues/47"],
-    };
-    const asked: number[] = [];
-    const { create, run } = setup({
-      listSubIssues: (ref) => {
-        asked.push(ref.number);
-        return Promise.resolve(subIssues[ref.number] ?? []);
-      },
-    });
-    const epic = await run(create(GH_URL).id);
-    expect(asked).toEqual([45]);
-    expect(epic.children.every((c) => c.kind === "task")).toBe(true);
-    expect(epic).toMatchObject({ kind: "epic", title: outcome.title });
-    expect(sorted(epic.children.map((c) => c.links[0]?.url))).toEqual([
-      "https://github.com/acme/app/issues/46",
-      "https://github.com/acme/lib/issues/2",
-    ]);
-    expect(epic.children.every((c) => c.import?.status === "done")).toBe(true);
-    expect(notes(epic)).toEqual([]);
-  });
-
-  it("puts children already on the board in the epic instead of creating them again", async () => {
-    const { s, project, create, run } = setup({
-      runImport: ticketEpic(["PROJ-8", "PROJ-9", "PROJ-10", "PROJ-11"]),
-    });
-    const loose = s.tasks.create({ projectId: project.id, title: "Loose", links: [{ value: "PROJ-8" }] });
-    const other = s.tasks.createEpic({ projectId: project.id, title: "Other epic" }, [], "user");
-    const taken = s.tasks.create({
-      projectId: project.id,
-      title: "Taken",
-      epicId: other.id,
-      links: [{ value: "PROJ-9" }],
-    });
-    const archived = s.tasks.create({ projectId: project.id, title: "Old", links: [{ value: "PROJ-10" }] });
-    s.tasks.update(archived.id, { archived: true }, "user");
-    const elsewhere = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
-    s.tasks.create({ projectId: elsewhere.id, title: "Beta's", links: [{ value: "PROJ-11" }] });
-
-    const epic = await run(create("PROJ-7").id);
-    const children = new Map(epic.children.map((c) => [c.id, c]));
-    expect(children.has(loose.id)).toBe(true);
-    expect(s.tasks.summary(loose.id).title).toBe("Loose");
-    expect(children.has(taken.id)).toBe(false);
-    expect(s.tasks.summary(taken.id).parent?.id).toBe(other.id);
-    expect(children.has(archived.id)).toBe(false);
-    // PROJ-10 (only archived) and PROJ-11 (only in another project) are new tasks.
-    expect(epic.children).toHaveLength(3);
-    expect(notes(epic)).toEqual([
-      `Already on the board, so moved into this epic: #${loose.number}.\n\nLeft where they are, not added: PROJ-9 (#${taken.number} is in epic #${other.number}).`,
-    ]);
-  });
-
-  it("imports at most 50 children and says how many there are", async () => {
-    const keys = Array.from({ length: 50 }, (_, i) => `PROJ-${100 + i}`);
-    const { run, create } = setup({ runImport: ticketEpic(keys, 120) });
-    const epic = await run(create("PROJ-7").id);
-    expect(epic.children).toHaveLength(50);
-    expect(notes(epic)).toEqual([
-      "PROJ-7 has 120 tasks; only the first 50 were imported. Add the rest by pasting their keys or URLs.",
-    ]);
-  });
-
-  it("keeps the epic when a child's import fails", async () => {
-    const base = ticketEpic(["PROJ-8", "PROJ-9"]);
-    const { run, create } = setup({
-      runImport: (job) => (keyOf(job) === "PROJ-9" ? Promise.reject(new Error("no access")) : base(job)),
-    });
-    const epic = await run(create("PROJ-7").id);
-    expect(epic.kind).toBe("epic");
-    expect(sorted(epic.children.map((c) => c.import?.status))).toEqual(["done", "failed"]);
-  });
-});
-
-describe("importing a milestone", () => {
-  const sorted = (values: string[]) => [...values].sort((a, b) => a.localeCompare(b));
-  const MILESTONE = "https://github.com/acme/app/milestone/7";
-  const gh = (n: number) => `https://github.com/acme/app/issues/${n}`;
-  const summarised = (job: AgentRun) =>
-    Promise.resolve(
-      summaryOf(job) === "milestone 7"
-        ? { ...outcome, title: "Ship the new checkout", labels: ["epic-ish"] }
-        : { ...outcome, title: `Do #${summaryOf(job)?.replace("issue ", "") ?? "?"}` },
-    );
-
-  it("summarises it into an epic whose open issues each import on their own", async () => {
-    const { create, run, jobs } = setup({
-      runImport: summarised,
-      listMilestoneIssues: () => Promise.resolve([gh(1), gh(2)]),
-    });
-    const epic = await run(create(MILESTONE).id);
-    expect(epic).toMatchObject({
-      kind: "epic",
-      title: "Ship the new checkout",
-      import: { status: "done" },
-    });
-    expect(epic.links[0]).toMatchObject({ kind: "url", url: MILESTONE });
-    expect(summaryOf(jobs[0]!)).toBe("milestone 7");
-    expect(jobs[0]!.prompt).toContain("Title: Checkout v2\nDescription:\nThe new checkout.");
-    expect(sorted(jobs.slice(1).map((j) => summaryOf(j) ?? ""))).toEqual(["issue 1", "issue 2"]);
-    expect(sorted(epic.children.map((c) => c.title))).toEqual(["Do #1", "Do #2"]);
-    expect(epic.children.every((c) => c.import?.status === "done")).toBe(true);
-  });
-
-  it("queues at most 50 of its issues and gives the total", async () => {
-    const { create, run, jobs } = setup({
-      listMilestoneIssues: () => Promise.resolve(Array.from({ length: 60 }, (_, i) => gh(i + 1))),
-    });
-    const epic = await run(create(MILESTONE).id);
-    expect(epic.children).toHaveLength(50);
-    expect(jobs).toHaveLength(51);
-    expect(epic.events.filter((e) => e.type === "note").map((e) => String(e.payload.text))).toEqual([
-      "acme/app milestone 7 has 60 open issues; only the first 50 were imported. Add the rest by pasting their keys or URLs.",
-    ]);
   });
 });

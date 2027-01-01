@@ -16,7 +16,6 @@ import { BRAND, CLOUD_MCP_NAME, normalizeWorkspaceKey, onBoardServer } from "@re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus } from "../../bus.ts";
 import type { TakenBoardName } from "../agents/userMcp.ts";
-import type { LinkSnapshot } from "../../services/types.ts";
 import { AppError } from "../../errors.ts";
 import { fakeSocket, success, type SentFrame } from "../../test/fakeT3Socket.ts";
 import { createT3Integration, ShellThread, type FetchFn, type T3Services, type ThreadLink } from "./t3.ts";
@@ -114,10 +113,8 @@ function fakeServices(
     links?: TaskLink[];
     projects?: Project[];
     images?: FakeImage[];
-    taskStatus?: TaskSummary["status"];
   } = {},
 ) {
-  const snapshots = new Map<string, LinkSnapshot | null>();
   const claimed: Array<{ taskId: string; ids: readonly string[] }> = [];
   const projects = [...(opts.projects ?? [])];
   const added: Array<{ taskId: string; input: LinkInput; actor: string; role?: "followup" }> = [];
@@ -126,7 +123,7 @@ function fakeServices(
   const services: T3Services = {
     links: {
       listByKind: (kind) => (opts.links ?? []).filter((l) => l.kind === kind),
-      setSnapshot: (id, snapshot) => void snapshots.set(id, snapshot),
+      setSnapshot: () => {},
       readStamp: () => new Date().toISOString(),
       add: (taskId, input, actor, linkOpts) => {
         added.push({ taskId, input, actor, ...(linkOpts?.role ? { role: linkOpts.role } : {}) });
@@ -153,7 +150,7 @@ function fakeServices(
           number: 9,
           title: "Hand off",
           projectId: projects[0]?.id ?? "none",
-          status: opts.taskStatus ?? "in_progress",
+          status: "in_progress",
         }) as TaskSummary,
     },
     attachments: {
@@ -196,7 +193,7 @@ function fakeServices(
       },
     },
   };
-  return { services, snapshots, projects, added, claimed };
+  return { services, projects, added, claimed };
 }
 
 const SHELL_FIXTURE = {
@@ -393,9 +390,8 @@ describe("T3 thread launch", () => {
     token: string | null = "tok",
     fetch: FetchFn = t3Fetch(),
     images: FakeImage[] = [],
-    taskStatus?: TaskSummary["status"],
   ) => {
-    const fake = fakeServices({ token, projects: [acme], images, ...(taskStatus ? { taskStatus } : {}) });
+    const fake = fakeServices({ token, projects: [acme], images });
     const socket = fakeSocket(reply);
     const t3 = createT3Integration({
       t3Home: makeT3Home(),

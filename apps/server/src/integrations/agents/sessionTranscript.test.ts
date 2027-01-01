@@ -43,7 +43,7 @@ function setup() {
     const entry = { type: "user", timestamp: "2026-01-01T10:00:00.000Z", message: { role: "user", content: prompt } };
     writeFileSync(join(folder, `${sessionId}.jsonl`), `${JSON.stringify(entry)}\n`);
   };
-  const failure = async (input: { session?: string; offset?: number } = {}) => {
+  const failure = async (input: { session: string }) => {
     try {
       await reader.read(task.id, input);
     } catch (error) {
@@ -51,7 +51,7 @@ function setup() {
     }
     throw new Error("expected the read to fail");
   };
-  return { h, reader, task, link, write, failure };
+  return { reader, task, link, write, failure };
 }
 
 describe("session transcripts", () => {

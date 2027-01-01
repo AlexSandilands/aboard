@@ -17,24 +17,23 @@ const THERE: MachineSessionOptions = {
   clis: [{ harness: "claude-code", available: true, path: "/usr/bin/claude" }],
 };
 
-/** The session launcher over a board's services, with a fake machine that holds the task when `held`. */
-function setup(opts: { held?: boolean; target?: boolean } = {}) {
-  const ctx = createTestHarness();
-  const s = ctx.services;
+/** The session launcher over a board's services, with a machine that is connected but doesn't hold the task. */
+function setup() {
+  const s = createTestHarness().services;
   const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
   const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Work" }));
   const prepared: unknown[] = [];
   const launch = createSessionLaunch({
     services: () => s,
     remote: () => ({
-      holder: () => (opts.held ? ENGINE : null),
+      holder: () => null,
       sessionOptions: () => Promise.resolve(THERE),
       prepareSession: (_taskId, request) => {
         prepared.push(request);
         return Promise.resolve({ cwd: "/home/me/app", branch: null, linkId: null, machine: ENGINE });
       },
     }),
-    launchTarget: () => (opts.target ? ENGINE : null),
+    launchTarget: () => null,
     moves: () => false,
   });
   const input: StartSessionInput = {
@@ -44,7 +43,7 @@ function setup(opts: { held?: boolean; target?: boolean } = {}) {
     model: null,
     workspace: { mode: "current" },
   };
-  return { ...ctx, task, launch, input, prepared };
+  return { task, launch, input, prepared };
 }
 
 describe("starting a session", () => {

@@ -53,7 +53,7 @@ export function createToolRunner(timeoutMs = TOOL_TIMEOUT_MS): RunTool {
 }
 
 /** The pids behind each path in what `lsof -F pn` printed: a `p` line for a process, then an `n` line for each file. */
-export function parseLsof(stdout: string): Map<string, number[]> {
+function parseLsof(stdout: string): Map<string, number[]> {
   const holders = new Map<string, number[]>();
   let pid: number | null = null;
   for (const line of stdout.split("\n")) {
@@ -67,14 +67,14 @@ export function parseLsof(stdout: string): Map<string, number[]> {
   return holders;
 }
 
-export interface PsRow {
+interface PsRow {
   ppid: number;
   startedAt: number | null;
   name: string;
 }
 
 /** `ps -axo pid=,ppid=,lstart=,comm=` in the C locale and UTC, whose last column is a path or a name, spaces and all. */
-export function parsePs(stdout: string): Map<number, PsRow> {
+function parsePs(stdout: string): Map<number, PsRow> {
   const rows = new Map<number, PsRow>();
   for (const line of stdout.split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+\S+\s+(\S+\s+\d+\s+[\d:]+\s+\d+)\s+(.+?)\s*$/.exec(line);

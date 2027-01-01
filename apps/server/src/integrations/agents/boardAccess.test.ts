@@ -125,59 +125,44 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     expect(t.calls).toEqual([[t.exe, ...args]]);
   });
 
-  it("leaves a board that is registered already, whatever it is called", async () => {
-    const mine = { name: "my-board", url: "http://localhost:4318/mcp/" };
-    const t = setup(provider, [mine]);
-    expect(await t.access.connect(provider, null)).toEqual({ ours: null });
-    expect(t.calls).toEqual([]);
-  });
-
-  it("leaves our name on an address of this computer where nothing answers: that server may only be stopped", async () => {
-    for (const theirs of [cortex("http://localhost:4418/mcp"), cortex("http://localhost:9000/some/other/tool")]) {
-      const t = setup(provider, [theirs, linear]);
-      const entry = { ...added, name: "cortex-2" };
-      expect(await t.access.connect(provider, null)).toEqual({ ours: entry });
-      expect(t.read()).toEqual([theirs, linear, entry]);
-    }
-  });
-
-  it("replaces what Cortex added at an address that has gone", async () => {
-    const ours = { name: "cortex", url: "http://127.0.0.1:4999/mcp" };
-    const t = setup(provider, [ours, linear]);
-    expect(await t.access.connect(provider, ours)).toEqual({ ours: added });
-    expect(t.read()).toEqual([linear, added]);
-  });
-
-  it("replaces our name where this same runner answers at another address", async () => {
-    const t = setup(provider, [cortex("http://127.0.0.1:4999/mcp")], {
-      answers: { "http://127.0.0.1:4999": INSTANCE },
-    });
-    await t.access.connect(provider, null);
-    expect(t.read()).toEqual([added]);
-  });
-
-  it("leaves our name on one board of this same runner, and goes in beside it", async () => {
-    const one = cortex("http://127.0.0.1:4318/b/k3f9x2ab/mcp");
-    const t = setup(provider, [one], { answers: { "http://127.0.0.1:4318": INSTANCE } });
-    const entry = { ...added, name: "cortex-2" };
-    expect(await t.access.connect(provider, null)).toEqual({ ours: entry });
-    expect(t.read()).toEqual([one, entry]);
-  });
-
-  it("replaces what Cortex added before, under any name", async () => {
-    const ours = { name: "cortex-2", url: "http://127.0.0.1:4999/mcp" };
-    const t = setup(provider, [ours], { answers: { "http://127.0.0.1:4999": "somebody else" } });
-    await t.access.connect(provider, ours);
-    expect(t.read()).toEqual([added]);
-  });
-
-  it("leaves our name to another board, a server elsewhere and a command", async () => {
-    const other = cortex("http://127.0.0.1:4999/mcp");
-    const elsewhere = cortex("https://board.example.com/mcp");
-    for (const theirs of [other, elsewhere, cortex(null)]) {
-      const t = setup(provider, [theirs], { answers: { "http://127.0.0.1:4999": "another runner" } });
-      expect(await t.access.connect(provider, null)).toEqual({ ours: { ...added, name: "cortex-2" } });
-      expect(t.read()).toEqual([theirs, { ...added, name: "cortex-2" }]);
+  it("replaces only the entry Cortex added or this runner answers at, and leaves every other one that has the name", async () => {
+    const gone = { name: "cortex", url: "http://127.0.0.1:4999/mcp" };
+    const second = { ...added, name: "cortex-2" };
+    const answers = {
+      // This runner at an address it had before, this runner now, and somebody else's.
+      "http://127.0.0.1:4999": INSTANCE,
+      "http://127.0.0.1:4318": INSTANCE,
+      "http://127.0.0.1:5999": "another runner",
+    };
+    const cases: Array<[why: string, before: McpEntry, ours: BoardMcpEntry | null, answer: BoardMcpEntry | null]> = [
+      ["the board under a name of the user's", { name: "my-board", url: "http://localhost:4318/mcp/" }, null, null],
+      [
+        "what Cortex added at an address that has gone",
+        { ...gone, url: "http://127.0.0.1:4418/mcp" },
+        { ...gone, url: "http://127.0.0.1:4418/mcp" },
+        added,
+      ],
+      [
+        "what Cortex added under another name",
+        { name: "cortex-2", url: "http://127.0.0.1:5999/mcp" },
+        { name: "cortex-2", url: "http://127.0.0.1:5999/mcp" },
+        added,
+      ],
+      ["this same runner at another address", gone, null, added],
+      ["one board of this same runner", cortex("http://127.0.0.1:4318/b/k3f9x2ab/mcp"), null, second],
+      ["a server on this computer that may only be stopped", cortex("http://localhost:4418/mcp"), null, second],
+      ["some other tool on this computer", cortex("http://localhost:9000/some/other/tool"), null, second],
+      ["another runner's board", cortex("http://127.0.0.1:5999/mcp"), null, second],
+      ["what Cortex added, led elsewhere by the user since", cortex("https://board.example.com/mcp"), gone, second],
+      ["a board elsewhere", cortex("https://board.example.com/mcp"), null, second],
+      ["a command", cortex(null), null, second],
+    ];
+    for (const [why, before, ours, answer] of cases) {
+      const t = setup(provider, [before, linear], { answers });
+      const { ours: now } = await t.access.connect(provider, ours);
+      const replaced = answer?.name === "cortex";
+      const left = [...(replaced ? [] : [before]), linear, ...(answer ? [answer] : [])];
+      expect({ why, ours: now, left: t.read() }).toEqual({ why, ours: answer, left });
     }
   });
 
@@ -217,70 +202,46 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     }
   });
 
-  it("runs nothing for a job that was stopped while it waited its turn", async () => {
-    let finish = () => {};
-    const held = new Promise<void>((resolve) => (finish = resolve));
-    const busy = setup(provider, [], { run: () => held.then(() => ({ code: 1, stdout: "", stderr: "no" })) });
-    const first = busy.access.connect(provider, null);
+  it("once stopped, changes nothing more and takes out only what its own command had added", async () => {
     const stale = { name: "cortex", url: "http://127.0.0.1:4999/mcp" };
-    const t = setup(provider, [stale]);
-    const job = new AbortController();
-    const waiting = [t.access.connect(provider, stale, job.signal), t.access.disconnect(provider, stale, job.signal)];
-    const settled = Promise.allSettled([first, ...waiting]);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    job.abort(new Error("stopped"));
-    finish();
-    expect((await settled).slice(1)).toEqual([
-      { status: "rejected", reason: new Error("stopped") },
-      { status: "rejected", reason: new Error("stopped") },
-    ]);
-    expect(t.calls).toEqual([]);
-    expect(t.read()).toEqual([stale]);
-  });
-
-  it("adds nothing once stopped, and takes out what a command it was stopped in had added", async () => {
-    const stale = { name: "cortex", url: "http://127.0.0.1:4999/mcp" };
-    for (const [stopIn, entries, after] of [
-      ["remove", [linear, stale], [linear]],
-      ["add", [linear], [linear]],
-    ] as const) {
+    const mine = cortex(`${URL_NOW}?key=mine`);
+    const stopped = new Error("stopped");
+    /** Connects, stopped as `stopIn` runs; `during`: what the user's config holds once that command ends. */
+    const stoppedIn = async (stopIn: "probe" | "remove" | "add", ours: BoardMcpEntry | null, during?: McpEntry[]) => {
       const job = new AbortController();
-      const cli = setup(provider, [...entries]);
-      const run = cli.run;
+      const cli = setup(provider, [linear, ...(stopIn === "add" ? [] : [stale])]);
       const access = lasting({
         ...cli.deps,
-        run: async (...args) => {
-          const result = await run(...args);
-          if (args[1][1] === stopIn) job.abort(new Error("stopped"));
+        fetch: async () => {
+          job.abort(stopped);
+          return Response.json({ instanceId: INSTANCE });
+        },
+        run: async (exe, args, env) => {
+          const result = await cli.run(exe, args, env);
+          if (args[1] !== stopIn) return result;
+          if (during) write(provider, cli.path, during);
+          job.abort(stopped);
           return result;
         },
       });
-      await expect(access.connect(provider, stale, job.signal)).rejects.toThrow("stopped");
-      expect(cli.read()).toEqual(after);
-      expect(cli.calls.map((call) => call[2])).toEqual(stopIn === "add" ? ["add", "remove"] : ["remove"]);
-    }
+      await expect(access.connect(provider, ours, job.signal)).rejects.toThrow("stopped");
+      return { commands: cli.calls.map((call) => call[2]), left: cli.read() };
+    };
+    // Stopped while it waited its turn.
+    const waiting = setup(provider, [linear, stale]);
+    await expect(waiting.access.disconnect(provider, stale, AbortSignal.abort(stopped))).rejects.toThrow("stopped");
+    expect([waiting.calls, waiting.read()]).toEqual([[], [linear, stale]]);
+    // Asking whether this runner answers at another address is stopped too, and the answer changes nothing.
+    expect(await stoppedIn("probe", null)).toEqual({ commands: [], left: [linear, stale] });
+    expect(await stoppedIn("remove", stale)).toEqual({ commands: ["remove"], left: [linear] });
+    expect(await stoppedIn("add", null)).toEqual({ commands: ["add", "remove"], left: [linear] });
+    // The user edited the entry as the command ended: it is theirs now.
+    expect(await stoppedIn("add", null, [linear, mine])).toEqual({ commands: ["add"], left: [linear, mine] });
   });
 
-  it("stops the question to another address too, and changes nothing on its answer", async () => {
-    const job = new AbortController();
-    const old = cortex("http://127.0.0.1:4999/mcp");
-    let probeStopped: boolean | undefined;
-    const t = setup(provider, [old], {
-      fetch: async (_url, init) => {
-        job.abort(new Error("stopped"));
-        probeStopped = init?.signal?.aborted;
-        return Response.json({ instanceId: INSTANCE });
-      },
-    });
-    await expect(t.access.connect(provider, null, job.signal)).rejects.toThrow("stopped");
-    expect(probeStopped).toBe(true);
-    expect(t.calls).toEqual([]);
-    expect(t.read()).toEqual([old]);
-  });
-
-  it("leaves an entry the user added while it ran, stopped or not", async () => {
+  it("leaves an entry the user added while its own command was refused, stopped or not", async () => {
     for (const url of [URL_NOW, `${URL_NOW}?key=mine`]) {
-      for (const stopped of [false, true]) {
+      for (const stop of [false, true]) {
         const mine = cortex(url);
         const job = new AbortController();
         const cli = setup(provider, [linear]);
@@ -289,7 +250,7 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
           run: async (_exe, args) => {
             cli.calls.push(args);
             write(provider, cli.path, [linear, mine]);
-            if (stopped) job.abort(new Error("stopped"));
+            if (stop) job.abort(new Error("stopped"));
             return { code: 1, stdout: "", stderr: "cortex already exists" };
           },
         });
@@ -298,24 +259,6 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
         expect(cli.read()).toEqual([linear, mine]);
       }
     }
-  });
-
-  it("takes out only exactly what it added when it was stopped", async () => {
-    const mine = cortex(`${URL_NOW}?key=mine`);
-    const job = new AbortController();
-    const cli = setup(provider, [linear]);
-    const access = lasting({
-      ...cli.deps,
-      run: async (_exe, args) => {
-        cli.calls.push(args);
-        write(provider, cli.path, [linear, mine]);
-        job.abort(new Error("stopped"));
-        return { code: 0, stdout: "", stderr: "" };
-      },
-    });
-    await expect(access.connect(provider, null, job.signal)).rejects.toThrow("stopped");
-    expect(cli.calls).toHaveLength(1);
-    expect(cli.read()).toEqual([linear, mine]);
   });
 
   it("leaves an entry the user edited, though it still leads to the board", async () => {

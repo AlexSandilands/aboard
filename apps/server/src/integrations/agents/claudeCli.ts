@@ -250,24 +250,6 @@ export const claudeFailure = (out: ClaudeResult, what: string): string => {
   return reason ?? out.result ?? `no ${what} result returned`;
 };
 
-/**
- * Parses `--output-format json` stdout into the structured output (checked against `schema`) and its cost.
- * Throws with the CLI's own message when it didn't produce one. `what` names the job in that message.
- */
-export function parseClaudeOutput<T>(
-  stdout: string,
-  schema: z.ZodType<T>,
-  what: string,
-): { output: T; costUsd: number | null; usage: RunModelUsage[] } {
-  const out = readClaudeResult(stdout);
-  if (out.isError || out.structuredOutput === undefined) {
-    throw new Error(`Claude Code's ${what} failed: ${claudeFailure(out, what)}`);
-  }
-  const output = schema.safeParse(out.structuredOutput);
-  if (!output.success) throw new Error("Claude Code's result didn't match the expected shape");
-  return { output: output.data, costUsd: out.costUsd, usage: out.usage };
-}
-
 export interface ClaudeJob {
   /** The CLI to run; null looks up `command` on PATH. */
   cli: string | null;

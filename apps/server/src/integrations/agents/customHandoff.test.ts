@@ -1,12 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  type CustomHandoff,
-  type StartCustomHandoffResult,
-  type T3LaunchWorkspace,
-  type TaskLink,
-} from "@repo/contracts";
+import { type CustomHandoff, type StartCustomHandoffResult, type T3LaunchWorkspace } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import type { TaskThreadInput } from "../t3/t3.ts";
@@ -77,11 +72,7 @@ function appWith(handoffs: CustomHandoff[]) {
     const body = (await res.json()) as StartCustomHandoffResult & { error?: { code: string; message: string } };
     return { status: res.status, body };
   };
-  const sessionLinks = () =>
-    s.tasks
-      .summary(task.id)
-      .links.filter((l): l is Extract<TaskLink, { kind: "agent_session" }> => l.kind === "agent_session");
-  return { ...ctx, root, project, task, launches, start, sessionLinks };
+  return { ...ctx, project, launches, start };
 }
 
 describe("a custom hand-off that can't start", () => {
