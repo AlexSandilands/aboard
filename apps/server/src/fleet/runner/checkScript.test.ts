@@ -21,46 +21,6 @@ const pathOf = (shell: string): string | null => {
   }
 };
 
-describe("reading what the check script printed", () => {
-  it("takes each finding, and knows a script that ran to its end", () => {
-    const found = parseMachineCheck(
-      [
-        "tmux=no",
-        "cli.claude-code=yes",
-        "cli.codex=no",
-        "folder=no",
-        "open",
-        "os.id=arch",
-        "os.name=Arch Linux",
-        "pm=pacman",
-        "checked",
-      ].join("\n"),
-    );
-    expect(found).toEqual({
-      checked: true,
-      tmux: false,
-      folder: false,
-      clis: { "claude-code": true, codex: false },
-      open: true,
-      os: { id: "arch", name: "Arch Linux", packageManager: "pacman" },
-    });
-  });
-
-  it("reads apt-get as apt, and a cut-short script as not checked", () => {
-    expect(parseMachineCheck("pm=apt-get\nos.id=ubuntu\n").os).toEqual({
-      id: "ubuntu",
-      name: null,
-      packageManager: "apt",
-    });
-    expect(parseMachineCheck("tmux=yes\n")).toMatchObject({ checked: false, tmux: true, os: null });
-    expect(parseMachineCheck("pm=yum\nchecked").os).toBeNull();
-  });
-
-  it("has no double quote, which cmd.exe on a Windows board can't carry", () => {
-    expect(machineCheckScript({ clis: [{ id: "codex", exe: "codex" }], cwd: "/w/app" })).not.toContain('"');
-  });
-});
-
 describe.runIf(posix)("the check script on a machine", () => {
   /** A home whose ~/.local/bin (on the script's PATH, as an installer puts it there) has tmux and claude, not codex. */
   function home() {

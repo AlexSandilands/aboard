@@ -27,6 +27,7 @@ import {
 } from "./modelPicker.logic";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 const MODEL_LIST_ESTIMATED_ITEM_SIZE = 32;
 
@@ -114,7 +115,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   /** The list is still loading, so an empty one doesn't mean there are no models. */
   loading?: boolean;
   onPick: (row: PickerRow) => void;
-  onOpenSettings?: (target: string) => void;
+  onOpenSettings?: (target: SettingsTarget) => void;
   onRequestClose?: () => void;
   /** The owning popup moves focus here when it opens (its `initialFocus`). */
   searchInputRef: RefObject<HTMLInputElement | null>;
@@ -372,9 +373,9 @@ function TabFooter({
 }: {
   warning: string | null;
   notice: string | null;
-  settingsTarget: string | null;
+  settingsTarget: SettingsTarget | null;
   settingsLabel: string;
-  onOpenSettings: ((target: string) => void) | undefined;
+  onOpenSettings: ((target: SettingsTarget) => void) | undefined;
 }) {
   const link = settingsTarget && onOpenSettings ? settingsTarget : null;
   if (!warning && !notice && !link) return null;

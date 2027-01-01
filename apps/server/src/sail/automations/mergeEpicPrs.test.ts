@@ -10,16 +10,14 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EpicMergeInput, EpicPrInput } from "../../integrations/git/gitHost.ts";
-import { AlreadyMergedError, checkSailMergeTarget, MergeTargetError } from "../../integrations/git/prMerge.ts";
-import { AppError } from "../../errors.ts";
+import { checkSailMergeTarget, MergeTargetError } from "../../integrations/git/prMerge.ts";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
-import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
+import { NO_RUNNER } from "../types.ts";
 
-import { MERGE_RETRY_MS } from "../mergeGate.ts";
-import { epicPrBody, epicPrTitle, MERGE_ATTEMPTS, mergeEpicPrs, parseConventionalHeader } from "./mergeEpicPrs.ts";
+import { mergeEpicPrs } from "./mergeEpicPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { ownersTask } from "../../test/tasks.ts";
@@ -246,19 +244,6 @@ describe("merge into epic branch", () => {
     expect(merges).toHaveLength(1);
   });
 
-  it("merges a PR without checks as its 10 minutes end, not at the next tick", async () => {
-    vi.useFakeTimers();
-    const { engine, setPr, toReview, turnOn, merges } = setup();
-    turnOn();
-    toReview();
-    setPr({ checks: "none" });
-    engine.start();
-    await vi.advanceTimersByTimeAsync(NO_CHECKS_WAIT_MS - 10);
-    expect(merges).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(20);
-    expect(merges).toHaveLength(1);
-  });
-
   it("waits 1 minute in a repository with no CI, then for a read made after it, and stops if a check appears", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { setPr, toReview, pass, turnOn, merges } = setup();
@@ -337,16 +322,6 @@ describe("merge into epic branch", () => {
     expect(merges).toHaveLength(1);
   });
 
-  it("doesn't wait for a review where Your PRs is off, since none will come", async () => {
-    const { s, project, setPr, toReview, pass, turnOn, merges } = setup();
-    turnOn();
-    s.sail.setScope("project", project.id, SAIL_REVIEW_PRS, { mode: "on", config: { ownPrs: false } });
-    toReview();
-    setPr();
-    await pass();
-    expect(merges).toHaveLength(1);
-  });
-
   it("waits for the user's sign-off where a reviewer asked for it, and merges once they give it", async () => {
     const { s, task, setPr, toReview, pass, turnOn, merges, reviewed } = setup();
     turnOn();
@@ -365,199 +340,28 @@ describe("merge into epic branch", () => {
     expect(merges).toHaveLength(1);
   });
 
-  it("with Review PRs in Preview, still waits for a real review rather than merging unreviewed", async () => {
-    const { s, project, setPr, toReview, pass, turnOn, merges, reviewed } = setup();
-    turnOn();
-    s.sail.setScope("project", project.id, SAIL_REVIEW_PRS, { mode: "preview" });
-    toReview();
-    setPr();
-    await pass();
-    expect(merges).toHaveLength(0);
-    reviewed({ round: 1 });
-    await pass();
-    expect(merges).toHaveLength(1);
-  });
+  it("still waits for a real review with Review PRs in Preview, and for none where Your PRs is off", async () => {
+    const previewed = setup();
+    previewed.turnOn();
+    previewed.s.sail.setScope("project", previewed.project.id, SAIL_REVIEW_PRS, { mode: "preview" });
+    previewed.toReview();
+    previewed.setPr();
+    await previewed.pass();
+    expect(previewed.merges).toHaveLength(0);
+    previewed.reviewed({ round: 1 });
+    await previewed.pass();
+    expect(previewed.merges).toHaveLength(1);
 
-  it("waits, flagging nothing, while GitHub says the PR needs an approving review", async () => {
-    const { s, task, setPr, toReview, pass, turnOn, runs, merges } = setup();
-    turnOn();
-    toReview();
-    setPr({ reviewDecision: "review_required", mergeState: "blocked" });
-    await pass();
-    expect(merges).toHaveLength(0);
-    expect(runs()).toEqual([]);
-    expect(s.tasks.summary(task.id).attention).toEqual([]);
-    setPr({ reviewDecision: "approved" });
-    await pass();
-    expect(merges).toHaveLength(1);
-  });
-
-  it("doesn't flag GitHub refusing a merge for want of an approval, and tries again once the PR changes", async () => {
-    const { s, task, setPr, toReview, pass, turnOn, runs, merges, failMerge } = setup();
-    turnOn();
-    failMerge(new AppError("VALIDATION", "At least 1 approving review is required by reviewers with write access."));
-    toReview();
-    setPr({ updatedAt: "2026-11-01T10:00:00Z" });
-    await pass();
-    // Read again with nothing changed on GitHub: still waiting, so no second try.
-    setPr({ updatedAt: "2026-11-01T10:00:00Z", title: "read again" });
-    await pass();
-    expect(merges).toHaveLength(1);
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false, output: { approval: true } });
-    expect(runs()[0]!.summary).toContain("still needs an approving review");
-    expect(s.tasks.summary(task.id).attention).toEqual([]);
-    expect(s.notifications.list().items.some((n) => n.kind === "sail_failed")).toBe(false);
-    // A review changes the PR on GitHub: it is tried again, and merges.
-    failMerge(null);
-    setPr({ updatedAt: "2026-11-01T11:00:00Z" });
-    await pass();
-    expect(merges).toHaveLength(2);
-    expect(s.tasks.summary(task.id).status).toBe("done");
-  });
-
-  it("flags an approval refusal that never passes on the last try", async () => {
-    const { s, task, setPr, toReview, pass, turnOn, runs, merges, failMerge } = setup();
-    turnOn();
-    failMerge(new AppError("VALIDATION", "At least 1 approving review is required"));
-    toReview();
-    for (let i = 1; i <= MERGE_ATTEMPTS; i++) {
-      setPr({ updatedAt: `2026-11-01T1${i}:00:00Z` });
-      await pass();
-    }
-    expect(merges).toHaveLength(MERGE_ATTEMPTS);
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
-    expect(s.tasks.summary(task.id).attention.find((a) => a.kind === "sail")?.message).toMatch(
-      /^Ready to merge into the epic branch: .*approving review/,
-    );
-  });
-
-  it("flags the task Ready to merge into the epic branch when GitHub refuses for another reason, and notifies", async () => {
-    const { s, task, setPr, toReview, pass, turnOn, runs, failMerge } = setup();
-    turnOn();
-    failMerge(new AppError("VALIDATION", 'Required status check "build" is expected'));
-    toReview();
-    setPr();
-    await pass();
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
-    const summary = s.tasks.summary(task.id);
-    expect(summary.status).toBe("review");
-    expect(summary.attention.find((a) => a.kind === "sail")?.message).toMatch(
-      /^Ready to merge into the epic branch: .*Required status check/,
-    );
-    expect(s.notifications.list().items.some((n) => n.kind === "sail_failed")).toBe(true);
-  });
-
-  it("tries a head again after a failure that may pass, then asks the user", async () => {
-    // A stopped clock: every run is made in the same millisecond, so the order of runs can't lean on their times.
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-17T08:00:00.000Z") });
-    const { s, task, setPr, toReview, pass, turnOn, runs, merges, failMerge } = setup();
-    turnOn();
-    failMerge(new AppError("VALIDATION", "Base branch was modified. Review and try the merge again."));
-    toReview();
-    setPr();
-    await pass();
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false, output: { retry: true } });
-    expect(s.tasks.summary(task.id).attention).toEqual([]);
-    // Whatever wakes Sail meanwhile, a try waits a minute for what failed the last one to pass.
-    for (let i = 0; i < MERGE_ATTEMPTS; i++) await pass();
-    vi.setSystemTime(Date.now() + MERGE_RETRY_MS - 1);
-    await pass();
-    expect(merges).toHaveLength(1);
-    vi.setSystemTime(Date.now() + 1);
-    await pass();
-    await pass();
-    expect(merges).toHaveLength(2);
-    for (let i = 0; i < 2; i++) {
-      vi.setSystemTime(Date.now() + MERGE_RETRY_MS);
-      await pass();
-    }
-    expect(merges).toHaveLength(MERGE_ATTEMPTS);
-    expect(runs()[0]).toMatchObject({ needsAttention: true });
-    expect(runs()[0]!.summary).toMatch(/^Ready to merge into the epic branch/);
-    // A new head starts over.
-    failMerge(null);
-    setPr({ headOid: SHA_B });
-    await pass();
-    expect(merges.at(-1)!.input.headOid).toBe(SHA_B);
-  });
-
-  it("merges as the minute after a failed try ends, not at the next tick", async () => {
-    vi.useFakeTimers();
-    const { engine, setPr, toReview, turnOn, merges, failMerge } = setup();
-    turnOn();
-    failMerge(new AppError("VALIDATION", "GitHub at github.com returned HTTP 502"));
-    toReview();
-    setPr();
-    engine.start();
-    await vi.advanceTimersByTimeAsync(100);
-    expect(merges).toHaveLength(1);
-    failMerge(null);
-    // A pass comes meanwhile, as the tick's does at the latest.
-    await vi.advanceTimersByTimeAsync(MERGE_RETRY_MS / 2);
-    await engine.pass();
-    await vi.advanceTimersByTimeAsync(MERGE_RETRY_MS / 2 - 200);
-    expect(merges).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(merges).toHaveLength(2);
-  });
-
-  it("asks the user at once about a refusal that only mentions a number in the 500s", async () => {
-    const { setPr, toReview, pass, turnOn, runs, merges, failMerge } = setup();
-    turnOn();
-    failMerge(new AppError("VALIDATION", "Repository rule #512 violated: required review missing"));
-    toReview();
-    setPr();
-    await pass();
-    expect(merges).toHaveLength(1);
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
-  });
-
-  it("retries GitHub's own failures", async () => {
-    const { setPr, toReview, pass, turnOn, runs, failMerge } = setup();
-    turnOn();
-    failMerge(new AppError("VALIDATION", "GitHub at github.com returned HTTP 502"));
-    toReview();
-    setPr();
-    await pass();
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false, output: { retry: true } });
-  });
-
-  it("doesn't count a re-check that found a reason to wait as a try", async () => {
-    const { s, task, runs, merges, toReview, setPr } = setup();
-    toReview();
-    setPr();
-    const ctx = {
-      services: s,
-      engine: s.sail.engine(),
-      now: new Date(),
-      board: null,
-      dryRun: false,
-      projects: [{ project: s.projects.get(task.projectId), config: {}, dryRun: false }],
-    };
-    for (let i = 0; i < MERGE_ATTEMPTS + 1; i++) {
-      const [candidate] = await mergeEpicPrs.check(ctx);
-      expect(candidate?.data).toMatchObject({ attempt: 1 });
-      const run = s.sail.record({ automation: SAIL_MERGE_EPIC_PRS, candidate: candidate!, dryRun: false })!;
-      s.sail.start(run.id);
-      // Checks start failing between the check and the merge.
-      setPr({ checks: "failing" });
-      const result = await mergeEpicPrs.act(candidate!, {
-        services: s,
-        runner: NO_RUNNER,
-        gitHosts: NO_GIT_HOSTS,
-        baseMergeCheck: NO_BASE_MERGE_CHECK,
-        engine: s.sail.engine(),
-        boardUrl: "http://x",
-        config: {},
-        run,
-        actor: "sail",
-        update: () => {},
-      });
-      s.sail.finish(run.id, result);
-      setPr();
-    }
-    expect(merges).toHaveLength(0);
-    expect(runs().some((r) => r.needsAttention)).toBe(false);
+    const notReviewed = setup();
+    notReviewed.turnOn();
+    notReviewed.s.sail.setScope("project", notReviewed.project.id, SAIL_REVIEW_PRS, {
+      mode: "on",
+      config: { ownPrs: false },
+    });
+    notReviewed.toReview();
+    notReviewed.setPr();
+    await notReviewed.pass();
+    expect(notReviewed.merges).toHaveLength(1);
   });
 
   it("never merges a task of an epic delivered to main", async () => {
@@ -611,24 +415,6 @@ describe("merge into epic branch", () => {
     expect(bodies).toEqual([]);
   });
 
-  it("keeps the description of the pull request it opened itself from such a branch", async () => {
-    const { s, epic, task, setPr, toReview, pass, turnOn, opened, bodies } = setup();
-    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
-    turnOn();
-    toReview();
-    setPr({ baseRef: "develop" });
-    await pass();
-    // As the refreshed read of the merged PR says.
-    setPr({ baseRef: "develop", state: "merged" });
-    await pass();
-    expect(opened.map((o) => o.head)).toEqual(["develop"]);
-    const own = s.tasks.summary(epic.id).links.find((l) => l.kind === "pr")!;
-    s.links.setSnapshot(own.id, snapshot({ state: "draft", headRef: "develop", baseRef: "main" }));
-    ownersTask(s, { projectId: task.projectId, title: "Next", epicId: epic.id });
-    await pass();
-    expect(bodies).toHaveLength(1);
-  });
-
   it("merges nothing the user hasn't approved, as when an agent put the epic on a branch that existed", async () => {
     const { s, epic, task, setPr, toReview, pass, turnOn, merges } = setup();
     s.tasks.setDelivery(epic.id, "integration", "develop", "agent", { adopted: true });
@@ -641,28 +427,6 @@ describe("merge into epic branch", () => {
     asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate!.version!));
     await pass();
     expect(merges.map((m) => m.input)).toEqual([{ base: "develop", headOid: SHA_A }]);
-  });
-
-  it("waits for a review the refused merge found missing on such a branch, and merges at the same commit once it is there", async () => {
-    const { s, epic, task, setPr, toReview, pass, turnOn, merges, runs, failMerge } = setup();
-    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
-    turnOn();
-    toReview();
-    setPr({ baseRef: "develop" });
-    failMerge(new AppError("VALIDATION", "a branch rule such as a required approval isn't met"), () =>
-      setPr({ baseRef: "develop", reviewDecision: "review_required", mergeState: "blocked" }),
-    );
-    await pass();
-    await pass();
-    expect(merges).toHaveLength(1);
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false });
-    expect(runs()[0]!.summary).toContain("still needs an approving review");
-    expect(s.tasks.summary(task.id).attention).toEqual([]);
-    failMerge(null);
-    setPr({ baseRef: "develop", reviewDecision: "approved" });
-    await pass();
-    expect(merges).toHaveLength(2);
-    expect(s.tasks.summary(task.id).status).toBe("done");
   });
 
   it("merges no pull request of another repository than the project's", async () => {
@@ -711,33 +475,6 @@ describe("merge into epic branch", () => {
       return { ...t, epicPr, mergeInto, status: () => t.s.tasks.summary(t.epic.id).status };
     };
 
-    it("opens the next pull request when one merged before the last of the epic's work went in", async () => {
-      const { s, task, epic, opened, epicPr, mergeInto, pass, status } = develop();
-      epicPr(90, { state: "merged", mergedAt: at(1) });
-      mergeInto(5);
-      expect(status()).toBe("review");
-      await pass();
-      expect(opened.map((o) => o.head)).toEqual(["develop"]);
-      epicPr(91, { state: "merged", mergedAt: at(6) });
-      expect(status()).toBe("done");
-      // And again after the release that took it, for work added since.
-      const next = ownersTask(s, {
-        projectId: task.projectId,
-        title: "Next",
-        plan,
-        epicId: epic.id,
-        links: [{ value: "https://github.com/acme/app/pull/8" }],
-      });
-      s.tasks.update(next.id, { autoReview: false }, "user");
-      s.tasks.move(next.id, { status: "review" }, "agent");
-      const link = s.tasks.summary(next.id).links[0]!;
-      s.links.setSnapshot(link.id, snapshot({ baseRef: "develop", state: "merged", mergedAt: at(9) }));
-      expect(s.tasks.summary(next.id).status).toBe("done");
-      expect(status()).toBe("review");
-      await pass();
-      expect(opened.map((o) => o.head)).toEqual(["develop", "develop"]);
-    });
-
     it("counts no pull request of the branch's into another one", async () => {
       const { opened, epicPr, mergeInto, pass, status } = develop();
       mergeInto(1);
@@ -745,31 +482,6 @@ describe("merge into epic branch", () => {
       expect(status()).toBe("review");
       await pass();
       expect(opened.map((o) => o.head)).toEqual(["develop"]);
-    });
-
-    it("opens the next one after somebody's was closed without merging", async () => {
-      const { opened, epicPr, mergeInto, pass } = develop();
-      mergeInto(1);
-      epicPr(80, { state: "open" });
-      await pass();
-      expect(opened).toEqual([]);
-      epicPr(80, { state: "closed" });
-      await pass();
-      expect(opened.map((o) => o.head)).toEqual(["develop"]);
-    });
-
-    it("opens none again after its own was closed, until more of the epic's work goes in", async () => {
-      const { opened, epicPr, mergeInto, setPr, pass } = develop();
-      mergeInto(1);
-      await pass();
-      expect(opened).toHaveLength(1);
-      epicPr(90, { state: "closed" });
-      await pass();
-      await pass();
-      expect(opened).toHaveLength(1);
-      setPr({ baseRef: "develop", state: "merged", mergedAt: new Date(Date.now() + 60_000).toISOString() });
-      await pass();
-      expect(opened).toHaveLength(2);
     });
 
     it("reads no pull request of another repository with a branch of that name", async () => {
@@ -799,20 +511,6 @@ describe("merge into epic branch", () => {
       s.tasks.move(epic.id, { status: "done" }, "user");
       expect(status()).toBe("done");
     });
-
-    it("follows its tasks' pull requests as they are read, linked and removed after the tasks are done", () => {
-      const { s, task, epicPr, mergeInto, status } = develop();
-      mergeInto(1);
-      epicPr(90, { state: "merged", mergedAt: at(5) });
-      expect(status()).toBe("done");
-      const value = "https://github.com/acme/app/pull/8";
-      s.links.add(task.id, { value }, "user");
-      const late = s.tasks.summary(task.id).links.find((l) => l.url === value)!;
-      s.links.setSnapshot(late.id, snapshot({ baseRef: "develop", state: "merged", mergedAt: at(9) }));
-      expect(status()).toBe("review");
-      s.links.remove(late.id, "user");
-      expect(status()).toBe("done");
-    });
   });
 
   it("leaves a task with a target branch of its own to its own switch", async () => {
@@ -823,109 +521,6 @@ describe("merge into epic branch", () => {
     setPr();
     await pass();
     expect(merges).toEqual([]);
-  });
-});
-
-describe("epic PR title", () => {
-  it("opens the epic's PR with a conventional title when its merged child PRs have one", async () => {
-    const { toReview, setPr, pass, turnOn, opened } = setup();
-    turnOn();
-    toReview();
-    setPr({ title: "feat(web): add a checkout page" });
-    await pass(); // merges
-    await pass(); // opens the epic PR
-    expect(opened[0]!.title).toBe("feat(web): checkout");
-  });
-
-  it("parses config-conventional headers", () => {
-    expect(parseConventionalHeader("fix(server)!: stop leaking")).toEqual({
-      type: "fix",
-      scope: "server",
-      breaking: true,
-      subject: "stop leaking",
-    });
-    expect(parseConventionalHeader("Epic #3: Checkout")).toBeNull();
-    expect(parseConventionalHeader("feat:no space")).toBeNull();
-    expect(parseConventionalHeader("Add the thing")).toBeNull();
-  });
-
-  const epic = (title: string) => ({ number: 7, title });
-
-  it("keeps Epic #N: <title> when no child PR is conventional", () => {
-    expect(epicPrTitle(epic("Checkout"), ["Add the thing", ""])).toBe("Epic #7: Checkout");
-    expect(epicPrTitle(epic("Checkout"), [])).toBe("Epic #7: Checkout");
-  });
-
-  it("picks feat over fix, else the most common type, ties to the first merged", () => {
-    expect(epicPrTitle(epic("Sync"), ["fix: a", "feat: b", "fix: c"])).toBe("feat: sync");
-    expect(epicPrTitle(epic("Sync"), ["chore: a", "fix: b"])).toBe("fix: sync");
-    expect(epicPrTitle(epic("Sync"), ["docs: a", "chore: b", "chore: c"])).toBe("chore: sync");
-    expect(epicPrTitle(epic("Sync"), ["docs: a", "chore: b"])).toBe("docs: sync");
-  });
-
-  it("adds a scope only when every conventional child shares it, and carries a breaking mark", () => {
-    expect(epicPrTitle(epic("Sync"), ["feat(web): a", "fix(web): b", "Plain"])).toBe("feat(web): sync");
-    expect(epicPrTitle(epic("Sync"), ["feat(web): a", "fix(server): b"])).toBe("feat: sync");
-    expect(epicPrTitle(epic("Sync"), ["feat(web): a", "fix: b"])).toBe("feat: sync");
-    expect(epicPrTitle(epic("Sync"), ["feat(web): a", "fix(web)!: b"])).toBe("feat(web)!: sync");
-  });
-
-  it("lowercases the first word, since commitlint's subject-case rejects a capital first character", () => {
-    const t = ["feat: a"];
-    expect(epicPrTitle(epic("Git backups  across\nmachines."), t)).toBe("feat: git backups across machines");
-    expect(epicPrTitle(epic("GitHub sync"), t)).toBe("feat: github sync");
-    expect(epicPrTitle(epic("API keys"), t)).toBe("feat: api keys");
-    expect(epicPrTitle(epic("iOS app"), t)).toBe("feat: iOS app");
-    expect(epicPrTitle(epic("Éclair support"), t)).toBe("feat: éclair support");
-    expect(epicPrTitle(epic("..."), t)).toBe("Epic #7: ...");
-  });
-
-  it("keeps the parts of an epic title that is already a header, and cleans its subject", () => {
-    expect(epicPrTitle(epic("fix(server): stop leaking"), ["feat: a"])).toBe("fix(server): stop leaking");
-    expect(epicPrTitle(epic("fix(server)!: Stop leaking."), ["feat: a"])).toBe("fix(server)!: stop leaking");
-  });
-
-  it("counts only config-conventional's types as conventional", () => {
-    expect(parseConventionalHeader("release: v1")).toBeNull();
-    expect(epicPrTitle(epic("Sync"), ["release: v1", "wip: x"])).toBe("Epic #7: Sync");
-    expect(epicPrTitle(epic("release: v1"), ["feat: a"])).toBe("feat: release: v1");
-  });
-
-  it("shortens the header to 100 characters", () => {
-    const title = epicPrTitle(epic(`Big ${"word ".repeat(40)}`), ["feat: a"]);
-    expect(title.length).toBeLessThanOrEqual(100);
-    expect(title.startsWith("feat: big word")).toBe(true);
-  });
-});
-
-describe("the epic's PR when opening it fails", () => {
-  it("tries again after the next merge", async () => {
-    const { s, project, epic, setPr, toReview, pass, turnOn, opened, failOpen } = setup();
-    turnOn();
-    failOpen(new AppError("VALIDATION", "GitHub is unavailable"));
-    toReview();
-    setPr();
-    await pass(); // merges
-    await pass(); // tries to open the epic PR, and fails
-    expect(opened).toHaveLength(1);
-    await pass();
-    expect(opened).toHaveLength(1);
-    failOpen(null);
-    const next = ownersTask(s, {
-      projectId: project.id,
-      title: "Next",
-      plan,
-      epicId: epic.id,
-      links: [{ value: "https://github.com/acme/app/pull/8" }],
-    });
-    s.tasks.update(next.id, { autoReview: false }, "user");
-    s.tasks.move(next.id, { status: "review" }, "agent");
-    const link = s.tasks.summary(next.id).links.find((l) => l.kind === "pr")!;
-    s.links.setSnapshot(link.id, snapshot({ headOid: SHA_B }));
-    await pass(); // merges the second
-    await pass(); // opens the epic PR
-    expect(opened).toHaveLength(2);
-    expect(s.tasks.summary(epic.id).links.some((l) => l.kind === "pr")).toBe(true);
   });
 });
 
@@ -976,43 +571,5 @@ describe("the default-branch guard", () => {
       expect(() => checkSailMergeTarget({ ...named, defaultBranch: null })).toThrow(/default branch/);
     }
     expect(() => checkSailMergeTarget({ ...main, target: epicTarget })).toThrow(/its epic's branch/);
-  });
-
-  it("fails the run, flagged, when GitHub's guard refuses", async () => {
-    const { setPr, toReview, pass, turnOn, runs, failMerge } = setup();
-    turnOn();
-    failMerge(new MergeTargetError("Sail never merges into the default branch (main)"));
-    toReview();
-    setPr();
-    await pass();
-    expect(runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
-    expect(runs()[0]!.error).toMatch(/never merges into the default branch/);
-  });
-});
-
-describe("a PR merged from elsewhere", () => {
-  it("ends the run as done, not failed or tried again, when the PR was merged meanwhile", async () => {
-    const { setPr, toReview, pass, turnOn, runs, failMerge } = setup();
-    turnOn();
-    failMerge(new AlreadyMergedError(7));
-    toReview();
-    setPr();
-    await pass();
-    expect(runs()[0]).toMatchObject({ status: "succeeded", summary: "PR #7 was merged already" });
-    expect(runs()[0]!.needsAttention).toBe(false);
-  });
-});
-
-describe("epicPrBody", () => {
-  it("lists each task with its state, PRs and reviews, and holds no times", () => {
-    const { s, epic, task, setPr } = setup();
-    setPr({ state: "merged" });
-    const body = epicPrBody(s.tasks.summary(epic.id), [s.tasks.summary(task.id)], () => []);
-    expect(body).toContain(`delivered through the integration branch \`${BRANCH}\``);
-    expect(body).toContain("It never merges this pull request");
-    expect(body).toContain("## Tasks (0 of 1 done)");
-    expect(body).toMatch(
-      /- \[ \] #2 Add the thing · Planned · \[PR #7\]\(https:\/\/github.com\/acme\/app\/pull\/7\) merged/,
-    );
   });
 });

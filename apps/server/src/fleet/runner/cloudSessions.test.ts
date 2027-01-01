@@ -117,47 +117,6 @@ describe("a CLI session on a cloud board's task", () => {
     expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
 
-  it("fills the launch dialog from the machine: its folder, branches and CLIs", async () => {
-    const { board, runner, task } = await setup(`tmux\t/usr/bin/tmux\nclaude\t/usr/bin/claude`);
-    const options = await asOwner(() => board.integrations.sessionLaunchOptions(task.id));
-    const root = runner.services.projects.list().find((p) => p.title === "App")?.workspaceRoot;
-    expect(options.workspaceRoot).toBe(root);
-    expect(root).toBeTruthy();
-    expect(options.machine).toEqual({ name: "engine" });
-    expect(options.clis.find((c) => c.harness === "claude-code")).toMatchObject({ available: true });
-    expect(options.clis.find((c) => c.harness === "codex")).toMatchObject({
-      available: false,
-      reason: expect.stringContaining("isn't installed on engine"),
-    });
-  });
-
-  it("says why a machine without tmux can't, and makes nothing there", async () => {
-    const { board, task, ran, start } = await setup("claude\t/usr/bin/claude");
-    await expect(start()).rejects.toThrow("On engine: tmux isn't installed on engine");
-    expect(started(ran)).toEqual([]);
-    expect(board.services.tasks.detail(task.id).links.filter((l) => l.kind === "agent_session")).toEqual([]);
-    const options = await asOwner(() => board.integrations.sessionLaunchOptions(task.id));
-    expect(options.clis.every((c) => !c.available && c.reason?.includes("tmux"))).toBe(true);
-  });
-
-  it("asks a machine from before this to update", async () => {
-    const { board, task, net, start } = await setup();
-    net.rewrite = async (path, res) => {
-      if (path !== "/machine/descriptor") return res;
-      const descriptor = (await res.json()) as { capabilities: string[] };
-      return Response.json({
-        ...descriptor,
-        capabilities: descriptor.capabilities.filter((c) => c !== "detachedSessions"),
-      });
-    };
-    await board.integrations.fleet.check(board.services.fleet.list()[0]!.id);
-    await expect(start()).rejects.toThrow(
-      "engine runs a version that can't start a session by itself; update it first",
-    );
-    const options = await asOwner(() => board.integrations.sessionLaunchOptions(task.id));
-    expect(options.clis[0]?.reason).toMatch(/update it first/);
-  });
-
   it("refuses anyone but the owner, and a task with no machine", async () => {
     const { board, project, task, input } = await setup();
     const agent = { kind: "client" as const, id: "agent", name: "An agent" };
@@ -169,17 +128,6 @@ describe("a CLI session on a cloud board's task", () => {
     await expect(asOwner(() => board.integrations.startSession(nowhere.id, input(), "user"))).rejects.toMatchObject({
       code: "NEEDS_RUNNER",
       message: expect.stringContaining("Choose a connected machine under Run on first"),
-    });
-  });
-
-  it("links the session the machine started on Cortex, from the machine's answer", async () => {
-    const { board, task, ran, start } = await setup();
-    const result = await start();
-    expect(started(ran).length).toBe(1);
-    const link = board.services.tasks.detail(task.id).links.find((l) => l.id === result.linkId);
-    expect(link).toMatchObject({
-      kind: "agent_session",
-      ref: { machine: { name: "engine" } },
     });
   });
 

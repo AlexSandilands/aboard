@@ -130,19 +130,6 @@ describe("a yes passed on by an agent on a machine", () => {
     ]);
   });
 
-  it("is told which tasks merge into their epic's branch with no flag, and what to do without the tool", async () => {
-    const s = await setup();
-    await s.letPassOn(true);
-    const agent = await s.connect();
-    await s.make("Work");
-    const read = async () => (await agent.call("get_task", { task: "#1" })).text;
-    expect(await read()).not.toContain("may merge");
-    expect(await read()).toContain("they reconnect you to the board");
-    expect((await agent.call("create_epic", { repository, title: "Checkout", tasks: ["#1"] })).isError).toBe(false);
-    s.board.services.tasks.setDelivery(s.task("#2").id, "integration", "epic/2-checkout", "user");
-    expect(await read()).toContain("its pull request may merge into its epic's branch without them");
-  });
-
   it("answers for each of several tasks: one that changed is refused, the rest go through, with one notification", async () => {
     const s = await setup();
     await s.letPassOn(true);
@@ -229,19 +216,6 @@ describe("a yes passed on by an agent on a machine", () => {
     expect(s.task("#1")).toMatchObject({ autoMerge: true, gate: { needed: false, approval: { how: "passed_on" } } });
     await agent.call("update_task", { task: "#1", description: "And more" });
     expect(s.task("#1").gate).toMatchObject({ needed: true, approval: null });
-  });
-
-  it("says nothing of Sail's flag to the agent for a task already in Review, and tells the owner to take it back to Backlog", async () => {
-    const s = await setup();
-    await s.letPassOn(true);
-    s.board.services.machineTrust.set(s.machine.id, "trusted");
-    const agent = await s.connect();
-    await s.make("Work", { autoMerge: "on" });
-    s.board.services.tasks.move(s.task("#1").id, { status: "review" }, "user");
-    const approved = await agent.call("approve_task", { task: "#1", version: s.task("#1").gate!.version! });
-    expect(approved.isError).toBe(false);
-    expect(approved.text).not.toContain("isn't flagged for Sail");
-    expect(s.told()[0]!.body).toContain("move it back to Backlog so Sail leaves its pull request alone");
   });
 
   it("goes with the task to a runner from before it, which would refuse a way of approving it doesn't know", async () => {

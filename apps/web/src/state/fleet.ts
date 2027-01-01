@@ -366,10 +366,10 @@ export function useAddMachineProjectToT3() {
 }
 
 /** The settings target of a machine: the Cortex page opens with it picked. */
-export const machineAnchor = (id: string): string => `server.fleet.machine.${id}`;
+export const machineAnchor = (id: string) => `server.fleet.machine.${id}` as const;
 
 /** The same, with the window that connects its T3 Code open. */
-export const machineT3Anchor = (id: string): string => `${machineAnchor(id)}.t3`;
+export const machineT3Anchor = (id: string) => `${machineAnchor(id)}.t3` as const;
 
 // --- A project's checklist on each machine (docs/features/fleet.md#a-projects-checklist) ---
 

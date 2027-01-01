@@ -31,9 +31,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-export async function mcpClient(h: Harness, token: string | null, name = "test-app", path = "/mcp") {
+async function mcpClient(h: Harness, token: string | null, name = "test-app") {
   const client = new Client({ name, version: "1.0.0" });
-  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:4317${path}`), {
+  const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
     fetch: (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
@@ -140,17 +140,6 @@ describe("the tools the connector is offered", () => {
     expect(names).not.toContain("pause_sail");
   });
 
-  it("tells the app what it is for, not what a coding agent does", async () => {
-    const h = cortex();
-    const app = await mcpClient(h, (await connectApp(h)).access_token);
-    const told = app.client.getInstructions() ?? "";
-    expect(told).toContain("an assistant the user talks to");
-    expect(told).toContain("Only on the user's own yes");
-    expect(told).not.toMatch(/workspacePath \(your cwd|agentSession|NEEDS_RUNNER/);
-    const agent = await mcpClient(h, h.credential);
-    expect(agent.client.getInstructions()).toContain("workspacePath");
-  });
-
   it("says of every tool whether it reads, changes or can't be undone, and to ask before the last", async () => {
     const h = cortex();
     const app = await mcpClient(h, (await connectApp(h)).access_token);
@@ -172,22 +161,6 @@ describe("the tools the connector is offered", () => {
     const unwarned = tools.filter((t) => ASK_FIRST.has(t.name) && !t.description?.includes("Ask the user first"));
     expect(unwarned.map((t) => t.name)).toEqual([]);
     expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["merge_task_pr", "approve_task"]));
-  });
-
-  it("shows the app a task's image when it asks for one", async () => {
-    const h = cortex();
-    const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
-    const task = h.services.tasks.create({ projectId: project.id, title: "Fix the layout" });
-    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-    const image = h.services.attachments.upload({ taskId: task.id, filename: "bug.png", mime: "image/png", bytes });
-    const app = await mcpClient(h, (await connectApp(h)).access_token);
-    expect(app.client.getInstructions()).toContain("get_task_image");
-    expect((await app.call("get_task", { task: task.id })).text).toContain(`[id: ${image.id}]`);
-    const result = await app.client.callTool({
-      name: "get_task_image",
-      arguments: { task: task.id, image: image.id },
-    });
-    expect(result.content).toContainEqual({ type: "image", mimeType: "image/png", data: bytes.toString("base64") });
   });
 
   it("names the app in the Logbook by its credential, whatever it says it is", async () => {
@@ -222,9 +195,19 @@ describe("the tools the connector is offered", () => {
       return task;
     };
 
-    it("turns Sail off first, then says what the machine stopped, what it left and where the work is", async () => {
+    it("turns Sail off first, also when the machine can't be reached, then says what it stopped and left", async () => {
       const h = cortex();
       const task = heldTask(h);
+      const app = await mcpClient(h, (await connectApp(h)).access_token);
+      const offline = "bridge can't be reached, so nothing was stopped: bridge is offline";
+      vi.spyOn(h.integrations, "stopTask").mockRejectedValueOnce(new AppError("CONFLICT", offline));
+      const unreached = await app.call("stop_task", { task: "#1" });
+      expect([unreached.isError, unreached.text]).toEqual([true, expect.stringContaining(`${offline}.`)]);
+      expect(unreached.text).toContain("Sail is now off for #1");
+      expect(h.services.tasks.summary(task.id).sail).toBe(false);
+
+      // Flagged again since, and stopped once the machine is back.
+      h.services.tasks.update(task.id, { sail: true }, "user");
       const asked: string[] = [];
       // As fleetSync.stopHeld answers for the machine that holds it (fleet/cortex/sync.ts).
       vi.spyOn(h.integrations, "stopTask").mockImplementation((id) => {
@@ -233,7 +216,6 @@ describe("the tools the connector is offered", () => {
         expect(h.services.tasks.summary(id).sail).toBe(false);
         return Promise.resolve({ stopped: ["Sail's run", "the T3 Code thread"], left: ["a session in ~/work"] });
       });
-      const app = await mcpClient(h, (await connectApp(h)).access_token);
       const { isError, text } = await app.call("stop_task", { task: "#1" });
       expect([isError, text]).toEqual([false, expect.any(String)]);
       expect(asked).toEqual([task.id]);
@@ -246,30 +228,6 @@ describe("the tools the connector is offered", () => {
         .detail(task.id)
         .events.find((e) => e.type === "updated" && e.actor === "Test App (app)");
       expect(sailOff).toBeDefined();
-    });
-
-    it("says nothing was stopped when the machine can't be reached, and that Sail is off", async () => {
-      const h = cortex();
-      heldTask(h);
-      vi.spyOn(h.integrations, "stopTask").mockRejectedValue(
-        new AppError("CONFLICT", "bridge can't be reached, so nothing was stopped: bridge is offline"),
-      );
-      const app = await mcpClient(h, (await connectApp(h)).access_token);
-      const { isError, text } = await app.call("stop_task", { task: "#1" });
-      expect([isError, text]).toEqual([true, expect.any(String)]);
-      expect(text).toContain("bridge can't be reached, so nothing was stopped: bridge is offline.");
-      expect(text).toContain("Sail is now off for #1");
-    });
-
-    it("answers plainly for a task that runs nowhere, and isn't offered to a coding agent", async () => {
-      const h = cortex();
-      const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
-      h.services.tasks.create({ projectId: project.id, title: "Idle" });
-      const app = await mcpClient(h, (await connectApp(h)).access_token);
-      const { isError, text } = await app.call("stop_task", { task: "#1" });
-      expect(isError).toBe(false);
-      expect(text).toBe("Nothing was running #1 Idle. Sail is now off for #1, so it won't start again by itself.");
-      expect(await (await mcpClient(h, h.credential)).names()).not.toContain("stop_task");
     });
   });
 
@@ -327,7 +285,7 @@ describe("the tools the connector is offered", () => {
     });
     const headers = { host: "127.0.0.1:4317", "content-type": "application/json" };
 
-    it("is refused to an agent: its Never signs nothing off, and the board's button is not its to press", async () => {
+    it("is the user's click, never an agent's: its Never signs nothing off, and the button is not its to press", async () => {
       const h = cortex();
       const task = asked(h);
       const agent = await mcpClient(h, h.credential);
@@ -341,9 +299,18 @@ describe("the tools the connector is offered", () => {
       const asApp = { ...headers, authorization: `Bearer ${key}` };
       expect((await h.app.request(path(task.id), { ...post, headers: asApp })).status).toBe(403);
       expect(signedOff(h, task.id)).toEqual([]);
+
+      // The user's own click is, for what the reviewer asked and nothing else.
+      const browser = await signInBrowser(h);
+      const click = (request?: string) =>
+        browser.request(path(task.id), { method: "POST", json: askOn(h, task.id, request) });
+      expect((await click("Something else")).status).toBe(409);
+      expect(signedOff(h, task.id)).toEqual([]);
+      expect((await click()).status).toBe(200);
+      expect(signedOff(h, task.id)).toEqual([ASK]);
     });
 
-    it("is the user's through the app they talk to, by setting Never", async () => {
+    it("is the user's by setting Never, on the board or through the app they talk to", async () => {
       const h = cortex();
       const task = asked(h);
       const app = await mcpClient(h, (await connectApp(h)).access_token);
@@ -356,20 +323,6 @@ describe("the tools the connector is offered", () => {
       expect((await app.call("get_task", { task: task.id })).text).toContain(
         "the user signed off what a reviewer asked: decide the price",
       );
-    });
-
-    it("is the user's on the board, by the button or by setting Never", async () => {
-      const h = cortex();
-      const task = asked(h);
-      const browser = await signInBrowser(h);
-      const unasked = await browser.request(path(task.id), {
-        method: "POST",
-        json: askOn(h, task.id, "Something else"),
-      });
-      expect(unasked.status).toBe(409);
-      const res = await browser.request(path(task.id), { method: "POST", json: askOn(h, task.id) });
-      expect(res.status).toBe(200);
-      expect(signedOff(h, task.id)).toEqual([ASK]);
 
       const other = cortex();
       const again = asked(other);

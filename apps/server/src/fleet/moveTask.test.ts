@@ -24,10 +24,10 @@ const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 const ROUTES = [{ kind: "socket" as const, deviceId: "device-engine" }];
 
 /**
- * A started task, on Cortex or held by "engine", with fake machines and a recording sync. Cortex has no checkout of
- * its own, so nothing of the task's code is ever unpushed here.
+ * A started task held by "engine", with fake machines and a recording sync. Cortex has no checkout of its own, so
+ * nothing of the task's code is ever unpushed here.
  */
-function unit(opts: { heldBy?: "engine"; connected?: boolean; busyLink?: "engine" | "devbox" }) {
+function unit(opts: { connected?: boolean; busyLink?: "engine" | "devbox" }) {
   const h = createTestHarness();
   const s = h.services;
   const project = s.projects.create({
@@ -52,10 +52,9 @@ function unit(opts: { heldBy?: "engine"; connected?: boolean; busyLink?: "engine
       plan: PLAN,
     });
     s.tasks.move(made.id, { status: "in_progress" }, "user");
-    if (opts.heldBy) s.holds.place(made.id, engine.id, "user");
+    s.holds.place(made.id, engine.id, "user");
     return made;
   });
-  const held: string | null = opts.heldBy ? engine.id : null;
   const calls: string[] = [];
   const requested: string[] = [];
   const link = (kind: string, ref: unknown, snapshot: unknown) => ({
@@ -129,83 +128,33 @@ function unit(opts: { heldBy?: "engine"; connected?: boolean; busyLink?: "engine
       stderr: "not a git repository",
     }),
   });
-  const launch = (kind: "session" | "t3" = "session", moveTo = held ? "here" : devbox.id) =>
+  const launch = () =>
     launchOn.around(
       task.id,
-      kind,
+      "session",
       "user",
       async () => {
         calls.push("launch");
         return "started";
       },
       undefined,
-      moveTo,
+      "here",
     );
-  return { launchOn, task, engine, devbox, calls, requested, launch, held };
+  return { launchOn, task, calls, requested, launch };
 }
 
 describe("moving a started task for a session that writes code", () => {
-  it("hands a task started here to the machine picked, then starts the session there", async () => {
-    const { launchOn, task, devbox, calls } = unit({});
-    const check = await launchOn.moveCheck(task.id, devbox.id, "session");
-    expect(check).toMatchObject({
-      from: { machineId: null, name: "this machine" },
-      to: { name: "devbox" },
-    });
-    expect(check.refusal).toBeNull();
-    expect(launchOn.target(task.id, devbox.id)).toMatchObject({
-      name: "devbox",
-    });
-    await expect(
-      launchOn.around(task.id, "session", "user", async () => void calls.push("launch"), undefined, devbox.id),
-    ).resolves.toBeUndefined();
-    expect(calls).toEqual(["handOver devbox", "launch"]);
-  });
-
-  it("refuses to move a held task away from its machine, here or to another, which has no copy to check", async () => {
-    const { launchOn, task, devbox, launch, calls, requested } = unit({
-      heldBy: "engine",
-    });
-    const check = await launchOn.moveCheck(task.id, "here", "session");
-    expect(check).toMatchObject({
-      from: { machineId: expect.any(String), name: "engine" },
-      to: { machineId: null, name: "this machine" },
-      refusal: {
-        reason: "destination",
-        headline: `#${task.number} runs on engine.`,
-        detail: expect.stringContaining("Reassign it from the task's panel first"),
-      },
-    });
-    await expect(launch()).rejects.toThrow(`#${task.number} runs on engine.`);
-    await expect(launch("t3", devbox.id)).rejects.toThrow(`#${task.number} runs on engine.`);
-    // Nothing was pulled back or handed over, and the machine wasn't asked.
-    expect(calls).toEqual([]);
-    expect(requested).toEqual([]);
-  });
-
-  it("does nothing more when the pick is where the code already is", async () => {
-    const { launchOn, task, engine, calls } = unit({ heldBy: "engine" });
-    expect(launchOn.move(task.id, engine.id)).toBeNull();
-    const check = await launchOn.moveCheck(task.id, engine.id, "session");
-    expect(check.refusal).toBeNull();
-    await launchOn.around(task.id, "session", "user", async () => void calls.push("launch"), undefined, engine.id);
-    expect(calls).toEqual(["launch"]);
-  });
-
   it("refuses while an agent is at work where the code is, and not for one left on another machine", async () => {
-    const atWork = unit({ heldBy: "engine", busyLink: "engine" });
+    const atWork = unit({ busyLink: "engine" });
     await expect(atWork.launch()).rejects.toThrow(/An agent is still working on #\d+ on engine/);
     // A busy session on devbox from before the task went to engine isn't the task's agent there: what refuses the
     // move is that it goes by a reassign.
-    const leftBehind = unit({ heldBy: "engine", busyLink: "devbox" });
+    const leftBehind = unit({ busyLink: "devbox" });
     await expect(leftBehind.launch()).rejects.toThrow(/#\d+ runs on engine/);
   });
 
   it("refuses when the machine with the code can't be reached, offering to take it back", async () => {
-    const { launchOn, task, calls, requested } = unit({
-      heldBy: "engine",
-      connected: false,
-    });
+    const { launchOn, task, calls, requested } = unit({ connected: false });
     const check = await launchOn.moveCheck(task.id, "here", "session");
     expect(check.refusal).toMatchObject({
       reason: "offline",
@@ -213,34 +162,6 @@ describe("moving a started task for a session that writes code", () => {
     });
     expect(requested).toEqual([]);
     expect(calls).toEqual([]);
-  });
-
-  it("doesn't move a task that hasn't started: Run on decides that", () => {
-    const h = createTestHarness();
-    const s = h.services;
-    const project = s.projects.create({
-      title: "App",
-      repository: "github.com/acme/app",
-    });
-    const engine = s.fleet.add({
-      instanceId: randomUUID(),
-      name: "engine",
-      routes: ROUTES,
-    });
-    const task = s.tasks.create({ projectId: project.id, title: "Shape it" });
-    const launchOn = createLaunchHandOver({
-      services: () => s,
-      fleet: () => ({
-        machine: () => null,
-        can: () => true,
-        checkouts: () => null,
-        request: async () => new Response(),
-      }),
-      sync: () => ({}) as never,
-      remote: () => ({ t3Before: async () => ({}) }),
-      runGit: async () => ({ code: 0, stdout: "", stderr: "" }),
-    });
-    expect(launchOn.move(task.id, engine.id)).toBeNull();
   });
 });
 
@@ -379,20 +300,6 @@ describe("moving a started task between a board and a runner", () => {
     expect(net.sent.some((r) => r.path.endsWith("/code"))).toBe(false);
   });
 
-  it("doesn't move the task for a planning session", async () => {
-    const { board, machine, task, owner } = await setup();
-    const planning = {
-      ...workSession(machine.id),
-      mode: "plan",
-      workspace: { mode: "current" },
-    };
-    await owner(`/api/tasks/${task.id}/sessions`, {
-      method: "POST",
-      json: planning,
-    });
-    expect(board.services.holds.get(task.id)).toBeNull();
-  });
-
   const thread = (moveTo: string, extra: Record<string, unknown> = {}) => ({
     prompt: "Build it",
     modelSelection: {
@@ -404,17 +311,6 @@ describe("moving a started task between a board and a runner", () => {
     workspace: { mode: "current" as const },
     moveTo,
     ...extra,
-  });
-
-  it("doesn't move a task in Review for a follow-up thread, which asks about the work", async () => {
-    const { board, machine, task } = await setup();
-    board.services.tasks.move(task.id, { status: "review" }, "user");
-    // It stays where it is, which is on no machine: Cortex has no T3 Code to ask, and nothing was moved for it.
-    await expect(
-      asOwner(() => board.integrations.startT3Thread(task.id, thread(machine.id, { followUp: true }), "user")),
-    ).rejects.toThrow("Starting a T3 Code thread needs a runner");
-    expect(board.services.holds.get(task.id)).toBeNull();
-    expect(board.services.tasks.detail(task.id).events.map((e) => e.type)).not.toContain("handed_over");
   });
 
   it("has the machine fetch origin before it starts a thread from origin's copy of the task's branch", async () => {

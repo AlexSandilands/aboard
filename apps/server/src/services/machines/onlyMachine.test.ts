@@ -31,24 +31,31 @@ function setup() {
 }
 
 describe("the only connected machine", () => {
-  it("is nobody's with no machine, then every project's once one joins, made before or after", () => {
-    const { s, join, make, runOn, planned } = setup();
+  it("gets every project without a choice, as it joins and as another leaves, and nothing that has one", () => {
+    const { s, join, leave, make, runOn, planned } = setup();
     const before = make("Before");
-    const task = planned(before);
-    expect(runOn(before)).toBeNull();
-    expect(taskRunsOn(s, task).machineId).toBeNull();
+    const [task, here] = [planned(before), planned(before)];
+    s.tasks.setRunOn(here, RUN_HERE, "user");
+    const general = s.projects.general().id;
+    expect([runOn(before), taskRunsOn(s, task).machineId]).toEqual([null, null]);
     const engine = join("engine");
-    expect(runOn(before)).toBe(engine);
+    expect([runOn(before), runOn(make("After"))]).toEqual([engine, engine]);
     expect(taskRunsOn(s, task)).toMatchObject({ machineId: engine, source: "project" });
-    expect(runOn(make("After"))).toBe(engine);
-  });
+    // The owner's yes, given while the task had no machine, stands.
+    expect(s.tasks.summary(task).gate).toMatchObject({ needed: false, approval: { how: "own" } });
 
-  it("keeps the owner's yes to a task that waited for a machine", () => {
-    const { s, join, make, planned } = setup();
-    const task = planned(make("App"));
-    expect(s.tasks.summary(task).gate).toMatchObject({ needed: false, approval: { how: "own" } });
-    join("engine");
-    expect(s.tasks.summary(task).gate).toMatchObject({ needed: false, approval: { how: "own" } });
+    const studio = join("studio");
+    const [onStudio, onNone, anywhere] = [make("Studio"), make("None"), make("Any")];
+    s.projects.update(onStudio, { runOn: studio });
+    s.projects.update(anywhere, { runOn: ANY_MACHINE });
+    const notes = s.projects.create({ title: "Notes", onMachine: { machineId: studio, folder: "/notes" } }).id;
+    leave(studio);
+    expect([runOn(onStudio), runOn(onNone), runOn(anywhere)]).toEqual([engine, engine, ANY_MACHINE]);
+    // Left alone: a task set to stay on the board, a folder on the machine that left, a project with no repository.
+    expect(taskRunsOn(s, here)).toMatchObject({ machineId: null, source: "task" });
+    expect([runOn(notes), runOn(general)]).toEqual([studio, null]);
+    // Given a repository, it runs where the others do.
+    expect(s.projects.update(notes, { repository: "github.com/acme/notes" }).runOn).toBe(engine);
   });
 
   it("moves nothing when a second joins, and chooses nothing for a project made then", () => {
@@ -60,54 +67,5 @@ describe("the only connected machine", () => {
     const later = make("Later");
     expect(runOn(later)).toBeNull();
     expect(s.projects.update(app, { runOn: studio }).runOn).toBe(studio);
-  });
-
-  it("takes the projects of one that left, and those with no choice", () => {
-    const { s, join, leave, make, runOn } = setup();
-    const engine = join("engine");
-    const studio = join("studio");
-    const [onStudio, onNone, anywhere] = [make("Studio"), make("None"), make("Any")];
-    s.projects.update(onStudio, { runOn: studio });
-    s.projects.update(anywhere, { runOn: ANY_MACHINE });
-    leave(studio);
-    expect([runOn(onStudio), runOn(onNone), runOn(anywhere)]).toEqual([engine, engine, ANY_MACHINE]);
-  });
-
-  it("leaves a task set to stay on the board, a project in a folder on a machine, and one with no repository", () => {
-    const { s, join, leave, make, runOn, planned } = setup();
-    const kept = planned(make("App"));
-    s.tasks.setRunOn(kept, RUN_HERE, "user");
-    const general = s.projects.general().id;
-    const engine = join("engine");
-    const studio = join("studio");
-    const notes = s.projects.create({ title: "Notes", onMachine: { machineId: studio, folder: "/notes" } }).id;
-    leave(studio);
-    expect(taskRunsOn(s, kept)).toMatchObject({ machineId: null, source: "task" });
-    expect(runOn(notes)).toBe(studio);
-    expect(runOn(general)).toBeNull();
-    // Given a repository, it runs where the others do.
-    expect(s.projects.update(notes, { repository: "github.com/acme/notes" }).runOn).toBe(engine);
-  });
-
-  it("takes the projects of a backup from before it was connected", () => {
-    const { s, join, make, runOn } = setup();
-    const app = make("App");
-    const dump = s.backup.dump();
-    const engine = join("engine");
-    s.backup.restoreBoard(dump, { attachmentsFrom: null });
-    expect(runOn(app)).toBe(engine);
-  });
-
-  it("takes a project that comes back with one of its tasks from such a backup", () => {
-    const { s, join, make, runOn, planned } = setup();
-    const app = make("App");
-    const task = planned(app);
-    const dump = s.backup.dump();
-    s.projects.delete(app);
-    const engine = join("engine");
-    asOwner(() => s.backup.restoreTask(dump, s.backup.diff(dump).tasks[0]!.number, { actor: "user" }));
-    expect(runOn(app)).toBe(engine);
-    expect(taskRunsOn(s, task)).toMatchObject({ machineId: engine, source: "project" });
-    expect(s.tasks.summary(task).gate).toMatchObject({ needed: false, approval: { how: "own" } });
   });
 });

@@ -11,26 +11,32 @@ get, so it runs on real machines before everyone has it ([below](#insiders-pre-r
 ### Cutting a release
 
 The quick way is the repo's **release skill** (`.claude/skills/release/SKILL.md`): ask an agent in this repo to draft
-the next release. It finds the last release, checks that CI passed on the commit `main` is at (and stops to ask
-if it failed, was cancelled or hasn't finished), suggests the version by the rules below, writes the notes in the
-format [below](#release-notes) and creates a **draft** release; you read it on GitHub and publish it. It never
-publishes.
+the next release. It finds the last release, picks the commit `main` is at and has the [full run](checks.md#the-full-run)
+pass on it, suggests the version by the rules below, writes the notes in the
+format [below](#release-notes) and creates a **draft** release of that commit; you read it on GitHub and publish it. It
+never publishes.
 
 By hand:
 
-1. Check that the latest **CI** run on `main` is green (**Actions → CI**, branch `main`). The release builds whatever
-   `main` is when you publish, so if `main` moved after you drafted, check the newer commit again before **Publish
-   release**.
+1. Pick the commit: the newest on `main` whose **full run** status is green (the mark beside it in the commit list).
+   When the newest has none yet, run it: **Actions → Full run → Run workflow**, with its full sha. Red: fix that first.
+   Publish nothing before it is green. GitHub shows a release to everyone the moment it is published, so the
+   workflow's own check can only stop what comes after.
 2. On GitHub, **Releases → Draft a new release**.
-3. **Choose a tag** and type the next version, `vMAJOR.MINOR.PATCH`: `v1.4.2`. Target `main`. Which number to
-   raise, from the last release:
+3. **Choose a tag** and type the next version, `vMAJOR.MINOR.PATCH`: `v1.4.2`. As **Target**, pick that
+   commit under **Recent Commits**, not `main`, which may move before you publish. Which number to raise, by the
+   commits between the last release and this one (`git log --first-parent v1.4.2..<sha>`), not by what merged since:
    - **patch** (`v1.4.2` → `v1.4.3`) for fixes only;
    - **minor** (`v1.5.0`) when it adds something;
    - **major** (`v2.0.0`) when it breaks something people or agents rely on: an MCP tool or argument removed, a
      setting that has to be redone.
 4. **Generate release notes**, put a `## Highlights` section above them and rename the generator's
-   `## What's Changed` to `## Details` ([release notes](#release-notes)), then **Publish release**. If the generator
-   offers the `pacman` release as the previous tag, pick the last version instead.
+   `## What's Changed` to `## Details` ([release notes](#release-notes)). If the generator
+   offers the `pacman` release as the previous tag, pick the last version instead. **Save draft**.
+5. Run `pnpm release:ready v1.4.2`. When it says that the draft can be published, **Publish release**, then
+   and not later. It checks that the draft is of one commit, that its tag isn't on another one, and that the newest full
+   run of that commit is green. A commit that was green when you drafted can have failed since, as a commit is tested
+   again every day `main` stands still.
 
 Publishing starts `.github/workflows/release.yml`. When it finishes, the release has:
 
@@ -106,14 +112,15 @@ ticked. It builds the same files as a normal release, but reaches only:
 Everyone else sees nothing of it: not in the update feed (which reads GitHub's latest release, never a
 pre-release), the app's release notes, the stable pacman package or the AUR.
 
-To cut one, draft it as in [Cutting a release](#cutting-a-release), with two differences: the tag is the version
+To cut one, draft and check it as in [Cutting a release](#cutting-a-release), with two differences: the tag is the version
 the normal release will have plus `-rc.N` (`v1.5.0-rc.1`, then `-rc.2` for the next try), and **Set as a
 pre-release** is ticked, with **Set as the latest release** unticked. The release skill does this when asked for an
 rc. Its notes are the same format; the app shows them to Insiders.
 
 To **promote** an rc once it has run well: draft the normal release, `v1.5.0`, targeting **the commit the last rc
-was built from** (`git rev-list -n 1 v1.5.0-rc.2`), not `main`, so what everyone gets is what Insiders ran. Untick
-**Set as a pre-release** and publish. Every Insiders install moves on to it by itself, since `1.5.0-rc.2 < 1.5.0`.
+was built from** (`git rev-list -n 1 v1.5.0-rc.2`), not `main`, so what everyone gets is what Insiders ran. That commit
+needs a green **full run** status of its own; an rc without one [can't be promoted](#the-full-run-first), so cut a new
+rc. Untick **Set as a pre-release**, run the same check (`pnpm release:ready`) and publish only when it passes. Every Insiders install moves on to it by itself, since `1.5.0-rc.2 < 1.5.0`.
 Keep the rc releases: Insiders installs list them in their release notes, and a board still on an rc installs its
 runners from that rc's files until it updates.
 
@@ -150,9 +157,33 @@ The first releases, `v0.1.0` to `v0.8.0`, were published with date tags (`v2026.
 renamed afterwards; their files still carry the date version
 ([Switching from date versions](#switching-from-date-versions)).
 
+### The full run first
+
+The first job, `full-run`, calls [the full run](checks.md#the-full-run) for the commit the tag names. Every other job waits for it, so nothing is
+built or published from a commit that isn't green, Windows included:
+
+| The commit's `full run` status | What happens |
+| ------------------------------ | ------------ |
+| Green | The release goes on at once |
+| None, or red | Everything runs now, on that commit. Green: the release goes on. Red: it ends there, with nothing attached, pushed or updated |
+| None, and the commit is from before the full run | By hand, for its tag: refused, as nothing can check it. Published as a release: **nothing stops it**, see below |
+
+> [!WARNING]
+> Never publish a release on a commit from before the full run. GitHub runs the workflow file of the commit a release is
+> of, and the one in such a commit has no `full-run` job: it builds and ships at once, with nothing checked. Every rc up
+> to `v0.17.0-rc.6` is on one, so none of them can be promoted: cut a new rc from a green commit of `main` instead.
+> `pnpm release:ready` refuses such a draft, as its commit has no green status.
+
+This is the last guard, not the first: the release is on GitHub by then, with its notes, so [cut it](#cutting-a-release) from a
+commit that is green already. After a red one, rerun the failed jobs if it was luck. Else turn the release back into a
+draft (`gh release edit <tag> --draft`), or delete it, so that nobody is pointed to a release without files. Then fix `main` and
+publish the next version: a release tag can't be moved ([the tags ruleset](github-setup.md#the-release-tags-ruleset)).
+Rebuilding an older release by hand works the same way, so the files of one from before the full run can't be built
+again.
+
 ### The workflow
 
-`version` runs first, on `ubuntu-latest`: it reads whether GitHub marks the release as a pre-release and runs
+`version` comes next, on `ubuntu-latest`: it reads whether GitHub marks the release as a pre-release and runs
 `release-version.ts <tag> --prerelease <true|false>`, which refuses a tag that disagrees with it
 ([Insiders pre-releases](#insiders-pre-releases)). Everything else waits on it, so a mismatch builds nothing. It
 passes the version and the pre-release flag on to the later jobs.
@@ -203,8 +234,6 @@ Once `package` has finished, `pacman` and `aur` update the Arch packages from th
 skipping with a notice when its secret is missing. `aur` doesn't run for a pre-release. The release itself is unaffected either way. They download that
 tarball by its full name, `aboard-<version>-linux-x64.tar.gz`: the server's tarball for the same platform ends the
 same way.
-
-The release doesn't run `pnpm check`: CI already ran it on the commit when it reached `main`.
 
 To rebuild a release's files, for example after a runner failure: **Actions → Release → Run workflow** with
 its tag. Uploads replace files of the same name. The pacman job won't move either package back to an older
@@ -315,7 +344,7 @@ argument it takes, and it reads no environment variables. In order:
 A second run finds its own file and `Include` line and changes nothing.
 
 The script is a file users download by itself, so the repo name, the GitHub URL and the fingerprint are written
-into it. `scripts/install-arch.test.ts` holds the first two to `package.json`, and the container test holds the
+into it. `scripts/check-copies.ts` (in `pnpm check`) holds the first two to `package.json`, and the container test holds the
 fingerprint to the key file. After replacing the signing key, change `key_fingerprint` in the script and the
 fingerprints in `docs/guide/arch-linux.md` in the same PR, and publish a release as soon as it merges: the script fetches the key
 from `main` but is itself the copy from the last release, so until then it refuses the new key and new installs
@@ -483,6 +512,7 @@ set `brandEnv("RELEASE_URL")` to the new one's `file:` address for the service. 
 | File                                 | What it does                                                                     |
 | ------------------------------------ | -------------------------------------------------------------------------------- |
 | `.github/workflows/release.yml`      | Packages on Windows, macOS and Linux, uploads to the release, updates pacman and the AUR |
+| `.github/workflows/full-run.yml`     | Every test and check on the release's commit, before anything else               |
 | `.github/release.yml`                | How GitHub groups the generated notes                                            |
 | `.claude/skills/release/SKILL.md`    | Drafts the next release, with its notes, for the user to publish                 |
 | `.github/scripts/pacman-repo.sh`     | Builds and signs the pacman repo's package and database                          |
@@ -491,7 +521,7 @@ set `brandEnv("RELEASE_URL")` to the new one's `file:` address for the service. 
 | `.github/scripts/install-arch-test.sh` | Runs the install script in a throwaway Arch container                          |
 | `.github/scripts/pacman-repo-test.sh` | Runs `pacman-repo.sh` through rcs and releases, and installs from the result    |
 | `.github/workflows/arch-install.yml` | Shellcheck and the container test, when those scripts change                     |
-| `scripts/install-arch.test.ts`       | Holds the script's repo name and URLs to `package.json`                          |
+| `scripts/check-copies.ts`            | Holds the script's repo name and URLs to `package.json`                          |
 | `scripts/release-version.ts`         | Checks the tag (and that it agrees with the pre-release box), stamps the version into `package.json`, gives pacman's form |
 | `packages/contracts/src/insiders.ts` | The Insiders package's name and the marker it writes, shared by the packaging and the app |
 | `packages/contracts/src/releases.ts` | Reads GitHub's list of releases, for the desktop app and Cortex                   |

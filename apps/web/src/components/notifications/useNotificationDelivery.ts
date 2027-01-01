@@ -11,6 +11,7 @@ import { showUnreadCount } from "./badge";
 import { askPopup, newAsks, poppedUp } from "./notifications.logic";
 import { deliverNotification, setNotificationOpener, startTabCoordination, type OpenNotification } from "./delivery";
 import { useShowNotification } from "./useShowNotification";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 /**
  * Mount once with the board. Opens the task when a popup is clicked, and keeps the unread count on the taskbar and
@@ -31,7 +32,10 @@ export function useNotificationDelivery() {
   // What asks for a yes counts until it is answered, as in the bell.
   const unread = inbox === undefined ? undefined : inbox + (asks?.length ?? 0) + (commandAsks?.length ?? 0);
 
-  const openSettingsAt = useEffectEvent((target: string) => openSettings(target, { highlight: true }));
+  const openSettingsAt = useEffectEvent((target: string) =>
+    // Only text comes back with a click on a pop-up.
+    openSettings(target as SettingsTarget, { highlight: true }),
+  );
   const open: OpenNotification = useEffectEvent(({ id, taskId, settingsTarget }) => {
     // The shell's own notifications (an update) and an ask to manage Cortex open Settings; neither is in the inbox, so
     // there is nothing to mark.

@@ -1,0 +1,244 @@
+name: Full run
+
+# Everything, on main, every hour that main moved: all tests on Linux and Windows, all static checks, the builds, the
+# Cortex image when its files changed, and the Mac app once a day. It writes the `full run` status on the commit, which
+# a release waits for (release.yml calls this for its tag), and records the test map that `pnpm check` picks a change's
+# tests with. Pull requests run only what their change can affect (ci.yml). How it fits together, and what happens when
+# it fails: docs/features/checks.md.
+
+on:
+  schedule:
+    # Off the hour, when GitHub starts fewer runs late.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The full sha to check, for a release that is being prepared. Empty for the newest commit of main
+        type: string
+  workflow_call:
+    inputs:
+      commit:
+        description: The commit or tag to check
+        type: string
+        required: true
+
+# Never cancelled: a run that is stopped halfway leaves its commit without an answer.
+concurrency:
+  group: full-run-${{ inputs.commit || 'main' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      commit: ${{ steps.plan.outputs.commit }}
+      linux: ${{ steps.plan.outputs.linux }}
+      windows: ${{ steps.plan.outputs.windows }}
+      image: ${{ steps.plan.outputs.image }}
+      mac: ${{ steps.plan.outputs.mac }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          # All commits, to see what changed since the last image, without the files of each.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Check that the commit has the full run
+        # A commit from before it can't be checked, so nothing may be released from it: red, like all that isn't known.
+        run: |
+          if [ ! -e scripts/full-run/plan.ts ]; then
+            echo "::error::$(git rev-parse HEAD) has no full run, so nothing can say that it is good."
+            exit 1
+          fi
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Plan the run
+        id: plan
+        env:
+          EVENT: ${{ inputs.commit && 'release' || github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/full-run/plan.ts tests.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.run == 'true'
+        with:
+          name: plan
+          path: tests.json
+          # A rerun of the failed jobs puts its own in the place of the first try's.
+          overwrite: true
+
+  static:
+    name: static checks and builds
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile
+      - run: node scripts/check.ts --static
+
+  linux:
+    name: tests (linux, ${{ matrix.part }})
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.linux || '[0]') }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - &tests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+      - run: node scripts/full-run/run.ts tests.json linux ${{ matrix.part }} result
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: result-linux-${{ matrix.part }}
+          path: result
+          overwrite: true
+
+  windows:
+    name: tests (windows, ${{ matrix.part }})
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.windows || '[0]') }}
+    steps:
+      - &defender
+        name: Keep Defender off the checkout and temp folders
+        shell: pwsh
+        # Real-time scanning of every file git, pnpm and the tests write is much of the Windows slowdown. Excluding
+        # them only saves time, so when Defender can't be told (rarely, error 0x800106ba) the job warns and goes on.
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:LOCALAPPDATA\pnpm" -ErrorAction Stop
+          } catch {
+            Write-Output "::warning::Defender exclusion not set, so this job runs slower. $_"
+          }
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *tests
+      - run: node scripts/full-run/run.ts tests.json windows ${{ matrix.part }} result
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: result-windows-${{ matrix.part }}
+          path: result
+          overwrite: true
+
+  windows-build:
+    name: desktop build (windows)
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - *defender
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - run: pnpm desktop:build
+
+  # The cloud server's image, built for both platforms and run as a host would, with a volume and an S3 bucket
+  # (docs/features/cortex.md#the-image). The release workflow does the same before it publishes one.
+  image:
+    name: Cortex image
+    needs: plan
+    if: needs.plan.outputs.image == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - run: shellcheck .github/scripts/cortex-image-*.sh
+      - name: Build for both platforms
+        run: |
+          # The default builder makes images for one platform only.
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 -f apps/cortex/Dockerfile .
+          docker buildx build --load -f apps/cortex/Dockerfile -t cortex-image .
+      - name: Run it
+        run: .github/scripts/cortex-image-test.sh cortex-image
+
+  # Signed ad hoc, with none of the signing secrets, and nothing is uploaded: it only has to build.
+  mac:
+    name: Mac app
+    needs: plan
+    if: needs.plan.outputs.mac == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - run: pnpm desktop:package
+
+  # Runs whatever happened before it, and is the only job that says green (scripts/full-run/judging.ts). It writes the
+  # commit's status and the store that `pnpm check` and the next run read, which is why it alone may write.
+  verdict:
+    if: always() && needs.plan.outputs.run != 'false'
+    needs: [plan, static, linux, windows, windows-build, image, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit || inputs.commit || github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: result-*
+          path: results
+      - name: Judge the run
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/full-run/verdict.ts results

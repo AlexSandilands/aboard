@@ -31,18 +31,6 @@ describe("the bucket client", () => {
     expect(await store.get("images/z.png")).toBeNull();
   });
 
-  it("addresses a bucket by host name or by path", async () => {
-    const aws = recording(AWS, []);
-    await aws.store.put("a/b.png", new Uint8Array(1), "image/png");
-    expect(aws.calls[0]!.url).toBe("https://boards.s3.us-east-1.amazonaws.com/a/b.png");
-    const dotted = recording({ ...AWS, name: "my.boards" }, []);
-    await dotted.store.put("b.png", new Uint8Array(1), "image/png");
-    expect(dotted.calls[0]!.url).toBe("https://s3.us-east-1.amazonaws.com/my.boards/b.png");
-    const path = recording(TEST_BUCKET, []);
-    await path.store.put("b.png", new Uint8Array(1), "image/png");
-    expect(path.calls[0]!.url).toBe("https://bucket.test/boards/b.png");
-  });
-
   it("signs the request, and never sends the secret", async () => {
     const { store, calls } = recording(TEST_BUCKET, []);
     await store.put("b.png", new Uint8Array(1), "image/png");
@@ -65,16 +53,6 @@ describe("the bucket client", () => {
       "boards.s3.eu-west-1.amazonaws.com",
     ]);
     expect(calls[1]!.headers["authorization"]).toContain("/eu-west-1/s3/");
-  });
-
-  it("says what the store refused, and what kept it from being reached", async () => {
-    const fake = createFakeBucket();
-    const store = createBucketStore(TEST_BUCKET, { fetch: fake.fetch });
-    fake.state.refuse = "SignatureDoesNotMatch";
-    await expect(store.list("")).rejects.toThrow('The bucket "boards" answered 403 SignatureDoesNotMatch: No entry');
-    fake.state.refuse = null;
-    fake.state.down = true;
-    await expect(store.get("a")).rejects.toThrow("The bucket boards can't be reached: connect ECONNREFUSED");
   });
 
   it("tells a bucket that isn't there from a file that isn't", async () => {

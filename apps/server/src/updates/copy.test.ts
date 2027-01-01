@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { BRAND } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DISK_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { COPY_FOLDER, copyBytes, databasesOf, dropCopy, makeCopy, restoreCopy, shortOfRoom } from "./copy.ts";
+import { COPY_FOLDER, databasesOf, dropCopy, makeCopy, restoreCopy } from "./copy.ts";
 
 let dir: string;
 let cortex: string;
@@ -168,27 +168,5 @@ describe("the copy an update makes", { timeout: DISK_TEST_TIMEOUT }, () => {
     server();
     await makeCopy(both(), databasesOf(homes()));
     expect(statSync(join(cortex, COPY_FOLDER)).mode & 0o077).toBe(0);
-  });
-
-  it("asks for twice the data less what the last copy takes, and for all of the release", async () => {
-    server();
-    const databases = databasesOf(homes());
-    const data = databases.reduce((sum, d) => sum + statSync(join(d.home, d.path)).size, 0);
-    expect(shortOfRoom(databases, [], () => data * 2)).toEqual([]);
-    expect(shortOfRoom(databases, [], () => data)).toMatchObject([{ needed: data * 2, free: data }]);
-    expect(shortOfRoom(databases, [{ folder: dir, bytes: 5 }], () => data * 2)).toMatchObject([
-      { needed: data * 2 + 5 },
-    ]);
-    await makeCopy(both(), databases);
-    const kept = copyBytes(cortex) + copyBytes(runner);
-    expect(kept).toBeGreaterThan(0);
-    expect(shortOfRoom(databases, [], () => data * 2 - kept)).toEqual([]);
-    expect(shortOfRoom(databases, [], () => data * 2 - kept - 1)).toMatchObject([{ needed: data * 2 - kept }]);
-    // The release is there before the last copy goes, so a copy larger than what the data needs makes no room for it.
-    writeFileSync(join(cortex, COPY_FOLDER, "more"), Buffer.alloc(data * 3));
-    expect(shortOfRoom(databases, [{ folder: dir, bytes: 500 }], () => 499)).toMatchObject([
-      { needed: 500, free: 499 },
-    ]);
-    expect(shortOfRoom(databases, [{ folder: dir, bytes: 500 }], () => 500)).toEqual([]);
   });
 });

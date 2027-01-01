@@ -1,0 +1,9 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // The same rules without those that need types, over the whole repository in a second: `pnpm check` runs it beside the
+  // full rules on the files that changed (scripts/check/steps.ts). CI runs the full rules on everything.
+  "extends": ["./.oxlintrc.json"],
+  "options": {
+    "typeAware": false
+  }
+}

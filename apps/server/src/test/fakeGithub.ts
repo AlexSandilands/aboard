@@ -22,8 +22,6 @@ export interface FakePr extends GraphqlPr {
   history?: string[];
   /** The PR's commit messages for the merge read, oldest first; one commit titled like the PR when unset. */
   messages?: { headline: string; body?: string; merge?: boolean }[];
-  /** How many commits the PR has, when more than `messages` holds. */
-  commitCount?: number;
 }
 
 /** A check a branch requires: from any source, or from one app only. */
@@ -220,7 +218,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
               title: pr.title,
               number,
               commits: {
-                totalCount: pr.commitCount ?? messages.length,
+                totalCount: messages.length,
                 nodes: messages.map((m) => ({
                   commit: {
                     message: m.body ? `${m.headline}\n\n${m.body}` : m.headline,

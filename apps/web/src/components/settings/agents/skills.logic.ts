@@ -20,6 +20,7 @@ import {
 } from "@repo/contracts";
 import type { StatusTone } from "../shell/settingsLayout";
 import { isOffline, type MachineRow } from "./machineRows.logic";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 // Settings › Skills (docs/features/mcp.md#the-boards-skills): the board's skills in groups, where each is used, and how
 // each machine stands with it.
@@ -45,7 +46,7 @@ export function pickedSkill(skills: readonly BoardSkill[], picked: string | null
 }
 
 /** A skill's row id, a settings target (`agents.skills.skill-<name>`). */
-export const skillRowId = (name: string) => `agents.skills.skill-${name}`;
+export const skillRowId = (name: string) => `agents.skills.skill-${name}` as const;
 
 /** The skill a settings target names, if it names one. */
 export function skillOfTarget(target: string): string | null {
@@ -137,7 +138,7 @@ export function duplicateName(name: string, skills: readonly Pick<BoardSkill, "n
 /** Something that uses a skill, and the setting that says so. */
 export interface SkillUse {
   label: string;
-  to: string;
+  to: SettingsTarget;
   /** The project it is a setting of. */
   project?: string;
 }

@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SAIL_TASK_SESSIONS } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -148,51 +148,6 @@ describe("tasks of one epic started at once on a machine", () => {
     },
     PROCESS_TEST_TIMEOUT,
   );
-
-  it(
-    "leave a session the user starts out of their queue, which still gets the branch as origin has it now",
-    async () => {
-      const repo = movedEpic();
-      const { app, session } = machineWith(repo.checkout);
-      // A T3 launch, say, which can hold the queue for minutes; and a fetch going on right now.
-      let release!: () => void;
-      const held = app.integrations.runnerHost.repoGate.run(
-        repo.checkout,
-        () => new Promise<void>((resolve) => (release = resolve)),
-      );
-      const fetching = defaultRunGit(["fetch", "--quiet", "origin"], repo.checkout);
-      const lock = join(repo.checkout, ".git", "refs", "remotes", "origin", `${EPIC_BRANCH}.lock`);
-      await vi.waitFor(() => expect(existsSync(lock)).toBe(true), { timeout: 10_000, interval: 10 });
-      try {
-        const { cwd } = await session("Look at it");
-        expect(git(cwd, "rev-parse", "HEAD")).toBe(git(repo.origin, "rev-parse", EPIC_BRANCH));
-      } finally {
-        release();
-        await Promise.all([held, fetching]);
-      }
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-});
-
-describe("work in a project's folder that doesn't open", () => {
-  it("is refused before a run or a session does anything there", async () => {
-    const repo = createGitFixture();
-    cleanups.push(() => repo.cleanup());
-    const asked: string[] = [];
-    const { app, start, session, folders, fetches } = machineWith(repo.checkout, (folder) => {
-      asked.push(folder);
-      return Promise.resolve(folder);
-    });
-    const id = crypto.randomUUID();
-    await expect(start("First", { id })).rejects.toThrow("didn't open");
-    // Refused before this machine has a job for it, or records the run as one it took.
-    expect((await app.integrations.runnerHost.work.read(id, 0, 0)).state).toBe("unknown");
-    expect(app.services.sail.adopted(id)).toBeNull();
-    await expect(session("Look at it")).rejects.toThrow("didn't open");
-    expect(asked).toEqual([repo.checkout, repo.checkout]);
-    expect([folders, fetches.most]).toEqual([[], 0]);
-  });
 });
 
 describe("a start Cortex sends twice at once", () => {

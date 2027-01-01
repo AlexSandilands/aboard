@@ -5,8 +5,8 @@ import { useConnection } from "~/state/connection";
 import * as ui from "~/state/ui";
 
 // Vitest setup: the files in a worker share their modules (`isolate: false` in vite.config.ts), so a store one test
-// file changed would be the next file's starting state: connection.test.ts left the board offline, and the device tests
-// after it failed. Every shared store goes back to how it was made after each test. A new store goes here.
+// file changed would be the next file's starting state: one that left the board offline once failed the
+// device tests after it. Every shared store goes back to how it was made after each test. A new store goes here.
 type Store = Pick<StoreApi<object>, "setState"> & { getInitialState: () => object };
 const isStore = (value: unknown): value is Store =>
   typeof value === "function" && "getInitialState" in value && "setState" in value;

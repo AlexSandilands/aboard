@@ -16,7 +16,7 @@ with nothing to bypass. The settings live in the repo and a script applies them.
 | Rule                       | Effect                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
 | Pull request, 0 approvals  | Every change goes through a PR, so CI runs on it first. Squash or rebase, no merge commits    |
-| Required checks            | `check (ubuntu-latest)`, `check (windows-latest)` and `commitlint` must pass, from GitHub Actions |
+| Required checks            | `check (ubuntu-latest)` and `commitlint` must pass, from GitHub Actions                         |
 | No deletion, no force-push | History on `main` is never rewritten or lost                                                |
 | Linear history             | No merge commits                                                                            |
 | No bypass actors           | The rules apply to everyone, so nothing gets admin-bypassed                                 |
@@ -71,32 +71,22 @@ commitlint checks every commit in the PR, not only its title.
 
 ### CI that the rules rely on
 
-- `.github/workflows/ci.yml` runs the same checks as `pnpm check`, plus the desktop build, split into jobs that run
-  in parallel:
-  - `static checks`: format, lint, typecheck, knip, doc links and `github:check`, once, on Ubuntu (none of them
-    depends on the OS).
-  - `test (<os>, packages)`: the contracts, desktop, web and scripts tests, then `pnpm desktop:build`.
-  - `test (ubuntu-latest, server 1/4)` to `server 4/4`, and `test (windows-latest, server 1/6)` to `server 6/6`: the
-    server suite, which is most of the time, in vitest shards (`--shard`). Windows has six, since the same suite takes
-    about three times as long there. The shards are split by each file's time on Windows CI, heaviest first, with the table in
-    `apps/server/src/test/shardSequencer.ts`; a file it doesn't list counts as fast. Add a file there once it takes
-    seconds.
-  - `check (ubuntu-latest)` and `check (windows-latest)`: the required checks. Each is a small job on Ubuntu that
-    waits for the static checks and its OS's test jobs (`if: always()`) and passes only when all of them passed.
-    Splitting or resharding the work behind them doesn't rename a required check, so the ruleset doesn't change.
-
-  Each OS has its own matrix (four server shards on Ubuntu, six on Windows), and both share one list of steps through
-  a YAML anchor (`&test-steps`, `*test-steps`; GitHub doesn't support `<<:` merge keys). On Windows the first step excludes the checkout and temp folders from
-  Defender's real-time scan, which otherwise slows every file git, pnpm and the tests write. That only saves time, so
-  when Defender can't be told the step prints a warning and the job goes on. The other steps run in bash on both
-  OSes.
+- `.github/workflows/ci.yml` runs the checks the PR's change can affect, on Ubuntu, as `pnpm check` does
+  ([checks](checks.md#a-pull-request)):
+  - `affected checks`: everything that only reads the code, then the tests, when one machine is enough for them;
+  - `tests (1)` to `tests (4)`: the tests, when it isn't;
+  - `check (ubuntu-latest)`: the required check. It always runs, and passes only when everything the change needed
+    passed. The work behind it can be split another way without a required check changing its name.
+  - `check (windows-latest)`: a stand-in with the same result, until the live ruleset no longer asks for it
+    ([below](#renaming-a-ci-job)).
+- `.github/workflows/full-run.yml` runs everything on `main` every hour, on Linux and Windows. No PR waits for it; releases do
+  ([checks](checks.md#the-full-run)). It is the only workflow on a schedule, and its last job the only one that may write
+  commit statuses and `refs/full-run/latest`.
 - `.github/workflows/commitlint.yml` lints the PR's commits and its title: the `commitlint` check. The title is
   what lands on `main`. It's a workflow of its own so that editing a PR's title re-runs it (the `edited` event)
   without re-running CI.
 - `.github/workflows/arch-install.yml` tests the Arch install script when it changes: the `arch-install` check,
   which isn't required ([releases](releases.md#the-install-script)).
-- `.github/workflows/cortex-image.yml` builds [the cloud server's image](cortex.md#the-image) and runs it when what goes
-  into it changes: the `cortex-image` check, which isn't required either.
 - Every action is pinned to a commit hash, with its version in a comment, so a moved tag can't change what runs.
 - `.github/dependabot.yml` opens monthly updates for npm and the actions, minor and patch grouped into one PR per
   ecosystem, with `chore(deps):` and `ci(deps):` titles. `commitlint.config.js` skips Dependabot's commits, whose
@@ -133,6 +123,14 @@ reported and every PR waits for it forever. `pnpm github:check`, part of `pnpm c
 the `pull_request` workflows report (`name (matrix values)` for a matrix job) and fails if a required check isn't
 one of them. When it fails, rename the check in `main.json` in the same PR and run `pnpm github:setup` once it
 has merged.
+
+To take a required check away, as with `check (windows-latest)` (#624), go in this order, so that no open PR waits for a
+check that never comes:
+
+1. Merge a PR that takes the name out of `main.json` while a job of that name still reports. `ci.yml`'s
+   `check (windows-latest)` is that stand-in: it repeats the result of `check (ubuntu-latest)`.
+2. Run `pnpm github:setup`, which changes the live ruleset.
+3. Remove the stand-in job. An open PR whose checks ran before that isn't held up, as nothing asks for the name any more.
 
 ### In an emergency
 
@@ -181,7 +179,8 @@ back on. The same goes for deleting a release tag.
 | `.github/rulesets/main.json`         | The `main` ruleset                                                            |
 | `.github/rulesets/release-tags.json` | The release tags ruleset                                                      |
 | `scripts/github-setup.ts`            | Applies the rulesets and repo options; `--check` checks required check names |
-| `.github/workflows/ci.yml`           | Static checks, test shards, and the `check (…)` jobs that gate on them        |
+| `.github/workflows/ci.yml`           | The checks a change can affect, and the `check (…)` jobs that gate on them    |
+| `.github/workflows/full-run.yml`     | Everything, every hour that `main` moved ([checks](checks.md#the-full-run))   |
 | `.github/workflows/commitlint.yml`   | The `commitlint` job: commits and PR title                                    |
 | `.github/dependabot.yml`             | Dependabot version updates                                                    |
 | `commitlint.config.js`               | Commit rules, and skipping Dependabot's commits                               |

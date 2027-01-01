@@ -24,28 +24,23 @@ export type ThemeEditorColorFamily = Readonly<{
   roles: ReadonlyArray<ThemeColorRole>;
 }>;
 
-export const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
-  id: string;
-  title: string;
-  families: ReadonlyArray<ThemeEditorColorFamily>;
-}> = [
+const GROUPS = [
   {
     id: "foundation",
     title: "Foundation",
     families: [
-      { id: "background", label: "Background", role: "canvas", roles: ["canvas", "chrome", "toolbar"] },
-      { id: "surface", label: "Surface", role: "surface", roles: ["surface"] },
-      { id: "raised-surface", label: "Raised surface", role: "surfaceRaised", roles: ["surfaceRaised"] },
-      { id: "overlay", label: "Overlay", role: "surfaceOverlay", roles: ["surfaceOverlay"] },
-      { id: "text", label: "Text", role: "text", roles: ["text", "toolbarForeground", "toolbarControlForeground"] },
+      { id: "background", label: "Background", role: "canvas" },
+      { id: "surface", label: "Surface", role: "surface" },
+      { id: "raised-surface", label: "Raised surface", role: "surfaceRaised" },
+      { id: "overlay", label: "Overlay", role: "surfaceOverlay" },
+      { id: "text", label: "Text", role: "text" },
       {
         id: "muted-text",
         label: "Muted text",
         role: "mutedForeground",
-        roles: ["textMuted", "mutedForeground", "placeholder", "secondaryLabel", "iconMuted", "sidebarMutedForeground"],
       },
-      { id: "border", label: "Border", role: "border", roles: ["border", "toolbarBorder", "sidebarBorder"] },
-      { id: "input", label: "Input", role: "input", roles: ["input"] },
+      { id: "border", label: "Border", role: "border" },
+      { id: "input", label: "Input", role: "input" },
     ],
   },
   {
@@ -56,37 +51,31 @@ export const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
         id: "subtle-surface",
         label: "Subtle surface",
         role: "secondary",
-        roles: ["secondary", "secondaryForeground", "muted", "toolbarControl"],
       },
       {
         id: "highlight-surface",
         label: "Highlight surface",
         role: "accentSurface",
-        roles: ["accentSurface", "accentSurfaceForeground", "toolbarControlHover"],
       },
       {
         id: "accent",
         label: "Accent",
         role: "accent",
-        roles: ["accent", "accentForeground", "focus", "update", "updateForeground", "updateSurface", "terminalCursor"],
       },
       {
         id: "action",
         label: "Action",
         role: "messageAction",
-        roles: ["messageAction", "messageActionForeground", "messageActionHover"],
       },
       {
         id: "message-surface",
         label: "Message surface",
         role: "messageSurface",
-        roles: ["messageSurface", "messageForeground"],
       },
       {
         id: "code-surface",
         label: "Code surface",
         role: "codeBackground",
-        roles: ["codeBackground", "codeForeground"],
       },
     ],
   },
@@ -98,13 +87,11 @@ export const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
         id: "search-matches",
         label: "Search matches",
         role: "searchMatchBackground",
-        roles: ["searchMatchBackground", "searchMatchForeground"],
       },
       {
         id: "current-match",
         label: "Current match",
         role: "searchMatchActiveBackground",
-        roles: ["searchMatchActiveBackground", "searchMatchActiveForeground"],
       },
     ],
   },
@@ -116,31 +103,21 @@ export const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
         id: "sidebar-background",
         label: "Sidebar background",
         role: "sidebar",
-        roles: ["sidebar", "sidebarForeground"],
       },
       {
         id: "sidebar-controls",
         label: "Sidebar controls",
         role: "sidebarControlSurface",
-        roles: ["sidebarControlSurface"],
       },
       {
         id: "sidebar-selection",
         label: "Sidebar selection",
         role: "sidebarRowSelected",
-        roles: ["sidebarRowHover", "sidebarRowActive", "sidebarRowSelected"],
       },
       {
         id: "terminal-background",
         label: "Terminal background",
         role: "terminalBackground",
-        roles: [
-          "terminalBackground",
-          "terminalForeground",
-          "terminalSelection",
-          "terminalScrollbar",
-          "terminalScrollbarHover",
-        ],
       },
     ],
   },
@@ -148,11 +125,90 @@ export const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
     id: "status",
     title: "Status",
     families: [
-      { id: "error", label: "Error", role: "error", roles: ["error", "errorForeground", "errorSurface"] },
-      { id: "warning", label: "Warning", role: "warning", roles: ["warning", "warningForeground", "warningSurface"] },
+      { id: "error", label: "Error", role: "error" },
+      { id: "warning", label: "Warning", role: "warning" },
     ],
   },
-];
+] as const satisfies ReadonlyArray<{
+  id: string;
+  title: string;
+  families: ReadonlyArray<Omit<ThemeEditorColorFamily, "roles">>;
+}>;
+type FamilyId = (typeof GROUPS)[number]["families"][number]["id"];
+
+/** The family each role moves with, so every role is in one and can be edited. */
+const FAMILY_OF: Record<ThemeColorRole, FamilyId> = {
+  canvas: "background",
+  chrome: "background",
+  toolbar: "background",
+  surface: "surface",
+  surfaceRaised: "raised-surface",
+  surfaceOverlay: "overlay",
+  text: "text",
+  toolbarForeground: "text",
+  toolbarControlForeground: "text",
+  textMuted: "muted-text",
+  mutedForeground: "muted-text",
+  placeholder: "muted-text",
+  secondaryLabel: "muted-text",
+  iconMuted: "muted-text",
+  sidebarMutedForeground: "muted-text",
+  border: "border",
+  toolbarBorder: "border",
+  sidebarBorder: "border",
+  input: "input",
+  secondary: "subtle-surface",
+  secondaryForeground: "subtle-surface",
+  muted: "subtle-surface",
+  toolbarControl: "subtle-surface",
+  accentSurface: "highlight-surface",
+  accentSurfaceForeground: "highlight-surface",
+  toolbarControlHover: "highlight-surface",
+  accent: "accent",
+  accentForeground: "accent",
+  focus: "accent",
+  update: "accent",
+  updateForeground: "accent",
+  updateSurface: "accent",
+  terminalCursor: "accent",
+  messageAction: "action",
+  messageActionForeground: "action",
+  messageActionHover: "action",
+  messageSurface: "message-surface",
+  messageForeground: "message-surface",
+  codeBackground: "code-surface",
+  codeForeground: "code-surface",
+  searchMatchBackground: "search-matches",
+  searchMatchForeground: "search-matches",
+  searchMatchActiveBackground: "current-match",
+  searchMatchActiveForeground: "current-match",
+  sidebar: "sidebar-background",
+  sidebarForeground: "sidebar-background",
+  sidebarControlSurface: "sidebar-controls",
+  sidebarRowHover: "sidebar-selection",
+  sidebarRowActive: "sidebar-selection",
+  sidebarRowSelected: "sidebar-selection",
+  terminalBackground: "terminal-background",
+  terminalForeground: "terminal-background",
+  terminalSelection: "terminal-background",
+  terminalScrollbar: "terminal-background",
+  terminalScrollbarHover: "terminal-background",
+  error: "error",
+  errorForeground: "error",
+  errorSurface: "error",
+  warning: "warning",
+  warningForeground: "warning",
+  warningSurface: "warning",
+};
+const ROLES = Object.keys(FAMILY_OF) as ThemeColorRole[];
+
+const THEME_EDITOR_ROLE_GROUPS = GROUPS.map((group) => ({
+  ...group,
+  families: group.families.map((family): ThemeEditorColorFamily => ({
+    ...family,
+    roles: ROLES.filter((role) => FAMILY_OF[role] === family.id),
+  })),
+}));
 
 const FAMILY_BY_ROLE = new Map(
   THEME_EDITOR_ROLE_GROUPS.flatMap((group) => group.families).flatMap((family) =>

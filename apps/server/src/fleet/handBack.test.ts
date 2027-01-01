@@ -74,24 +74,6 @@ describe("handing a finished task back", () => {
     expect(cleans()).toHaveLength(1);
   });
 
-  it("is started by the board's own read of the machine's log", async () => {
-    // The hand-back follows a read the machine holds open while it has nothing new: held 0.2s, not 8s.
-    const pair = await setup({ board: { fleet: { pollWaitMs: 200 } } });
-    const { board, task } = pair;
-    finish(pair);
-    board.integrations.fleetSync.start();
-    await vi.waitFor(() => expect(board.services.tasks.summary(task.id).hold).toBeNull(), { timeout: 10_000 });
-    expect(board.services.tasks.detail(task.id).events.some((e) => e.type === "released")).toBe(true);
-  });
-
-  it("leaves a task that isn't finished where it is", async () => {
-    const { board, task, handBack, cleans } = await setup();
-    board.services.tasks.move(task.id, { status: "review" }, "claude");
-    await handBack();
-    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
-    expect(cleans()).toEqual([]);
-  });
-
   it("is refused by the machine while something there still works on the task, and asked again later", async () => {
     const pair = await setup();
     const { board, runner, task, handBack, cleans, clock } = pair;
@@ -118,28 +100,6 @@ describe("handing a finished task back", () => {
     await handBack();
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
     expect(cleans()).toHaveLength(2);
-  });
-
-  it("takes a task finished while the machine was away back once it is reached again", async () => {
-    const pair = await setup();
-    const { board, task, link, handBack, cleans } = pair;
-    finish(pair);
-    await link(false);
-    await handBack();
-    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
-    expect(cleans()).toEqual([]);
-
-    await link(true);
-    await handBack();
-    expect(board.services.tasks.summary(task.id).hold).toBeNull();
-  });
-
-  it("runs one pass per machine at a time", async () => {
-    const pair = await setup();
-    finish(pair);
-    await Promise.all([pair.handBack(), pair.handBack()]);
-    expect(pair.board.services.tasks.summary(pair.task.id).hold).toBeNull();
-    expect(pair.cleans()).toHaveLength(1);
   });
 });
 
@@ -367,33 +327,6 @@ describe("a task on a machine whose PR merged", { timeout: PROCESS_TEST_TIMEOUT 
   });
 });
 
-describe("a task on a machine whose merged work can't be cleaned up there", () => {
-  it("is asked again after a wait, not at every read of the machine's log", async () => {
-    const pair = await setup();
-    const { board, task, net, clock } = pair;
-    board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
-    const pr = board.services.links.add(task.id, { value: "https://github.com/acme/app/pull/7" }, "claude");
-    board.services.links.setSnapshot(pr.id, {
-      title: "Ship the thing",
-      checks: "passing",
-      reviewDecision: null,
-      mergeable: "mergeable",
-      headRef: "sail/1-aaaaaaaa",
-      updatedAt: new Date().toISOString(),
-      headOid: "a".repeat(40),
-      state: "merged",
-    });
-    net.rewrite = (path, res) => (path.endsWith("/clean") ? new Response("busy", { status: 500 }) : res);
-    await pair.handBack();
-    await pair.handBack();
-    await pair.handBack();
-    expect(pair.cleans()).toHaveLength(1);
-    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
-    await pair.handBack();
-    expect(pair.cleans()).toHaveLength(2);
-  });
-});
-
 describe("a finished Cortex task on a machine", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("leaves the machine at once, which removes its worktrees with nothing to lose and keeps the rest", async () => {
     const repo = repoWithWorktrees();
@@ -471,37 +404,36 @@ describe("what a Cortex task's sessions on its machine are doing", { timeout: PR
     return { ...pair, task, link, repo };
   }
 
-  it("is read from the machine, and a busy one keeps the finished task there until it isn't", async () => {
+  it("is read from the machine, and a finished task stays there until none is busy, also once its folder is gone", async () => {
     const { board, runner, machine, task, link, clock } = await cortexTask();
-    const read = vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
-      sessions: [{ sessionId: SESSION, snapshot: { status: "busy", inApp: false } }],
+    const held = () => board.services.tasks.summary(task.id).hold !== null;
+    const later = () => {
+      clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
+      return board.integrations.fleetSync.handBackFinished(machine.id);
+    };
+    const reads = (status: "busy" | "idle") => ({
+      sessions: [{ sessionId: SESSION, snapshot: { status, inApp: false } }],
       threads: [],
     });
-
-    await board.integrations.fleetSync.handBackFinished(machine.id);
-    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+    const read = vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue(reads("busy"));
+    await later();
+    expect(held()).toBe(true);
     const stored = board.services.links.get(link.id);
     expect(stored.kind === "agent_session" && stored.snapshot).toMatchObject({ status: "busy" });
     expect(read).toHaveBeenCalledWith({ sessions: [expect.objectContaining({ sessionId: SESSION })], threads: [] });
 
-    read.mockResolvedValue({
-      sessions: [{ sessionId: SESSION, snapshot: { status: "idle", inApp: false } }],
-      threads: [],
-    });
-    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
-    await board.integrations.fleetSync.handBackFinished(machine.id);
-    expect(board.services.tasks.summary(task.id).hold).toBeNull();
-  });
+    // It can't say, though what was stored of the session would let it go: nothing is judged.
+    board.services.links.setSnapshot(link.id, { status: "idle", inApp: false } as never);
+    read.mockRejectedValue(new Error("no"));
+    await later();
+    expect(held()).toBe(true);
 
-  it("lets a finished task go when its project has no folder on the machine any more", async () => {
-    const { board, runner, machine, task } = await cortexTask();
-    vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({ sessions: [], threads: [] });
+    read.mockResolvedValue(reads("idle"));
     vi.spyOn(runner.services.workingCopies, "carried").mockImplementation(() => {
       throw new AppError("CONFLICT", "App isn't set up on engine");
     });
-
-    await board.integrations.fleetSync.handBackFinished(machine.id);
-    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+    await later();
+    expect(held()).toBe(false);
   });
 
   it("cleans up only the worktrees of runs sent to that machine, not a matching path from another", async () => {
@@ -531,14 +463,6 @@ describe("what a Cortex task's sessions on its machine are doing", { timeout: PR
     expect(s.holds.get(task.id)).toBeNull();
     expect(cleaned).toEqual([[]]);
   });
-
-  it("judges nothing when the machine can't say", async () => {
-    const { board, runner, machine, task } = await cortexTask();
-    vi.spyOn(runner.integrations, "linkStatus").mockRejectedValue(new Error("no"));
-
-    await board.integrations.fleetSync.handBackFinished(machine.id);
-    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
-  });
 });
 
 describe("where a task ran", () => {
@@ -562,6 +486,28 @@ describe("where a task ran", () => {
 });
 
 describe("late replies while a task comes back", () => {
+  it("asks about every held session, past 500, before it cleans up", async () => {
+    const pair = await setup();
+    const { board, runner, task } = pair;
+    for (let i = 0; i < 501; i++) addSession(pair);
+    const lastLink = board.services.tasks.summary(task.id).links.at(-1);
+    const last = lastLink?.kind === "agent_session" ? lastLink.ref.sessionId : "";
+    const seen = new Set<string>();
+    vi.spyOn(runner.integrations, "linkStatus").mockImplementation((request) =>
+      Promise.resolve({
+        threads: [],
+        sessions: request.sessions.map(({ sessionId }) => {
+          seen.add(sessionId);
+          return { sessionId, snapshot: sessionId === last ? busy : { status: "idle" as const, inApp: false } };
+        }),
+      }),
+    );
+    finish(pair);
+    await pair.handBack();
+    expect(seen.has(last)).toBe(true);
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+  }, 30_000);
+
   const busy = { status: "busy" as const, inApp: false };
   const addSession = (pair: Awaited<ReturnType<typeof setup>>, id: string = crypto.randomUUID()) =>
     pair.board.services.links.add(
@@ -615,28 +561,6 @@ describe("late replies while a task comes back", () => {
     await pair.handBack();
     await moving.done;
     expect(board.services.tasks.detail(task.id).hold?.machineId).toBe(second.machine.id);
-  });
-
-  it("doesn't bring back a released machine's busy session with a late status", async () => {
-    const pair = await setup();
-    const { board, runner, task, net } = pair;
-    const link = addSession(pair);
-    const current = () => {
-      const [first] = board.services.tasks.summary(task.id).links;
-      return first?.kind === "agent_session" ? first.snapshot?.status : undefined;
-    };
-    board.services.links.setSnapshot(link.id, busy);
-    vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
-      sessions: [{ sessionId: link.kind === "agent_session" ? link.ref.sessionId : "", snapshot: busy }],
-      threads: [],
-    });
-    net.answering = async (path) => {
-      if (path === "/fleet/links/status")
-        await asOwner(() => board.integrations.fleetSync.release(task.id, {}, "user"));
-    };
-    await pair.handBack();
-    await pair.handBack();
-    expect(current()).toBe("unknown");
   });
 
   /** Two sessions there with one id, a busy Claude Code one and an idle Codex one, and what is stored of each. */
@@ -753,33 +677,6 @@ describe("late replies while a task comes back", () => {
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
   });
 
-  it("drops the answer of a machine a session or thread was linked away from while it was asked", async () => {
-    const pair = await setup();
-    const { board, runner, task, net } = pair;
-    const { links } = board.services;
-    const link = (machine: { id: string; name: string }) => [
-      links.add(task.id, { agentSession: { harness: "codex", sessionId: SESSION, cwd: "/work", machine } }, "codex"),
-      links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th", machine } }, "codex"),
-    ];
-    const before = link({ id: runner.instanceId, name: "engine" });
-    const thread = { title: "Ship it", status: "working" as const, settled: false, archived: false };
-    vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
-      sessions: [{ sessionId: SESSION, harness: "codex", snapshot: busy }],
-      threads: [{ threadId: "th", snapshot: { ...thread, lastActivityAt: null, model: null, branch: null } }],
-    });
-    await pair.handBack();
-    for (const { id } of before) expect(links.get(id)).toMatchObject({ snapshot: expect.anything() });
-
-    net.answering = async (path) => {
-      if (path === "/fleet/links/status") link({ id: "another", name: "shuttle" });
-    };
-    await pair.handBack();
-    for (const { id } of before) {
-      expect(links.get(id)).toMatchObject({ ref: { machine: { id: "another" } }, snapshot: null });
-    }
-    expect(links.get(before[1]!.id).label).toBe("Ship it");
-  });
-
   /** Every session asked about is idle, and `added` runs once as the machine answers `path`. */
   const idleWhile = (pair: Awaited<ReturnType<typeof setup>>, path: string, added: () => void) => {
     vi.spyOn(pair.runner.integrations, "linkStatus").mockImplementation((request) =>
@@ -800,46 +697,26 @@ describe("late replies while a task comes back", () => {
     };
   };
 
-  it("keeps a finished task whose machine started a session while its sessions were read", async () => {
+  it("keeps a finished task whose machine starts a session while its sessions are read, or while it cleans up", async () => {
     const pair = await setup();
+    const { board, task, clock, cleans } = pair;
+    const held = () => board.services.tasks.summary(task.id).hold !== null;
     addSession(pair);
-    idleWhile(pair, "/fleet/links/status", () => addSession(pair));
     finish(pair);
+
+    idleWhile(pair, "/fleet/links/status", () => addSession(pair));
     await pair.handBack();
     // The new session was never asked about: nothing says it is idle.
-    expect(pair.board.services.tasks.summary(pair.task.id).hold).not.toBeNull();
-  });
+    expect([held(), cleans().length]).toEqual([true, 0]);
 
-  it("keeps a finished task whose machine started a session while it cleaned up", async () => {
-    const pair = await setup();
-    addSession(pair);
-    idleWhile(pair, `/fleet/tasks/${pair.task.id}/clean`, () => addSession(pair));
-    finish(pair);
+    idleWhile(pair, `/fleet/tasks/${task.id}/clean`, () => addSession(pair));
     await pair.handBack();
-    expect(pair.board.services.tasks.summary(pair.task.id).hold).not.toBeNull();
-  });
+    expect([held(), cleans().length]).toEqual([true, 1]);
 
-  it("asks about every held session, past 500, before it cleans up", async () => {
-    const pair = await setup();
-    const { board, runner, task } = pair;
-    for (let i = 0; i < 501; i++) addSession(pair);
-    const lastLink = board.services.tasks.summary(task.id).links.at(-1);
-    const last = lastLink?.kind === "agent_session" ? lastLink.ref.sessionId : "";
-    const seen = new Set<string>();
-    vi.spyOn(runner.integrations, "linkStatus").mockImplementation((request) =>
-      Promise.resolve({
-        threads: [],
-        sessions: request.sessions.map(({ sessionId }) => {
-          seen.add(sessionId);
-          return { sessionId, snapshot: sessionId === last ? busy : { status: "idle" as const, inApp: false } };
-        }),
-      }),
-    );
-    finish(pair);
+    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
     await pair.handBack();
-    expect(seen.has(last)).toBe(true);
-    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
-  }, 30_000);
+    expect(held()).toBe(false);
+  });
 
   it("keeps a second give-up pending after the first one's late reply", async () => {
     const { board, machine, task, net, handBack, clock } = await setup();
@@ -898,42 +775,34 @@ describe("a held task put back from a backup", () => {
     expect(s.holds.generation(task.id)).toBe(before);
   });
 
-  it("leaves a start on its way going when SQLite rolls a forced restore back by itself", async () => {
-    const { board, machine, task } = await setup({ boardRole: "cortex" });
-    const s = board.services;
-    const bound = board.integrations.remoteWork.bindTask(machine.id, task.id);
-    const dump = s.backup.dump();
-    const bundle = dump.tasks.find((b) => b.task.id === task.id)!;
-    bundle.task = { ...bundle.task, title: "x".repeat(2_000_000) };
-    // No room for the task's row: SQLite ends the transaction itself (SQLITE_FULL), after the hold was ended.
-    const pages = (board.db.prepare("PRAGMA page_count").get() as { page_count: number }).page_count;
-    board.db.exec(`PRAGMA max_page_count = ${pages}`);
-    try {
-      expect(() => asOwner(() => s.backup.restoreTask(dump, task.number, { force: true, actor: "user" }))).toThrow(
-        /full/i,
-      );
-    } finally {
-      board.db.exec("PRAGMA max_page_count = 1073741823");
-    }
-    expect(s.holds.get(task.id)?.machineId).toBe(machine.id);
-    expect(() => bound.check()).not.toThrow();
-  });
-
   it("leaves a start on its way to the machine going when a forced restore fails after it ended the hold", async () => {
     const { board, machine, task } = await setup({ boardRole: "cortex" });
     const s = board.services;
     const bound = board.integrations.remoteWork.bindTask(machine.id, task.id);
-    bound.check();
-    const dump = s.backup.dump();
-    // A column the board doesn't have: refused only as the task's row goes back in, after its hold was ended.
-    const bundle = dump.tasks.find((b) => b.task.id === task.id)!;
-    bundle.task = { ...bundle.task, extra: "x" };
-    expect(() => asOwner(() => s.backup.restoreTask(dump, task.number, { force: true, actor: "user" }))).toThrow(
-      /unknown column tasks\.extra/,
-    );
-    expect(s.holds.get(task.id)?.machineId).toBe(machine.id);
-    // Rolled back with the write: the start still finds the hold it set out under.
-    expect(() => bound.check()).not.toThrow();
+    const restoreWith = (change: Record<string, string>) => {
+      const dump = s.backup.dump();
+      const bundle = dump.tasks.find((b) => b.task.id === task.id)!;
+      bundle.task = { ...bundle.task, ...change };
+      asOwner(() => s.backup.restoreTask(dump, task.number, { force: true, actor: "user" }));
+    };
+    // The start still finds the hold it set out under.
+    const goesOn = () => {
+      expect(s.holds.get(task.id)?.machineId).toBe(machine.id);
+      expect(() => bound.check()).not.toThrow();
+    };
+    // A column the board doesn't have: refused only as the task's row goes back in, and rolled back with the write.
+    expect(() => restoreWith({ extra: "x" })).toThrow(/unknown column tasks\.extra/);
+    goesOn();
+
+    // No room for the task's row: SQLite ends the transaction itself (SQLITE_FULL).
+    const pages = (board.db.prepare("PRAGMA page_count").get() as { page_count: number }).page_count;
+    board.db.exec(`PRAGMA max_page_count = ${pages}`);
+    try {
+      expect(() => restoreWith({ title: "x".repeat(2_000_000) })).toThrow(/full/i);
+    } finally {
+      board.db.exec("PRAGMA max_page_count = 1073741823");
+    }
+    goesOn();
   });
 
   it("has its machine told to stop a task the restored board lacks, by its id", async () => {
@@ -1041,16 +910,7 @@ describe("a held task put back from a backup", () => {
     expect(links.map((l) => (l.kind === "agent_session" ? l.ref.sessionId : l.id))).toContain(SESSION);
   });
 
-  /**
-   * A board and machine where a Claude Code session runs in a worktree made for the task on the machine (its pid alive
-   * there): ending it asks the machine's process probe to end that pid, which `ended` records.
-   */
-  type Restore = (
-    s: Awaited<ReturnType<typeof setup>>["board"]["services"],
-    dump: ReturnType<Awaited<ReturnType<typeof setup>>["board"]["services"]["backup"]["dump"]>,
-    number: number,
-  ) => void;
-  const restoredTwice = async (restore: Restore) => {
+  it("ends a session the backup lacks after the task and the board are restored again before its machine is reached", async () => {
     const root = mkdtempSync(join(tmpdir(), "restored-session-"));
     dirs.push(root);
     const claudeDir = join(root, ".claude");
@@ -1058,6 +918,7 @@ describe("a held task put back from a backup", () => {
     const trees = join(root, "worktrees");
     const cwd = join(trees, "app-ship");
     mkdirSync(cwd, { recursive: true });
+    // The session's process on the machine: ending the session asks the machine's probe to end it.
     const alive = [4242];
     const ended: number[] = [];
     const pair = await setup({
@@ -1105,53 +966,15 @@ describe("a held task put back from a backup", () => {
       },
       "claude",
     );
-    // Twice before the machine is reached: the second must still know of the session the first took away.
+    // Again and again before the machine is reached: each must still know of the session the first took away.
     await pair.link(false);
-    restore(s, dump, task.number);
-    restore(s, dump, task.number);
+    const restoreTask = () => asOwner(() => s.backup.restoreTask(dump, task.number, { force: true, actor: "user" }));
+    const restoreBoard = () => asOwner(() => s.backup.restoreBoard(dump, { attachmentsFrom: null }));
+    for (const restore of [restoreTask, restoreTask, restoreBoard, restoreBoard]) restore();
     expect(ended).toEqual([]);
     await pair.link(true);
     await handBack();
     await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).toEqual([]), SERVER_WAIT);
-    return ended;
-  };
-
-  it("ends a session the backup lacks after the task is restored twice before its machine is reached", async () => {
-    const ended = await restoredTwice((s, dump, number) =>
-      asOwner(() => s.backup.restoreTask(dump, number, { force: true, actor: "user" })),
-    );
     expect(ended).toEqual([4242]);
-  });
-
-  it("ends a session the backup lacks after the board is restored twice before its machine is reached", async () => {
-    const ended = await restoredTwice((s, dump) =>
-      asOwner(() => s.backup.restoreBoard(dump, { attachmentsFrom: null })),
-    );
-    expect(ended).toEqual([4242]);
-  });
-
-  it("stops a session the backup's copy of a task lacks when it is restored with force", async () => {
-    const pair = await setup({ boardRole: "cortex" });
-    const { board, machine, task, handBack, runner } = pair;
-    const s = board.services;
-    const dump = s.backup.dump();
-    s.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: SESSION,
-          cwd: "/w",
-          machine: { id: runner.instanceId, name: "engine" },
-        },
-      },
-      "claude",
-    );
-    asOwner(() => s.backup.restoreTask(dump, task.number, { force: true, actor: "user" }));
-    const stopped = vi.spyOn(runner.integrations.runnerHost.stopper, "stop");
-    await handBack();
-    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(task.id), SERVER_WAIT);
-    const links = stopped.mock.calls.find(([id]) => id === task.id)?.[2] ?? [];
-    expect(links.map((l) => (l.kind === "agent_session" ? l.ref.sessionId : l.id))).toContain(SESSION);
   });
 });

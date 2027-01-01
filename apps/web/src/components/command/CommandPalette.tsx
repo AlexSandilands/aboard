@@ -113,6 +113,7 @@ import {
 } from "./addProject.logic";
 import { useAddProject, useCanBrowseFolders, useFolderBrowse } from "./useFolderBrowse";
 import { useNewGeneralTask } from "./useNewGeneralTask";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 type AddByKind = Exclude<AddProjectSourceKind, "local-folder">;
 
@@ -406,7 +407,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     if (next === "" && view.kind === "browse") popView();
   }
 
-  function openSettings(target?: string): void {
+  function openSettings(target?: SettingsTarget): void {
     closePalette();
     openSettingsPage(target);
   }

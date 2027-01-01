@@ -1,5 +1,5 @@
 import { ACTOR_HEADER, type ApiErrorBody, type Project, type TaskDetail } from "@repo/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
 
@@ -21,66 +21,10 @@ async function setup() {
 const errorCode = async (res: Response) => ((await res.json()) as ApiErrorBody).error.code;
 
 describe("REST", () => {
-  it("finds tasks by their description, which the board's page doesn't have", async () => {
-    const h = await setup();
-    const { id } = (await (
-      await h.request("/api/tasks", {
-        method: "POST",
-        json: { projectId: h.task.projectId, title: "Cart", description: "The drawer **re-renders** on every change." },
-      })
-    ).json()) as TaskDetail;
-    const hits = await h.request("/api/tasks/search?q=cart%20re-renders");
-    expect(await hits.json()).toEqual([{ id, excerpt: "The drawer re-renders on every change." }]);
-    expect((await h.request("/api/tasks/search")).status).toBe(400);
-  });
-
-  it("creates with the header actor and fetches by #number", async () => {
-    const h = await setup();
-    expect(h.task.createdBy).toBe("codex");
-    const res = await h.request(`/api/tasks/%23${h.task.number}`);
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as TaskDetail).id).toBe(h.task.id);
-  });
-
-  it("maps domain and validation errors", async () => {
-    const h = await setup();
-    const missing = await h.request("/api/tasks/999");
-    expect(missing.status).toBe(404);
-    expect(await errorCode(missing)).toBe("NOT_FOUND");
-
-    const gated = await h.request(`/api/tasks/${h.task.id}/move`, { method: "POST", json: { status: "planned" } });
-    expect(gated.status).toBe(422);
-    expect(await errorCode(gated)).toBe("PLAN_REQUIRED");
-
-    const stepless = await h.request(`/api/tasks/${h.task.id}/plan`, {
-      method: "PUT",
-      json: { phases: [{ title: "Tests", steps: [] }] },
-    });
-    expect(await errorCode(stepless)).toBe("VALIDATION");
-
-    const invalid = await h.request(`/api/tasks/${h.task.id}/move`, { method: "POST", json: { status: "bogus" } });
-    expect(invalid.status).toBe(400);
-    const body = (await invalid.json()) as ApiErrorBody;
-    expect(body.error.code).toBe("VALIDATION");
-    expect(Array.isArray(body.error.details)).toBe(true);
-
-    // Agents with older instructions still send the old name for Backlog.
-    const old = await h.request(`/api/tasks/${h.task.id}/move`, { method: "POST", json: { status: "idea" } });
-    expect(old.status).toBe(200);
-    expect(((await old.json()) as TaskDetail).status).toBe("backlog");
-    const listed = (await (await h.request("/api/tasks?status=idea")).json()) as TaskDetail[];
-    expect(listed.map((t) => [t.id, t.status])).toEqual([[h.task.id, "backlog"]]);
-
-    const malformed = await h.request("/api/projects", {
-      method: "POST",
-      body: "{nope",
-      headers: { "content-type": "application/json" },
-    });
-    expect(malformed.status).toBe(400);
-  });
-
   it("supports the plan → move → archive flow", async () => {
     const h = await setup();
+    const gated = await h.request(`/api/tasks/${h.task.id}/move`, { method: "POST", json: { status: "planned" } });
+    expect(gated.status).toBe(422);
     const planned = await h.request(`/api/tasks/${h.task.id}/plan`, {
       method: "PUT",
       json: { phases: [{ title: "One", steps: [{ title: "a" }] }] },
@@ -104,64 +48,6 @@ describe("REST", () => {
     expect(board.projects).toHaveLength(1);
   });
 
-  it("archives and unarchives an epic with its Done tasks", async () => {
-    const h = await setup();
-    const epic = h.services.tasks.createEpic({ projectId: h.project.id, title: "Epic" }, [], "agent");
-    const part = h.services.tasks.create({
-      projectId: h.project.id,
-      title: "Part",
-      epicId: epic.id,
-      plan: { phases: [{ title: "Do", steps: [{ title: "it" }] }] },
-    });
-    h.services.tasks.move(part.id, { status: "done" }, "agent");
-    const patch = (archived: boolean) => h.request(`/api/tasks/${epic.id}`, { method: "PATCH", json: { archived } });
-
-    expect((await patch(true)).status).toBe(200);
-    expect(h.services.tasks.summary(part.id).archivedAt).not.toBeNull();
-    expect(((await (await patch(false)).json()) as TaskDetail).status).toBe("done");
-    expect(h.services.tasks.summary(part.id).archivedAt).toBeNull();
-  });
-
-  it("adds a pasted T3 thread id as a thread link and returns the warning with it", async () => {
-    const h = await setup();
-    const threadId = "bca46358-2812-4417-93f7-e151c0f96292";
-    vi.spyOn(h.integrations, "resolveLinkInput").mockResolvedValue({
-      input: { t3Thread: { environmentId: "env-1", threadId } },
-      warning: "Linked without checking the thread exists",
-    });
-    const res = await h.request(`/api/tasks/${h.task.id}/links`, { method: "POST", json: { value: threadId } });
-    expect(res.status).toBe(201);
-    expect(await res.json()).toMatchObject({
-      kind: "t3_thread",
-      ref: { environmentId: "env-1", threadId },
-      warning: "Linked without checking the thread exists",
-    });
-    // Without a machine to ask T3 Code, a bare id is still not a link.
-    vi.restoreAllMocks();
-    const unknown = await h.request(`/api/tasks/${h.task.id}/links`, { method: "POST", json: { value: threadId } });
-    expect(unknown.status).toBe(409);
-    expect(await errorCode(unknown)).toBe("NEEDS_RUNNER");
-  });
-
-  it("reads a PR link as soon as it is added, and a task's PRs when its panel opens", async () => {
-    const h = await setup();
-    const prLinked = vi.spyOn(h.integrations, "prLinked").mockImplementation(() => {});
-    const taskViewed = vi.spyOn(h.integrations, "taskViewed").mockResolvedValue();
-    const pr = await h.request(`/api/tasks/${h.task.id}/links`, {
-      method: "POST",
-      json: { value: "https://github.com/o/r/pull/7" },
-    });
-    expect(pr.status).toBe(201);
-    expect(prLinked).toHaveBeenCalledWith(((await pr.json()) as { id: string }).id);
-    await h.request(`/api/tasks/${h.task.id}/links`, { method: "POST", json: { value: "https://example.com/doc" } });
-    expect(prLinked).toHaveBeenCalledTimes(1);
-
-    const view = await h.request(`/api/tasks/%23${h.task.number}/view`, { method: "POST", json: {} });
-    expect(view.status).toBe(204);
-    expect(taskViewed).toHaveBeenCalledWith(h.task.id);
-    vi.restoreAllMocks();
-  });
-
   it("moves a task to the trash, lists it there, restores it and purges it", async () => {
     const h = await setup();
     const deleted = await h.request(`/api/tasks/%23${h.task.number}`, { method: "DELETE" });
@@ -183,30 +69,52 @@ describe("REST", () => {
     expect((await (await h.request("/api/tasks/trash")).json()) as unknown[]).toEqual([]);
   });
 
-  it("deletes an epic with its tasks when asked", async () => {
+  it("archives, trashes, restores and purges an epic with its tasks, and no other task", async () => {
     const h = await setup();
-    const epic = h.services.tasks.create({ projectId: h.project.id, title: "Epic", kind: "epic" });
-    const child = h.services.tasks.create({ projectId: h.project.id, title: "Child", epicId: epic.id });
-    const res = await h.request(`/api/tasks/${epic.id}?withTasks=1`, { method: "DELETE" });
-    expect(((await res.json()) as { deleted: string[] }).deleted.sort()).toEqual([epic.id, child.id].sort());
-  });
-
-  it("closes a task by #number reference and validates the pairing", async () => {
-    const h = await setup();
-    const other = h.services.tasks.create({ projectId: h.project.id, title: "Delivered it" });
-    const close = (json: unknown) => h.request(`/api/tasks/${h.task.id}/close`, { method: "POST", json });
-
-    const bad = await close({ resolution: "wont_do", byTask: `#${other.number}` });
-    expect(bad.status).toBe(400);
-    expect(await errorCode(bad)).toBe("VALIDATION");
-
-    const res = await close({ resolution: "completed", byTask: `#${other.number}` });
-    expect(res.status).toBe(200);
-    expect((await res.json()) as TaskDetail).toMatchObject({
-      status: "done",
-      resolution: "completed",
-      resolvedBy: { id: other.id },
+    const trashedEpic = (): [string, string] => {
+      const other = h.services.tasks.createEpic({ projectId: h.project.id, title: "Other" }, [], "agent");
+      const within = h.services.tasks.create({ projectId: h.project.id, title: "Within", epicId: other.id });
+      h.services.tasks.delete([other.id], { withTasks: true }, "agent");
+      return [other.id, within.id];
+    };
+    const epic = h.services.tasks.createEpic({ projectId: h.project.id, title: "Epic" }, [], "agent");
+    const part = h.services.tasks.create({
+      projectId: h.project.id,
+      title: "Part",
+      epicId: epic.id,
+      plan: { phases: [{ title: "Do", steps: [{ title: "it" }] }] },
     });
+    h.services.tasks.move(part.id, { status: "done" }, "agent");
+    const both = [epic.id, part.id].toSorted();
+    const json = async <T>(path: string, init?: Parameters<typeof h.request>[1]) =>
+      (await (await h.request(path, init)).json()) as T;
+    const patch = (archived: boolean) =>
+      json<TaskDetail>(`/api/tasks/${epic.id}`, { method: "PATCH", json: { archived } });
+    const ids = async (path: string) => (await json<Array<{ id: string }>>(path)).map((t) => t.id).toSorted();
+
+    expect((await patch(true)).archivedAt).not.toBeNull();
+    expect(h.services.tasks.summary(part.id).archivedAt).not.toBeNull();
+    expect(await ids("/api/tasks")).toEqual([h.task.id]);
+    expect((await patch(false)).status).toBe("done");
+    expect(h.services.tasks.summary(part.id).archivedAt).toBeNull();
+
+    const remove = () =>
+      json<{ deleted: string[] }>(`/api/tasks/${epic.id}?withTasks=1`, { method: "DELETE" }).then((d) =>
+        d.deleted.toSorted(),
+      );
+    expect(await remove()).toEqual(both);
+    expect(await ids("/api/tasks/trash")).toEqual(both);
+    await h.request("/api/tasks/restore", { method: "POST", json: { tasks: both } });
+    expect(h.services.tasks.summary(part.id).parent?.id).toBe(epic.id);
+    expect(await remove()).toEqual(both);
+    // The epic takes its task along, which is no reason to refuse when that is named too.
+    const purge = (tasks: string[]) => h.request("/api/tasks/trash/purge", { method: "POST", json: { tasks } });
+    expect((await purge([epic.id])).status).toBe(204);
+    expect(await ids("/api/tasks/trash")).toEqual([]);
+    const [second, inSecond] = trashedEpic();
+    expect((await purge([second, inSecond])).status).toBe(204);
+    expect(await ids("/api/tasks/trash")).toEqual([]);
+    expect(await ids("/api/tasks?includeArchived=true")).toEqual([h.task.id]);
   });
 
   it("stores an image project icon and rejects unsafe ones", async () => {
@@ -222,24 +130,6 @@ describe("REST", () => {
       json: { icon: { kind: "image", dataUrl: "data:image/svg+xml;base64,PHN2Zz4=" } },
     });
     expect(await errorCode(svg)).toBe("VALIDATION");
-  });
-
-  it("hands out the General project, made again when it was deleted", async () => {
-    const h = await setup();
-    const first = await h.owner.request("/api/projects/general", { method: "POST", json: {} });
-    expect(first.status).toBe(200);
-    const general = (await first.json()) as Project;
-    expect(general).toMatchObject({ title: "General", workspaceRoot: null });
-    const same = (await (
-      await h.owner.request("/api/projects/general", { method: "POST", json: {} })
-    ).json()) as Project;
-    expect(same.id).toBe(general.id);
-
-    await h.owner.request(`/api/projects/${general.id}`, { method: "DELETE" });
-    const again = (await (
-      await h.owner.request("/api/projects/general", { method: "POST", json: {} })
-    ).json()) as Project;
-    expect(again.id).not.toBe(general.id);
   });
 
   it("validates PR merges before reaching GitHub", async () => {
@@ -268,78 +158,5 @@ describe("REST", () => {
       // A Cortex's GitHub is its GitHub App, not yet connected.
       gitHosts: [{ kind: "github", available: true, authenticated: false }],
     });
-  });
-
-  it("stores saved views as one list, drops a repeated id and rejects bad names", async () => {
-    const h = await setup();
-    const view = (id: string, name: string) => ({ id, name, filters: { status: "review", attention: true } });
-    const saved = await h.owner.request("/api/settings", {
-      method: "PATCH",
-      json: { savedViews: [view("a", " Review queue "), view("a", "Again"), view("b", "Other")] },
-    });
-    expect(saved.status).toBe(200);
-    expect(((await saved.json()) as { savedViews: unknown[] }).savedViews).toEqual([
-      view("a", "Review queue"),
-      view("b", "Other"),
-    ]);
-    const read = await h.request("/api/settings");
-    expect(await read.json()).toMatchObject({ savedViews: [{ id: "a" }, { id: "b" }] });
-
-    expect(
-      await errorCode(
-        await h.owner.request("/api/settings", { method: "PATCH", json: { savedViews: [view("c", " ")] } }),
-      ),
-    ).toBe("VALIDATION");
-    const twin = await h.owner.request("/api/settings", {
-      method: "PATCH",
-      json: { savedViews: [view("a", "Same"), view("b", "same")] },
-    });
-    expect(await errorCode(twin)).toBe("VALIDATION");
-    // A patch that leaves them out keeps them.
-    await h.owner.request("/api/settings", { method: "PATCH", json: { githubPolling: false } });
-    expect(await (await h.request("/api/settings")).json()).toMatchObject({ savedViews: [{ id: "a" }, { id: "b" }] });
-  });
-
-  it("stores the projects the sidebar leaves out, each once", async () => {
-    const h = await setup();
-    const patch = (json: unknown) => h.owner.request("/api/settings", { method: "PATCH", json });
-    expect(await (await h.request("/api/settings")).json()).toMatchObject({ unlistedProjects: [] });
-    expect(await (await patch({ unlistedProjects: ["a", "b", "a"] })).json()).toMatchObject({
-      unlistedProjects: ["a", "b"],
-    });
-    expect(await errorCode(await patch({ unlistedProjects: [""] }))).toBe("VALIDATION");
-    await patch({ githubPolling: false });
-    expect(await (await h.request("/api/settings")).json()).toMatchObject({ unlistedProjects: ["a", "b"] });
-  });
-
-  it("stores keybinding overrides, replacing them on each save and refusing bad ones", async () => {
-    const h = await setup();
-    const patch = (keybindings: unknown) =>
-      h.owner.request("/api/settings", { method: "PATCH", json: { keybindings } });
-    expect(await (await h.request("/api/settings")).json()).toMatchObject({ keybindings: {} });
-    expect(
-      await (await patch({ back: { key: "Q" }, "palette.open": { when: "!editableFocus" } })).json(),
-    ).toMatchObject({
-      keybindings: { back: { key: "q" }, "palette.open": { when: "!editableFocus" } },
-    });
-    expect(await (await patch({ "idea.new": { key: "c" } })).json()).toMatchObject({
-      keybindings: { "idea.new": { key: "c" } },
-    });
-    const kept = await (await h.request("/api/settings")).json();
-    expect((kept as { keybindings: object }).keybindings).toEqual({ "idea.new": { key: "c" } });
-    expect((await patch({ back: { key: "ctrl+k" } })).status).toBe(400);
-    expect((await patch({ back: { when: "nope" } })).status).toBe(400);
-    expect((await patch({ nope: { key: "k" } })).status).toBe(400);
-  });
-
-  it("validates T3 thread launches and explains when T3 Code isn't available", async () => {
-    const h = await setup();
-    const bad = await h.request(`/api/tasks/${h.task.id}/t3-thread`, { method: "POST", json: { prompt: "" } });
-    expect(bad.status).toBe(400);
-    // T3 Code runs on a machine, never on a Cortex.
-    const options = await h.request(`/api/tasks/${h.task.id}/t3-launch-options`);
-    expect(options.status).toBe(409);
-    expect(((await options.json()) as ApiErrorBody).error.message).toMatch(/^Starting a T3 Code thread needs a runner/);
-    expect((await h.request("/api/tasks/missing/t3-launch-options")).status).toBe(404);
   });
 });

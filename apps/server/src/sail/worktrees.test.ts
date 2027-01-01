@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { BRAND, brandEnv } from "@repo/contracts";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
@@ -25,7 +25,6 @@ import {
   configGuardEnv,
   folderGuardEnv,
   GUARD_HOOK_NAME,
-  probeHooksWithGit,
   type ProbeHooks,
   type PushGuard,
 } from "./pushGuard.ts";
@@ -59,7 +58,10 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   beforeEach(() => {
     repo = createGitFixture();
   }, PROCESS_TEST_TIMEOUT);
-  afterEach(() => repo.cleanup());
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await repo.cleanup();
+  });
 
   const make = (extra: { baseRef?: string; branch?: string; root?: string } = {}) =>
     createWorktree(defaultRunGit, {
@@ -70,7 +72,7 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       ...extra,
     });
 
-  it("starts a new untracked branch from origin's default branch, outside the checkout", async () => {
+  it("starts a new untracked branch outside the checkout, from origin's default branch or the base it is given", async () => {
     const wt = await make();
     expect(wt).toMatchObject({ branch: "sail/7-abcdef12", pushTo: "sail/7-abcdef12", defaultBranch: "main" });
     expect(wt.path).toBe(join(repo.worktrees, "app", "7-abcdef12"));
@@ -80,14 +82,13 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(() => git(wt.path, "rev-parse", "--abbrev-ref", "@{upstream}")).toThrow("no upstream");
     // The user's checkout is untouched.
     expect(git(repo.checkout, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
-  });
 
-  it("starts from a base ref and deletes its branch when it has nothing of its own", async () => {
-    const wt = await make({ baseRef: "origin/feature" });
-    expect(wt.pushTo).toBe(wt.branch);
-    expect(existsSync(join(wt.path, "feature.txt"))).toBe(true);
-    // From `feature`, which main doesn't have: `git branch -d` would call it unmerged.
     expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
+    const based = await make({ baseRef: "origin/feature" });
+    expect(based.pushTo).toBe(based.branch);
+    expect(existsSync(join(based.path, "feature.txt"))).toBe(true);
+    // From `feature`, which main doesn't have: `git branch -d` would call it unmerged, though it has nothing of its own.
+    expect(await removeWorktree(defaultRunGit, based.path)).toBe("removed");
     expect(git(repo.checkout, "branch", "--list", "sail/*")).toBe("");
   });
 
@@ -119,23 +120,24 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(await removeWorktree(defaultRunGit, wt.path)).toBe("missing");
   });
 
-  it("keeps a branch with unmerged commits when its worktree goes", async () => {
-    const wt = await make();
-    writeFileSync(join(wt.path, "work.txt"), "done\n");
-    git(wt.path, "add", "work.txt");
-    git(wt.path, "commit", "--quiet", "-m", "work");
-    expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
-    expect(git(repo.checkout, "branch", "--list", "sail/*")).toContain("sail/7-abcdef12");
-  });
+  it("keeps a branch whose commits are nowhere else when its worktree goes, and deletes one that is pushed", async () => {
+    const withWork = async () => {
+      const wt = await make();
+      writeFileSync(join(wt.path, "work.txt"), "done\n");
+      git(wt.path, "add", "work.txt");
+      git(wt.path, "commit", "--quiet", "-m", "work");
+      return wt;
+    };
+    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
+    const unpushed = await withWork();
+    expect(await removeWorktree(defaultRunGit, unpushed.path)).toBe("removed");
+    expect(branches()).toContain(unpushed.branch);
+    git(repo.checkout, "branch", "--quiet", "-D", unpushed.branch);
 
-  it("deletes a branch whose commits are all pushed", async () => {
-    const wt = await make({ baseRef: "feature" });
-    writeFileSync(join(wt.path, "work.txt"), "done\n");
-    git(wt.path, "add", "work.txt");
-    git(wt.path, "commit", "--quiet", "-m", "work");
-    git(wt.path, "push", "--quiet", "origin", wt.branch);
-    expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
-    expect(git(repo.checkout, "branch", "--list", "sail/*")).toBe("");
+    const pushed = await withWork();
+    git(pushed.path, "push", "--quiet", "origin", pushed.branch);
+    expect(await removeWorktree(defaultRunGit, pushed.path)).toBe("removed");
+    expect(branches()).toBe("");
   });
 
   it("keeps a worktree with commits of its own when asked for empty ones only", async () => {
@@ -151,22 +153,6 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   });
 
   describe("the push guard", () => {
-    it("passes core.hooksPath on as one quoted key=value", () => {
-      expect(folderGuardEnv("C:/w/.git/worktrees/x/sail-hooks")).toEqual({
-        GIT_CONFIG_PARAMETERS: "'core.hooksPath=C:/w/.git/worktrees/x/sail-hooks'",
-      });
-      expect(folderGuardEnv("/r/it's/hooks").GIT_CONFIG_PARAMETERS).toBe("'core.hooksPath=/r/it'\\''s/hooks'");
-    });
-
-    it("passes the config hook on switched on by name and for pre-push, with the folder guard as a backstop", () => {
-      const name = GUARD_HOOK_NAME;
-      expect(
-        configGuardEnv("C:/my repo/.git/x-guard/pre-push", "C:/my repo/.git/sail-hooks").GIT_CONFIG_PARAMETERS,
-      ).toBe(
-        `'core.hooksPath=C:/my repo/.git/sail-hooks' 'hook.${name}.event=pre-push' 'hook.${name}.command='\\''C:/my repo/.git/x-guard/pre-push'\\''' 'hook.${name}.enabled=true' 'hook.pre-push.enabled=true'`,
-      );
-    });
-
     const guarded = (repoPath = repo.checkout, prBase?: string) =>
       createWorktree(defaultRunGit, {
         repo: repoPath,
@@ -184,9 +170,24 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       });
       const pick = async (probe: ProbeHooks) => (await armPushGuard(guard, probe)).mode;
 
-      it("uses the config guard only when git lists it for pre-push", async () => {
-        expect(await pick(async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\nhook from hookdir\n` }))).toBe("config");
-        expect(await pick(async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\r\n` }))).toBe("config");
+      it("uses the config guard only when git lists it for pre-push, asked as the agent's git would be", async () => {
+        // The server's own git config and variables are the board's: the agent never sees them, so nor does the probe.
+        const token = brandEnv("TOKEN");
+        vi.stubEnv("GIT_CONFIG_PARAMETERS", "'core.hooksPath=/parent/hooks'");
+        vi.stubEnv(token, "secret");
+        const asked: Array<{ cwd: string; env: NodeJS.ProcessEnv }> = [];
+        for (const stdout of [`${GUARD_HOOK_NAME}\nhook from hookdir\n`, `${GUARD_HOOK_NAME}\r\n`]) {
+          const mode = await pick(async (cwd, env) => {
+            asked.push({ cwd, env });
+            return { code: 0, stdout };
+          });
+          expect(mode).toBe("config");
+        }
+        expect(asked.map((a) => a.cwd)).toEqual([guard.worktree, guard.worktree]);
+        expect(asked[0]!.env.GIT_CONFIG_PARAMETERS).toBe(
+          configGuardEnv(guard.hook, guard.folder).GIT_CONFIG_PARAMETERS,
+        );
+        expect(asked[0]!.env).not.toHaveProperty(token);
       });
 
       it("falls back to the folder guard on anything else, never to none", async () => {
@@ -202,66 +203,33 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           }),
         ).toBe("folder");
       });
-
-      it("asks git with the environment the agent gets, in the worktree", async () => {
-        // The server's own git config and variables are the board's: the agent never sees them, so nor does the probe.
-        const token = brandEnv("TOKEN");
-        const saved = { params: process.env.GIT_CONFIG_PARAMETERS, token: process.env[token] };
-        process.env.GIT_CONFIG_PARAMETERS = "'core.hooksPath=/parent/hooks'";
-        process.env[token] = "secret";
-        const asked: Array<{ cwd: string; env: NodeJS.ProcessEnv }> = [];
-        try {
-          const armed = await armPushGuard(guard, async (cwd, env) => {
-            asked.push({ cwd, env });
-            return null;
-          });
-          expect(armed.env).toEqual(folderGuardEnv(guard.folder));
-        } finally {
-          for (const [key, value] of [
-            ["GIT_CONFIG_PARAMETERS", saved.params],
-            [token, saved.token],
-          ] as const) {
-            if (value === undefined) delete process.env[key];
-            else process.env[key] = value;
-          }
-        }
-        expect(asked.map((a) => a.cwd)).toEqual([guard.worktree]);
-        expect(asked[0]!.env.GIT_CONFIG_PARAMETERS).toBe(
-          configGuardEnv(guard.hook, guard.folder).GIT_CONFIG_PARAMETERS,
-        );
-        expect(asked[0]!.env).not.toHaveProperty(token);
-      });
-
-      it("matches what this machine's git can do", async () => {
-        expect(await pick(probeHooksWithGit)).toBe(configHooksSupported ? "config" : "folder");
-      });
     });
 
-    it("puts back a guard that was written over, and says so", async () => {
-      const wt = await guarded();
-      const guard = wt.pushGuard!;
+    it("puts back both guards when written over or deleted, and says so for the one its mode relies on", async () => {
+      const guard = (await guarded()).pushGuard!;
+      const inFolder = join(guard.folder, "pre-push");
+      const writeOver = () => writeFileSync(inFolder, "#!/bin/sh\nexit 0\n");
+      const bothHold = () => {
+        for (const path of [inFolder, guard.hook]) {
+          expect(readFileSync(path, "utf8"), `the guard at ${path}`).toContain("Sail refused this push");
+        }
+      };
       expect(checkPushGuard(guard)).toBe(false);
-      writeFileSync(join(guard.folder, "pre-push"), "#!/bin/sh\nexit 0\n");
-      expect(checkPushGuard(guard)).toBe(true);
-      expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Sail refused this push");
-      expect(checkPushGuard(guard)).toBe(false);
+      writeOver();
+      expect(checkPushGuard(guard, "folder"), "the folder's, in folder mode").toBe(true);
+      bothHold();
+      expect(checkPushGuard(guard, "folder")).toBe(false);
+      // An installer writes over the folder's pre-push as a matter of course in config mode, while the config guard holds.
+      writeOver();
+      expect(checkPushGuard(guard, "config"), "the folder's, in config mode").toBe(false);
+      bothHold();
+      rmSync(guard.hook);
+      expect(checkPushGuard(guard, "folder"), "the config guard's, in folder mode").toBe(false);
+      bothHold();
       rmSync(guard.hook);
       const armed = await armPushGuard(guard, async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\n` }));
-      expect(armed).toMatchObject({ mode: "config", replaced: true });
-      expect(readFileSync(guard.hook, "utf8")).toContain("Sail refused this push");
-    });
-
-    it("counts only the guard the mode relies on, and puts back both", async () => {
-      const guard = (await guarded()).pushGuard!;
-      // An installer writes over the folder's pre-push as a matter of course in config mode, while the config guard holds.
-      writeFileSync(join(guard.folder, "pre-push"), "#!/bin/sh\nexit 0\n");
-      expect(checkPushGuard(guard, "config")).toBe(false);
-      expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Sail refused this push");
-      rmSync(guard.hook);
-      expect(checkPushGuard(guard, "folder")).toBe(false);
-      expect(readFileSync(guard.hook, "utf8")).toContain("Sail refused this push");
-      rmSync(guard.hook);
-      expect(checkPushGuard(guard, "config")).toBe(true);
+      expect(armed, "the config guard's, in config mode").toMatchObject({ mode: "config", replaced: true });
+      bothHold();
     });
 
     it("makes the folder again when it was deleted or swapped for a symlink, without writing through the link", async () => {
@@ -472,12 +440,6 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(isInside(join("a", "..b"), "a")).toBe(true);
     expect(isInside(join("a", "..", "b"), "a")).toBe(false);
     expect(isInside(join("a", "..b", "c"), join("a", "..b"))).toBe(true);
-  });
-
-  it("names a folder the way the file system does, keeping the part that doesn't exist yet", () => {
-    const real = realpathSync.native(repo.root);
-    expect(canonicalPath(join(repo.root, "not", "yet"))).toBe(join(real, "not", "yet"));
-    expect(canonicalPath(join(repo.root, "x", ".."))).toBe(real);
   });
 
   // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.

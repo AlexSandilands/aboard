@@ -17,6 +17,7 @@ import { SettingsLink } from "../shell/settingsLayout";
 import { RECURRING_LIST, type SettingsPageId } from "../shell/settingsNav.logic";
 import { FROM_SETTINGS_LIST, useLeaveEditor } from "../shell/settingsNavigation";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 /** "new" in an editor's URL stands for one not saved yet. */
 const NEW = "new";
@@ -36,7 +37,7 @@ function EditorShell({ page, label, children }: { page: SettingsPageId; label: s
 }
 
 /** Shown in place of a form while its data loads, or when what it would edit is gone. */
-function EditorMessage({ children, back }: { children: ReactNode; back?: { to: string; label: string } }) {
+function EditorMessage({ children, back }: { children: ReactNode; back?: { to: SettingsTarget; label: string } }) {
   return (
     <p className="px-3 text-sm text-muted-foreground sm:px-4">
       {children}

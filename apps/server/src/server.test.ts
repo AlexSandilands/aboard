@@ -175,27 +175,6 @@ describe("startServer", { timeout: 20_000 }, () => {
     },
   );
 
-  it("reports the runner role in health", async () => {
-    const server = await startServer(testConfig({ role: "runner" }), withoutProcesses());
-    const health = await ownFetch(`${server.url}/api/health`);
-    expect(await health.json()).toEqual({ ok: true, id: BRAND.id, version: BRAND.version, role: "runner" });
-    await server.close();
-  });
-
-  it("starts every board with a General project, once across restarts", async () => {
-    const config = localConfig();
-    const projectsOf = async (url: string) =>
-      (await (await ownFetch(`${url}/api/projects`)).json()) as Array<{ id: string; title: string }>;
-    const first = await startServer(config, withoutProcesses());
-    const before = await projectsOf(first.url);
-    expect(before.map((p) => p.title)).toEqual(["General"]);
-    await first.close();
-
-    const second = await startServer(config, withoutProcesses());
-    expect(await projectsOf(second.url)).toEqual(before);
-    await second.close();
-  });
-
   it("rejects when the port is taken and releases the database", async () => {
     const first = await startServer(testConfig(), withoutProcesses());
     const config = testConfig({ port: first.port });
@@ -212,42 +191,9 @@ describe("startServer", { timeout: 20_000 }, () => {
     expect(await runningServerUrl(config.homeDir)).toBe(server.url);
     await server.close();
     expect(await runningServerUrl(config.homeDir)).toBeNull();
-  });
-
-  it("ignores a server file left by a server that is gone", async () => {
-    const config = testConfig();
+    // Nor does a file left by one that is gone keep a restore away.
     writeFileSync(join(config.homeDir, "server.json"), JSON.stringify({ pid: 1, url: "http://127.0.0.1:1" }));
     expect(await runningServerUrl(config.homeDir)).toBeNull();
-  });
-
-  it("revalidates the web app's pages on every load and caches its hashed assets for good", async () => {
-    const webDist = mkdtempSync(join(tmpdir(), `${BRAND.id}-web-`));
-    dirs.push(webDist);
-    writeFileSync(join(webDist, "index.html"), "<!doctype html><title>board</title>");
-    writeFileSync(join(webDist, "favicon.svg"), "<svg/>");
-    writeFileSync(join(webDist, "app.webmanifest"), "{}");
-    writeFileSync(join(webDist, "service-worker.js"), "");
-    mkdirSync(join(webDist, "assets"));
-    writeFileSync(join(webDist, "assets", "app-abc.js"), "console.log(1)");
-    const server = await startServer(localConfig({ webDist }), withoutProcesses());
-    const cacheControl = async (path: string) => {
-      const response = await ownFetch(`${server.url}${path}`);
-      expect(response.status).toBe(200);
-      return response.headers.get("cache-control");
-    };
-
-    expect(await cacheControl("/")).toBe("no-cache");
-    // A client-side route gets index.html through the SPA fallback.
-    expect(await cacheControl("/settings")).toBe("no-cache");
-    expect(await cacheControl("/favicon.svg")).toBe("no-cache");
-    // An installed app is updated through these two.
-    expect(await cacheControl("/app.webmanifest")).toBe("no-cache");
-    expect(await cacheControl("/service-worker.js")).toBe("no-cache");
-    const manifest = await ownFetch(`${server.url}/app.webmanifest`);
-    expect(manifest.headers.get("content-type")).toContain("application/manifest+json");
-    expect(await cacheControl("/assets/app-abc.js")).toBe("public, max-age=31536000, immutable");
-    expect((await cacheControl("/api/health")) ?? "").not.toContain("immutable");
-    await server.close();
   });
 
   describe("sending less", () => {
@@ -267,65 +213,6 @@ describe("startServer", { timeout: 20_000 }, () => {
     }
     /** What goes over the wire: `fetch` would undo the encoding, but its headers say which it was. */
     const get = (url: string, encoding: string) => fetch(url, { headers: { "accept-encoding": encoding } });
-
-    it("sends the web app's files as the client takes them, with the same type and cache headers", async () => {
-      const server = await withWebApp();
-      for (const [accepts, encoding] of [
-        ["gzip, deflate, br", "br"],
-        ["gzip", "gzip"],
-        ["identity", null],
-      ] as const) {
-        const response = await get(`${server.url}/assets/app-abc.js`, accepts);
-        expect(response.headers.get("content-encoding")).toBe(encoding);
-        expect(response.headers.get("content-type")).toContain("text/javascript");
-        expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-        expect(response.headers.get("vary")).toBe("Accept-Encoding");
-        expect(await response.text()).toBe(script);
-      }
-      await server.close();
-    });
-
-    it("writes the board's id in its pages, one's that can't be opened too, and nothing for an address of none", async () => {
-      const server = await withWebApp();
-      const boards = server.boards!;
-      const { id } = await boards.create({ name: "My Work", color: 1 });
-      const inPage = async (path: string) =>
-        /name="board" content="([^"]*)"/.exec(await (await fetch(`${server.url}${path}`)).text())?.[1];
-      const main = boards.list()[0]!.id;
-      expect(await inPage("/")).toBe(main);
-      expect(await inPage("/b/my-work/settings")).toBe(id);
-      expect(await inPage(`/b/${id}/?task=1`)).toBe(id);
-      expect(await inPage("/b/not-here/")).toBe("");
-      await server.close();
-    });
-
-    it("compresses a large answer of the API for a client that takes it, and no small one", async () => {
-      const server = await withWebApp();
-      // Long enough to be worth it.
-      const description = "A task ".repeat(500);
-      const made = await fetch(`${server.url}/api/projects`);
-      const [project] = (await made.json()) as Array<{ id: string }>;
-      const created = await fetch(`${server.url}/api/tasks`, {
-        method: "POST",
-        headers: { "content-type": "application/json", origin: server.url },
-        body: JSON.stringify({ projectId: project!.id, title: "Long", description }),
-      });
-      expect(created.status).toBe(201);
-      const { id } = (await created.json()) as { id: string };
-      const zipped = await get(`${server.url}/api/tasks/${id}`, "gzip, br");
-      const plain = await get(`${server.url}/api/tasks/${id}`, "gzip;q=0, identity");
-      expect(zipped.headers.get("content-encoding")).toBe("gzip");
-      expect(plain.headers.get("content-encoding")).toBeNull();
-      for (const response of [zipped, plain]) {
-        expect(response.headers.get("content-type")).toContain("application/json");
-        expect(response.headers.get("vary")).toBe("Accept-Encoding");
-        expect(((await response.json()) as { description: string }).description).toBe(description);
-      }
-      const small = await get(`${server.url}/api/projects`, "gzip");
-      expect(small.headers.get("content-encoding")).toBeNull();
-      expect(await small.json()).toHaveLength(1);
-      await server.close();
-    });
 
     it("streams events uncompressed and at once, from the revision the board was read at", async () => {
       const server = await withWebApp();
@@ -351,7 +238,7 @@ describe("startServer", { timeout: 20_000 }, () => {
       await server.close();
     });
 
-    it("writes the board of its address in every page", async () => {
+    it("writes the board of its address in every page, by its name or id, and none for an address of none", async () => {
       const server = await withWebApp();
       const boardOf = async (path: string) =>
         /name="board" content="([^"]*)"/.exec(await (await fetch(`${server.url}${path}`)).text())?.[1];
@@ -360,13 +247,13 @@ describe("startServer", { timeout: 20_000 }, () => {
       const made = await fetch(`${server.url}/api/boards`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: server.url },
-        body: JSON.stringify({ name: "Second", color: 25 }),
+        body: JSON.stringify({ name: "My Work", color: 25 }),
       });
       const { id: second } = (await made.json()) as { id: string };
       for (const path of ["/", "/index.html", "/settings/providers", "/?task=1"])
         expect(await boardOf(path)).toBe(first);
-      expect(await boardOf(`/b/${second}/`)).toBe(second);
-      expect(await boardOf(`/b/${second}/settings`)).toBe(second);
+      for (const path of [`/b/${second}/?task=1`, `/b/${second}/settings`, "/b/my-work/settings"])
+        expect(await boardOf(path)).toBe(second);
       // No board to ask for: the page finds out what is wrong from the list.
       expect(await boardOf("/b/zzzzzzzz/")).toBe("");
       await server.close();

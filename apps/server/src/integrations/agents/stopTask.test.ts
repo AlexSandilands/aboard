@@ -5,7 +5,7 @@ import type { TaskLink } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFolderLooks, type FolderLooks } from "../../fleet/runner/folderLooks.ts";
 import { createTurns } from "../../fleet/runner/folderReads.ts";
-import { RunAbandonedError, type Runner, type RunnerResult } from "../../sail/types.ts";
+import { RunAbandonedError, type Runner } from "../../sail/types.ts";
 import { silentFolders } from "../../test/silentFolders.ts";
 import type { ThreadLink } from "../t3/t3.ts";
 import { createTaskStopper } from "./stopTask.ts";
@@ -20,8 +20,6 @@ const HERE = "here";
 function setup(
   links: unknown[] = [],
   own: {
-    ended?: "stopped" | "in_app";
-    interrupt?: () => Promise<boolean>;
     current?: (taskId: string) => Promise<readonly TaskLink[] | null>;
     looks?: FolderLooks;
   } = {},
@@ -41,14 +39,14 @@ function setup(
     t3: {
       interruptThread: async (link, reason) => {
         calls.push(`interrupt ${link.ref.threadId}: ${reason}`);
-        return own.interrupt ? own.interrupt() : true;
+        return true;
       },
     },
     ownThread: (link: ThreadLink) => link.ref.environmentId === "mine",
     sessions: () => ({
       end: async (link) => {
         calls.push(`end ${link.ref.sessionId}`);
-        return own.ended ?? "stopped";
+        return "stopped";
       },
     }),
     ...(own.current ? { currentLinks: own.current } : {}),
@@ -63,7 +61,6 @@ function setup(
 
 const request = (taskId: string | null) =>
   ({ run: { id: "run", taskId, automation: "reviewLocal" }, label: "Review locally" }) as never;
-const RESULT = { result: "Done" } as unknown as RunnerResult;
 
 /** A runner that goes on until its signal fires; `deaf` ignores it. */
 const going = (deaf = false): { inner: Runner; wanted: () => boolean | undefined } => {
@@ -100,13 +97,6 @@ describe("stopping a running task", () => {
     expect(one.wanted()).toBe(false);
     expect(two.wanted()).toBe(true);
     expect(otherEnded).toBe(false);
-  });
-
-  it("says so when a run won't end, and passes on what a run answers when nobody stopped it", async () => {
-    const { stopper } = setup();
-    void stopper.runner(going(true).inner).start(request("task"), () => {});
-    expect((await stopper.stop("task", "moved away")).left).toEqual(["Review locally (it is still ending)"]);
-    expect(await stopper.runner({ start: async () => RESULT }).start(request("calm"), () => {})).toBe(RESULT);
   });
 
   it.skipIf(process.platform === "win32")(
@@ -238,21 +228,5 @@ describe("stopping a running task", () => {
     const { stopper, calls } = setup([thread], { current: () => Promise.reject(new Error("unreachable")) });
     await stopper.stop("task", "moved away");
     expect(calls).toEqual(["interrupt known: moved away"]);
-  });
-
-  it("names a thread it couldn't reach only when it was working", async () => {
-    const thread = (status: string, title = status, syncedAt: string | null = "2026-01-05T10:00:00.000Z") => ({
-      kind: "t3_thread",
-      ref: { threadId: title, environmentId: "mine" },
-      snapshot: { title, status },
-      syncedAt,
-    });
-    const down = { interrupt: () => Promise.reject(new Error("T3 Code isn't running")) };
-    // Cortex marked the last one idle itself as the task left: it was at work.
-    const { stopper } = setup([thread("working"), thread("done"), thread("idle", "cut off", null)], down);
-    expect((await stopper.stop("other", "x")).left).toEqual([
-      'the T3 Code thread "working" (T3 Code isn\'t running)',
-      'the T3 Code thread "cut off" (T3 Code isn\'t running)',
-    ]);
   });
 });

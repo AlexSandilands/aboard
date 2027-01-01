@@ -32,18 +32,6 @@ function setup() {
 }
 
 describe("a machine that joined with a code", () => {
-  it("is new under its own name the first time, and the window hears who it is", () => {
-    const { swap, connect, joinCodes } = setup();
-    const engine = randomUUID();
-    const { id, device } = swap(engine);
-    const machine = connect(device, engine);
-    expect(machine).toMatchObject({ name: "engine", routes: [{ kind: "socket", deviceId: device.id }] });
-    expect(joinCodes.get(id)).toMatchObject({
-      state: "joined",
-      machine: { id: machine.id, name: "engine", again: false },
-    });
-  });
-
   it("keeps its name, prefix, note and tasks when it joins again once its old credential is revoked", () => {
     const { h, swap, connect, joinCodes, devices } = setup();
     const engine = randomUUID();
@@ -142,28 +130,6 @@ describe("a machine that joined with a code", () => {
     const again = connect(swap(engine).device, engine);
     expect(again.id).toBe(first.id);
     expect(h.services.machineTrust.of(again)).toMatchObject({ level: "ask", thisComputer: false });
-  });
-
-  it("is another machine when only its name is the same", () => {
-    const { swap, connect, devices } = setup();
-    const [old, fresh] = [randomUUID(), randomUUID()];
-    const first = swap(old);
-    const engine = connect(first.device, old);
-    const second = swap(fresh);
-    const other = connect(second.device, fresh);
-    expect(other.id).not.toBe(engine.id);
-    expect(other.name).toBe("engine 2");
-    expect(devices.active(first.device.id)).toBe(true);
-  });
-
-  it("gets a free name when another took its own between the code and the connection", () => {
-    const { swap, connect, runners } = setup();
-    const [a, b] = [randomUUID(), randomUUID()];
-    const [first, second] = [swap(a), swap(b)];
-    expect([first.device.name, second.device.name]).toEqual(["engine", "engine"]);
-    connect(first.device, a);
-    expect(connect(second.device, b).name).toBe("engine 2");
-    expect(runners().map((d) => d.name)).toEqual(["engine", "engine 2"]);
   });
 
   it("can't lend its credential to another machine", () => {

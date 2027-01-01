@@ -30,12 +30,13 @@ import { FROM_SETTINGS_LIST } from "../shell/settingsNavigation";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { SettingResetButton, SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import { ThemeLibrary } from "./ThemeLibrary";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** Theme, look and type, all kept in this browser. Laid out like T3 Code's Appearance page. */
 export function AppearanceSection() {
   return (
     <>
-      <section id="board.appearance.theme" className="scroll-mt-4 space-y-2.5">
+      <section id={"board.appearance.theme" satisfies SettingId} className="scroll-mt-4 space-y-2.5">
         <h2 className="flex min-h-7 items-center px-3 text-sm font-normal text-foreground/70 sm:px-4">
           Colors & themes
         </h2>
@@ -217,7 +218,7 @@ function FontRow({
   withSize = false,
   requireMonospace = false,
 }: {
-  id: string;
+  id: SettingId;
   title: string;
   description: string;
   field: "fontSans" | "fontMono";

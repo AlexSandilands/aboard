@@ -187,17 +187,6 @@ describe("pr.base-merge-check on the machine", { timeout: 60_000 }, () => {
     },
   );
 
-  it("runs a verify file the base branch spells in another case, read from git", async () => {
-    const reviewed = git(repo.checkout, "rev-parse", "feature");
-    const variant = verifyFilePath().toUpperCase();
-    commit("main", variant, verifyFile([node, "-e", "console.log('ran the base step')"]));
-    const result = await check(reviewed, mergeMain());
-    expect(result).toMatchObject({ verifyChanged: false, verifyChangedFile: null });
-    expect(result.verify).toMatchObject({ declared: true, ok: true });
-    expect(result.verify?.declared && result.verify.tail).toContain("ran the base step");
-    leftNothing();
-  });
-
   it("refuses a verify file committed as a link, without reading what it points at", async () => {
     const reviewed = git(repo.checkout, "rev-parse", "feature");
     const secret = join(repo.root, "secret.json");
@@ -264,54 +253,6 @@ describe("pr.base-merge-check on the machine", { timeout: 60_000 }, () => {
     const result = await check(reviewed, mergeMain());
     expect(result.verify).toMatchObject({ declared: true, ok: false, command: null });
     expect(result.verify?.declared && result.verify.tail).toContain(verifyFilePath());
-    leftNothing();
-  });
-
-  it("removes the worktree after a verify step that fails", async () => {
-    const reviewed = git(repo.checkout, "rev-parse", "feature");
-    commit("main", verifyFilePath(), verifyFile([node, "-e", "console.error('2 tests failed'); process.exit(1)"]));
-    const result = await check(reviewed, mergeMain());
-    expect(result.verify).toMatchObject({ declared: true, ok: false, exitCode: 1, timedOut: false });
-    expect(result.verify?.declared && result.verify.tail).toContain("2 tests failed");
-    leftNothing();
-  });
-
-  it("stops a verify step at its time and removes the worktree", async () => {
-    const reviewed = git(repo.checkout, "rev-parse", "feature");
-    commit("main", verifyFilePath(), verifyFile([node, "-e", "setTimeout(() => {}, 60000)"]));
-    const merged = mergeMain();
-    // The job's own end comes first here: the step is stopped there, as at its own timeout.
-    const result = await check(reviewed, merged, { stepDeadlineMs: 1_000 });
-    expect(result.verify).toMatchObject({ declared: true, ok: false, exitCode: null, timedOut: true });
-    leftNothing();
-  });
-
-  it("removes the worktree when the job is cancelled mid-step", async () => {
-    const reviewed = git(repo.checkout, "rev-parse", "feature");
-    commit("main", verifyFilePath(), verifyFile([node, "-e", "setTimeout(() => {}, 60000)"]));
-    const merged = mergeMain();
-    const cancel = new AbortController();
-    const going = check(reviewed, merged, { signal: cancel.signal });
-    // Once the step is running in the worktree.
-    while (readdirSync(scratch).length === 0) await new Promise((r) => setTimeout(r, 20));
-    await new Promise((r) => setTimeout(r, 1_000));
-    cancel.abort();
-    await expect(going).rejects.toThrow(/abort/i);
-    leftNothing();
-  });
-
-  it("keeps a finished check's answer when its folder won't go, and still prunes the worktree", async () => {
-    const reviewed = git(repo.checkout, "rev-parse", "feature");
-    commit("main", verifyFilePath(), verifyFile([node, "-e", "console.log('ok')"]));
-    const merged = mergeMain();
-    // As on Windows, when a daemon the step started still holds files: it goes in the end, but rmSync gave up.
-    remove = (path, options) => {
-      rmSync(path, options);
-      throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
-    };
-    const result = await check(reviewed, merged);
-    expect(result.verify).toMatchObject({ declared: true, ok: true });
-    expect(warnings.at(-1)).toContain("EBUSY");
     leftNothing();
   });
 

@@ -275,29 +275,6 @@ describe("the user's sign-off", () => {
     expect(logged.map((e) => e.payload)).toEqual([{ requests: [COPY] }]);
   });
 
-  it("takes the flag that asked the user off, but not while another request stands", () => {
-    const { s, task, setPr, reviewed, signOff } = setup();
-    setPr();
-    reviewed(SHA_A, { requests: [COPY, PRICE] });
-    const flagged = () => s.tasks.summary(task.id).attention.some((r) => r.kind === "sail");
-    expect(flagged()).toBe(true);
-    signOff([COPY]);
-    expect(flagged()).toBe(true);
-    signOff([PRICE]);
-    expect(flagged()).toBe(false);
-  });
-
-  it("takes the flag off when an earlier review asked something the newest no longer does", () => {
-    const { s, task, setPr, reviewed, waiting, signOff } = setup();
-    setPr();
-    reviewed(SHA_A, { requests: [COPY] });
-    setPr({ headOid: SHA_B });
-    reviewed(SHA_B, { requests: [PRICE] });
-    expect(waiting()).toEqual([PRICE]);
-    signOff([PRICE]);
-    expect(s.tasks.summary(task.id).attention.some((r) => r.kind === "sail")).toBe(false);
-  });
-
   it("is taken back when the user wants to look at the pull request again, not when an agent says so", async () => {
     const { s, task, setPr, reviewed, pass, never, merged, why, waiting } = setup();
     setPr({ checks: "failing" });

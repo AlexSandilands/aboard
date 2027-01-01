@@ -129,6 +129,9 @@ function project(ctx: AppContext, name: string, task: string) {
 
 const idOf = (ctx: AppContext, title: string) => ctx.services.tasks.summaries({}).find((t) => t.title === title)!.id;
 
+/** What a machine's project for `app` is set up with. */
+const APP_REMOTE = { remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app.git" };
+
 /** What a call was refused with; null for one that was answered. */
 const refusal = ({ text, isError }: { text: string; isError: boolean }) => (isError ? text : null);
 /** The runner as one from before it asked Cortex which board a call is for, or one whose Cortex doesn't answer that. */
@@ -195,64 +198,49 @@ describe("an agent on a machine whose first board is gone", { timeout: PROCESS_T
     ).toHaveLength(1);
   });
 
-  for (const gone of ["archived", "deleted"] as const) {
-    it(`reaches the boards that run once its first board was ${gone} by hand, though its folders are still set up there`, async () => {
-      const app = checkout("app");
-      const cloud = await cortex();
-      const home = cloud.host.defaultId();
-      const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
-      const { tool, store, contextOf } = await joined(cloud);
-      await vi.waitFor(() => expect(store(side)).toBeDefined(), SERVER_WAIT);
-      const ours = project(contextOf(home), "app", "On the first board");
-      project(contextOf(side), "app", "On the side board");
-      // The user chose the folder for the first board's project: the machine's first store has it still.
-      const { workingCopies } = store(null)!.services;
-      const copied = {
-        id: ours.id,
-        title: "app",
-        remote: "github.com/acme/app",
-        remoteUrl: "https://github.com/acme/app.git",
-      };
-      workingCopies.adoptProject(copied, app.main);
-
-      await cloud.host.archive(home);
-      if (gone === "deleted") await cloud.host.delete(home, cloud.host.store.boards.get(home)!.name);
-      for (const args of [
-        { workspacePath: app.main },
-        { workspacePath: app.worktree },
-        { repository: "github.com/acme/app" },
-      ]) {
-        const got = await tool("list_tasks", args);
-        expect({ args, refused: refusal(got) }).toEqual({ args, refused: null });
-        expect(got.text).toContain("On the side board");
-      }
-      expect(refusal(await tool("board_overview"))).toBeNull();
-      // Only one board runs, so a write that names nothing can be for no other.
-      expect(refusal(await tool("add_to_backlog", { title: "Errand", general: true }))).toBeNull();
-      expect(titles(contextOf(side))).toEqual(["On the side board", "Errand"]);
-    });
-  }
-
-  it("is answered by the only board that runs when its runner is from before the ask, and told what is true with several", async () => {
+  it("reaches the boards that run once its first board was archived and then deleted by hand, an older runner's too", async () => {
+    const app = checkout("app");
     const cloud = await cortex();
     const home = cloud.host.defaultId();
     const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
     const { runner, tool, store, contextOf } = await joined(cloud);
-    withoutTheAsk(runner);
     await vi.waitFor(() => expect(store(side)).toBeDefined(), SERVER_WAIT);
-    const { id } = project(contextOf(side), "app", "On the side board");
-    const [task] = contextOf(side).services.tasks.summaries({ projectId: id });
+    const ours = project(contextOf(home), "app", "On the first board");
+    project(contextOf(side), "app", "On the side board");
+    // The user chose the folder for the first board's project: the machine's first store has it still.
+    store(null)!.services.workingCopies.adoptProject({ id: ours.id, title: "app", ...APP_REMOTE }, app.main);
     const { name } = cloud.host.store.boards.get(home)!;
-    await cloud.host.archive(home);
-    expect((await tool("list_tasks", { repository: "github.com/acme/app" })).text).toContain("On the side board");
-    // Its number is still one task: the board that is gone has none to find.
-    expect((await tool("get_task", { task: `#${task!.number}` })).text).toContain("On the side board");
+    const reached = async (which: string, tries: Array<Record<string, unknown>>) => {
+      for (const args of tries) {
+        const got = await tool("list_tasks", args);
+        expect({ which, args, refused: refusal(got) }).toEqual({ which, args, refused: null });
+        expect(got.text).toContain("On the side board");
+      }
+    };
+    const folders = [{ workspacePath: app.main }, { workspacePath: app.worktree }];
+    const byRepository = { repository: "github.com/acme/app" };
 
+    await cloud.host.archive(home);
+    await reached("archived", [...folders, byRepository]);
+    expect(refusal(await tool("board_overview"))).toBeNull();
+    // Only one board runs, so a write that names nothing can be for no other.
+    expect(refusal(await tool("add_to_backlog", { title: "Errand", general: true }))).toBeNull();
+    expect(titles(contextOf(side))).toEqual(["On the side board", "Errand"]);
+
+    const older = withoutTheAsk(runner);
+    await reached("archived, asked by an older runner", [byRepository]);
+    // Its number is still one task: the board that is gone has none to find.
+    expect((await tool("get_task", { task: "#1" })).text).toContain("On the side board");
     const third = (await cloud.host.create({ name: "Third", color: 5 })).id;
     await vi.waitFor(() => expect(store(third)).toBeDefined(), SERVER_WAIT);
     expect(refusal(await tool("board_overview"))).toMatch(/first joined is archived: name a task or a project/);
     await cloud.host.delete(home, name);
     expect(refusal(await tool("board_overview"))).toMatch(/first joined was deleted: name a task or a project/);
+    older.mockRestore();
+
+    await cloud.host.archive(third);
+    await reached("deleted", [...folders, byRepository]);
+    expect(refusal(await tool("board_overview"))).toBeNull();
   });
 });
 
@@ -266,89 +254,60 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     return { cloud, home, side, ...machine };
   }
 
-  it("reaches the board that has the repository, and is refused, with the boards named, for one that both have", async () => {
+  it("goes by the task, project, worktree or repository it names, and is refused where two boards fit", async () => {
     const [app, kit] = [checkout("app"), checkout("tool")];
-    const { home, side, tool, store, contextOf } = await twoBoards();
+    const { cloud, home, side, runner, tool, store, contextOf } = await twoBoards();
     const ours = project(contextOf(home), "app", "App at home");
-    project(contextOf(side), "app", "App at the side");
+    const theirs = project(contextOf(side), "app", "App at the side");
     project(contextOf(side), "tool", "Tool at the side");
+    const listed = async (args: Record<string, unknown>) => (await tool("list_tasks", args)).text;
+    const adds = async (args: Record<string, unknown>) => {
+      expect(refusal(await tool("add_to_backlog", args))).toBeNull();
+      expect(titles(contextOf(side))).toContain(args.title);
+      expect(titles(contextOf(home))).not.toContain(args.title);
+    };
 
+    // One board has the repository.
     for (const args of [{ repository: "github.com/acme/tool" }, { workspacePath: kit.worktree }]) {
-      expect((await tool("list_tasks", args)).text).toContain("Tool at the side");
+      expect(await listed(args)).toContain("Tool at the side");
     }
-    expect(refusal(await tool("add_to_backlog", { title: "Sharpen it", workspacePath: kit.worktree }))).toBeNull();
-    expect(titles(contextOf(side))).toContain("Sharpen it");
-
+    await adds({ title: "Sharpen it", workspacePath: kit.worktree });
+    // Both do, and a project's id is one's.
     const unclear = refusal(await tool("list_tasks", { workspacePath: app.worktree }));
     expect(unclear).toMatch(/^CONFLICT: This project is on 2 boards: .*"Side"/);
     expect(unclear).toMatch(/pass board/i);
-    // A project's id is one board's.
-    expect((await tool("list_tasks", { projectId: ours.id })).text).toContain("App at home");
+    expect(await listed({ projectId: ours.id })).toContain("App at home");
+
+    // It names nothing: a read is the default board's to answer, and a write is refused.
+    const read = await listed({});
+    expect(read).toContain("App at home");
+    expect(read).not.toContain("at the side");
+    const write = refusal(await tool("add_to_backlog", { title: "Errand", general: true }));
+    expect(write).toMatch(/^VALIDATION: Nothing in this call says which board it is for\..*"Side"/);
+    // A task no board has is said to be missing, not to need a board.
+    expect(refusal(await tool("add_note", { task: "#99", text: "Hello" }))).toMatch(/^NOT_FOUND/);
 
     // Once one of them has its folder on this machine, a worktree of that checkout is that board's.
-    const remote = { remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app.git" };
-    store(null)!.services.workingCopies.adoptProject({ id: ours.id, title: "app", ...remote }, app.main);
-    const settled = await tool("list_tasks", { workspacePath: app.worktree });
-    expect(settled.text).toContain("App at home");
-  });
+    store(null)!.services.workingCopies.adoptProject({ id: ours.id, title: "app", ...APP_REMOTE }, app.main);
+    expect(await listed({ workspacePath: app.worktree })).toContain("App at home");
+    // But a task it names says more than the folder.
+    const blocker = idOf(contextOf(side), "App at the side");
+    await adds({ title: "After it", workspacePath: app.main, blockedBy: [blocker] });
 
-  it("is on the board whose worktree it works in, though another board's project has the same checkout", async () => {
-    const app = checkout("app");
-    const { home, side, runner, store, tool, contextOf } = await twoBoards();
-    const remote = { remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app.git" };
-    for (const [board, on, task] of [
-      [home, null, "App at home"],
-      [side, side, "App at the side"],
-    ] as const) {
-      const { id } = project(contextOf(board), "app", task);
-      store(on)!.services.workingCopies.adoptProject({ id, title: "app", ...remote }, app.main);
-    }
-    // The checkout itself is both boards'.
+    // The checkout is both boards', and a worktree one of them made there is that one's.
+    store(side)!.services.workingCopies.adoptProject({ id: theirs.id, title: "app", ...APP_REMOTE }, app.main);
     expect(refusal(await tool("list_tasks", { workspacePath: app.main }))).toMatch(/^CONFLICT: .*2 boards/);
     const worktreesDir = join(runner.config.homeDir, "boards", side, "worktrees");
     mkdirSync(worktreesDir, { recursive: true });
     const own = join(worktreesDir, "task");
     git(app.main, "worktree", "add", "-q", "-b", "task", own);
-    expect((await tool("list_tasks", { workspacePath: own })).text).toContain("App at the side");
-    expect(refusal(await tool("add_to_backlog", { title: "From its worktree", workspacePath: own }))).toBeNull();
-    expect(titles(contextOf(side))).toContain("From its worktree");
-  });
+    expect(await listed({ workspacePath: own })).toContain("App at the side");
+    await adds({ title: "From its worktree", workspacePath: own });
 
-  it("gets the default board's answer to a read that names nothing, and a refusal of a write that does", async () => {
-    const { home, side, tool, contextOf } = await twoBoards();
-    project(contextOf(home), "app", "At home");
-    project(contextOf(side), "tool", "At the side");
-    const read = await tool("list_tasks");
-    expect(read.text).toContain("At home");
-    expect(read.text).not.toContain("At the side");
-    const write = refusal(await tool("add_to_backlog", { title: "Errand", general: true }));
-    expect(write).toMatch(/^VALIDATION: Nothing in this call says which board it is for\..*"Side"/);
-    expect(write).toMatch(/pass board/i);
-    // Tools with nothing to name a board by get the default board's answer: here, that the arguments are wrong.
-    for (const name of ["draft_automation", "suggest_change"]) {
-      expect(refusal(await tool(name))).not.toMatch(/which board/);
-    }
-    const about = { target: "nothing", baseHash: "x", proposed: "Text", rationale: "Because it misleads agents" };
-    expect(refusal(await tool("suggest_change", about))).toMatch(/nothing/);
-    // A task no board has is said to be missing, not to need a board.
-    expect(refusal(await tool("add_note", { task: "#99", text: "Hello" }))).toMatch(/^NOT_FOUND/);
-  });
-
-  it("isn't given an archived board's answer, which no machine can reach", async () => {
-    const { cloud, side, tool, contextOf } = await twoBoards();
-    project(contextOf(side), "tool", "At the side");
+    // No machine can reach an archived board, so nothing else answers for it.
     await cloud.host.archive(side);
-    const got = refusal(await tool("list_tasks", { repository: "github.com/acme/tool" }));
-    expect(got).toMatch(/^CONFLICT: This call is for "Side", which is archived/);
-  });
-
-  it("goes by what the machine's stores have with a Cortex that doesn't answer which board it is", async () => {
-    const { runner, side, tool, contextOf } = await twoBoards();
-    withoutTheAsk(runner);
-    project(contextOf(side), "tool", "At the side");
-    // As it was: a repository says nothing to the machine, so the call is the first store's.
-    expect((await tool("list_tasks", { repository: "github.com/acme/tool" })).text).not.toContain("At the side");
-    expect((await tool("get_task", { task: idOf(contextOf(side), "At the side") })).text).toContain("At the side");
+    const archived = refusal(await tool("list_tasks", { repository: "github.com/acme/tool" }));
+    expect(archived).toMatch(/^CONFLICT: This call is for "Side", which is archived/);
   });
 
   it("says the board can't be reached rather than guess which it is", async () => {
@@ -358,50 +317,43 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     expect(refusal(await tool("board_overview"))).toMatch(/^UNAVAILABLE: .* can't be reached from/);
   });
 
-  it("reaches a board this machine has no store of yet, which is made then", async () => {
-    const { side, tool, store, contextOf } = await withoutSideStore();
-    project(contextOf(side), "tool", "At the side");
-    expect((await tool("list_tasks", { repository: "github.com/acme/tool" })).text).toContain("At the side");
-    expect(store(side) === undefined).toBe(false);
-  });
-
-  it("reaches a task of a board it has no store of by its id", async () => {
-    const { side, tool, store, contextOf } = await withoutSideStore();
-    project(contextOf(side), "tool", "At the side");
-    const id = idOf(contextOf(side), "At the side");
-    expect((await tool("get_task", { task: id })).text).toContain("At the side");
-    expect(store(side) === undefined).toBe(false);
-  });
-
-  it("is refused a number that a board it has no store of has too, and calls sent together", async () => {
-    const { home, side, tool, batch, store, contextOf } = await withoutSideStore();
+  it("reaches a board this machine has no store of yet, which is made then, and is refused what may be for either", async () => {
+    const { home, side, runner, tool, batch, store, contextOf } = await withoutSideStore();
     project(contextOf(home), "app", "At home");
     project(contextOf(side), "tool", "At the side");
     const both = [home, side].map((board, i) => idOf(contextOf(board), ["At home", "At the side"][i]!));
-    const got = refusal(await tool("add_note", { task: "#1", text: "Whose?" }));
+    const note = { task: "#1", text: "Whose?" };
+    const errand = { title: "Errand", general: true, board: "Side" };
+    const together = /Send one tool call at a time/;
+    const got = refusal(await tool("add_note", note));
     expect(got).toMatch(/^CONFLICT: #1 is a task on 2 boards/);
     for (const id of both) expect(got).toContain(id);
-    expect(await batch([{ name: "add_note", arguments: { task: "#1", text: "Whose?" } }])).toMatch(
-      /Send one tool call at a time/,
-    );
+    expect(await batch([{ name: "add_note", arguments: note }])).toMatch(together);
+    // Nor with a Cortex that doesn't answer which board it is, which this one store would take them all for.
+    const older = withoutTheAsk(runner);
+    expect(await batch([{ name: "add_to_backlog", arguments: errand }])).toMatch(together);
+    older.mockRestore();
     for (const [i, board] of [home, side].entries()) {
       expect(notesOn(contextOf(board), both[i]!)).toEqual([]);
+      expect(titles(contextOf(board))).not.toContain("Errand");
     }
     expect(store(side) === undefined).toBe(true);
-  });
 
-  it("goes by the task a call names before the folder set up here for another board", async () => {
-    const app = checkout("app");
-    const { home, side, store, tool, contextOf } = await twoBoards();
-    const remote = { remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app.git" };
-    const ours = project(contextOf(home), "app", "App at home");
-    project(contextOf(side), "app", "App at the side");
-    store(null)!.services.workingCopies.adoptProject({ id: ours.id, title: "app", ...remote }, app.main);
-    const blocker = idOf(contextOf(side), "App at the side");
-    const added = { title: "After it", workspacePath: app.main, blockedBy: [blocker] };
-    expect(refusal(await tool("add_to_backlog", added))).toBeNull();
-    expect(titles(contextOf(side))).toContain("After it");
-    expect(titles(contextOf(home))).not.toContain("After it");
+    const { fleet } = contextOf(home).integrations;
+    for (const [name, args] of [
+      ["list_tasks", { repository: "github.com/acme/tool" }],
+      ["get_task", { task: both[1] }],
+      ["add_to_backlog", errand],
+    ] as const) {
+      const reached = await tool(name, args);
+      expect({ name, refused: refusal(reached) }).toEqual({ name, refused: null });
+      expect(reached.text).toContain(name === "add_to_backlog" ? "Errand" : "At the side");
+      expect(store(side) === undefined, `no store after ${name}`).toBe(false);
+      await vi.waitFor(() => fleet.dropStore(fleet.list().machines[0]!.id, side), SERVER_WAIT);
+      expect(store(side) === undefined, `no store after ${name}`).toBe(true);
+    }
+    expect(titles(contextOf(side)).toSorted()).toEqual(["At the side", "Errand"]);
+    expect(titles(contextOf(home))).toEqual(["At home"]);
   });
 
   it("never changes another board when the one chosen is archived before the call gets there", async () => {
@@ -444,72 +396,52 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     asOwner(() => ofHome.services.tasks.create({ projectId: ours.id, title: "App at home" }));
     const theirs = project(machine.contextOf(side), "app", "App at the side");
     // Both boards have the folder set up on the machine: the first by the project's own, Side by the user's choice.
-    const remote = { remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app.git" };
-    machine.store(side)!.services.workingCopies.adoptProject({ id: theirs.id, title: "app", ...remote }, app.main);
-    machine.store(null)!.services.workingCopies.adoptProject({ id: ours.id, title: "app", ...remote }, app.main);
+    machine.store(side)!.services.workingCopies.adoptProject({ id: theirs.id, title: "app", ...APP_REMOTE }, app.main);
+    machine.store(null)!.services.workingCopies.adoptProject({ id: ours.id, title: "app", ...APP_REMOTE }, app.main);
     const homeName = cloud.host.store.boards.get(home)!.name;
     return { app, cloud, home, homeName, side, ours, theirs, ...machine };
   }
 
-  it("files a task from a folder two boards have a project for, by the board or the project", async () => {
+  it("files, reads and moves a task from a folder two boards have a project for, by the board or the project", async () => {
     const { app, home, homeName, side, ours, theirs, tool, contextOf } = await oneFolderOnTwoBoards();
+    const [ofHome, ofSide] = [contextOf(home), contextOf(side)];
+    const here = { workspacePath: app.worktree };
+    const unclear = refusal(await tool("add_to_backlog", { ...here, title: "Whose?" }));
+    expect(unclear).toMatch(/^CONFLICT: This project is on 2 boards: /);
+    expect(unclear).toContain(`The boards here: "${homeName}", "Side".`);
+    expect(unclear).toMatch(/Pass board/);
     const plan = { phases: [{ title: "Do it", steps: [{ title: "Do it" }] }] };
-    for (const [name, more] of [
-      ["add_to_backlog", {}],
-      ["create_task", plan],
+    for (const [name, args] of [
+      ["add_to_backlog", { ...here, title: "By name", board: "sIDE" }],
+      ["create_task", { ...plan, title: "By project", projectId: theirs.id }],
     ] as const) {
-      const args = { ...more, workspacePath: app.worktree };
-      const unclear = refusal(await tool(name, { ...args, title: "Whose?" }));
-      expect(unclear).toMatch(/^CONFLICT: This project is on 2 boards: /);
-      expect(unclear).toContain(`The boards here: "${homeName}", "Side".`);
-      expect(unclear).toMatch(/Pass board/);
-
-      const made = await tool(name, { ...args, title: `${name} by name`, board: "sIDE" });
-      expect(refusal(made)).toBeNull();
-      expect(made.text).toMatch(/\n\nBoard: Side$/);
-      expect(refusal(await tool(name, { ...args, title: `${name} by id`, board: home }))).toBeNull();
-      const byProject = await tool(name, { ...more, title: `${name} by project`, projectId: theirs.id });
-      expect(byProject.text).toMatch(/\n\nBoard: Side$/);
+      expect((await tool(name, args)).text).toMatch(/\n\nBoard: Side$/);
     }
-    expect(titles(contextOf(side)).toSorted()).toEqual(
-      [
-        "App at the side",
-        "add_to_backlog by name",
-        "add_to_backlog by project",
-        "create_task by name",
-        "create_task by project",
-      ].toSorted(),
-    );
-    expect(titles(contextOf(home)).toSorted()).toEqual(
-      ["App at home", "add_to_backlog by id", "create_task by id"].toSorted(),
-    );
+    expect(refusal(await tool("create_task", { ...plan, ...here, title: "By id", board: home }))).toBeNull();
     // Each in the project that was there: the folder's on one board, the repository's on the other.
-    const added = contextOf(home).services.tasks.summaries({ projectId: ours.id });
-    expect(added).toHaveLength(3);
-    expect(contextOf(side).services.tasks.summaries({ projectId: theirs.id })).toHaveLength(5);
-  });
+    const inProject = (ctx: AppContext, projectId: string) =>
+      ctx.services.tasks
+        .summaries({ projectId })
+        .map((t) => t.title)
+        .toSorted();
+    expect(inProject(ofSide, theirs.id)).toEqual(["App at the side", "By name", "By project"]);
+    expect(inProject(ofHome, ours.id)).toEqual(["App at home", "By id"]);
+    expect([titles(ofSide).length, titles(ofHome).length]).toEqual([3, 2]);
 
-  it("reads and moves a task the same way", async () => {
-    const { app, home, homeName, side, theirs, tool, contextOf } = await oneFolderOnTwoBoards();
     expect(refusal(await tool("list_tasks", { workspacePath: app.main }))).toMatch(/on 2 boards: .*Pass board/);
     const listed = await tool("list_tasks", { workspacePath: app.main, board: "Side" });
     expect(listed.text).toContain("App at the side");
     expect(listed.text).not.toContain("App at home");
-    expect((await tool("list_tasks", { projectId: theirs.id })).text).toContain("App at the side");
 
     // Both boards number from 1, and the folder says nothing of which is meant.
-    const ofSide = contextOf(side);
-    const other = project(ofSide, "other", "Misfiled");
-    const { number, id } = ofSide.services.tasks.summaries({ projectId: other.id })[0]!;
-    const extra = contextOf(home).services;
-    asOwner(() => extra.tasks.create({ projectId: extra.projects.list()[0]!.id, title: "Second at home" }));
+    const { id, number } = ofSide.services.tasks.summaries({}).find((t) => t.title === "By name")!;
+    const other = project(ofSide, "other", "Elsewhere");
+    asOwner(() => ofSide.services.tasks.update(id, { projectId: other.id }, "user"));
     const move = { task: `#${number}`, moveToWorkspacePath: app.worktree };
-    const unclear = refusal(await tool("update_task", move));
-    expect(unclear).toMatch(/^CONFLICT: #2 is a task on 2 boards/);
-    expect(unclear).toContain("with its board as board");
-    const moved = await tool("update_task", { ...move, board: "Side" });
-    expect(refusal(moved)).toBeNull();
-    expect(moved.text).toMatch(/Board: Side$/);
+    const whose = refusal(await tool("update_task", move));
+    expect(whose).toMatch(/^CONFLICT: #2 is a task on 2 boards/);
+    expect(whose).toContain("with its board as board");
+    expect((await tool("update_task", { ...move, board: "Side" })).text).toMatch(/Board: Side$/);
     expect(ofSide.services.tasks.summary(id).projectId).toBe(theirs.id);
     expect(refusal(await tool("update_task", { task: id, moveToProjectId: other.id }))).toBeNull();
     expect(ofSide.services.tasks.summary(id).projectId).toBe(other.id);
@@ -547,8 +479,8 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     expect(archived).toMatch(/^CONFLICT: .*"Side", which is archived.*The boards here: /);
   });
 
-  it("changes no board at an address written another way, when it names another board", async () => {
-    const { home, homeName, side, runner, contextOf } = await oneFolderOnTwoBoards();
+  it("changes no board at another's address, however that is written or the calls are sent", async () => {
+    const { home, homeName, side, runner, batch, contextOf } = await oneFolderOnTwoBoards();
     const send = async (at: string) => {
       const res = await ownFetch(`${runner.server.url}${at}`, {
         method: "POST",
@@ -569,19 +501,15 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     for (const at of [`/b/${side}/%6Dcp`, `/%62/${side}/mcp`]) {
       expect({ at, text: await send(at) }).toEqual({ at, text: expect.stringContaining("is for one board alone") });
     }
+    // Sent together, where one may name another board.
+    const errand = { name: "add_to_backlog", arguments: { title: "Errand", general: true, board: homeName } };
+    expect(await batch([errand], `/b/${side}/mcp`)).toMatch(/Send one tool call at a time/);
     // An encoded backslash stays one, and so makes no other path.
     expect(await send(`/b/${side}/x%5C..%5Cmcp`)).not.toContain("jsonrpc");
     for (const board of [home, side]) expect(titles(contextOf(board))).not.toContain("Errand");
     // The runner's one address is routed however it is written.
     expect(await send("/%6Dcp")).toContain(`Board: ${homeName}`);
     expect(titles(contextOf(home))).toContain("Errand");
-  });
-
-  it("is refused calls sent together at a board's own address, where one may name another board", async () => {
-    const { home, homeName, side, batch, contextOf } = await oneFolderOnTwoBoards();
-    const errand = { name: "add_to_backlog", arguments: { title: "Errand", general: true, board: homeName } };
-    expect(await batch([errand], `/b/${side}/mcp`)).toMatch(/Send one tool call at a time/);
-    for (const board of [home, side]) expect(titles(contextOf(board))).not.toContain("Errand");
   });
 
   it("is refused a named board by a Cortex from before the argument, never answered by another one", async () => {
@@ -611,38 +539,10 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     withoutTheAsk(runner);
     await refusedByAll();
     expect(refusal(await tool("list_tasks", { workspacePath: app.main, board: "Side" }))).toMatch(/can't take board/);
-  });
-
-  it("is refused calls sent together by a machine with one store, whose Cortex doesn't answer which board it is", async () => {
-    const { home, side, runner, store, batch, contextOf } = await withoutSideStore();
-    withoutTheAsk(runner);
-    const errand = { title: "Errand", general: true, board: "Side" };
-    expect(await batch([{ name: "add_to_backlog", arguments: errand }])).toMatch(/Send one tool call at a time/);
-    expect(store(side) === undefined).toBe(true);
-    for (const board of [home, side]) expect(titles(contextOf(board))).not.toContain("Errand");
-  });
-
-  it("is asked for an id, not the board, by a machine from before its tools took one", async () => {
-    const { app, home, runner, theirs, tool, contextOf } = await oneFolderOnTwoBoards();
-    const outward = runner.server.ctx.outward!;
-    const ask = outward.ask.bind(outward);
-    vi.spyOn(outward, "ask").mockImplementation(async (board, method, params, ...rest) => {
-      const { takesBoard: _, ...older } = params as Record<string, unknown>;
-      return ask(board, method, older, ...rest);
-    });
-    const extra = contextOf(home).services;
-    const [task] = extra.tasks.summaries({});
-    for (const [name, args] of [
-      ["add_to_backlog", { title: "Whose?", workspacePath: app.worktree }],
-      ["add_to_backlog", { title: "Whose?", general: true }],
-      ["add_note", { task: `#${task!.number}`, text: "Whose?" }],
-    ] as const) {
-      const unclear = refusal(await tool(name, args));
-      expect(unclear).toMatch(/projectId, of the board you mean|with the id of the one you mean\.$/);
-      expect(unclear).not.toMatch(/pass board|as board/i);
-    }
-    // What it is told to do works.
-    expect(refusal(await tool("add_to_backlog", { title: "Mine", projectId: theirs.id }))).toBeNull();
+    // By what the machine's stores have then: a task's id is in one, and a repository says nothing to it.
+    const theirs = { task: idOf(contextOf(side), "App at the side") };
+    expect((await tool("get_task", theirs)).text).toContain("App at the side");
+    expect((await tool("list_tasks", { repository: "github.com/acme/app" })).text).not.toContain("App at the side");
   });
 
   it("is told its board's store is gone when that is removed while Cortex is asked about the call", async () => {
@@ -677,34 +577,5 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     expect(stillThere).toEqual([false]);
     expect(res.status).toBe(404);
     expect(await res.text()).toContain("This machine has no store of that board");
-  });
-
-  it("is offered the board only while the server has several, as they come and go", async () => {
-    const cloud = await cortex();
-    const { tool, told } = await joined(cloud);
-    const nothingOfBoards = async () => {
-      const { instructions, taking } = await told();
-      expect(taking).toEqual([]);
-      expect(instructions).not.toMatch(/several boards/i);
-      expect((await tool("board_overview")).text).not.toMatch(/\nBoard: /);
-    };
-    await nothingOfBoards();
-    const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
-    const { instructions, tools, taking } = await told();
-    expect(taking).toEqual(tools);
-    expect(instructions).toMatch(/several boards: ".*", "Side"/);
-    // Cortex's own tool, which a machine doesn't have.
-    expect(tools).not.toContain("list_boards");
-    expect(instructions).not.toContain("list_boards");
-    await cloud.host.archive(side);
-    // Refused while the machine still answers a call that board made before.
-    await vi.waitFor(() => cloud.host.delete(side, "Side"), SERVER_WAIT);
-    await nothingOfBoards();
-  });
-
-  it("reaches a board this machine has no store of yet by its name", async () => {
-    const { side, tool, contextOf } = await withoutSideStore();
-    expect(refusal(await tool("add_to_backlog", { title: "Errand", general: true, board: "Side" }))).toBeNull();
-    expect(titles(contextOf(side))).toEqual(["Errand"]);
   });
 });

@@ -52,11 +52,17 @@ pnpm dev            # this computer's Cortex :4319 (its runner :4318) + Vite :53
 pnpm desktop        # pnpm dev + Electron window (main checkout only)
 pnpm typecheck      # quick check while iterating
 pnpm --filter @repo/server test src/services/tasks.test.ts   # one test file
-pnpm check          # format:check, lint, typecheck, knip, docs:check, github:check, test: run before saying you're done
+pnpm check          # lint, types, unused code, doc links, and the tests your change can affect: run before saying you're done
 ```
 
-Commit hooks format, lint and check the commit message; don't bypass them. CI runs the same checks on
-ubuntu and windows, so run `pnpm check` before pushing.
+Commit hooks format, lint and check the commit message; don't bypass them. Run `pnpm check` once before pushing; CI runs
+the same on the pull request. Every test, Windows included, runs on main once an hour, so don't run them all yourself
+([checks](docs/features/checks.md)). Paths, line endings and processes that differ on Windows fail there, after the merge:
+mind them as you write.
+
+**Tests:** add one when a mistake would lose or leak data, let somebody in, run or merge something unasked, or break an
+upgrade, and for a bug that got through. Don't add one for what a type or a lint rule holds, for wording, or for code that a wider test
+already goes through: add a line to that test. More in [Writing tests](docs/features/checks.md#writing-tests).
 
 ## Conventions
 
@@ -108,6 +114,7 @@ and to this table.
 | Fleet (connected machines): runner, service, install, joining with a code, the connection, updates, logins, each project's folder and checklist, Any machine, several machines                                                                                                                                                                                    | [docs/features/fleet.md](docs/features/fleet.md), ADRs 0015, 0019-0021, 0023, 0024, 0027-0029, 0031, 0038, 0039, 0047, 0048, 0054, 0057, 0058          |
 | Cortex, the board's server, in the cloud or on this computer: sign-in (`local`, passkeys, Tailscale and OpenID Connect too), devices, its guard, this computer's runner, `NEEDS_RUNNER`, approving tasks, new versions and Cortex updating itself, work without a task, automations agents write, projects by repository address, apps that connect by signing in | [docs/features/cortex.md](docs/features/cortex.md), ADRs 0025-0027, 0030, 0032, 0035, 0036, 0041, 0042, 0044, 0046, 0049, 0051, 0053, 0056, 0057, 0060 |
 | Cortex's Docker image, its bucket backups, its Railway setup, and the guide to hosting it                                                                                                                                                                                                                                                                         | [docs/features/cortex.md](docs/features/cortex.md#the-image), [docs/guide/](docs/guide/)                                                               |
+| `pnpm check`, which tests run for a change, the hourly full run on main, tests: when to add one and when not to, our lint rules                                                                                                                                                                                                                                   | [docs/features/checks.md](docs/features/checks.md), ADR 0063                                                                                           |
 | Rulesets, required checks, CI job names, Dependabot                                                                                                                                                                                                                                                                                                               | [docs/features/github-setup.md](docs/features/github-setup.md)                                                                                         |
 | Notifications: the inbox, pop-ups, badges, their producers                                                                                                                                                                                                                                                                                                        | [docs/features/notifications.md](docs/features/notifications.md)                                                                                       |
 | Backup, restore, the dump format, the backup of every board to GitHub, bringing boards back from it                                                                                                                                                                                                                                                               | [docs/features/backup.md](docs/features/backup.md), ADR 0052                                                                                           |
@@ -152,7 +159,7 @@ links, labels, review), update every place that tells them, in the same PR:
 
 - Keep them consistent: a tool renamed in one place and not another sends agents to a tool that doesn't
   exist. Beyond the self-link lookups and rules, which `skills.test.ts` checks against the registry, no test ties the
-  skill to the tools; it otherwise only checks the review and planning skills against their built-in bodies, and `skills/aboard/` and `skills/aboard-automations/` against the copies embedded in
+  skill to the tools. `pnpm check` compares the review and planning skills with their built-in bodies, and `skills/aboard/` and `skills/aboard-automations/` against the copies embedded in
   `packages/contracts/src/boardSkill.ts`, which the board installs into users' skill folders (`pnpm skill:embed`
   regenerates them).
 - If nothing an agent sees changes (UI-only work, refactors), none of these need touching.

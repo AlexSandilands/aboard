@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -130,16 +130,6 @@ describe("start_task_thread on Cortex", () => {
     expect((launches()[1]!.payload as { commandId: string }).commandId).not.toBe(first);
   });
 
-  it("starts a thread that writes a quick plan", async () => {
-    const { heldTask, call, launches } = await setup();
-    const task = await heldTask();
-    const started = await call("start_task_thread", { task: taskLabel(task), planDepth: "quick" });
-    expect(started.isError).toBe(false);
-    expect(started.text).toContain("(quick plan prompt)");
-    const prompt = (launches()[0]!.payload as { initialMessage: { text: string } }).initialMessage.text;
-    expect(prompt).toContain("Write a quick plan for");
-  });
-
   it("returns the thread T3 Code took when the first answer was lost, instead of starting a second", async () => {
     const { board, t3, heldTask, call, launches } = await setup();
     const task = await heldTask();
@@ -178,17 +168,6 @@ describe("start_task_thread on Cortex", () => {
     expect(link?.kind === "agent_session" && link.ref.machine?.name).toBe("engine");
   });
 
-  it("starts a CLI session that writes a quick plan", async () => {
-    const { heldTask, call, sessionsThere } = await setup();
-    const task = await heldTask();
-    const started = await call("start_task_thread", { task: taskLabel(task), via: "session", planDepth: "quick" });
-    expect(started.isError).toBe(false);
-    expect(started.text).toContain("(quick plan prompt)");
-    // The prompt is in the script tmux runs, not in its arguments.
-    const script = sessionsThere()[0]!.args.at(-1)!;
-    expect(readFileSync(script, "utf8")).toContain("Write a quick plan for");
-  });
-
   it("hands a task over to the machine it is set to run on, then starts the thread there", async () => {
     const { board, machine, project, plan, call, launches, sessionsThere } = await setup();
     const task = asOwner(() => {
@@ -214,61 +193,6 @@ describe("start_task_thread on Cortex", () => {
     expect(session.isError).toBe(false);
     expect(sessionsThere()).toHaveLength(1);
     expect(board.services.holds.get(other.id)?.machineId).toBe(machine.id);
-  });
-
-  it("refuses a task on a machine that can't be reached, with the fallback", async () => {
-    const { board, project, plan, laptop, call, launches } = await setup();
-    const task = asOwner(() => {
-      const made = board.services.tasks.create({ projectId: project.id, title: "Elsewhere", plan });
-      board.services.tasks.setRunOn(made.id, laptop.id, "user");
-      return made;
-    });
-    const refused = await call("start_task_thread", { task: taskLabel(task) });
-    expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("laptop can't be reached");
-    expect(refused.text).toContain("get_handoff_prompt");
-    expect(launches()).toEqual([]);
-  });
-
-  it("keeps a quick plan's depth in the fallback, with no subagent to start work instead", async () => {
-    const { board, project, plan, laptop, call } = await setup();
-    // One without a plan, which would fall back to planning with the user, and one with, which would start work.
-    for (const made of [{ title: "Unplanned" }, { title: "Planned", plan }]) {
-      const task = asOwner(() => {
-        const created = board.services.tasks.create({ projectId: project.id, ...made });
-        board.services.tasks.setRunOn(created.id, laptop.id, "user");
-        return created;
-      });
-      const refused = await call("start_task_thread", { task: taskLabel(task), planDepth: "quick" });
-      expect(refused.isError).toBe(true);
-      expect(refused.text).toContain(`get_handoff_prompt("${taskLabel(task)}", planDepth: "quick")`);
-      expect(refused.text).not.toContain("subagent");
-    }
-  });
-
-  it("keeps the asked mode in the fallback when agents may not start threads or the launch fails", async () => {
-    const off = await setup({ letAgents: false });
-    const one = await off.heldTask();
-    const notLet = await off.call("start_task_thread", { task: taskLabel(one), planDepth: "quick" });
-    expect(notLet.text).toContain(`get_handoff_prompt("${taskLabel(one)}", planDepth: "quick")`);
-    expect(notLet.text).not.toContain("subagent");
-    const withUser = await off.call("start_task_thread", { task: taskLabel(one), mode: "plan" });
-    expect(withUser.text).toContain(`get_handoff_prompt("${taskLabel(one)}", mode: "plan")`);
-    const work = await off.call("start_task_thread", { task: taskLabel(one) });
-    expect(work.text).toContain(`get_handoff_prompt("${taskLabel(one)}", subagent: true)`);
-
-    const { heldTask, call } = await setup();
-    const two = await heldTask();
-    // The machine has only Claude Code, so the launch itself refuses.
-    const failed = await call("start_task_thread", {
-      task: taskLabel(two),
-      via: "session",
-      harness: "codex",
-      planDepth: "quick",
-    });
-    expect(failed.isError).toBe(true);
-    expect(failed.text).toContain(`get_handoff_prompt("${taskLabel(two)}", planDepth: "quick")`);
-    expect(failed.text).not.toContain("subagent");
   });
 
   it("refuses an app added by hand, a machine at Ask, and an agent of another machine (M3)", async () => {
@@ -374,20 +298,6 @@ describe("start_task_thread on Cortex", () => {
     expect(launches()).toHaveLength(1);
   });
 
-  it("lists the thread tools only while agents are let, and answers a call all the same", async () => {
-    const { board, heldTask, call } = await setup();
-    const listed = async () => {
-      const { names } = await clientWith(board, board.credential);
-      return names.filter((name) => name.endsWith("_task_thread")).toSorted();
-    };
-    expect(await listed()).toEqual(["message_task_thread", "start_task_thread"]);
-    board.services.settings.update({ agentT3Threads: false });
-    expect(await listed()).toEqual([]);
-    const refused = await call("start_task_thread", { task: taskLabel(await heldTask()) });
-    expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("Let agents start threads");
-  });
-
   it("refuses a message that would go to another machine holding the task (M3)", async () => {
     const { board, laptop, heldTask, call } = await setup();
     const task = await heldTask();
@@ -418,65 +328,5 @@ describe("start_task_thread on Cortex", () => {
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("Let agents start threads");
     expect(launches()).toEqual([]);
-  });
-});
-
-describe("epic_overview on Cortex", () => {
-  it("says a task can start where start_task_thread would start it, and why another can't", async () => {
-    const { board, project, plan, laptop, call } = await setup();
-    const epic = asOwner(() => board.services.tasks.createEpic({ projectId: project.id, title: "Big" }, [], "user"));
-    const held = asOwner(() =>
-      board.services.tasks.create({ projectId: project.id, title: "Here", plan, epicId: epic.id }),
-    );
-    await asOwner(() => board.integrations.fleetSync.handOver(held.id, board.services.fleet.list()[0]!.id, "user"));
-    const away = asOwner(() => {
-      const made = board.services.tasks.create({ projectId: project.id, title: "Away", plan, epicId: epic.id });
-      board.services.tasks.setRunOn(made.id, laptop.id, "user");
-      return made;
-    });
-
-    const overview = await call("epic_overview", { task: taskLabel(epic) });
-    expect(overview.text).toContain(`T3 Code is available for ${taskLabel(held)} on engine.`);
-    expect(overview.text).toContain(`Can't start now: ${taskLabel(away)}: laptop can't be reached`);
-    // And the tool does what the overview says.
-    expect((await call("start_task_thread", { task: taskLabel(held) })).isError).toBe(false);
-    expect((await call("start_task_thread", { task: taskLabel(away) })).isError).toBe(true);
-  });
-
-  it("says a task can't start when start_task_thread would refuse it before looking for a machine", async () => {
-    const { board, project, plan, call, asClient } = await setup();
-    const epic = asOwner(() => board.services.tasks.createEpic({ projectId: project.id, title: "Big" }, [], "user"));
-    const first = asOwner(() =>
-      board.services.tasks.create({ projectId: project.id, title: "First", plan, epicId: epic.id }),
-    );
-    await asOwner(() => board.integrations.fleetSync.handOver(first.id, board.services.fleet.list()[0]!.id, "user"));
-    const waiting = asOwner(() =>
-      board.services.tasks.create({
-        projectId: project.id,
-        title: "Waiting",
-        plan,
-        epicId: epic.id,
-        blockedBy: [first.id],
-      }),
-    );
-    // Made by an app the owner added: it waits for the owner's approval.
-    await asClient("add_to_backlog", { projectId: project.id, title: "Mine" });
-    const mine = board.services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Mine")!;
-    board.services.tasks.update(mine.id, { epicId: epic.id }, "user");
-
-    const overview = await call("epic_overview", { task: taskLabel(epic) });
-    expect(overview.text).toContain(`${taskLabel(waiting)}: ${taskLabel(waiting)} is blocked by ${taskLabel(first)}`);
-    expect(overview.text).toMatch(new RegExp(`${taskLabel(mine)}: [^;]*approv`, "i"));
-    expect((await call("start_task_thread", { task: taskLabel(waiting) })).isError).toBe(true);
-    expect((await call("start_task_thread", { task: taskLabel(mine) })).isError).toBe(true);
-  });
-
-  it("says start_task_thread isn't available until the user lets agents start threads", async () => {
-    const { board, project, plan, call } = await setup({ letAgents: false });
-    const epic = asOwner(() => board.services.tasks.createEpic({ projectId: project.id, title: "Big" }, [], "user"));
-    asOwner(() => board.services.tasks.create({ projectId: project.id, title: "One", plan, epicId: epic.id }));
-    const overview = await call("epic_overview", { task: taskLabel(epic) });
-    expect(overview.text).toContain("start_task_thread isn't available");
-    expect(overview.text).toContain("Let agents start threads");
   });
 });

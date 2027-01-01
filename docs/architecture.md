@@ -25,7 +25,7 @@ computer included.
 | `apps/web`           | React 19 + Vite. Server state in the TanStack Query cache, kept fresh by SSE; UI-only state in zustand                            |
 | `apps/cli`           | The command line: a thin client for the commands Cortex runs. See [features/cli.md](features/cli.md) |
 | `apps/desktop`       | Electron shell that runs or attaches to this computer's Cortex (or runner) and shows the web app. See [features/desktop.md](features/desktop.md) |
-| `skills/`            | The skills and `AGENTS.md` snippet shipped to agents that use the board. Not loaded by the app, except that a test keeps `skills/aboard-review/SKILL.md` identical to the built-in review skill and `skills/aboard/` and `skills/aboard-automations/` identical to the texts embedded in contracts. |
+| `skills/`            | The skills and `AGENTS.md` snippet shipped to agents that use the board. Not loaded by the app, except that `pnpm check` keeps `skills/aboard-review/SKILL.md` identical to the built-in review skill and `skills/aboard/` and `skills/aboard-automations/` identical to the texts embedded in contracts. |
 
 The product name, id and version come only from the root `package.json`, through `BRAND` in
 `packages/contracts/src/brand.ts`. Env vars (`brandEnv`), browser storage keys (`storageKey`), the
@@ -414,7 +414,7 @@ runner to a number of them.
 **The bundle is small and plain ASCII** (`apps/server/scripts/bundleServer.ts`), as every process keeps its own source in
 memory: whitespace and comments are taken out, with the licences written beside it, and one character outside Latin-1
 would make V8 keep the whole source at two bytes a character. Names stay, for stack traces. esbuild escapes strings but
-not regular expressions or `String.raw`, so write a character there as `\u…`; `bundleServer.test.ts` fails otherwise.
+not regular expressions or `String.raw`, so write a character there as `\u…`; the build fails otherwise.
 
 What the server does by itself must not grow faster than the board. On a board of 420 tasks each pass of Sail once took
 1.7 s, because every automation, and Auto-archive for every Done epic, assembled every task's summary again:
@@ -436,9 +436,8 @@ What the server does by itself must not grow faster than the board. On a board o
 - **An event says when it is only for the pages.** `fleet.changed` with `onlyShown` starts no pass of Sail
   ([live-sync.md](features/live-sync.md)).
 - A check reads its project once and filters, rather than asking again per task or epic.
-- `sail/idlePass.test.ts` counts the queries and rows of a pass on two sizes of board, `services/summaries.test.ts` holds
-  the kept summaries against a fresh read after random changes, and `cortexBackup/noStall.test.ts` fails when a backup
-  holds the thread for 200 ms.
+- `sail/idlePass.test.ts` counts the queries and rows of a pass on two sizes of board, and `services/summaries.test.ts`
+  holds the kept summaries against a fresh read after random changes.
 
 ### Measuring
 
@@ -518,8 +517,7 @@ Node with the server's code loaded takes about 130 MB before it has any data, so
   server passes `withoutProcesses()` to `startServer`. `src/test/noRealClis.ts` (a vitest setup file) fails any test
   that starts the real `gh`, `ssh`, `claude`, `codex` or `agy`, directly or through a shell: they reach GitHub and the
   developer's own logins, and one leak once spent the account's GitHub rate limit across a few agents' `pnpm check`.
-  A fake CLI written to a temp folder is allowed, and so are git, tar and the shells; `allowRealProcess()` opts one
-  test out.
+  A fake CLI written to a temp folder is allowed, and so are git, tar and the shells.
 - The server, web and contracts suites run with `isolate: false`: the test files in a worker share one module graph,
   which saves importing the server again for each file. So module state outlives a file. A helper that keeps state
   between files resets it from a setup file (`src/test/afterFile.ts` runs per file; a module-level `afterAll` runs for
@@ -536,7 +534,7 @@ Node with the server's code loaded takes about 130 MB before it has any data, so
   that nothing was done. Where a stopped flag also holds the work back, check that its own timer was cleared as well, but
   not with a spy on a faked `setTimeout` or `clearTimeout`: restoring it puts the fake clock back for later files.
   Jobs, connections and other module state are everybody's too: a file whose test needs a module to itself starts with
-  the same `vi.resetModules()` (`integrations/loopMonitor.test.ts`), and a test asks a server it started with `ownFetch`,
+  the same `vi.resetModules()` (`updates/service.test.ts`), and a test asks a server it started with `ownFetch`,
   as `fetch` keeps one pool of connections for the whole worker and may use one that an earlier server closed. A server
   that must know its port starts through `onFreePort`, which tries another when a test beside it took the port first; one
   that starts only later in the test can't, and takes a `freePort`. A board reads its machines' logs even with the

@@ -27,6 +27,7 @@ import { useBoards } from "~/state/boards";
 import { Callout } from "../fleet/parts";
 import { backupsLeft } from "./boardFiles.logic";
 import { BroughtList, ComingBoard, ComingBoards, SailWillPause } from "./boardsComing";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** A file as chosen: what it says is in it, or why it can't be added; neither while it is read. */
 interface Chosen {
@@ -75,7 +76,7 @@ export function AddFromFile() {
           if (file) void choose(file);
         }}
       />
-      <Button id="server.boards.files" size="xs" variant="outline" onClick={another}>
+      <Button id={"server.boards.files" satisfies SettingId} size="xs" variant="outline" onClick={another}>
         <UploadIcon /> Add from a file…
       </Button>
       {/* The file first: another tab's result mustn't take the window of one that is being added. */}

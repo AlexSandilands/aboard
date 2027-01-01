@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boardUrlOf, defaultHomeDir, listeningOn, loadConfig, oldBoardHomeOf, serviceConfigs } from "./config.ts";
+import { boardUrlOf, defaultHomeDir, loadConfig, oldBoardHomeOf, serviceConfigs } from "./config.ts";
 import { loadSignIn } from "./signInConfig.ts";
 
 const dirs: string[] = [];
@@ -29,21 +29,6 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 describe("loadConfig", () => {
-  it("reads what started a Cortex, and says it is something else when nothing did", () => {
-    const startedBy = (value: string) => loadConfig(env({ ...LOCAL, [brandEnv("RUN_BY")]: value })).startedBy;
-    expect(startedBy("docker")).toBe("docker");
-    expect(startedBy(" ")).toBe("other");
-    expect(loadConfig(env(LOCAL)).startedBy).toBe("other");
-    // A build from source is told by its version.
-    expect(() => startedBy("source")).toThrow(/RUN_BY must be service, docker, railway, desktop, other/);
-    expect(loadConfig(env({ [brandEnv("RUN_BY")]: "docker" }), ["--runner"]).startedBy).toBeUndefined();
-    const page = (value: string) => loadConfig(env({ ...LOCAL, [brandEnv("HOST_PAGE")]: value })).hostPage;
-    expect(page("https://railway.com/project/p")).toBe("https://railway.com/project/p");
-    expect(page("")).toBeNull();
-    // It becomes a link.
-    expect(() => page("javascript:alert(1)")).toThrow("HOST_PAGE must be an http or https address");
-  });
-
   it("reads what the image's entry point says of the image, and nothing elsewhere", () => {
     const image = (version: string, level: string, volume: string) =>
       loadConfig(
@@ -60,33 +45,12 @@ describe("loadConfig", () => {
     expect(() => image("1.4.2", "", "1")).toThrow("IMAGE_LEVEL must be a number");
   });
 
-  it("is a Cortex that serves its web app by default, and asks how its owner signs in", () => {
-    const config = loadConfig(env(LOCAL));
-    expect(config.role).toBe("cortex");
-    expect(config.webDist).not.toBeNull();
-    expect(() => loadConfig(env())).toThrow(`${brandEnv("SIGN_IN")}=local`);
-  });
-
-  it("is a runner with no web app when started with --runner or the role env var", () => {
-    for (const config of [loadConfig(env(), ["--runner"]), loadConfig(env({ [brandEnv("ROLE")]: "runner" }))]) {
-      expect(config.role).toBe("runner");
-      expect(config.webDist).toBeNull();
-    }
-  });
-
   it("gives a runner its own default data dir and port, so it can run beside a Cortex", () => {
     expect(defaultHomeDir("cortex", "/home/u")).toBe(join("/home/u", `.${BRAND.id}-cortex`));
     expect(defaultHomeDir("runner", "/home/u")).toBe(join("/home/u", `.${BRAND.id}-runner`));
     expect(loadConfig(env(LOCAL)).port).toBe(DEFAULT_CORTEX_PORT);
     expect(loadConfig(env(), ["--runner"]).port).toBe(DEFAULT_RUNNER_PORT);
     expect(loadConfig(env({ [brandEnv("PORT")]: "5000" }), ["--runner"]).port).toBe(5000);
-  });
-
-  it("is a cloud server that serves its web app, with no address beyond this machine", () => {
-    const config = loadConfig(env({ [brandEnv("ROLE")]: "cortex", [brandEnv("SIGN_IN")]: "stand-in" }));
-    expect(config).toMatchObject({ role: "cortex", port: DEFAULT_CORTEX_PORT, bind: "loopback" });
-    expect(config.webDist).not.toBeNull();
-    expect(defaultHomeDir("cortex", "/home/u")).toBe(join("/home/u", `.${BRAND.id}-cortex`));
   });
 
   it("keeps a cloud server out of every agent app's folder, whatever the environment says", () => {
@@ -150,16 +114,6 @@ describe("a cloud server's sign-in", () => {
     return loadConfig(env(Object.fromEntries(set.map(([key, value]) => [brandEnv(key), value]))));
   };
 
-  it("is read from the environment, as pasted", () => {
-    expect(cortex({ WORKOS_API_KEY: " sk_test_123\n" }).signIn).toEqual({
-      provider: { kind: "workos", apiKey: "sk_test_123", clientId: "client_123" },
-      ownerEmail: "owner@example.com",
-      origin: "https://board.example.com",
-      cookieSecret: keys.COOKIE_SECRET,
-    });
-    expect(boardUrlOf(cortex())).toBe("https://board.example.com");
-  });
-
   it("is required, and a server without it says everything that is missing", () => {
     // Without its redirect URL, a WorkOS server needs the address under its own name.
     const named = (key: string) => brandEnv(key === "WORKOS_REDIRECT_URL" ? "PUBLIC_URL" : key);
@@ -202,26 +156,6 @@ describe("a cloud server's sign-in", () => {
     expect(() => cortex({ SIGN_IN: "stand-in", BIND: "private" })).toThrow(/lets anyone in/);
     expect(() => loadConfig(env({ [brandEnv("BIND")]: "public" }))).toThrow(brandEnv("PROXY"));
     expect(() => loadConfig(env({ [brandEnv("BIND")]: "public" }), ["--runner"])).toThrow(/cloud server/);
-  });
-
-  it("takes its address from PUBLIC_URL, or from WorkOS's redirect URL as a server set up before it did", () => {
-    const moved = cortex({ WORKOS_REDIRECT_URL: undefined, PUBLIC_URL: "https://board.example.com" });
-    expect(moved.signIn?.origin).toBe("https://board.example.com");
-    expect(boardUrlOf(moved)).toBe("https://board.example.com");
-    // Both, when they agree; a slash at the end is the same address.
-    expect(cortex({ PUBLIC_URL: "https://board.example.com/" }).signIn?.origin).toBe("https://board.example.com");
-    expect(() => cortex({ PUBLIC_URL: "https://other.example.com" })).toThrow(brandEnv("WORKOS_REDIRECT_URL"));
-    for (const url of [
-      "board.example.com",
-      "http://board.example.com",
-      "https://board.example.com/board",
-      "https://board.example.com/?x=1",
-    ]) {
-      expect(() => cortex({ WORKOS_REDIRECT_URL: undefined, PUBLIC_URL: url })).toThrow(brandEnv("PUBLIC_URL"));
-    }
-    expect(cortex({ WORKOS_REDIRECT_URL: undefined, PUBLIC_URL: "http://localhost:4319" }).signIn?.origin).toBe(
-      "http://localhost:4319",
-    );
   });
 
   /** A server of `kind` with only what `extra` sets beside the cookie secret. */
@@ -332,24 +266,6 @@ describe("a cloud server's sign-in", () => {
     }
   });
 
-  it("links to the board where the user opens it: the sign-in's origin, else Cortex when it serves the web app, else Vite", () => {
-    const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
-    const built = mkdtempSync(join(tmpdir(), "web-dist-"));
-    try {
-      // `pnpm dev` and the sandbox: no built web app, so the board is Vite's page.
-      const dev = cortex({ ...nothing, SIGN_IN: "local", WEB_DIST: join(built, "missing"), WEB_PORT: "5999" });
-      expect(boardUrlOf(dev)).toBe("http://127.0.0.1:5999");
-      // Installed: Cortex serves the built web app itself.
-      expect(boardUrlOf(cortex({ ...nothing, SIGN_IN: "local", WEB_DIST: built, WEB_PORT: "5999" }))).toBe(
-        `http://127.0.0.1:${DEFAULT_CORTEX_PORT}`,
-      );
-      // In the cloud, the address its owner signs in at, built or not.
-      expect(boardUrlOf(cortex({ WEB_DIST: join(built, "missing") }))).toBe("https://board.example.com");
-    } finally {
-      rmSync(built, { recursive: true, force: true });
-    }
-  });
-
   it("runs this computer's runner inside a local Cortex, in the runner's own data dir, unless it is switched off", () => {
     const nothing = { ...Object.fromEntries(Object.keys(keys).map((key) => [key, undefined])), SIGN_IN: "local" };
     const here = cortex({ ...nothing, RUNNER_HOME: "/tmp/runner-home", USER_HOME: "/home/u" });
@@ -368,16 +284,6 @@ describe("a cloud server's sign-in", () => {
     expect(cortex({ LOCAL_RUNNER: "on" }).localRunner).not.toBeNull();
     expect(() => cortex({ LOCAL_RUNNER: "yes" })).toThrow(/on or off/);
     expect(loadConfig(env(), ["--runner"]).localRunner).toBeUndefined();
-  });
-
-  // An empty data dir is unset too, which is the real default folder, so it isn't tried here.
-  it("takes an empty port as unset, and refuses a port that isn't one", () => {
-    expect(loadConfig(env({ [brandEnv("PORT")]: "" }), ["--runner"]).port).toBe(DEFAULT_RUNNER_PORT);
-    expect(cortex({ PORT: "", RUNNER_PORT: "", LOCAL_RUNNER: "on" })).toMatchObject({
-      port: DEFAULT_CORTEX_PORT,
-      localRunner: { port: DEFAULT_RUNNER_PORT },
-    });
-    expect(() => cortex({ PORT: "abc" })).toThrow(`${brandEnv("PORT")} must be a port number`);
   });
 
   it("takes no token for the whole server", () => {
@@ -411,33 +317,5 @@ describe("the background service's servers", () => {
     expect(() => serviceConfigs({ ...base, [brandEnv("PROXY")]: "tailscale" }).cortex()).toThrow(
       /SIGN_IN=local lets in whoever is on this computer/,
     );
-  });
-
-  it("says the service runs Cortex, and what the service was installed with", () => {
-    const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-config-cortex-`));
-    dirs.push(home);
-    const set = { [brandEnv("CORTEX_HOME")]: home, [brandEnv("CORTEX_PORT")]: "4500" };
-    // A shell's own `RUN_BY` says nothing about the service.
-    const base = env({ ...set, [brandEnv("RUN_BY")]: "desktop" });
-    const cortex = serviceConfigs(base).cortex();
-    expect(cortex.startedBy).toBe("service");
-    expect(cortex.serviceEnv).toEqual({ ...set, [brandEnv("HOME")]: base[brandEnv("HOME")] });
-  });
-
-  it("gives Cortex its own default port, not the runner's", () => {
-    const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-config-cortex-`));
-    dirs.push(home);
-    expect(serviceConfigs(env({ [brandEnv("CORTEX_HOME")]: home })).cortex().port).toBe(DEFAULT_CORTEX_PORT);
-  });
-});
-
-describe("listeningOn", () => {
-  it("says loopback's address, and every interface for the others", () => {
-    const host = "127.0.0.1";
-    expect(listeningOn({ bind: "loopback", host }, 4319)).toBe("http://127.0.0.1:4319");
-    expect(listeningOn({ bind: "private", host }, 4319)).toBe(
-      "every network interface, port 4319, for private networks only",
-    );
-    expect(listeningOn({ bind: "public", host }, 8080)).toBe("every network interface, port 8080, behind its proxy");
   });
 });

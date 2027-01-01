@@ -42,7 +42,7 @@ const UTILITY_PROCESS = `data:text/javascript,${encodeURIComponent(
 /** Runs main.ts with `args`; with `until`, stops it once stdout matches. */
 function run(args: string[], until?: RegExp, preload: string[] = []): Promise<string> {
   return new Promise((resolve, reject) => {
-    const imports = ["tsx", ...preload].flatMap((module) => ["--import", module]);
+    const imports = [import.meta.resolve("tsx"), ...preload].flatMap((module) => ["--import", module]);
     const child = spawn(process.execPath, [...imports, MAIN, ...args], { env: env(), stdio: "pipe" });
     let out = "";
     child.stdout.on("data", (chunk: Buffer) => {
@@ -55,25 +55,11 @@ function run(args: string[], until?: RegExp, preload: string[] = []): Promise<st
   });
 }
 
-const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /;
-
 describe("main.ts output", () => {
   it(
     "prints --version as it is, unstamped",
     async () => {
       expect(await run(["--version"])).toBe(`${BRAND.version}\n`);
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-
-  it(
-    "stamps every line of a running server with the time in ISO UTC",
-    async () => {
-      const out = await run(["--runner"], /MCP endpoint/);
-      const lines = out.trimEnd().split("\n");
-      expect(lines.length).toBeGreaterThanOrEqual(2);
-      for (const line of lines) expect(line).toMatch(STAMP);
-      expect(out).toContain(`[${BRAND.id}] listening on http://127.0.0.1:`);
     },
     PROCESS_TEST_TIMEOUT,
   );

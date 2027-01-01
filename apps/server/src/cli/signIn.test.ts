@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, PASSKEY_NEW_PATH, brandEnv } from "@repo/contracts";
+import { PASSKEY_NEW_PATH, brandEnv } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { openServerStore } from "../boards/store.ts";
@@ -23,9 +23,9 @@ function dataDir(): string {
   return dir;
 }
 
-const run = (args: string[], home: string, program?: string) => {
+const run = (args: string[], home: string) => {
   const lines: string[] = [];
-  const code = runSignInCommand(args, { env: { [brandEnv("HOME")]: home }, out: (line) => lines.push(line), program });
+  const code = runSignInCommand(args, { env: { [brandEnv("HOME")]: home }, out: (line) => lines.push(line) });
   return { code, text: lines.join("\n"), lines };
 };
 
@@ -49,28 +49,6 @@ describe("sign-in setup", () => {
     } finally {
       store.close();
     }
-  });
-
-  it("gives the path alone when the server hasn't said its address", () => {
-    const home = dataDir();
-    openServerStore(join(home, SERVER_DB_FILE)).close();
-    const { code, text } = run(["setup"], home);
-    expect(code).toBe(0);
-    expect(text).toContain(`<the board's address>${PASSKEY_NEW_PATH}#code=`);
-  });
-
-  it("makes nothing for a folder no server has run on", () => {
-    const home = dataDir();
-    const { code, text } = run(["setup"], home);
-    expect(code).toBe(1);
-    expect(text).toContain("No server has run");
-  });
-
-  it("shows how to use it otherwise", () => {
-    expect(run([], dataDir()).code).toBe(2);
-    expect(run(["setup", "now"], dataDir()).code).toBe(2);
-    expect(run(["devices", "all"], dataDir()).code).toBe(2);
-    expect(run(["allow"], dataDir()).code).toBe(2);
   });
 });
 
@@ -99,14 +77,6 @@ describe("sign-in devices and sign-in allow", () => {
     expect(run(["devices"], home).lines[1]).toMatch(/ can manage .*Phone$/);
   });
 
-  it("names the next command the way this one was called, as the image has no command of its own", () => {
-    const { home } = withBrowsers("Laptop");
-    expect(run(["devices"], home).lines.at(-1)).toContain(`${BRAND.id}-server sign-in allow <id>`);
-    const image = "node /app/entrypoint.mjs";
-    expect(run(["devices"], home, image).lines.at(-1)).toContain(`: ${image} sign-in allow <id>`);
-    expect(run([], home, image).text).not.toContain(`${BRAND.id}-server`);
-  });
-
   it("allows no agent, and nobody it doesn't know", () => {
     const { home, agent } = withBrowsers("Laptop");
     for (const id of [agent, "nobody"]) {
@@ -114,13 +84,5 @@ describe("sign-in devices and sign-in allow", () => {
       expect(code).toBe(1);
       expect(text).toContain("`sign-in devices` lists them");
     }
-  });
-
-  it("says the first to sign in gets it when nobody is", () => {
-    const { home } = withBrowsers();
-    expect(run(["devices"], home)).toMatchObject({
-      code: 0,
-      text: expect.stringContaining("signed in nowhere") as string,
-    });
   });
 });

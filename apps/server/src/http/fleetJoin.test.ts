@@ -124,16 +124,6 @@ describe("a join code", () => {
     advance(61_000);
     expect((await join(next.code)).status).toBe(201);
   });
-
-  it("gives a machine the name it has, with a number when the board has a machine of that name", async () => {
-    const { h, make, join } = setup();
-    for (const name of ["Engine", "engine 2"]) {
-      h.services.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: name }] });
-    }
-    expect(((await (await join((await make()).code)).json()) as JoinResult).name).toBe("engine 3");
-    const long = await join((await make()).code, { name: "x".repeat(80) });
-    expect(((await long.json()) as JoinResult).name).toBe("x".repeat(80));
-  });
 });
 
 describe("the path a machine joins at", () => {

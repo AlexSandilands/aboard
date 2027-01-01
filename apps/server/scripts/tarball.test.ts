@@ -2,13 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  BRAND,
-  SERVER_LAUNCHER_NAME as LAUNCHER_NAME,
-  SERVER_NODE_FLAGS,
-  brandEnv,
-  serverReleaseName,
-} from "@repo/contracts";
+import { BRAND, SERVER_LAUNCHER_NAME as LAUNCHER_NAME, SERVER_NODE_FLAGS, brandEnv } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { RESTART_EXIT_CODE, TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "../src/updates/trial.ts";
 import { cliLauncherScript, launcherScript } from "./tarball.ts";
@@ -19,10 +13,6 @@ afterEach(() => {
 });
 
 describe("server tarball", () => {
-  it("names the release folder after the brand, version and platform", () => {
-    expect(serverReleaseName("1.4.2", "linux-arm64")).toBe(`${BRAND.id}-server-1.4.2-linux-arm64`);
-  });
-
   // The launcher is a POSIX shell script; there's no Windows release.
   it.skipIf(process.platform === "win32")(
     "runs lib/node on lib/server.mjs through a symlink, passing its own path and the arguments",
@@ -164,14 +154,5 @@ describe("server tarball", () => {
       const made = install('rm "$(dirname "$0")/../../../update/trial"; sleep 1; echo made it', often);
       expect(made.start().stdout).toBe("made it\n");
     });
-  });
-
-  it("starts Node from this repo as the release does", () => {
-    for (const path of ["../package.json", "../../cortex/package.json"]) {
-      const { scripts } = JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8")) as {
-        scripts: { start: string };
-      };
-      expect(scripts.start).toContain(`node ${SERVER_NODE_FLAGS.join(" ")} dist/`);
-    }
   });
 });

@@ -197,19 +197,19 @@ The open task isn't part of it.
 | File                                                                 | What it does                                                          |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `packages/contracts/src/savedViews.ts`                               | `BoardFilterParams`, `SavedView`, limits                              |
-| `apps/web/src/components/board/boardFilters.logic.ts`                | Params ↔ filter state, equality, counts, task-level matching (tested) |
+| `apps/web/src/components/board/boardFilters.logic.ts`                | Params ↔ filter state, equality, counts, task-level matching |
 | `apps/web/src/components/board/boardNavigation.ts`                   | The hooks that read and change filters in the URL                     |
-| `apps/web/src/components/board/board.logic.ts`                       | `buildLanes`' `taskFilters` (tested)                                  |
-| `packages/contracts/src/taskSearch.ts`                               | Tokens, the filters' keys, words, what a card says, excerpts (tested) |
-| `apps/web/src/components/filter/filterTerms.logic.ts`                | Terms ↔ filters, reading typed ones, mistakes, the count (tested)     |
-| `apps/web/src/components/filter/filterSuggest.logic.ts`              | The kinds, their choices with counts, suggestions (tested)            |
+| `apps/web/src/components/board/board.logic.ts`                       | `buildLanes`' `taskFilters`                                  |
+| `packages/contracts/src/taskSearch.ts`                               | Tokens, the filters' keys, words, what a card says, excerpts |
+| `apps/web/src/components/filter/filterTerms.logic.ts`                | Terms ↔ filters, reading typed ones, mistakes, the count     |
+| `apps/web/src/components/filter/filterSuggest.logic.ts`              | The kinds, their choices with counts, suggestions            |
 | `apps/web/src/components/filter/useFilterField.ts`, `FilterInput.tsx` | The field's state and its actions; the chips and the input           |
 | `apps/web/src/components/filter/FilterControl.tsx`, `FilterPanel.tsx`, `FilterSuggestions.tsx` | The button that grows, the panel, the list under a typed word; the last two are a script of their own (`useFilterPanels.tsx`) |
 | `apps/web/src/components/filter/PhoneFilter.tsx`                     | The phone's button, full screen and row of chips                      |
 | `apps/web/src/components/filter/FilterResults.tsx`                   | Nothing found, the strip for mistakes, "Looking in descriptions"      |
 | `apps/web/src/components/filter/useDescriptionSearch.ts`, `DescriptionExcerpt.tsx` | Asking the server, and the text on the card             |
 | `apps/server/src/services/descriptionSearch.ts`                      | The search in descriptions                                            |
-| `apps/web/src/components/views/views.logic.ts`, `ViewDialog.tsx`     | Names, add, rename, remove, the active view (tested); the dialog      |
+| `apps/web/src/components/views/views.logic.ts`, `ViewDialog.tsx`     | Names, add, rename, remove, the active view; the dialog      |
 | `apps/web/src/state/views.ts`                                        | `useSavedViews`, `useViewActions` over the settings query             |
 | `apps/web/src/components/sidebar/ViewsSection.tsx`                   | The sidebar list                                                      |
 | `apps/server/src/services/settings.ts`                               | Storing `savedViews`, the backup allow-list                           |

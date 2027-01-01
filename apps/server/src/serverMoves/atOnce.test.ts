@@ -48,27 +48,23 @@ it("sends several at once, never more parts or bytes than the limits, and one la
   expect(at.most.bytes).toBe(20);
 });
 
-it("rejects with the first failure and sends nothing more, without waiting for the rest", async () => {
-  const at = held();
-  const sent = sendAtOnce(items(1, 1, 1, 1), at.send, LIMITS, new AbortController().signal);
-  at.going.get(1)!.fail(new Error("gone"));
-  await expect(sent).rejects.toThrow("gone");
-  at.going.get(0)!.done();
-  await turn();
-  expect(at.started).toEqual([0, 1, 2]);
-});
-
-it("ends at once when it is aborted, also before it started", async () => {
-  const at = held();
+it("ends at once with the first failure or a stop, and sends nothing more, nor anything once stopped", async () => {
   const stop = new AbortController();
-  const sent = sendAtOnce(items(1, 1, 1, 1), at.send, LIMITS, stop.signal);
-  stop.abort(new Error("cancelled"));
-  await expect(sent).rejects.toThrow("cancelled");
+  const ends: [string, (at: ReturnType<typeof held>) => void][] = [
+    ["gone", (at) => at.going.get(1)!.fail(new Error("gone"))],
+    ["cancelled", () => stop.abort(new Error("cancelled"))],
+  ];
+  for (const [why, end] of ends) {
+    const at = held();
+    const sent = sendAtOnce(items(1, 1, 1, 1), at.send, LIMITS, stop.signal);
+    end(at);
+    await expect(sent).rejects.toThrow(why);
+    // What was still on its way gets there: nothing follows it.
+    at.going.get(0)!.done();
+    await turn();
+    expect({ why, started: at.started }).toEqual({ why, started: [0, 1, 2] });
+  }
+  const at = held();
   await expect(sendAtOnce(items(1), at.send, LIMITS, stop.signal)).rejects.toThrow("cancelled");
-  expect(at.started).toEqual([0, 1, 2]);
-});
-
-it("is done at once with nothing to send", async () => {
-  const sent = sendAtOnce([], () => Promise.reject(new Error("no")), LIMITS, new AbortController().signal);
-  await expect(sent).resolves.toBeUndefined();
+  expect(at.started).toEqual([]);
 });

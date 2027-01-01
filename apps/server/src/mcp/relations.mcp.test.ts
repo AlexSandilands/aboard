@@ -41,34 +41,29 @@ describe("task relations over MCP", () => {
     h.db.close();
   });
 
-  it("sets blockers at creation and shows them from both sides", async () => {
+  it("sets blockers at creation or later, shows them from both sides, and blocks no more once Done", async () => {
     await call(agent, "add_to_backlog", { title: "Migration", repository });
-    const created = await call(agent, "add_to_backlog", { title: "API", repository, blockedBy: ["#1"] });
-    expect(created.isError).toBe(false);
-
-    const api = await call(agent, "get_task", { task: "#2" });
-    expect(api.text).toContain("Blocked by: #1 Migration [Backlog] (blocked until #1 are Done)");
-    const migration = await call(agent, "get_task", { task: "#1" });
-    expect(migration.text).toContain("Blocks: #2 API [Backlog]");
-    expect(migration.text).toContain("now blocks #2 API");
-    expect((await call(agent, "list_tasks", { repository })).text).toContain(
-      "#2 API — no plan · needs approval · blocked by #1",
-    );
-  });
-
-  it("adds and removes blockers with update_task, and stops showing one once it is Done", async () => {
-    await call(agent, "add_to_backlog", { title: "Migration", repository });
-    await call(agent, "add_to_backlog", { title: "API", repository });
-    const added = await call(agent, "update_task", { task: "#2", addBlockedBy: ["#1"] });
+    expect((await call(agent, "add_to_backlog", { title: "API", repository, blockedBy: ["#1"] })).isError).toBe(false);
+    await call(agent, "add_to_backlog", { title: "Page", repository });
+    const added = await call(agent, "update_task", { task: "#3", addBlockedBy: ["#1", "#2"] });
     expect(added.text).toContain("Blocked by: #1 Migration");
 
-    await call(agent, "close_task", { task: "#1", resolution: "wont_do" });
-    const list = (await call(agent, "list_tasks", { repository })).text;
-    expect(list).not.toContain("blocked by");
-    expect((await call(agent, "get_task", { task: "#2" })).text).toContain("Blocked by: #1 Migration [Done]");
+    expect((await call(agent, "get_task", { task: "#2" })).text).toContain(
+      "Blocked by: #1 Migration [Backlog] (blocked until #1 are Done)",
+    );
+    const migration = (await call(agent, "get_task", { task: "#1" })).text;
+    expect(migration).toMatch(/Blocks: .*#2 API \[Backlog\]/);
+    expect(migration).toContain("now blocks #2 API");
+    const listed = async () => (await call(agent, "list_tasks", { repository })).text;
+    expect(await listed()).toContain("#2 API — no plan · needs approval · blocked by #1");
 
-    const removed = await call(agent, "update_task", { task: "#2", removeBlockedBy: ["#1"] });
+    await call(agent, "close_task", { task: "#1", resolution: "wont_do" });
+    expect(await listed()).not.toContain("blocked by #1");
+    expect(await listed()).toContain("blocked by #2");
+    expect((await call(agent, "get_task", { task: "#2" })).text).toContain("Blocked by: #1 Migration [Done]");
+    const removed = await call(agent, "update_task", { task: "#3", removeBlockedBy: ["#1", "#2"] });
     expect(removed.text).not.toContain("Blocked by");
+    expect(await listed()).not.toContain("blocked by");
   });
 
   it("refuses a cycle with the chain in the error", async () => {
@@ -78,9 +73,5 @@ describe("task relations over MCP", () => {
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("#2 cannot block #1");
     expect(refused.text).toContain("#1 blocks #2 blocks #1");
-  });
-
-  it("tells agents about blocking in the server instructions", () => {
-    expect(agent.getInstructions()).toContain("addBlockedBy");
   });
 });

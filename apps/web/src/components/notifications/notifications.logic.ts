@@ -12,6 +12,7 @@ import {
   taskLabel,
   type TaskSummary,
 } from "@repo/contracts";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 /** The inbox keeps this many in the cache, the same as the server's default page. */
 const INBOX_LIMIT = 100;
@@ -39,7 +40,7 @@ export function groupsPresent(items: ReadonlyArray<InboxNotification>): Notifica
 /** What opening a notification shows. */
 export type NotificationTarget =
   | { open: "task"; taskId: string }
-  | { open: "settings"; target: string }
+  | { open: "settings"; target: SettingsTarget }
   | { open: "start_tasks" }
   | { open: "approved_tasks"; tasks: NotifiedTask[] }
   | null;
@@ -140,7 +141,7 @@ export const askPopup = (ask: ManageAsk): DesktopNotification => ({
   title: `${ask.name} asks to manage Cortex`,
   body: "Only allow it if this is you.",
   taskId: null,
-  settingsTarget: "server.devices",
+  settingsTarget: "server.devices" satisfies SettingsTarget,
 });
 
 export type DeliveryTarget = "desktop" | "browser";

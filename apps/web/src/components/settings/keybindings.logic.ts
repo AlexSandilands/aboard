@@ -37,7 +37,7 @@ function keybindingGroupSlug(group: string): string {
 }
 
 /** The sub-section id of a registry group: `keybindings.<slug>`, so a new group gets a section without wiring. */
-export function keybindingSectionId(group: string): string {
+export function keybindingSectionId(group: string): `keybindings.${string}` {
   return `keybindings.${keybindingGroupSlug(group)}`;
 }
 
@@ -47,7 +47,7 @@ export interface KeybindingGroup {
   /** Its id segment, which its rows' ids are built on. */
   slug: string;
   /** The settings sub-section it is listed in. */
-  sectionId: string;
+  sectionId: ReturnType<typeof keybindingSectionId>;
 }
 
 /** The registry's groups in the order their first command appears. */

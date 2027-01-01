@@ -33,7 +33,7 @@ async function pauser(pids: number[], then = "setInterval(() => {}, 1000)") {
     pauseProcesses(${JSON.stringify(pids)});
     console.log("paused");
     ${then};`;
-  const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script]);
+  const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "--input-type=module", "-e", script]);
   started.push(child);
   const ended = new Promise<NodeJS.Signals | number | null>((resolve) =>
     child.once("exit", (code, signal) => resolve(signal ?? code)),

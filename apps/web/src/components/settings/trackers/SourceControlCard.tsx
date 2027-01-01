@@ -33,6 +33,7 @@ import {
 } from "../ticketSystems.logic";
 import { SourceTile } from "./marks";
 import { TrackerDetail } from "./TrackerDetail";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** What a link or the address asked the page to open at; GitHub sends its answer back in the address. */
 function askedFor(): string {
@@ -159,7 +160,7 @@ function GithubDetail({
 }) {
   const app = status?.app.state === "connected" ? status.app : null;
   return (
-    <div id="integrations.github">
+    <div id={"integrations.github" satisfies SettingId}>
       <DetailBody>
         <SplitBack label="Source control & issues" onBack={onBack} />
         <EditingControls>
@@ -176,7 +177,7 @@ function GithubDetail({
                 return (
                   <div
                     key={repo.repository}
-                    id={`integrations.github.repo-${repo.repository}`}
+                    id={`integrations.github.repo-${repo.repository}` satisfies SettingId}
                     className="flex min-h-10 items-center justify-between gap-3 px-3 py-2 sm:px-4"
                   >
                     <span className="min-w-0">

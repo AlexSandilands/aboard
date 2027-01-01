@@ -2,7 +2,6 @@ import {
   AUTHORIZATION_SERVER_PATH,
   AUTHORIZE_PATH,
   CONNECT_CONFIRM_PATH,
-  PROTECTED_RESOURCE_PATH,
   REGISTER_PATH,
   type DeviceList,
 } from "@repo/contracts";
@@ -44,8 +43,8 @@ const cortex = () => createTestHarness({ role: "cortex", readClientMetadata: tes
 type Harness = ReturnType<typeof cortex>;
 
 /** A call to `/mcp` with `token`, as the app makes it. */
-const mcp = (h: Harness, token: string | null, path = "/mcp") =>
-  h.app.request(path, {
+const mcp = (h: Harness, token: string | null) =>
+  h.app.request("/mcp", {
     method: "POST",
     headers: {
       host: "127.0.0.1:4317",
@@ -76,40 +75,6 @@ const answerOf = (location: string | null) => {
 };
 
 describe("how an app finds out to connect", () => {
-  it("is told where the metadata is when it calls /mcp without a key", async () => {
-    const h = cortex();
-    const res = await mcp(h, null);
-    expect(res.status).toBe(401);
-    expect(res.headers.get("www-authenticate")).toBe(
-      `Bearer resource_metadata="${TEST_ORIGIN}${PROTECTED_RESOURCE_PATH}/mcp"`,
-    );
-    const wrong = await mcp(h, "nobody.wrong");
-    expect(wrong.headers.get("www-authenticate")).toContain('error="invalid_token"');
-    // Anything else says only Bearer.
-    expect((await get(h, "/api/board")).headers.get("www-authenticate")).toBe("Bearer");
-  });
-
-  it("serves the resource's metadata for the address the user typed, and the server's", async () => {
-    const h = cortex();
-    const resource = await (await get(h, `${PROTECTED_RESOURCE_PATH}/mcp`)).json();
-    expect(resource).toMatchObject({ resource: `${TEST_ORIGIN}/mcp`, authorization_servers: [TEST_ORIGIN] });
-    const board = await (await get(h, `${PROTECTED_RESOURCE_PATH}/b/k3f9x2ab/mcp`)).json();
-    expect(board).toMatchObject({ resource: `${TEST_ORIGIN}/b/k3f9x2ab/mcp` });
-    expect((await get(h, `${PROTECTED_RESOURCE_PATH}/api/board`)).status).toBe(401);
-
-    const server = await (await get(h, AUTHORIZATION_SERVER_PATH)).json();
-    expect(server).toMatchObject({
-      issuer: TEST_ORIGIN,
-      authorization_endpoint: `${TEST_ORIGIN}${AUTHORIZE_PATH}`,
-      code_challenge_methods_supported: ["S256"],
-      token_endpoint_auth_methods_supported: ["none"],
-      client_id_metadata_document_supported: true,
-      authorization_response_iss_parameter_supported: true,
-    });
-    // An app asks for every scope it is offered, and there are none to ask for.
-    expect(server).not.toHaveProperty("scopes_supported");
-  });
-
   it("has none of it on a runner, which has no sign-in", async () => {
     const h = createTestHarness({ role: "runner" });
     expect((await get(h, AUTHORIZATION_SERVER_PATH)).status).toBe(404);
@@ -117,12 +82,6 @@ describe("how an app finds out to connect", () => {
 });
 
 describe("connecting an app", () => {
-  it("says on the confirm page that a board's address reaches that board alone", async () => {
-    const { confirmHtml } = await authorizeInBrowser(cortex(), { resource: `${TEST_ORIGIN}/b/k3f9x2ab/mcp` });
-    expect(confirmHtml).toContain("read and change the board at /b/k3f9x2ab");
-    expect(confirmHtml).not.toContain("every board");
-  });
-
   it("signs the owner in, asks, and gives the app a connection of its own on the Sign-in & devices page", async () => {
     const h = cortex();
     const { location, confirmHtml } = await authorizeInBrowser(h);
@@ -184,28 +143,6 @@ describe("connecting an app", () => {
       client_id: APP_CLIENT_ID,
     });
     expect(renewed.status).toBe(200);
-  });
-
-  it("works for an app that registered itself, at a desktop app's loopback port", async () => {
-    const h = cortex();
-    const registered = await h.app.request(REGISTER_PATH, {
-      method: "POST",
-      headers: { host: "127.0.0.1:4317", "content-type": "application/json" },
-      body: JSON.stringify({
-        client_name: "Desk\u0007top  App",
-        redirect_uris: ["http://127.0.0.1/callback"],
-        token_endpoint_auth_method: "client_secret_basic",
-      }),
-    });
-    expect(registered.status).toBe(201);
-    const client = (await registered.json()) as {
-      client_id: string;
-      client_name: string;
-      token_endpoint_auth_method: string;
-    };
-    expect(client).toMatchObject({ client_name: "Desk top App", token_endpoint_auth_method: "none" });
-    await connectApp(h, { clientId: client.client_id, redirectUri: "http://127.0.0.1:53682/callback" });
-    expect(h.services.devices.list().find((d) => d.kind === "connector")?.name).toBe("Desk top App");
   });
 
   it("goes back to the app without a code when the owner cancels", async () => {

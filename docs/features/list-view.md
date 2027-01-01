@@ -158,7 +158,7 @@ All under `apps/web/src/components/`.
 
 | File                                                        | What it does                                                            |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `list/list.logic.ts`                                        | Groups, order, the headings' sorts, dots, Now, needs, folds, stored view, reveal steps (tested) |
+| `list/list.logic.ts`                                        | Groups, order, the headings' sorts, dots, Now, needs, folds, stored view, reveal steps |
 | `list/LazyListView.tsx`, `ListView.tsx`, `useListTasks.ts`  | Loading the list, the list, and the tasks in it |
 | `list/useTasksView.ts`, `ViewSwitch.tsx`                    | Which view is shown, and the switch                                     |
 | `list/TaskTable.tsx`, `TaskRow.tsx`                         | The table on a computer: tabs, sections, columns                        |
@@ -167,4 +167,4 @@ All under `apps/web/src/components/`.
 | `list/useTaskPress.ts`, `useListReveal.ts`, `useKeepFocus.ts` | Opening and picking, revealing, keeping the keyboard's place          |
 | `board/useBoardLanes.ts`, `useCardContext.ts`               | What both views get: the lanes and what a card can do                   |
 | `board/PhoneHeader.tsx`, `filter/PhoneFilter.tsx`, `sidebar/SidebarPhoneActions.tsx` | The top bar on a phone, and what moved to the sidebar                   |
-| `board/Elapsed.tsx`, `../hooks/useClock.ts`, `clock.logic.ts` | Times that stay up to date (tested)                                   |
+| `board/Elapsed.tsx`, `../hooks/useClock.ts`, `clock.logic.ts` | Times that stay up to date                                   |

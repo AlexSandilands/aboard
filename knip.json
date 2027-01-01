@@ -2,15 +2,22 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
   "workspaces": {
-    ".": {},
+    ".": {
+      "entry": [
+        "scripts/check-copies.ts",
+        "scripts/check/exitCodeReporter.ts",
+        "scripts/check/record.ts",
+        "scripts/check/recordSetup.ts"
+      ]
+    },
     "apps/server": {
       "entry": ["src/test/afterFile/*.case.ts"]
     },
     "apps/cortex": {
-      "entry": ["src/entrypoint.ts"]
+      "entry": ["src/main.ts", "src/entrypoint.ts"]
     },
     "apps/web": {
-      "entry": ["src/dev/**/*.tsx", "src/test/afterFile/*.case.ts", "public/service-worker.js"],
+      "entry": ["src/dev/**/*.tsx", "public/service-worker.js"],
       "ignore": ["src/components/ui/**"]
     },
     "apps/desktop": {

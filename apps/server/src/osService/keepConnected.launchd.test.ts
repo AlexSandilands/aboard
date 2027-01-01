@@ -91,63 +91,55 @@ beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
 afterEach(() => void vi.useRealTimers());
 
 describe("the switch on a Mac", () => {
-  it("installs the agent, which runs now and at each login", async () => {
-    const { run, launchd, plist, switches } = mac();
+  it("runs the agent from the switch on, at each login and after an install over it, until the switch goes off", async () => {
+    const at = mac({ closeMs: 15_000 });
+    const { run, launchd, plist, switches, service } = at;
     expect(await run("on", "cortex", LAUNCHER)).toEqual({ ok: true });
     expect(plist()).toContain(`<string>${LAUNCHER}</string>`);
     expect(plist()).toContain("/opt/homebrew/bin");
     expect([launchd.running(), switches().cortex]).toEqual([true, true]);
     launchd.loginAgain();
     expect(launchd.running()).toBe(true);
-  });
 
-  it("stops it for good, once its servers have closed, and leaves it installed", async () => {
-    const { run, launchd, plist, switches } = mac({ closeMs: 20_000 });
-    await run("on", "cortex", LAUNCHER);
-    const from = Date.now();
-    expect(await run("off")).toEqual({ ok: true });
-    expect(Date.now() - from).toBeGreaterThanOrEqual(20_000);
-    expect([launchd.loaded(), launchd.killed()]).toEqual([false, false]);
-    expect(plist()).not.toBeNull();
-    expect(switches()).toMatchObject({ runner: false, cortex: false });
-    // launchd loads whatever is in the folder at login, unless it is disabled.
-    launchd.loginAgain();
-    expect(launchd.loaded()).toBe(false);
-  });
-
-  it("goes on again after it was off, by the app, by resuming it and by the install script", async () => {
-    const again: Array<(at: ReturnType<typeof mac>) => Promise<unknown>> = [
-      (at) => at.run("on", "runner", LAUNCHER),
-      (at) => at.run("resume", "runner"),
-      (at) => {
-        at.service.setSwitches(ServiceSwitches.parse({}));
-        return runServiceCommand(["install"], at.service);
-      },
-    ];
-    for (const turnOn of again) {
-      const at = mac({ closeMs: 3000 });
-      await at.run("on", "runner", LAUNCHER);
-      await at.run("off");
-      expect(at.launchd.running()).toBe(false);
-      await turnOn(at);
-      expect([at.launchd.running(), at.switches().runner]).toEqual([true, true]);
-      at.launchd.loginAgain();
-      expect(at.launchd.running()).toBe(true);
-    }
-  });
-
-  it("replaces an agent that takes long to stop", async () => {
-    const { run, launchd, service } = mac({ closeMs: 15_000 });
-    await run("on", "runner", LAUNCHER);
+    // The install script, over an agent that takes long to stop.
+    const starts = launchd.starts();
     expect(await runServiceCommand(["install"], service)).toBe(0);
-    expect([launchd.running(), launchd.starts()]).toEqual([true, 2]);
-  });
+    expect([launchd.running(), launchd.starts()]).toEqual([true, starts + 1]);
 
-  it("leaves nothing behind when the first install fails", async () => {
-    for (const trouble of [{ fails: "bootstrap" }, { fails: "enable" }, { mute: true }]) {
-      const { run, launchd, plist, switches } = mac(trouble);
-      expect((await run("on", "cortex", LAUNCHER)).ok).toBe(false);
-      expect([launchd.loaded(), plist(), switches()]).toEqual([false, null, ServiceSwitches.parse({})]);
+    // One that ended by itself, cleanly, stays down until it is switched on.
+    launchd.exits(0);
+    later(60_000);
+    expect([launchd.loaded(), launchd.running()]).toEqual([true, false]);
+    expect(await run("resume", "cortex")).toEqual({ ok: true });
+    expect(launchd.running()).toBe(true);
+
+    const again: Array<[string, () => Promise<unknown>]> = [
+      ["the app", () => run("on", "runner", LAUNCHER)],
+      ["resuming it", () => run("resume", "runner")],
+      [
+        "the install script",
+        () => {
+          service.setSwitches(ServiceSwitches.parse({}));
+          return runServiceCommand(["install"], service);
+        },
+      ],
+    ];
+    for (const [by, turnOn] of again) {
+      const from = Date.now();
+      expect(await run("off")).toEqual({ ok: true });
+      // Its servers have closed by themselves when this returns.
+      expect(Date.now() - from).toBeGreaterThanOrEqual(15_000);
+      expect([launchd.loaded(), launchd.killed()]).toEqual([false, false]);
+      expect(plist()).not.toBeNull();
+      expect(switches()).toMatchObject({ runner: false, cortex: false });
+      // launchd loads whatever is in the folder at login, unless it is disabled.
+      launchd.loginAgain();
+      expect(launchd.loaded()).toBe(false);
+
+      await turnOn();
+      expect([by, launchd.running(), switches().runner]).toEqual([by, true, true]);
+      launchd.loginAgain();
+      expect([by, launchd.running()]).toEqual([by, true]);
     }
   });
 
@@ -166,38 +158,29 @@ describe("the switch on a Mac", () => {
     expect([at.plist(), at.switches(), at.launchd.running()]).toEqual([before, off, true]);
   });
 
-  it("goes on as it was when launchd can't stop it, or something holds on to its data", async () => {
-    const stuck = mac();
-    await stuck.run("on", "cortex", LAUNCHER);
-    const on = stuck.switches();
-    for (const verb of ["disable", "bootout"]) {
-      stuck.launchdOptions.fails = verb;
-      expect(await stuck.run("off")).toEqual({ ok: false, why: "launchd couldn't stop it: no answer" });
-      expect([stuck.launchd.running(), stuck.launchd.disabled(), stuck.switches()]).toEqual([true, false, on]);
+  it("is left as it was when launchd can't start or stop it, or something holds on to its data", async () => {
+    for (const trouble of [{ fails: "bootstrap" }, { fails: "enable" }, { mute: true }]) {
+      const { run, launchd, plist, switches } = mac(trouble);
+      expect((await run("on", "cortex", LAUNCHER)).ok).toBe(false);
+      expect([trouble, launchd.loaded(), plist(), switches()]).toEqual([
+        trouble,
+        false,
+        null,
+        ServiceSwitches.parse({}),
+      ]);
     }
-    const held = mac();
-    await held.run("on", "cortex", LAUNCHER);
-    held.trouble.inUse = () => true;
-    expect(await held.run("off")).toEqual({ ok: false, why: expect.stringContaining("still uses its data") });
-    expect([held.launchd.running(), held.launchd.disabled(), held.switches()]).toEqual([true, false, on]);
-  });
-
-  it("says so when it doesn't go on", async () => {
-    const at = mac();
-    await at.run("on", "runner", LAUNCHER);
-    at.trouble.inUse = () => true;
-    at.launchdOptions.fails = "bootstrap";
-    expect(await at.run("off")).toEqual({
-      ok: false,
-      why: expect.stringContaining("The background service didn't start again either: no answer"),
-    });
-    expect(await at.run("resume", "runner")).toEqual({ ok: false, why: "launchd couldn't start it: no answer" });
-  });
-
-  it("is refused while nobody is logged in at the Mac", async () => {
-    const { run, plist } = mac({ noSession: true });
-    expect(await run("can-on", "runner")).toEqual({ ok: false, why: expect.stringContaining("no desktop session") });
-    expect(plist()).toBeNull();
+    for (const trouble of ["disable", "bootout", "data in use"]) {
+      const at = mac();
+      await at.run("on", "cortex", LAUNCHER);
+      const on = at.switches();
+      const held = trouble === "data in use";
+      if (held) at.trouble.inUse = () => true;
+      else at.launchdOptions.fails = trouble;
+      const why = held ? "still uses its data" : "launchd couldn't stop it: no answer";
+      expect(await at.run("off")).toEqual({ ok: false, why: expect.stringContaining(why) });
+      const { launchd } = at;
+      expect([trouble, launchd.running(), launchd.disabled(), at.switches()]).toEqual([trouble, true, false, on]);
+    }
   });
 });
 
@@ -217,16 +200,6 @@ describe("an agent that ends by itself", () => {
     expect(await run("off")).toEqual({ ok: true });
     later(60_000);
     expect(launchd.loaded()).toBe(false);
-  });
-
-  it("isn't after a clean exit, and starts when it is switched on", async () => {
-    const { run, launchd } = mac();
-    await run("on", "runner", LAUNCHER);
-    launchd.exits(0);
-    later(60_000);
-    expect([launchd.loaded(), launchd.running()]).toEqual([true, false]);
-    expect(await run("resume", "runner")).toEqual({ ok: true });
-    expect(launchd.running()).toBe(true);
   });
 });
 

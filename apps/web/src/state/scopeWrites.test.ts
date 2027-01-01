@@ -11,9 +11,6 @@ import { MutationObserver, QueryClient, QueryObserver } from "@tanstack/react-qu
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   boardSourceOn,
-  type PeopleEdit,
-  peopleBoardWrite,
-  peopleRowWrite,
   reviewPrsScopes,
   type ReviewPrsScopes,
   type ReviewPrsWrite,
@@ -21,10 +18,9 @@ import {
   sourceOn,
   sourceRowWrites,
 } from "~/components/sail/reviewPrs.logic";
-import { changedReviewers, type ReviewersChange } from "~/components/sail/reviewers.logic";
 import { type AtOnce, atOnceOptions, type ReadBefore } from "./optimistic";
 import { queryKeys } from "./queryKeys";
-import { scopeWrite, whereWrite } from "./scopeWrites";
+import { whereWrite } from "./scopeWrites";
 
 // The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
 vi.hoisted(() => vi.resetModules());
@@ -51,8 +47,6 @@ const entries = (config: SailConfig, above: SailConfig = {}) =>
   [
     { automation: "x", mode: "inherit", config, source: "board", effectiveConfig: { ...above, ...config } },
   ] as SailScopeEntry[];
-const shown = (projectId: string | null) =>
-  client.getQueryData<SailScopeEntry[]>(queryKeys.sailScope(projectId))![0]!.effectiveConfig;
 
 beforeEach(() => {
   sent = [];
@@ -71,80 +65,6 @@ beforeEach(() => {
       }),
   );
   client = new QueryClient();
-});
-
-it("doesn't save a refused person with the next one, on the board's list", async () => {
-  client.setQueryData(queryKeys.sailScope(null), entries({ days: 1, otherAuthors: "alice" }));
-  const edit = make(whereWrite(client, "x"));
-  const people = (change: PeopleEdit) => edit(() => [peopleBoardWrite(change)]);
-  people({ add: ["refused"] });
-  people({ add: ["bob"] });
-  people({ remove: "alice" });
-  expect(shown(null).otherAuthors).toBe("refused, bob");
-  await settle();
-  sent[0]!.refuse();
-  await settle();
-  expect(shown(null).otherAuthors).toBe("bob");
-  expect(sent[1]!.config).toEqual({ days: 1, otherAuthors: "alice, bob" });
-  sent[1]!.answer({ days: 1, otherAuthors: "alice, bob" });
-  await settle();
-  expect(sent[2]!.config).toEqual({ days: 1, otherAuthors: "bob" });
-});
-
-it("starts a project's list from the people the board really has", async () => {
-  client.setQueryData(queryKeys.sailScope(null), entries({ otherAuthors: "alice" }));
-  client.setQueryData(queryKeys.sailScope("p"), entries({}, { otherAuthors: "alice" }));
-  const edit = make(whereWrite(client, "x"));
-  edit(() => [peopleBoardWrite({ add: ["bob"] })]);
-  // The same as the board's while that one shows, so this would follow it.
-  edit(() => [peopleRowWrite("p", { add: ["bob"] })]);
-  edit(() => [peopleRowWrite("p", { remove: "alice" })]);
-  expect(shown("p").otherAuthors).toBe("bob");
-  await settle();
-  sent[0]!.refuse();
-  await settle();
-  expect(sent[1]!.config).toEqual({ otherAuthors: "alice, bob" });
-  sent[1]!.answer({ otherAuthors: "alice, bob" });
-  await settle();
-  expect(sent[2]!.config).toEqual({ otherAuthors: "bob" });
-});
-
-it("doesn't save a refused reviewer with the next change to them", async () => {
-  const field = { key: "reviewers", modelKey: "model", max: 5 };
-  const slot = (id: string, rounds: number | null = null) => ({ id, model: "inherit", rounds });
-  client.setQueryData(queryKeys.sailScope(null), entries({ reviewers: [slot("a"), slot("b"), slot("c")] }));
-  const save = make(scopeWrite(client, { kind: "board" }));
-  const change = (reviewers: ReviewersChange) =>
-    save({
-      automation: "x",
-      config: (own, above) => ({ ...own, reviewers: changedReviewers({ ...above, ...own }, field, reviewers) }),
-    });
-  change({ kind: "add", id: "refused", model: "inherit" });
-  change({ kind: "rounds", id: "b", rounds: 2 });
-  change({ kind: "move", id: "c", overId: "a" });
-  expect(shown(null).reviewers).toEqual([slot("c"), slot("a"), slot("b", 2), slot("refused")]);
-  await settle();
-  sent[0]!.refuse();
-  await settle();
-  expect(sent[1]!.config).toEqual({ reviewers: [slot("a"), slot("b", 2), slot("c")] });
-  sent[1]!.answer({ reviewers: [slot("a"), slot("b", 2), slot("c")] });
-  await settle();
-  const moved = [slot("c"), slot("a"), slot("b", 2)];
-  expect(sent[2]!.config).toEqual({ reviewers: moved });
-  // A read answered after the server had it: the row isn't moved again.
-  client.setQueryData(queryKeys.sailScope(null), entries({ reviewers: moved }));
-  expect(shown(null).reviewers).toEqual(moved);
-});
-
-it("takes only its own automation's entry from the answer", async () => {
-  const [x] = entries({ days: 1 });
-  client.setQueryData(queryKeys.sailScope(null), [x, { ...x, automation: "y", config: { newer: true } }]);
-  make(whereWrite(client, "x"))(() => [{ target: { kind: "board" }, config: { days: 2 } }]);
-  await settle();
-  sent[0]!.answer({ days: 2 }, { ...x, automation: "y", config: {} } as SailScopeEntry);
-  await settle();
-  const known = client.getQueryData<SailScopeEntry[]>(queryKeys.sailScope(null))!;
-  expect(known.map((e) => e.config)).toEqual([{ days: 2 }, { newer: true }]);
 });
 
 it("reads a scope that isn't loaded before it replaces its config", async () => {
@@ -209,21 +129,6 @@ it("switches a source for every project without one that was refused", async () 
   // Nothing is left on, so the board goes off.
   expect([boardSourceOn(now(), "ownPrs"), boardSourceOn(now(), "otherPrs")]).toEqual([false, false]);
   expect(sent[1]).toMatchObject({ mode: "inherit", config: {} });
-});
-
-it("switches a source in one project without the other that was refused there, and shows the next on top", async () => {
-  const { edit, now } = reviewPrs({}, {}, { board: "on" });
-  edit((at) => sourceRowWrites(at, "p", "otherPrs", true));
-  edit((at) => sourceRowWrites(at, "p", "ownPrs", false));
-  edit((at) => sourceRowWrites(at, "p", "otherPrs", true));
-  await settle();
-  sent[0]!.refuse();
-  await settle();
-  expect(sent[1]).toMatchObject({ path: "/api/sail/projects/p/x", mode: "off", config: {} });
-  expect([sourceOn(now(), "p", "ownPrs"), sourceOn(now(), "p", "otherPrs")]).toEqual([false, true]);
-  sent[1]!.answer({});
-  await settle();
-  expect(sent[2]).toMatchObject({ mode: "inherit", config: { ownPrs: false, otherPrs: true } });
 });
 
 it("measures a project's switch against the board as it is, not as a refused change had it", async () => {

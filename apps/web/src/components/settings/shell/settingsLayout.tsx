@@ -12,10 +12,12 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { Badge } from "~/components/ui/badge";
 import { useSettingsNav } from "~/state/ui";
+import type { SettingId, SettingsTarget } from "./settingsIndex.logic";
+import type { SettingsSectionId } from "./settingsNav.logic";
 import { useOpenSettings } from "./settingsNavigation";
 
 /** One section of a page: the anchor links to it scroll to. `id` is its stable id from `SETTINGS_GROUPS`. */
-export function SettingsSubsection({ id, children }: { id: string; children: ReactNode }) {
+export function SettingsSubsection({ id, children }: { id: SettingsSectionId; children: ReactNode }) {
   return (
     <div id={id} className="scroll-mt-4 space-y-6">
       {children}
@@ -53,8 +55,8 @@ export function SettingsSection({
   headerAction,
   children,
 }: {
-  /** A stable id (`<group>.<section>.<part>`) when the group is a target of its own. */
-  id?: string;
+  /** When the group is a target of its own. */
+  id?: SettingId;
   title: string;
   status?: ReactNode;
   headerAction?: ReactNode;
@@ -94,7 +96,9 @@ export function SettingsRow({
   children,
   className,
   ...rowProps
-}: Omit<ComponentPropsWithoutRef<"div">, "title"> & {
+}: Omit<ComponentPropsWithoutRef<"div">, "id" | "title"> & {
+  /** What search and links open it by. A new one needs its entry in settingsIndex.logic.ts. */
+  id?: SettingId;
   title: ReactNode;
   description?: ReactNode;
   /** Longer detail shown in an info popover beside the title. */
@@ -292,11 +296,11 @@ export function FoldedSettingsSection({
   holds,
   children,
 }: {
-  id: string;
+  id: SettingId;
   title: string;
   summary?: ReactNode;
   /** Ids of rows in it that aren't under its own id, for a link to one to open it too. */
-  holds?: readonly string[];
+  holds?: readonly SettingId[];
   control?: ReactNode;
   children: ReactNode;
 }) {
@@ -307,7 +311,7 @@ export function FoldedSettingsSection({
   if (
     target &&
     target.nonce !== openedFor &&
-    (target.id === id || target.id.startsWith(`${id}.`) || holds?.includes(target.id))
+    (target.id === id || target.id.startsWith(`${id}.`) || holds?.some((row) => row === target.id))
   ) {
     setOpenedFor(target.nonce);
     if (!open) setOpen(true);
@@ -343,7 +347,7 @@ export function SettingsLink({
   project,
   children,
 }: {
-  to: string;
+  to: SettingsTarget;
   /** The project whose own setting it is, for a row of the Projects page. */
   project?: string;
   children: ReactNode;

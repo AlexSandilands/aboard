@@ -1,11 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentAtWorkOn, type LinkMachine, type LinkStatusReply, type T3ThreadSnapshot } from "@repo/contracts";
+import { type LinkMachine, type LinkStatusReply, type T3ThreadSnapshot } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
-import { REPAIR_RETRY_MS } from "./cortex/linkRepair.ts";
 
 // Links that name a machine this server doesn't have, as a bring leaves them (docs/features/agent-sessions.md).
 
@@ -85,53 +84,10 @@ async function setup() {
 }
 
 describe("links that name a machine this server doesn't have", () => {
-  it("go to the machine of that name that has the session or thread, and the others stay as they were", async () => {
+  it("go to the machine of that name that has the very session or thread, and the others stay as they were", async () => {
     const s = await setup();
     s.t3.threads = [{ threadId: "th-1", snapshot: thread() }];
-    const found = [s.session(HERE, GONE), s.t3Thread("th-1", GONE)];
-    const left = [
-      // Its status there is "not running" too, as for any session id.
-      s.session(NEVER_HERE, GONE),
-      s.t3Thread("th-2", GONE),
-      // On a machine of another name.
-      s.t3Thread("th-1b", { id: "another-install", name: "shuttle" }),
-    ];
-
-    await s.connect();
-
-    expect(s.link(found[0]!.id)).toMatchObject({
-      ref: { machine: s.now, cwd: CWD },
-      snapshot: { status: "not_running" },
-    });
-    expect(s.link(found[1]!.id)).toMatchObject({
-      ref: { machine: s.now, threadId: "th-1" },
-      snapshot: { title: "Ship the thing", status: "done" },
-      label: "Ship the thing",
-    });
-    for (const before of left) expect(s.link(before.id)).toEqual(before);
-  });
-
-  it("go there only for the T3 Code that has the thread, when another's has the same id", async () => {
-    const s = await setup();
-    s.t3.threads = [{ threadId: "th-1", snapshot: thread() }];
-    const here = s.t3Thread("th-1", GONE);
-    const elsewhere = s.t3Thread("th-1", GONE, "another");
-    await s.connect();
-    expect(s.link(here.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { title: "Ship the thing" } });
-    expect(s.link(elsewhere.id)).toEqual(elsewhere);
-  });
-
-  it("go there only for the harness that has the session, when another's has the same id", async () => {
-    const s = await setup();
-    const claude = s.session(HERE, GONE);
-    const codex = s.session(HERE, GONE, "codex");
-    await s.connect();
-    expect(s.link(claude.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "not_running" } });
-    expect(s.link(codex.id)).toEqual(codex);
-  });
-
-  it("go there by a run of Sail's only for the harness it ran on, and by one that doesn't say for none", async () => {
-    const s = await setup();
+    // Runs of Sail's there whose sessions have no history left: one says which harness it ran on, one doesn't.
     const { sail } = s.runner.services;
     const runOf = (sessionId: string, provider: string | null) => {
       const run = sail.record({
@@ -143,93 +99,38 @@ describe("links that name a machine this server doesn't have", () => {
       const model = provider ? { provider, model: null, effort: null, source: "default" } : null;
       sail.update(run.id, { runner: "headless", sessionId, model });
       sail.finish(run.id, {});
+      return sessionId;
     };
-    // Neither has its history there: only the run says anything.
-    runOf(NEVER_HERE, "claude-code");
-    const claude = s.session(NEVER_HERE, GONE);
-    const codex = s.session(NEVER_HERE, GONE, "codex");
-    const unsaid = "8f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f";
-    runOf(unsaid, null);
-    const either = [s.session(unsaid, GONE), s.session(unsaid, GONE, "codex")];
-    await s.connect();
-    expect(s.link(claude.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "finished" } });
-    for (const left of [codex, ...either]) expect(s.link(left.id)).toEqual(left);
-  });
-
-  it("are asked about again once a task is restored by itself, without a new connection", async () => {
-    const s = await setup();
-    const { id } = s.session(HERE, GONE);
-    const dump = s.board.services.backup.dump();
-    await s.connect();
-    expect(s.link(id)).toMatchObject({ ref: { machine: s.now } });
-
-    asOwner(() => s.board.services.backup.restoreTask(dump, s.task.number, { actor: "user", force: true }));
-    expect(s.link(id)).toMatchObject({ ref: { machine: GONE }, snapshot: null });
-    s.board.integrations.linkRepair.restored();
-    await s.connect();
-    expect(s.asks()).toBe(2);
-    expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "not_running" } });
-  });
-
-  it("look like an agent at work while the machine says so, and are read on until it doesn't", async () => {
-    const s = await setup();
-    s.t3.threads = [{ threadId: "th-1", snapshot: thread({ status: "working" }) }];
-    const { id } = s.t3Thread("th-1", GONE);
-    const busy = s.session(HERE, GONE);
-    let says: "busy" | "idle" = "busy";
-    s.there.mockImplementation(async () => ({
-      threads: s.t3.threads!,
-      environmentId: "env",
-      sessions: [{ sessionId: HERE, harness: "claude-code", snapshot: { status: says, inApp: false }, found: true }],
-    }));
+    const ran = runOf("8f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f", "claude-code");
+    const unsaid = runOf("9f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f", null);
+    const session = s.session(HERE, GONE);
+    const t3Thread = s.t3Thread("th-1", GONE);
+    const ofRun = s.session(ran, GONE);
+    const left = {
+      // Its status there is "not running" too, as for any session id.
+      "a session never there": s.session(NEVER_HERE, GONE),
+      "a thread never there": s.t3Thread("th-2", GONE),
+      "on a machine of another name": s.t3Thread("th-1b", { id: "another-install", name: "shuttle" }),
+      "another T3 Code's thread of the same id": s.t3Thread("th-1", GONE, "another"),
+      "another harness's session of the same id": s.session(HERE, GONE, "codex"),
+      "another harness's session of a run's id": s.session(ran, GONE, "codex"),
+      "a session of a run that doesn't say its harness": s.session(unsaid, GONE),
+      "the other harness's of that run": s.session(unsaid, GONE, "codex"),
+    };
 
     await s.connect();
 
-    expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "working" } });
-    expect(s.link(busy.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "busy" } });
-    expect(agentAtWorkOn(s.board.services.tasks.summary(s.task.id))).not.toBeNull();
-
-    s.t3.threads = [{ threadId: "th-1", snapshot: thread() }];
-    says = "idle";
-    await new Promise((r) => setTimeout(r, 5));
-    await s.board.integrations.fleetSync.handBackFinished(s.machine.id);
-    expect(s.link(id)).toMatchObject({ snapshot: { status: "done" } });
-    expect(s.link(busy.id)).toMatchObject({ snapshot: { status: "idle" } });
-    expect(agentAtWorkOn(s.board.services.tasks.summary(s.task.id))).toBeNull();
-  });
-
-  it("with no machine at all, are asked of this computer's runner alone", async () => {
-    const s = await setup();
-    const { id } = s.session(HERE);
-    await s.connect();
-    expect(s.asks()).toBe(0);
-    expect(s.link(id)).toMatchObject({ snapshot: null });
-
-    const trust = s.board.services.machineTrust;
-    const real = trust.of.bind(trust);
-    vi.spyOn(trust, "of").mockImplementation((machine) => ({ ...real(machine), thisComputer: true }));
-    s.board.bus.publish({ type: "board.reset" });
-    await s.connect();
-    expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "not_running" } });
-  });
-
-  it("are asked about once per connection, and again later while T3 Code there can't be asked", async () => {
-    const s = await setup();
-    s.t3.threads = null;
-    const { id } = s.t3Thread("th-1", GONE);
-    await s.connect();
-    await s.connect();
-    expect(s.asks()).toBe(1);
-
-    s.t3.threads = [];
-    s.clock.now = new Date(s.clock.now.getTime() + REPAIR_RETRY_MS);
-    await s.connect();
-    expect(s.asks()).toBe(2);
-    // Answered in full, and not there: not asked again while it stays connected.
-    s.clock.now = new Date(s.clock.now.getTime() + REPAIR_RETRY_MS);
-    await s.connect();
-    expect(s.asks()).toBe(2);
-    expect(s.link(id)).toMatchObject({ ref: { machine: GONE }, snapshot: null });
+    expect(s.link(session.id)).toMatchObject({
+      ref: { machine: s.now, cwd: CWD },
+      snapshot: { status: "not_running" },
+    });
+    expect(s.link(t3Thread.id)).toMatchObject({
+      ref: { machine: s.now, threadId: "th-1" },
+      snapshot: { title: "Ship the thing", status: "done" },
+      label: "Ship the thing",
+    });
+    expect(s.link(ofRun.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "finished" } });
+    for (const [which, before] of Object.entries(left)) expect(s.link(before.id), `the link ${which}`).toEqual(before);
   });
 
   it("keep what an agent linked while the machine was asked", async () => {

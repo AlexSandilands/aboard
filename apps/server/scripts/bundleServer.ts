@@ -26,7 +26,7 @@ const brandOnly: Plugin = {
  * The code stays in memory for as long as the server runs, so it is written small: no spaces or comments (names stay, for
  * stack traces), the licences in a file beside it, and only ASCII, as one character outside Latin-1 makes V8 hold all of
  * it at two bytes a character. esbuild escapes them everywhere but in a regular expression and a `String.raw` text, which
- * write them as `\u2026` in the source (bundleServer.test.ts).
+ * write them as `\u2026` in the source: the build fails until they do.
  */
 export async function bundleServer(entryPoints: Record<string, string>, outdir: string): Promise<void> {
   rmSync(outdir, { recursive: true, force: true });
@@ -47,5 +47,10 @@ export async function bundleServer(entryPoints: Record<string, string>, outdir: 
     legalComments: "external",
     logLevel: "warning",
   });
+  for (const name of Object.keys(entryPoints)) {
+    const code = readFileSync(`${outdir}/${name}.mjs`, "utf8");
+    const wide = [...code.matchAll(/[^\n]{0,60}[^\p{ASCII}][^\n]{0,20}/gu)].map(([around]) => around);
+    if (wide.length > 0) throw new Error(`Write these characters of ${name}.mjs as escapes:\n${wide.join("\n")}`);
+  }
   cpSync(fileURLToPath(new URL("../src/db/migrations", import.meta.url)), `${outdir}/migrations`, { recursive: true });
 }

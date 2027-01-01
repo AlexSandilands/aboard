@@ -12,7 +12,7 @@ import {
   SAIL_PAUSED_KEY,
   SKILLS_OFF_KEY,
 } from "./sailKeys.ts";
-import { isServersSetting, isUsersSetting } from "./settingOwners.ts";
+import { isServersSetting, isUsersSetting, type SettingKey } from "./settingOwners.ts";
 
 // One set of settings for every board of a server (ADR 0050): the settings of `SHARED_SETTINGS`, Sail's switches for
 // every project, the custom automations and the skills are in `server.sqlite`, and no board keeps a copy. A service
@@ -23,7 +23,7 @@ import { isServersSetting, isUsersSetting } from "./settingOwners.ts";
 export interface SharedRepos {
   /** Moves with every change to that database (db/repos/changes.ts). */
   changes: Changes;
-  settings: SettingsRepo;
+  settings: SettingsRepo<SettingKey | typeof SWITCHES_KEY>;
   /** Its rows are Sail's switches for every project; a project's or an epic's own are its board's. */
   sailSettings: SailSettingsRepo;
   sailCustom: SailCustomRepo;
@@ -71,7 +71,7 @@ const SWITCHES_KEY = "sailSwitches";
 const FOLLOWED_KEY = "sailFollowed";
 
 /** Whether the board has followed every switch so far; `note` says that it has now. */
-export const switchesFollowed = (own: SettingsRepo, server: SettingsRepo) => ({
+export const switchesFollowed = (own: SettingsRepo, server: SharedRepos["settings"]) => ({
   upToDate: () => (own.get(FOLLOWED_KEY) ?? 0) === (server.get(SWITCHES_KEY) ?? 0),
   note: () => own.set(FOLLOWED_KEY, server.get(SWITCHES_KEY) ?? 0),
   /** Something was switched: every board that doesn't follow it has to start afresh. */

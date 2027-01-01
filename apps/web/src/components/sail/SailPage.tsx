@@ -44,6 +44,7 @@ import { AutomationsSplit, customOf, type ListedAutomation } from "./Automations
 import { HINT_ICONS, useApplyHint, type HintTarget } from "./HealthSections";
 import { pausedForRun } from "./health.logic";
 import { pauseDeliveryText } from "./fleet.logic";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** The page's content: the status strip, Needs you, and the list. */
 export function SailAutomations() {
@@ -134,7 +135,7 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
       <span className="ms-auto flex items-center gap-1">
         <EditingControls>
           <Button
-            id="sail.automations.pause-sail"
+            id={"sail.automations.pause-sail" satisfies SettingId}
             size="xs"
             variant={paused ? "outline" : "ghost-muted"}
             className={cn("scroll-mt-4", paused && "border-warning/50 bg-warning/8 text-warning-foreground")}
@@ -144,7 +145,12 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
             {paused ? "Resume" : "Pause Sail"}
           </Button>
         </EditingControls>
-        <Button id="sail.runs" size="xs" variant="outline" onClick={() => useRunsWindow.getState().show()}>
+        <Button
+          id={"sail.runs" satisfies SettingId}
+          size="xs"
+          variant="outline"
+          onClick={() => useRunsWindow.getState().show()}
+        >
           <HistoryIcon />
           Runs
         </Button>

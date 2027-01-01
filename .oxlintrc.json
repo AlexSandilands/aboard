@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "react", "jsx-a11y", "vitest", "promise", "node"],
+  // This repository's own rules.
+  "jsPlugins": ["./scripts/lint/plugin.ts"],
   "categories": {
     "correctness": "error",
     "suspicious": "error",
@@ -35,6 +37,95 @@
     "import/no-unassigned-import": "off"
   },
   "overrides": [
+    {
+      // Contrast in the light themes (docs/features/appearance.md).
+      "files": ["apps/web/src/**/*.ts", "apps/web/src/**/*.tsx"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": { "repo/faded-classes": "error" }
+    },
+    {
+      "files": ["apps/server/src/**/*.ts"],
+      // The last ones pass a request on rather than make one: the runner and the executor seam, Sail's engine adding its
+      // still-on check, and a machine starting the request a board sent it, which carries its shape.
+      "excludeFiles": [
+        "**/*.test.ts",
+        "apps/server/src/test/**",
+        "apps/server/src/dev/**",
+        "apps/server/src/sail/engine.ts",
+        "apps/server/src/sail/actions.ts",
+        "apps/server/src/integrations/agents/headlessExecutor.ts",
+        "apps/server/src/integrations/agents/structuredRun.ts",
+        "apps/server/src/fleet/runner/runnerWork.ts",
+        "apps/server/src/fleet/runner/agentOperation.ts"
+      ],
+      "rules": { "repo/request-shape": "error" }
+    },
+    {
+      // Fleet's two sides (apps/server/AGENTS.md): a runner's code and what both share never reach into Cortex's.
+      "files": ["apps/server/src/fleet/runner/**/*.ts", "apps/server/src/fleet/shared/**/*.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../cortex/**", "../../cortex/**", "**/fleet/cortex/**"],
+                "message": "The runner's side and fleet/shared stay out of Cortex's. What both need goes in fleet/shared, and a test of the two together in fleet/."
+              },
+              {
+                "group": [
+                  "**/gh.ts",
+                  "**/githubApi.ts",
+                  "**/githubCompare.ts",
+                  "**/githubSnapshot.ts",
+                  "**/githubStatus.ts",
+                  "**/githubReads.ts",
+                  "**/githubHost.ts",
+                  "**/githubLogins.ts"
+                ],
+                "message": "Only integrations/git/github*.ts reaches GitHub. Go through a GitHost from the GitHosts registry."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // Only GitHub's own modules touch GitHub (docs/decisions/0014-git-hosts.md).
+      "files": ["apps/server/src/**/*.ts"],
+      "excludeFiles": [
+        "**/*.test.ts",
+        "apps/server/src/test/**",
+        "apps/server/src/integrations/git/github*.ts",
+        "apps/server/src/integrations/index.ts",
+        "apps/server/src/fleet/runner/**",
+        "apps/server/src/fleet/shared/**"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/gh.ts",
+                  "**/githubApi.ts",
+                  "**/githubCompare.ts",
+                  "**/githubSnapshot.ts",
+                  "**/githubStatus.ts",
+                  "**/githubReads.ts",
+                  "**/githubHost.ts",
+                  "**/githubLogins.ts"
+                ],
+                // integrations/deps.ts names the type of gh's runner, for a test to give it another.
+                "allowTypeImports": true,
+                "message": "Only integrations/git/github*.ts reaches GitHub. Go through a GitHost from the GitHosts registry."
+              }
+            ]
+          }
+        ]
+      }
+    },
     {
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/test/**"],
       "rules": {

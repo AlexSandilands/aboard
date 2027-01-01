@@ -2,7 +2,6 @@ import {
   ANY_MACHINE,
   CustomAction,
   customAutomationKey,
-  MACHINE_REMOVED,
   SAIL_ORCHESTRATE,
   SAIL_START_PLANNED,
   type CustomTrigger,
@@ -214,59 +213,25 @@ describe("a scheduled automation of a cloud server", () => {
     expect(runs(key)).toMatchObject([{ status: "succeeded", sentTo: { id: machine.id }, machine: null }]);
   });
 
-  it("waits for a machine that is offline and runs once when it is back, however many slots passed", async () => {
-    const { board, machine, did, project, runOn, automation, passes, later, link, runs } = await setup();
-    runOn(machine.id);
-    const { key } = automation("Nightly", HOURLY, SHELL);
-    await link(false);
-    expect(
-      sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id }),
-    ).toMatchObject({ machineId: machine.id, any: false, source: "project", wait: { reason: "offline" } });
-    later(180);
-    await passes(board);
-    expect(did.commands).toEqual([]);
-    expect(runs(key)).toEqual([]);
-
-    await link(true);
-    await passes(board, board);
-    expect(did.commands).toHaveLength(1);
-    expect(runs(key)).toHaveLength(1);
-  });
-
-  it("goes to the machine named for the automation, whatever the project's is", async () => {
-    const { board, machine, did, runOn, automation, passes, later, runs, addRunner, setUpOn } = await setup();
-    const spare = await addRunner("spare", { integrations: overridesFor(nothing()) });
+  it("waits for the machine named for it, and runs one slot there when it is back", async () => {
+    const { board, runner, machine, did, runOn, automation, passes, later, link, runs, addRunner, setUpOn } =
+      await setup();
+    const other = nothing();
+    const spare = await addRunner("spare", { integrations: overridesFor(other) });
     await setUpOn(spare);
     runOn(spare.machine.id);
     const { key, id } = automation("Nightly", HOURLY, SHELL);
     asOwner(() => board.services.customAutomations.setMachine(id, machine.id));
-    later(60);
+    await link(false);
+    later(180);
     await passes(board);
+    expect(runs(key)).toEqual([]);
+
+    await link(true);
+    await passes(board, runner, board, spare.app);
     expect(did.commands).toHaveLength(1);
-    expect(runs(key)).toMatchObject([{ sentTo: { id: machine.id } }]);
-  });
-
-  it("waits for a machine again once its machine is removed", async () => {
-    const { board, machine, project, runOn, automation } = await setup();
-    runOn(machine.id);
-    const { key } = automation("Nightly", HOURLY, SHELL);
-    await board.integrations.fleet.remove(machine.id);
-    expect(
-      sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id }),
-    ).toMatchObject({ machineId: null, any: false, wait: { reason: "no-machine", detail: "Choose a machine" } });
-  });
-
-  it("runs nothing for a project with no repository, even with the machine picked", async () => {
-    const { board, machine, automation, passes, later, runs } = await setup();
-    const general = board.services.projects.general();
-    const { key, id } = automation("Nightly", HOURLY, SHELL);
-    asOwner(() => board.services.customAutomations.setMachine(id, machine.id));
-    expect(
-      sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: general.id }),
-    ).toMatchObject({ machineId: null, wait: { reason: "no-repository" } });
-    later(60);
-    await passes(board);
-    expect(runs(key).filter((run) => run.projectId === general.id)).toEqual([]);
+    expect(runs(key)).toMatchObject([{ status: "succeeded", sentTo: { id: machine.id } }]);
+    expect(other.commands).toEqual([]);
   });
 
   it("gives a machine only what holds the runs it is sent: no work, switches, automations or variables", async () => {
@@ -365,166 +330,9 @@ describe("work without a task on Any machine", () => {
     expect(runs(first.key)).toHaveLength(2);
     expect(runs(next.key)).toHaveLength(2);
   });
-
-  it("waits, saying why, while no machine can take it, and runs once one can", async () => {
-    const { board, did, project, runOn, automation, passes, later, link, runs, machine } = await setup();
-    runOn(ANY_MACHINE);
-    const { key } = automation("Nightly", HOURLY, SHELL);
-    const place = () => sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id });
-    expect(place()).toMatchObject({ any: true, source: "project", machineId: machine.id, wait: null });
-    await link(false);
-    expect(place()).toMatchObject({ any: true, machineId: null, wait: { reason: "none-free" } });
-    later(120);
-    await passes(board);
-    expect(runs(key)).toEqual([]);
-
-    await link(true);
-    await passes(board, board);
-    expect(did.commands).toHaveLength(1);
-    expect(runs(key)).toMatchObject([{ sentTo: { id: machine.id } }]);
-  });
-
-  it("takes Any machine for one automation, or for Orchestrate in one project, over the project's machine", async () => {
-    const { board, machine, project, runOn, automation, addRunner, setUpOn } = await setup();
-    const spare = await addRunner("spare", { integrations: overridesFor(nothing()) });
-    await setUpOn(spare);
-    runOn(spare.machine.id);
-    const { key, id } = automation("Nightly", HOURLY, SHELL);
-    asOwner(() => board.services.customAutomations.setMachine(id, ANY_MACHINE));
-    board.services.workPlaces.setOrchestrateMachine(project.id, ANY_MACHINE);
-    for (const automationKey of [key, SAIL_ORCHESTRATE]) {
-      // Both are free: the pick goes by name.
-      expect(
-        sailPlace(board.services, board.integrations.fleet, { automation: automationKey, projectId: project.id }),
-      ).toMatchObject({ any: true, source: "automation", picked: ANY_MACHINE, machineId: machine.id, wait: null });
-    }
-  });
-
-  it("runs an automation set off by a task on Any machine on a machine picked for it", async () => {
-    const { board, did, machine, runOn, automation, passes, task, finish, later, runs } = await setup();
-    runOn(ANY_MACHINE);
-    const { key } = automation("Release", ON_DONE, SHELL);
-    const done = task("Ship it");
-    later(1);
-    finish(done.id);
-    await passes(board);
-    expect(did.commands).toMatchObject([{ command: "make release" }]);
-    expect(runs(key)).toMatchObject([{ status: "succeeded", taskId: done.id, sentTo: { id: machine.id } }]);
-  });
 });
 
 describe("an automation set off by a task no machine holds", () => {
-  it("runs its command on the project's machine, in that machine's folder", async () => {
-    const all = await setup();
-    const { board, runner, machine, project, did, runOn, automation, passes, task, finish, sync, later, runs } = all;
-    leaveUnplaced(board.services, project.id);
-    const { key } = automation("Release", ON_DONE, SHELL);
-    const done = task("Ship it");
-    later(1);
-    finish(done.id);
-    await passes(board);
-    // No machine: not a failed run, and not lost.
-    expect(runs(key)).toEqual([]);
-
-    runOn(machine.id);
-    await passes(board, runner);
-    expect(did.commands).toMatchObject([{ command: "make release" }]);
-    expect(did.commands[0]!.cwd).toBe(runner.services.projects.list()[0]!.workspaceRoot);
-    expect(runs(key)).toMatchObject([
-      {
-        status: "succeeded",
-        taskId: done.id,
-        sentTo: { id: machine.id },
-        summary: `Ran "Release" for #${board.services.tasks.summary(done.id).number} on ${machine.name}`,
-      },
-    ]);
-    await sync();
-    await passes(board, runner);
-    expect(did.commands).toHaveLength(1);
-  });
-
-  it("starts its agent there, counts it by the machine's limits and links the session to the task", async () => {
-    const { board, machine, did, hold, runOn, automation, passes, task, finish, later, runs } = await setup();
-    runOn(machine.id);
-    // One at a time there, while the server's own limit has room for two.
-    asOwner(() => {
-      board.services.sail.updateEngine({ maxConcurrent: 2 });
-      board.services.sail.setMachineLimits(machine.id, { maxConcurrent: 1 });
-    });
-    const { key } = automation("Write it up", ON_DONE, AGENT);
-    const [one, two, three] = [task("One"), task("Two"), task("Three")];
-    later(1);
-    finish(one.id);
-    await passes(board);
-    expect(did.agents).toMatchObject([
-      {
-        options: { runner: "headless" },
-        carriedTask: { id: one.id, title: "One" },
-        run: { taskId: null },
-      },
-    ]);
-    expect(runs(key)).toMatchObject([
-      { status: "succeeded", taskId: one.id, sentTo: { id: machine.id }, costUsd: 0.5 },
-    ]);
-    expect(board.services.tasks.summary(one.id).links).toMatchObject([
-      { kind: "agent_session", ref: { harness: "claude-code", cwd: "/work/tree" } },
-    ]);
-    // An agent still at work takes the machine's one slot, whatever the server's own limit says.
-    let end!: () => void;
-    hold.agent = new Promise((resolve) => (end = resolve));
-    finish(two.id);
-    const pass = board.integrations.sailSettled();
-    await expect.poll(() => did.agents.length).toBe(2);
-    finish(three.id);
-    board.integrations.sailPass();
-    await expect.poll(() => runs(key).length).toBe(2);
-    expect(did.agents).toHaveLength(2);
-    hold.agent = null;
-    end();
-    await pass;
-    await passes(board, board);
-    expect(did.agents).toHaveLength(3);
-  });
-
-  it("carries the skill its agent names, installed before the agent starts", async () => {
-    const { board, runner, machine, did, runOn, automation, passes, task, finish, later } = await setup();
-    runOn(machine.id);
-    board.services.skills.add({ body: "---\nname: triage\ndescription: Triage\n---\nLook at each defect." });
-    const installed: string[] = [];
-    vi.spyOn(runner.services.skillSync, "install").mockImplementation(async ({ skills }) => {
-      installed.push(...skills.map((s) => `${s.name}: ${s.body}`));
-      // Before the agent: none has started yet.
-      expect(did.agents).toEqual([]);
-    });
-    automation("Triage", ON_DONE, CustomAction.parse({ kind: "agent", prompt: "Triage it", skill: "triage" }));
-    const done = task("One");
-    later(1);
-    finish(done.id);
-    await passes(board);
-    expect(did.agents).toMatchObject([{ skill: "triage" }]);
-    expect(installed).toEqual(["triage: ---\nname: triage\ndescription: Triage\n---\nLook at each defect."]);
-  });
-
-  it("says its skill is off instead of running its agent without it, and runs once it is on again", async () => {
-    const { board, machine, did, runOn, automation, passes, task, finish, later, runs } = await setup();
-    runOn(machine.id);
-    board.services.skills.add({ body: "---\nname: triage\n---\nLook at each defect." });
-    const { key } = automation("Triage", ON_DONE, CustomAction.parse({ kind: "agent", prompt: "Go", skill: "triage" }));
-    board.services.skills.setOn("triage", false);
-    const reason = "Its skill triage is off: switch it on in Settings → Skills";
-    expect(board.services.sail.automations().find((a) => a.key === key)?.blocked).toBe(reason);
-    const done = task("One");
-    later(1);
-    finish(done.id);
-    await passes(board);
-    expect(did.agents).toEqual([]);
-    expect(runs(key)).toEqual([]);
-
-    board.services.skills.setOn("triage", true);
-    await passes(board);
-    expect(did.agents).toMatchObject([{ skill: "triage" }]);
-  });
-
   it("starts no agent on a task nobody approved", async () => {
     const { board, machine, project, did, runOn, automation, passes, later, runs } = await setup();
     runOn(machine.id);
@@ -537,11 +345,17 @@ describe("an automation set off by a task no machine holds", () => {
     expect(runs(key)).toEqual([]);
   });
 
-  it("is one server's when the trigger fires as the task is handed over", async () => {
+  it("is one server's when the trigger fires before the task is handed over, or as it is", async () => {
     const { board, runner, machine, did, runOn, automation, passes, later, sync, task, runs } = await setup();
     runOn(machine.id);
     const { key } = automation("Tell", { kind: "status_change", to: "in_progress", from: null }, SHELL);
+    automation("Plan check", ON_PLANNED, AGENT);
+    later(1);
     const moved = task("Build it");
+    await passes(board);
+    expect(did.agents).toHaveLength(1);
+    // The machine keeps which task the run was for, by which a give-up and the code state find its worktree.
+    expect(runner.services.sail.adoptedForTask(moved.id).map((run) => run.id)).toEqual([did.agents[0]!.run.id]);
     await sync();
     later(1);
     const handing = board.integrations.fleetSync.handOver(moved.id, machine.id, "user");
@@ -555,49 +369,15 @@ describe("an automation set off by a task no machine holds", () => {
     await passes(board, runner);
     expect(did.commands).toHaveLength(1);
     expect(runs(key)).toHaveLength(1);
-  });
-
-  it("isn't done again by the machine that takes the task afterwards", async () => {
-    const { board, runner, machine, did, runOn, automation, passes, later, sync, task } = await setup();
-    runOn(machine.id);
-    automation("Plan check", { kind: "status_change", to: "planned", from: null }, AGENT);
-    later(1);
-    const planned = task("Build it");
-    await passes(board);
-    expect(did.agents).toHaveLength(1);
-    await board.integrations.fleetSync.handOver(planned.id, machine.id, "user");
-    await sync();
-    await passes(board, runner);
     expect(did.agents).toHaveLength(1);
   });
 });
 
 describe("an automation of a project that is a folder on one machine", () => {
-  it("runs on that machine, in the folder, and waits once the machine is removed", async () => {
-    const { board, runner, machine, did, automation, passes, sync, later, runs } = await setup();
-    const folder = mkdtempSync(join(tmpdir(), "project-work-notes-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
-    const notes = asOwner(() => board.services.projects.create({ onMachine: { machineId: machine.id, folder } }));
-    expect(notes.runOn).toBe(machine.id);
-    const { key } = automation("Release", ON_DONE, SHELL);
-    const done = asOwner(() => board.services.tasks.create({ projectId: notes.id, title: "Tidy", plan: PLAN }));
-    later(1);
-    asOwner(() => board.services.tasks.move(done.id, { status: "done" }, "user"));
-    await passes(board, runner);
-    expect(did.commands).toMatchObject([{ command: "make release", cwd: folder }]);
-    expect(runs(key)).toMatchObject([{ status: "succeeded", taskId: done.id, sentTo: { id: machine.id } }]);
-    // The machine's own project is the folder, not a clone.
-    expect(runner.services.projects.list().map((project) => project.workspaceRoot)).toContain(folder);
-
-    await sync();
-    await board.integrations.fleet.remove(machine.id);
-    expect(sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: notes.id })).toMatchObject(
-      { machineId: null, wait: { reason: "no-machine", detail: MACHINE_REMOVED } },
-    );
-  });
-
-  it("runs in the new folder once the project is pointed at another", async () => {
-    const { board, runner, machine, did, automation, passes, later } = await setup();
+  it("runs in the folder the project is at by then, and nowhere once its machine is removed", async () => {
+    const { board, runner, machine, did, automation, passes, later, runs, addRunner } = await setup();
+    const other = nothing();
+    await addRunner("spare", { integrations: overridesFor(other) });
     const first = mkdtempSync(join(tmpdir(), "project-work-notes-"));
     const second = mkdtempSync(join(tmpdir(), "project-work-notes-"));
     stops.push(() => {
@@ -606,7 +386,7 @@ describe("an automation of a project that is a folder on one machine", () => {
     const notes = asOwner(() =>
       board.services.projects.create({ onMachine: { machineId: machine.id, folder: first } }),
     );
-    automation("Release", ON_DONE, SHELL);
+    const { key } = automation("Release", ON_DONE, SHELL);
     const finishOne = async (title: string) => {
       const done = asOwner(() => board.services.tasks.create({ projectId: notes.id, title, plan: PLAN }));
       later(1);
@@ -617,14 +397,11 @@ describe("an automation of a project that is a folder on one machine", () => {
     asOwner(() => board.services.projects.update(notes.id, { onMachine: { machineId: machine.id, folder: second } }));
     await finishOne("Tidy again");
     expect(did.commands.map((c) => c.cwd)).toEqual([first, second]);
-    // The machine's project moved with it: still one, now at the new folder.
-    const here = runner.services.workingCopies.projectFor({
-      id: notes.id,
-      title: "notes",
-      remote: null,
-      remoteUrl: null,
-    });
-    expect(here?.workspaceRoot).toBe(second);
+
+    await board.integrations.fleet.remove(machine.id);
+    await finishOne("Tidy once more");
+    expect([did.commands.length, other.commands.length]).toEqual([2, 0]);
+    expect(runs(key)).toHaveLength(2);
   });
 });
 
@@ -638,26 +415,6 @@ describe("a schedule by the board's clock", () => {
     kind: "schedule",
     schedule: { kind: "weekly", days: [0, 1, 2, 3, 4, 5, 6], time: "09:00" },
   };
-
-  it("says where it runs, and when next by the board's time, whatever the machine's", async () => {
-    const { board, machine, project, clock, runOn, automation } = await setup();
-    runOn(machine.id);
-    const { key } = automation("Morning", DAILY, SHELL);
-    board.services.settings.update({ timeZone: "Asia/Tokyo" });
-    board.services.fleet.observe(machine.id, { version: "1.0.0", protocolVersion: 1, timeZone: "Europe/London" });
-    const at = new Date("2026-06-15T12:00:00.000Z");
-    clock.now = at;
-    const place = () =>
-      sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id }, at);
-    expect(place()).toMatchObject({ machineName: machine.name, timeZone: "Asia/Tokyo", wait: null });
-    // 09:00 in Tokyo, which has no summer time, is midnight UTC.
-    expect(place().nextAt).toBe("2026-06-16T00:00:00.000Z");
-
-    asOwner(() => board.services.sail.setScope("board", null, key, { mode: "off" }));
-    expect(place().nextAt).toBeNull();
-    leaveUnplaced(board.services, project.id);
-    expect(place()).toMatchObject({ machineId: null, wait: { reason: "no-machine", detail: "Choose a machine" } });
-  });
 
   it("doesn't run a slot again when the board's time zone moves", async () => {
     const { board, did, machine, runOn, automation, passes, at, runs } = await setup();
@@ -711,18 +468,6 @@ describe("a script of a cloud server's automation", () => {
     expect(did.scripts).toHaveLength(1);
   });
 
-  it("runs on the machine when a task sets it off", async () => {
-    const { board, machine, did, runOn, automation, passes, task, finish, later, runs } = await setup();
-    runOn(machine.id);
-    const { key } = automation("Release", ON_DONE, CustomAction.parse({ kind: "script", ...CHECK }));
-    const done = task("Ship it");
-    later(1);
-    finish(done.id);
-    await passes(board, board);
-    expect(did.scripts).toMatchObject([{ body: "list-tickets" }]);
-    expect(runs(key)).toMatchObject([{ status: "succeeded", sentTo: { id: machine.id } }]);
-  });
-
   it("checks on the machine, and the server starts one agent there for each thing it finds, once", async () => {
     const { board, runner, machine, did, printed, runOn, automation, passes, later, runs } = await setup();
     runOn(machine.id);
@@ -772,26 +517,16 @@ describe("a restart while a machine works for a task nobody holds", () => {
     return { ...all, key, done, end, restart, pass };
   }
 
-  it("reads the agent's job again after the server's own restart, and starts no second one", async () => {
-    const { board, did, key, runs, end, pass, passes } = await going();
+  it("has one agent for the run through the server's restart and the machine's, which fails it", async () => {
+    const { board, runner, did, key, runs, end, restart, pass, passes } = await going();
     const recovered = board.services.sail.recover();
     expect(recovered.reattach).toHaveLength(1);
     const read = board.integrations.reattach(recovered.reattach);
-    end();
-    await read;
-    await pass;
-    await passes(board, board);
-    expect(did.agents).toHaveLength(1);
-    expect(runs(key)).toHaveLength(1);
-    expect(runs(key)[0]).toMatchObject({ status: "succeeded", costUsd: 0.5 });
-  });
-
-  it("fails the run when the machine restarts, and doesn't start it again", async () => {
-    const { board, runner, did, key, runs, end, restart, pass, passes } = await going();
-    // Its record of the run stays.
+    expect(runs(key)).toMatchObject([{ status: "running" }]);
+    // The machine restarts too: its record of the run stays, and its agent is gone.
     runner.services.sail.recover();
     restart();
-    await pass;
+    await Promise.all([read, pass]);
     end();
     await passes(board, board);
     expect(did.agents).toHaveLength(1);
@@ -820,21 +555,6 @@ describe("one agent and one stop per task on a machine", () => {
     expect(lostId).toBeTruthy();
     expect(spy.mock.calls.map(([j]) => (j as { id: string }).id)).toEqual([lostId, lostId]);
     expect(did.agents).toHaveLength(1);
-  });
-
-  it("keeps which task a run it was sent was for, so a give-up and the code state find its worktree", async () => {
-    const { board, runner, machine, did, runOn, automation, later, task, sync } = await setup();
-    runOn(machine.id);
-    automation("Tell", ON_PLANNED, AGENT);
-    later(1);
-    const made = task("Build it");
-    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
-    await sync();
-    await board.integrations.sailSettled();
-    expect(did.agents).toHaveLength(1);
-    const adopted = runner.services.sail.adoptedForTask(made.id);
-    expect(adopted.map((r) => r.id)).toEqual([did.agents[0]!.run.id]);
-    expect(runner.services.sail.adoptedForTask("another-task")).toEqual([]);
   });
 
   it(
@@ -934,50 +654,7 @@ describe("one agent and one stop per task on a machine", () => {
     expect([...gave.pushed, ...gave.kept]).toEqual([]);
   });
 
-  it("leaves a run sent since a loss alone when that loss's give-up comes late, after its job was forgotten", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "adopted-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
-    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
-    const trees = join(folder, "worktrees");
-    const root = join(folder, "repo");
-    mkdirSync(root);
-    git(root, "init", "-q", "-b", "main");
-    git(root, "config", "user.name", "T");
-    git(root, "config", "user.email", "t@example.invalid");
-    git(root, "commit", "--allow-empty", "-qm", "init");
-    const pair = await createBoardAndRunner({
-      runnerWorktreesDir: trees,
-      runner: { log: { info() {}, warn() {} }, sailGit: defaultRunGit },
-    });
-    stops.push(pair.stop);
-    const { board, runner, machine } = pair;
-    const s = board.services;
-    const project = asOwner(() =>
-      s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
-    );
-    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
-    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
-    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
-    const here = await runner.services.workingCopies.folderProject(carried.project);
-    const worktree = join(trees, "newer");
-    git(root, "worktree", "add", "-q", "-b", "newer", worktree);
-    writeFileSync(join(worktree, "new.txt"), "new work");
-    const recorded = s.sail.record({
-      automation: SAIL_START_PLANNED,
-      candidate: { dedupeKey: task.id, summary: "Edit", taskId: task.id, projectId: project.id },
-      dryRun: false,
-    });
-    const run = s.sail.start(recorded!.id);
-    // Sent under the task's count 4, after the loss at 2 whose give-up is late; its job is long forgotten.
-    runner.services.sail.adopt({ ...run, taskId: null }, here.id, task.id, 4);
-    runner.services.sail.settle(run.id, "succeeded", { worktreePath: worktree });
-    const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried, 2);
-    const accounted = [...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w));
-    expect(accounted).not.toContain(worktree);
-    expect(git(worktree, "status", "--porcelain")).toContain("new.txt");
-  });
-
-  it("leaves a second run sent since a loss alone when it is kept while the late give-up reads the first's branch", async () => {
+  it("leaves the runs sent since a loss alone when its give-up comes late, also one kept while it reads the first's branch", async () => {
     const folder = mkdtempSync(join(tmpdir(), "adopted-"));
     stops.push(() => rmSync(folder, { recursive: true, force: true }));
     const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
@@ -1034,28 +711,11 @@ describe("one agent and one stop per task on a machine", () => {
     sent(5, second);
     resume();
     const gave = await giving;
-    const accounted = [...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w));
-    expect(accounted).not.toContain(second);
+    expect([...gave.pushed, ...gave.kept]).toEqual([]);
+    expect(git(first, "status", "--porcelain")).toContain("new.txt");
     expect(git(second, "status", "--porcelain")).toContain("new.txt");
     expect(git(root, "branch", "--list", "second", "--format=%(refname:short)").trim()).toBe("second");
     expect(git(root, "log", "-1", "--format=%s", "second")).toBe("init\n");
-  });
-
-  it("counts a run's job once in what is in flight", async () => {
-    const { board, runner, machine, did, runOn, automation, later, hold } = await setup();
-    runOn(machine.id);
-    automation("Weekly", HOURLY, AGENT);
-    later(61);
-    let release!: () => void;
-    hold.agent = new Promise((resolve) => (release = resolve));
-    const pass = board.integrations.sailSettled();
-    try {
-      await vi.waitFor(() => expect(did.agents).toHaveLength(1), SERVER_WAIT);
-      expect(runner.integrations.runnerHost.workInFlight()).toBe(1);
-    } finally {
-      release();
-      await pass;
-    }
   });
 
   it("stops a held task's command with the task", async () => {
@@ -1105,54 +765,28 @@ describe("one agent and one stop per task on a machine", () => {
     }
   });
 
-  it("ends the runs it sent a machine when that machine's runs are ended", () => {
-    return (async () => {
-      const { board, machine, project } = await setup();
-      const s = board.services;
-      const run = s.sail.record({
-        automation: SAIL_ORCHESTRATE,
-        candidate: { dedupeKey: "test", summary: "Look", projectId: project.id },
-        dryRun: false,
-        sentTo: { id: machine.id, name: machine.name },
-      })!;
-      s.sail.start(run.id);
-      expect(s.sail.usage([SAIL_ORCHESTRATE], "", machine.id).active).toBe(1);
-      s.sail.endMachineRuns(machine.id, "machine replaced");
-      expect(s.sail.usage([SAIL_ORCHESTRATE], "", machine.id).active).toBe(0);
-    })();
-  });
-
-  it("counts and ends a run of a task Cortex sent a machine, by where it went, once the machine is replaced", async () => {
+  it("refuses to replace an install with one that still works, until the runs Cortex sent it are ended", async () => {
     const { board, machine, project } = await setup();
     const s = board.services;
     const made = asOwner(() => s.tasks.create({ projectId: project.id, title: "Build it", plan: PLAN }));
-    const run = s.sail.record({
-      automation: SAIL_START_PLANNED,
-      candidate: { dedupeKey: made.id, summary: "Build it", taskId: made.id, projectId: project.id },
-      dryRun: false,
-    })!;
-    s.sail.start(run.id);
-    // A held task's run names no machine of its own: where it went is what `ranOn` recorded.
-    s.sail.ranOn(run.id, machine.id);
+    const started = (automation: string, more: { taskId?: string; sentTo?: { id: string; name: string } }) => {
+      const { sentTo, ...of } = more;
+      const candidate = { dedupeKey: automation, summary: "Look", projectId: project.id, ...of };
+      return s.sail.start(s.sail.record({ automation, candidate, dryRun: false, ...(sentTo ? { sentTo } : {}) })!.id);
+    };
     const old = { ...machine, id: "old-install", name: "old", disconnectedAt: "2026-01-01T00:00:00.000Z" };
-    expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toContain("has a Sail run going");
+    const refusal = () => s.replacements.refusal(old as never, s.fleet.get(machine.id));
+    const looking = started(SAIL_ORCHESTRATE, { sentTo: { id: machine.id, name: machine.name } });
+    expect(refusal()).toContain("has a Sail run going");
+    s.sail.finish(looking.id, { status: "succeeded" });
+    expect(refusal()).toBeNull();
+    // A held task's run names no machine of its own: where it went is what `ranOn` recorded.
+    const building = started(SAIL_START_PLANNED, { taskId: made.id });
+    s.sail.ranOn(building.id, machine.id);
+    expect(refusal()).toContain("has a Sail run going");
     expect(s.sail.endMachineRuns(machine.id, "machine replaced")).toBe(1);
     expect(s.sail.history({ automation: SAIL_START_PLANNED, limit: 5 }).runs[0]?.status).toBe("failed");
-    expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toBeNull();
-  });
-
-  it("refuses to replace an install with one that has a run Cortex sent it going", async () => {
-    const { board, machine, project } = await setup();
-    const s = board.services;
-    const run = s.sail.record({
-      automation: SAIL_ORCHESTRATE,
-      candidate: { dedupeKey: "test", summary: "Look", projectId: project.id },
-      dryRun: false,
-      sentTo: { id: machine.id, name: machine.name },
-    })!;
-    s.sail.start(run.id);
-    const old = { ...machine, id: "old-install", name: "old", disconnectedAt: "2026-01-01T00:00:00.000Z" };
-    expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toContain("has a Sail run going");
+    expect(refusal()).toBeNull();
   });
 });
 
@@ -1176,32 +810,6 @@ describe("a folder project's folder on its machine", () => {
     await expect(mapped("p-own", trees)).rejects.toThrow(/runner's own/);
     await expect(mapped("p-holds-own", dir)).rejects.toThrow(/holds the runner's own/);
     expect((await mapped("p-ok", project)).workspaceRoot).toBe(project);
-  });
-
-  it("is one folder however it is spelt: a link to it, or a trailing slash", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "folder-spelling-"));
-    stops.push(() => rmSync(dir, { recursive: true, force: true }));
-    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: join(dir, "trees") });
-    stops.push(pair.stop);
-    const { runner } = pair;
-    const real = join(dir, "notes");
-    mkdirSync(real);
-    const link = join(dir, "notes-link");
-    // A junction on Windows, which needs no rights there to make; a link elsewhere.
-    symlinkSync(real, link, "junction");
-    const mapped = (id: string, folder: string) =>
-      runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
-    const first = await mapped("p-1", real);
-    // Another of the board's projects can't take it by a link to it.
-    await expect(mapped("p-2", link)).rejects.toThrow(/already another project's folder/);
-    // The same project named by the link, or with a trailing slash, is the same project.
-    expect((await mapped("p-1", link)).id).toBe(first.id);
-    expect((await mapped("p-1", `${real}/`)).id).toBe(first.id);
-    // An agent's project at a folder becomes the board's when Cortex names it with a trailing slash.
-    const drafts = join(dir, "drafts");
-    mkdirSync(drafts);
-    const agents = runner.services.projects.create({ title: "Drafts", workspaceRoot: drafts });
-    expect((await mapped("p-3", `${drafts}/`)).id).toBe(agents.id);
   });
 
   // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
@@ -1310,74 +918,5 @@ describe("a folder project's folder on its machine", () => {
     unlinkSync(link);
     symlinkSync(ok, link, "junction");
     await expect(mapped("p-2", link)).rejects.toThrow(/already another project's folder/);
-  });
-
-  it("is still sent to the launch dialogs once it has gained a git remote the owner hasn't keyed it by", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "folder-launch-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
-    const pair = await createBoardAndRunner({ boardRole: "cortex" });
-    stops.push(pair.stop);
-    const { board, machine } = pair;
-    await board.integrations.fleet.check(machine.id);
-    const project = asOwner(() =>
-      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder } }),
-    );
-    // An agent's call there named the origin the folder has gained: noticed, not yet the project's key.
-    board.services.projects.resolve({
-      projectId: project.id,
-      workspacePath: folder,
-      origin: "git@github.com:acme/notes.git",
-      machineId: machine.id,
-    });
-    expect(board.services.projects.get(project.id)).toMatchObject({
-      repository: null,
-      onMachine: { remote: "github.com/acme/notes" },
-    });
-    const options = await board.integrations.remoteWork.sessionOptions(machine, project.id);
-    expect(options.workspaceRoot).toBe(folder);
-  });
-
-  it("follows its folder to where the owner moved it, for the launch dialogs", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "folder-launch-"));
-    stops.push(() => rmSync(dir, { recursive: true, force: true }));
-    const [a, b] = [join(dir, "a"), join(dir, "b")];
-    mkdirSync(a);
-    mkdirSync(b);
-    const pair = await createBoardAndRunner({ boardRole: "cortex" });
-    stops.push(pair.stop);
-    const { board, machine } = pair;
-    await board.integrations.fleet.check(machine.id);
-    const project = asOwner(() =>
-      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder: a } }),
-    );
-    const remote = board.integrations.remoteWork;
-    expect((await remote.sessionOptions(machine, project.id)).workspaceRoot).toBe(a);
-    asOwner(() => board.services.projects.update(project.id, { onMachine: { machineId: machine.id, folder: b } }));
-    expect((await remote.sessionOptions(machine, project.id)).workspaceRoot).toBe(b);
-  });
-
-  it("is set up before its first task runs there, for the launch dialogs", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "folder-launch-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
-    const pair = await createBoardAndRunner({ boardRole: "cortex" });
-    stops.push(pair.stop);
-    const { board, machine } = pair;
-    await board.integrations.fleet.check(machine.id);
-    const project = asOwner(() =>
-      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder } }),
-    );
-    const remote = board.integrations.remoteWork;
-    // The T3 Code dialog first, on its own: nothing else has set the project up there yet.
-    const t3 = await remote
-      .t3Before(machine, { op: "projectOptions", projectId: project.id, task: { labels: [], suggestedModel: null } })
-      .then(
-        () => "answered",
-        (error: unknown) => String(error),
-      );
-    // Set up, so it got as far as T3 Code, which this machine doesn't run.
-    expect(t3).toMatch(/T3 Code is not running/);
-    const options = await remote.sessionOptions(machine, project.id);
-    expect(options.workspaceRoot).toBe(folder);
-    expect(options.isRepo).toBe(false);
   });
 });

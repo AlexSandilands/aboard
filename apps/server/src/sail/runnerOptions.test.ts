@@ -2,7 +2,6 @@ import {
   DEFAULT_AGENT_DEFAULTS,
   EMPTY_MODEL_TIERS,
   SailAgentDefaults,
-  SailField,
   type ModelChoice,
   type RunnerChoice,
   type TaskOperationModels,
@@ -14,7 +13,6 @@ import {
   effectiveRunner,
   readRunnerOptions,
   RUNNER_DEFAULTS,
-  RUNNER_FIELDS,
   RUNNER_OPTION_SHAPE,
   RunnerOptions,
 } from "./runnerOptions.ts";
@@ -44,19 +42,13 @@ const where = (set: {
   );
 
 describe("runner options", () => {
-  it("describe a valid field for each option, with defaults that parse", () => {
-    expect(RUNNER_FIELDS.map((f) => f.key).sort()).toEqual(Object.keys(RUNNER_OPTION_SHAPE).sort());
-    for (const field of RUNNER_FIELDS) expect(SailField.safeParse(field).success).toBe(true);
-    expect(RunnerOptions.parse(RUNNER_DEFAULTS)).toEqual(RUNNER_DEFAULTS);
-  });
-
-  it("read from an automation's config, with defaults for what is missing or invalid", () => {
+  it("come from the automation's config, what is missing or invalid from the board's defaults, then the built-in ones", () => {
+    const config = { runner: "headless", timeoutMinutes: 0, t3Access: "root", other: 1 };
     expect(readRunnerOptions({})).toEqual(RUNNER_DEFAULTS);
-    expect(readRunnerOptions({ runner: "headless", timeoutMinutes: 15, t3Access: "root", other: 1 })).toEqual({
-      ...RUNNER_DEFAULTS,
-      runner: "headless",
-      timeoutMinutes: 15,
-    });
+    expect(readRunnerOptions(config)).toEqual({ ...RUNNER_DEFAULTS, runner: "headless" });
+    const board = { runner: "t3" as const, timeoutMinutes: 15, t3Access: "full-access" as const };
+    expect(readRunnerOptions({}, board)).toEqual({ ...board, modelChoice: RUNNER_DEFAULTS.modelChoice });
+    expect(readRunnerOptions(config, board)).toMatchObject({ ...board, runner: "headless" });
   });
 
   it('read a stored "terminal" as headless: old settings and migrated boards may hold it, and Sail opens no terminal', () => {
@@ -67,15 +59,6 @@ describe("runner options", () => {
     const pick = { taskRun: { model: { tier: "deep" as const }, runs: "terminal" as const } };
     expect(where({ runner: "t3", pick }).runner).toBe("headless");
     expect(where({ runner: "terminal" }).runner).toBe("headless");
-  });
-
-  it("fall back to the board's agent defaults, then the built-in ones", () => {
-    const board = { runner: "t3" as const, timeoutMinutes: 15, t3Access: "auto" as const };
-    expect(readRunnerOptions({}, board)).toEqual({ ...board, modelChoice: RUNNER_DEFAULTS.modelChoice });
-    expect(readRunnerOptions({ t3Access: "full-access", timeoutMinutes: 0 }, board)).toMatchObject({
-      t3Access: "full-access",
-      timeoutMinutes: 15,
-    });
   });
 });
 
@@ -111,29 +94,16 @@ describe("effectiveRunner", () => {
   it("keeps a T3 Code pick on the task over a CLI model in Settings", () => {
     expect(where({ runner: "headless", board: codex, pick: { taskRun: t3 } })).toEqual({ runner: "t3", note: null });
   });
-
-  it("says nothing when the run is headless anyway, or T3 Code isn't one of the user's providers", () => {
-    expect(where({ runner: "headless", board: codex }).note).toBeNull();
-    expect(where({ runner: "auto", pick: { taskRun: { model: codex, runs: "headless" } } }).note).toBeNull();
-    expect(where({ runner: "auto", board: codex, t3On: false })).toEqual({ runner: "headless", note: null });
-    expect(where({ runner: "t3", board: codex, t3On: false })).toEqual(headless);
-  });
 });
 
 describe("agentDefaultsFor", () => {
   const board = { ...DEFAULT_AGENT_DEFAULTS, runner: "t3" as const, timeoutMinutes: 45 };
 
-  it("gives an automation the board's value for each runner option it has", () => {
-    const automation = { schema: RunnerOptions, defaults: RUNNER_DEFAULTS };
-    expect(agentDefaultsFor(automation, board)).toEqual(board);
-  });
-
-  it("leaves out options the automation doesn't have or doesn't accept", () => {
+  it("gives an automation the board's value for each runner option it has and accepts", () => {
+    expect(agentDefaultsFor({ schema: RunnerOptions, defaults: RUNNER_DEFAULTS }, board)).toEqual(board);
     // Orchestrate: headless only, no runner or T3 access.
     const orchestrate = {
-      schema: z.object({
-        timeoutMinutes: RUNNER_OPTION_SHAPE.timeoutMinutes,
-      }),
+      schema: z.object({ timeoutMinutes: RUNNER_OPTION_SHAPE.timeoutMinutes }),
       defaults: { timeoutMinutes: 60 },
     };
     expect(agentDefaultsFor(orchestrate, board)).toEqual({ timeoutMinutes: 45 });

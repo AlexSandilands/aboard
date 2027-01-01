@@ -783,9 +783,6 @@ export const requestsMade = (runs: readonly ReviewRun[], linkId: string): string
     new Set(),
   );
 
-/** Whether a review used one of the PR's rounds: one that cost none says so in `basis`. */
-export const isCountedReview = (output: Pick<PrReviewRunOutput, "basis">): boolean => output.basis === undefined;
-
 const RANK: Record<FindingSeverity, number> = { blocking: 0, major: 1, minor: 2, nit: 3 };
 
 /** Whether `severity` is at or above `threshold`. */

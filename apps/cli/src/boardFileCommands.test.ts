@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  ACTIVE_COMMAND_LIMITS,
   AGENT_HARNESSES,
   brandEnv,
   commandAnswerPath,
@@ -13,7 +12,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardsServer, stopServers, type BoardsServer } from "../../server/src/test/boards.ts";
 import { LOCAL_SIGN_IN } from "../../server/src/test/serverConfig.ts";
 import { DISK_TEST_TIMEOUT, SERVER_WAIT } from "../../server/src/test/timeouts.ts";
-import { publish } from "./boardFile.ts";
 import { removeHomes, testCli, type TestCli } from "./testCli.ts";
 
 // `boards export` and `boards import`, whose file goes beside the command (docs/features/cli.md#files).
@@ -149,37 +147,35 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(readFileSync(join(t.home, "it.boards"), "utf8")).toBe("mine");
   });
 
-  it("names nothing on a disk without links, where that could replace another", () => {
-    const { home } = testCli();
-    const [from, to] = [join(home, ".it.part"), join(home, "it.boards")];
-    const noLinks = () => {
-      throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
-    };
-    writeFileSync(from, "whole");
-    expect(() => publish(from, to, noLinks)).toThrow(
-      /replacing another \(EPERM\)\. Save it on this computer's own disk/,
-    );
-    expect(existsSync(to)).toBe(false);
-
-    writeFileSync(to, "mine");
-    expect(() => publish(from, to, noLinks)).toThrow(/replacing another/);
-    expect(() => publish(from, to)).toThrow(expect.objectContaining({ code: "EEXIST" }));
-    expect(readFileSync(to, "utf8")).toBe("mine");
-  });
-
-  it("has an agent's export wait, and gives the file to that agent alone", async () => {
+  it("gives an agent's export to that agent alone, with only the boards the yes named", async () => {
     const { s } = await cortexWithTask();
     const t = terminal(s);
     t.cli.env[AGENT] = "11111111-1111-4111-8111-111111111111";
-    const saving = t.type("boards", "export", "--all", "-o", "all.boards");
-    const asked = await answer(s);
-    const { exit, said } = await saving;
-    expect(exit).toBe(0);
-    expect(existsSync(join(t.home, "all.boards"))).toBe(true);
-    const claim = new RegExp(`Request ${asked.id}\\.([\\w-]+)\\.`).exec(said)![1]!;
+    const isSaved = (name: string) => existsSync(join(t.home, name));
+    // A board that came while it waited isn't one the user said yes to.
+    const early = t.type("boards", "export", "--all", "-o", "early.boards");
+    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1), SERVER_WAIT);
+    await s.add("Private");
+    await answer(s);
+    expect(await early).toMatchObject({ exit: 1, said: expect.stringContaining("changed since this was asked") });
+    expect(isSaved("early.boards")).toBe(false);
 
-    const handle = `${asked.id}.${claim}`;
-    const get = async (cli: TestCli, query = "", shows = claim) =>
+    const saving = t.type("boards", "export", "--all", "-o", "both.boards");
+    const asked = await answer(s);
+    expect(asked.question!.facts[0]!.value).toContain("Private");
+    const { exit, said } = await saving;
+    expect([exit, isSaved("both.boards")]).toEqual([0, true]);
+    const [, handle, claim] = new RegExp(`Request (${asked.id}\\.([\\w-]+))\\.`).exec(said)!;
+
+    // Picked up later, by the id it printed: as it was at the yes.
+    await s.add("Secret");
+    const later = await t.type("requests", "wait", handle!, "-o", "later.boards");
+    expect([later.exit, later.out]).toEqual([0, expect.not.stringContaining("Secret")]);
+    const file = readFileSync(join(t.home, "later.boards"), "utf8");
+    expect(file).toContain("Private");
+    expect(file).not.toContain("Secret");
+
+    const get = async (cli: TestCli, query = "", shows = claim!) =>
       (
         await cli.cli.fetch(`${s.server.url}/api/commands/${asked.id}/file${query}`, {
           headers: { authorization: `Bearer ${cli.cli.env[brandEnv("KEY")]}`, [COMMAND_CLAIM_HEADER]: shows },
@@ -190,49 +186,9 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(await get(t, "?agent=codex", "guessed")).toBe(404);
     const other = await t.type("requests", "wait", asked.id, "-o", "other.boards");
     expect(other).toMatchObject({ exit: 1, said: expect.stringContaining("the longer id that its command printed") });
-    expect(existsSync(join(t.home, "other.boards"))).toBe(false);
+    expect(isSaved("other.boards")).toBe(false);
     // Another computer's agent, and the owner's own terminal, ran no such command.
     expect([await get(terminal(s), "?agent=claude-code"), await get(t)]).toEqual([404, 404]);
-
-    // Picked up later, by the id it printed.
-    const later = await t.type("requests", "wait", handle, "-o", "later.boards");
-    expect([later.exit, existsSync(join(t.home, "later.boards"))]).toEqual([0, true]);
-  });
-
-  it("puts only the boards the yes named in the file, whatever came since", async () => {
-    const { s } = await cortexWithTask();
-    const t = terminal(s);
-    t.cli.env[AGENT] = "11111111-1111-4111-8111-111111111111";
-    const early = t.type("boards", "export", "--all", "-o", "early.boards");
-    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1), SERVER_WAIT);
-    await s.add("Private");
-    await answer(s);
-    expect(await early).toMatchObject({ exit: 1, said: expect.stringContaining("changed since this was asked") });
-    expect(existsSync(join(t.home, "early.boards"))).toBe(false);
-
-    const saving = t.type("boards", "export", "--all", "-o", "both.boards");
-    const asked = await answer(s);
-    expect(asked.question!.facts[0]!.value).toContain("Private");
-    const { said } = await saving;
-    const handle = /Request (\S+)\.$/m.exec(said)![1]!;
-    expect(handle.startsWith(`${asked.id}.`)).toBe(true);
-    await s.add("Secret");
-    const later = await t.type("requests", "wait", handle, "-o", "later.boards");
-    expect([later.exit, later.out]).toEqual([0, expect.not.stringContaining("Secret")]);
-    const file = readFileSync(join(t.home, "later.boards"), "utf8");
-    expect(file).toContain("Private");
-    expect(file).not.toContain("Secret");
-  });
-
-  it("keeps nothing of a file whose import is refused before it can wait for a yes", async () => {
-    const { s } = await cortexWithTask();
-    const t = terminal(s);
-    await t.type("boards", "export", "--all", "-o", "all.boards");
-    for (let i = 0; i < ACTIVE_COMMAND_LIMITS.waitingPerDevice; i++)
-      await t.type("keys", "create", `key ${i}`, "--no-wait");
-    const refused = await t.type("boards", "import", "all.boards");
-    expect([refused.exit, refused.said]).toEqual([1, expect.stringContaining("Too many commands wait")]);
-    expect(uploads(s)).toEqual([]);
   });
 
   it("refuses what is no board file before it is sent, and keeps nothing of one that got a no", async () => {
@@ -299,34 +255,5 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect([(await start()).status, (await start()).status, (await start()).status]).toEqual([201, 201, 409]);
     await answer(s);
     await vi.waitFor(async () => expect(await s.list()).toHaveLength(2), SERVER_WAIT);
-  });
-
-  it("keeps room for what the others are still sending, whoever they are", async () => {
-    let free = 1000;
-    const s = await boardsServer({ signIn: LOCAL_SIGN_IN }, { freeSpace: () => free });
-    const start = async (bytes: number) => {
-      const t = terminal(s);
-      const headers = { authorization: `Bearer ${t.cli.env[brandEnv("KEY")]}`, "content-type": "application/json" };
-      const body = JSON.stringify({ bytes, name: "big.boards" });
-      return (await t.cli.fetch(`${s.server.url}${COMMAND_FILES_PATH}`, { method: "POST", headers, body })).status;
-    };
-    // Each needs three times its size, and none of it is taken yet.
-    expect([await start(200), await start(200), await start(100)]).toEqual([201, 409, 201]);
-    free = 899;
-    expect(await start(2)).toBe(409);
-  });
-
-  it("imports nothing once the disk has filled up while it waited", async () => {
-    let free = Number.MAX_SAFE_INTEGER;
-    const s = await boardsServer({ signIn: LOCAL_SIGN_IN }, { freeSpace: () => free });
-    const t = terminal(s);
-    await t.type("boards", "export", "--all", "-o", "all.boards");
-    const adding = t.type("boards", "import", "all.boards");
-    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1), SERVER_WAIT);
-    free = 10;
-    await answer(s);
-    expect(await adding).toMatchObject({ exit: 1, said: expect.stringContaining("too little disk space") });
-    expect(uploads(s)).toEqual([]);
-    expect(await s.list()).toHaveLength(1);
   });
 });

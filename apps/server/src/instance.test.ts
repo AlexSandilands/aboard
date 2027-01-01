@@ -16,16 +16,12 @@ const tempDir = () => {
 };
 
 describe("instanceIdOf", () => {
-  it("creates the id once and keeps it", () => {
+  it("creates the id once and keeps it, and makes another for a file without one", () => {
     const dir = tempDir();
     const id = instanceIdOf(dir);
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(instanceIdOf(dir)).toBe(id);
     expect(readFileSync(join(dir, "instance-id"), "utf8").trim()).toBe(id);
-  });
-
-  it("replaces an unreadable file", () => {
-    const dir = tempDir();
     writeFileSync(join(dir, "instance-id"), "");
     expect(instanceIdOf(dir)).toMatch(/^[0-9a-f-]{36}$/);
   });

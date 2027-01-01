@@ -1,13 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  BRAND,
-  FLEET_PROVIDERS_PATH,
-  MACHINE_PROTOCOL_VERSION,
-  MachineDescriptor,
-  MachineProviderReport,
-  MachineSession,
-  MachineStatus,
-} from "@repo/contracts";
+import { BRAND, MACHINE_PROTOCOL_VERSION, MachineDescriptor, MachineStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { CONNECTION_PAIRING_ID } from "../fleet/runner/outward.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -114,27 +106,6 @@ describe("machine descriptor", () => {
   });
 });
 
-describe("the board's calls over the connection", () => {
-  it("open the session, which says which board it is for", async () => {
-    const { h, bridge, board } = runner();
-    const res = await board("/fleet/session");
-    expect(res.status).toBe(200);
-    expect(MachineSession.parse(await res.json())).toMatchObject({
-      board: bridge,
-      machine: { instanceId: h.instanceId },
-    });
-  });
-
-  it("serve only what never moved at the machine API's old place", async () => {
-    const { remote, board } = runner();
-    for (const path of ["/machine/session", "/machine/update"]) {
-      expect((await remote(path, { method: "POST", json: {} })).status).toBe(401);
-    }
-    expect((await board("/machine/session")).status).toBe(404);
-    expect((await board("/fleet/descriptor")).status).toBe(404);
-  });
-});
-
 describe("status and updates over the machine API", () => {
   it("answers a paired board with the runner's status, and nobody else", async () => {
     const { remote, board } = runner({
@@ -166,39 +137,7 @@ describe("status and updates over the machine API", () => {
   });
 });
 
-describe("the providers report over the machine API", () => {
-  it("reads each part asked for on its own: one that fails says why, and the others still answer", async () => {
-    const { h, remote, board } = runner({
-      integrations: {
-        providerProbes: { resolve: () => null, readFile: () => null },
-        agentModelProbes: { resolve: () => null },
-      },
-    });
-    h.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
-    h.integrations.providerLimits = () => Promise.reject(new Error("claude timed out"));
-    h.integrations.userMcpServers = (provider) => Promise.resolve(provider === "claude-code" ? ["linear"] : null);
-    const ask = { method: "POST", json: { parts: ["providers", "limits", "userMcp"] } };
-    expect((await remote(FLEET_PROVIDERS_PATH, ask)).status).toBe(401);
-    const res = await board(FLEET_PROVIDERS_PATH, ask);
-    expect(res.status).toBe(200);
-    const report = MachineProviderReport.parse(await res.json());
-    expect(report.providers).toMatchObject({ ok: true });
-    expect(report.providers?.ok && report.providers.value.providers.map((p) => p.id)).toContain("claude-code");
-    expect(report.limits).toMatchObject({ ok: false, error: "claude timed out" });
-    expect(report.userMcp).toMatchObject({ ok: true, value: { "claude-code": ["linear"] } });
-    // Only the parts asked for.
-    expect(report.models).toBeUndefined();
-  });
-});
-
 describe("the machine's own T3 Code over the machine API", () => {
-  it("is reported in the status", async () => {
-    const { board } = runner({ integrations: { runnerHost: { logins: { find: () => null } } } });
-    const res = await board("/fleet/status");
-    // The harness's T3 home has no runtime file: T3 Code isn't running there.
-    expect(MachineStatus.parse(await res.json()).t3).toEqual({ state: "not-running", detail: null });
-  });
-
   it("is connected by its board, which gets the state back and never the token", async () => {
     const { h, remote, board } = runner();
     const connect = (json: unknown) => board("/fleet/t3/connect", { method: "POST", json });

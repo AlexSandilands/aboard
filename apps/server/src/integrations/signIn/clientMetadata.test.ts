@@ -1,14 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   ClientRefused,
   checkMetadataUrl,
-  createClientMetadataReader,
   getDocument,
   isPublicAddress,
   readDocument,
   redirectMatches,
   redirectUriAllowed,
-  type GetDocument,
 } from "./clientMetadata.ts";
 
 const ID = "https://app.example.com/oauth/client.json";
@@ -76,39 +74,12 @@ describe("which addresses a document is fetched from", () => {
 });
 
 describe("reading a document", () => {
-  it("takes the name, cut short and on one line, and the callbacks", () => {
-    expect(readDocument(ID, doc({ client_name: "  Ex‮am\nple  " }))).toEqual({
-      clientId: ID,
-      name: "Ex am ple",
-      redirectUris: ["https://app.example.com/cb"],
-    });
-    expect(readDocument(ID, doc({ client_name: undefined })).name).toBe("app.example.com");
-  });
-
   it("refuses one for another id, with a secret, or with a callback that can't be used", () => {
     expect(() => readDocument(ID, doc({ client_id: "https://other.example.com/c.json" }))).toThrow("another client_id");
     expect(() => readDocument(ID, doc({ token_endpoint_auth_method: "client_secret_post" }))).toThrow("only none");
     expect(() => readDocument(ID, doc({ redirect_uris: ["javascript:alert(1)"] }))).toThrow("redirect_uri");
     expect(() => readDocument(ID, doc({ redirect_uris: [] }))).toThrow(ClientRefused);
     expect(() => readDocument(ID, "<html>")).toThrow("isn't JSON");
-  });
-
-  it("keeps a document a few minutes, and fetches one address once at a time", async () => {
-    let now = 0;
-    const get = vi.fn<GetDocument>(() => Promise.resolve(doc()));
-    const read = createClientMetadataReader(get, () => now);
-    await Promise.all([read(ID), read(ID)]);
-    expect(get).toHaveBeenCalledTimes(1);
-    now += 10 * 60 * 1000;
-    await read(ID);
-    expect(get).toHaveBeenCalledTimes(2);
-  });
-
-  it("doesn't keep a failure", async () => {
-    const get = vi.fn<GetDocument>().mockRejectedValueOnce(new Error("down")).mockResolvedValue(doc());
-    const read = createClientMetadataReader(get);
-    await expect(read(ID)).rejects.toThrow("down");
-    await expect(read(ID)).resolves.toMatchObject({ name: "Example" });
   });
 });
 

@@ -29,9 +29,10 @@ import { PrReviewersControl } from "./PrReviewersControl";
 import { SignOffLine } from "./SignOff";
 import { otherBlocker, signOffAsks } from "./signOff.logic";
 import { TaskOperationPicker } from "./TaskOperationPicker";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 /** Where each switch that keeps a task from merging by itself is changed. */
-const NOT_MERGING_SETTINGS: Record<NonNullable<NotMerging["setting"]>, { label: string; target: string }> = {
+const NOT_MERGING_SETTINGS: Record<NonNullable<NotMerging["setting"]>, { label: string; target: SettingsTarget }> = {
   pause_sail: { label: "Open Pause Sail", target: "sail.automations.pause-sail" },
   merge_ready_prs: { label: "Open Merge ready PRs", target: `sail.automations.${SAIL_MERGE_EPIC_PRS}` },
 };

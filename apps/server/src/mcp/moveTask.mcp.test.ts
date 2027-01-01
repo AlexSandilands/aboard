@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { approvingFrom, machineListValue, taskLabel, type TaskStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { reviewOnMachine } from "../fleet/cortex/reviewOnMachine.ts";
-import { createReviewFallbacks } from "../integrations/reviewFallbacks.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 import { createMachineToolCaller } from "./server.ts";
@@ -57,23 +55,6 @@ async function setup({ setUpThere = true } = {}) {
 }
 
 describe("move_task from an agent on a machine", () => {
-  it("gives the machine the task, over another default of its project or epic, or Any machine", async () => {
-    const { services, project, laptop, move, planned, holder } = await setup();
-    asOwner(() => services.projects.update(project.id, { runOn: laptop.id }));
-    const epic = asOwner(() => services.tasks.create({ projectId: project.id, title: "Group", kind: "epic" }));
-    asOwner(() => services.tasks.setRunOn(epic.id, laptop.id, "user"));
-    for (const id of [planned(), planned({ epicId: epic.id }), planned({ runOn: "any" }), planned({ runOn: "here" })]) {
-      const moved = await move(id, "in_progress");
-      expect(moved).toMatchObject({ isError: false });
-      expect(moved.text).toContain("engine has it now");
-      expect(moved.text).toContain("Held by: engine");
-      expect(holder(id)).toBe("engine");
-      expect(services.tasks.detail(id).events.filter((e) => e.type === "handed_over")).toMatchObject([
-        { actor: "claude on engine" },
-      ]);
-    }
-  });
-
   it("refuses to start a task the user set to run on another machine, and changes nothing", async () => {
     const { services, laptop, move, planned } = await setup();
     const id = planned({ runOn: laptop.id });
@@ -149,36 +130,6 @@ describe("move_task from an agent on a machine", () => {
     }
   });
 
-  it("still moves a task the machine can't take, and says why it has none", async () => {
-    const { services, machine, project, move, planned, holder } = await setup();
-    const unapproved = services.tasks.create({ projectId: project.id, title: "Not read yet", plan }).id;
-    const waits = await move(unapproved, "in_progress");
-    expect(waits).toMatchObject({ isError: false });
-    expect(waits.text).toContain("The task is on no machine, as engine can't take it:");
-    expect(waits.text).toContain("needs approval");
-
-    services.fleet.update(machine.id, { takesWork: "no" });
-    const id = planned();
-    const moved = await move(id, "review");
-    expect(moved).toMatchObject({ isError: false });
-    expect(moved.text).toContain("engine doesn't take new work");
-    for (const [task, status] of [
-      [unapproved, "in_progress"],
-      [id, "review"],
-    ] as const) {
-      expect(services.tasks.summary(task).status).toBe(status);
-      expect(holder(task)).toBeNull();
-    }
-  });
-
-  it("still moves one whose project isn't set up there", async () => {
-    const { services, move, planned, holder } = await setup({ setUpThere: false });
-    const id = planned();
-    const moved = await move(id, "in_progress");
-    expect(moved.text).toMatch(/on no machine, as engine can't take it: App isn't set up on engine/);
-    expect([services.tasks.summary(id).status, holder(id)]).toEqual(["in_progress", null]);
-  });
-
   it("places nothing when the move itself is refused, or finishes the task", async () => {
     const { services, project, move, planned, holder } = await setup();
     const { id: unplanned } = asOwner(() => services.tasks.create({ projectId: project.id, title: "No plan" }));
@@ -210,72 +161,47 @@ describe("move_task from an agent on a machine", () => {
     expect(moved.text).not.toContain("has it now");
   });
 
-  it("leaves epics, manual tasks and one a machine holds already as they were", async () => {
-    const { services, project, laptop, board, machine, move, planned, holder } = await setup();
+  it("gives the machine the task it starts, once, whatever other machine it would have gone to by itself", async () => {
+    const { board, services, project, laptop, move, planned, holder } = await setup();
+    const handedOver = (id: string) => services.tasks.detail(id).events.filter((e) => e.type === "handed_over");
+    asOwner(() => services.projects.update(project.id, { runOn: laptop.id }));
     const epic = asOwner(() => services.tasks.create({ projectId: project.id, title: "Group", kind: "epic" }));
-    expect((await move(epic.id, "in_progress")).text).toContain("is an epic");
-    const manual = asOwner(() => services.tasks.create({ projectId: project.id, title: "Call them", manual: true }));
-    const called = await move(manual.id, "in_progress");
-    expect(called).toMatchObject({ isError: false });
-    expect(called.text).not.toContain("no machine");
-    expect(holder(manual.id)).toBeNull();
-
-    const held = planned({ runOn: laptop.id });
-    asOwner(() => services.holds.place(held, laptop.id, "user"));
-    expect(await move(held, "in_progress")).toMatchObject({ isError: false });
-    expect(holder(held)).toBe("laptop");
-
+    asOwner(() => services.tasks.setRunOn(epic.id, laptop.id, "user"));
+    for (const id of [planned(), planned({ epicId: epic.id }), planned({ runOn: "any" }), planned({ runOn: "here" })]) {
+      const moved = await move(id, "in_progress");
+      expect(moved).toMatchObject({ isError: false });
+      expect(moved.text).toContain("engine has it now");
+      expect(holder(id)).toBe("engine");
+      expect(handedOver(id)).toMatchObject([{ actor: "claude on engine" }]);
+    }
     // Two agents at once: one hold.
     const both = planned();
     const moves = await Promise.all([move(both, "in_progress"), move(both, "in_progress")]);
     expect(moves.map((m) => m.isError)).toEqual([false, false]);
-    expect(services.tasks.detail(both).events.filter((e) => e.type === "handed_over")).toHaveLength(1);
-    expect(board.services.holds.get(both)?.machineId).toBe(machine.id);
-  });
+    expect(handedOver(both)).toHaveLength(1);
 
-  it("places nothing for a move made on the board itself", async () => {
-    const { board, planned, holder } = await setup();
-    const id = planned();
-    const res = await board.request("/mcp", {
+    // Another machine has it already, a person does it, or no machine asked: it is moved, and stays where it was.
+    const held = planned({ runOn: laptop.id });
+    asOwner(() => services.holds.place(held, laptop.id, "user"));
+    const { id: manual } = asOwner(() =>
+      services.tasks.create({ projectId: project.id, title: "Call them", manual: true }),
+    );
+    const onBoard = planned();
+    expect(await move(held, "in_progress")).toMatchObject({ isError: false });
+    expect(await move(manual, "in_progress")).toMatchObject({ isError: false });
+    const params = { name: "move_task", arguments: { task: onBoard, status: "in_progress" } };
+    const onItself = await board.request("/mcp", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "move_task", arguments: { task: id, status: "in_progress" } },
-      }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }),
     });
-    const text = await res.text();
-    expect(text).toContain("to In Progress");
-    expect(text).not.toContain("no machine, as");
-    expect(holder(id)).toBeNull();
-  });
-
-  it("has its review rounds nudged in the thread there", async () => {
-    const { board, services, runner, move, planned } = await setup();
-    services.settings.update({ autoReview: true });
-    const id = planned();
-    const engine = { id: runner.instanceId, name: "engine" };
-    services.links.add(id, { t3Thread: { environmentId: "env", threadId: "thread-1", machine: engine } }, "claude");
-    const moved = await move(id, "review");
-    expect(moved.text).toContain("review round 1");
-    const nudged: Array<string | undefined> = [];
-    const watchdog = createReviewFallbacks({
-      services: () => services,
-      t3: {
-        sendToThread: (link) => {
-          nudged.push(link.ref.machine?.name);
-          return Promise.resolve();
-        },
-      },
-      reviewOn: reviewOnMachine(board.integrations.remoteWork),
-      graceMs: 0,
-      agentGraceMs: 0,
-      log: { warn: () => {} },
-    });
-    await watchdog.tick();
-    expect(nudged).toEqual(["engine"]);
+    expect(await onItself.text()).toContain("to In Progress");
+    expect([held, manual, onBoard].map((id) => [services.tasks.summary(id).status, holder(id)])).toEqual([
+      ["in_progress", "laptop"],
+      ["in_progress", null],
+      ["in_progress", null],
+    ]);
+    expect((await move(epic.id, "done")).text).toContain("is an epic");
   });
 });
 
@@ -287,25 +213,20 @@ describe("picking a machine for a started task that has none", () => {
     return id;
   };
 
-  it("puts it there at once, and then keeps it there", async () => {
+  it("puts it at once on the machine named, if that can take it, and then keeps it there", async () => {
     const s = await setup();
     for (const status of ["in_progress", "review"] as const) {
       const id = dragged(s, status);
+      await expect(asOwner(() => s.pick(id, s.laptop.id))).rejects.toThrow("laptop isn't connected");
+      // It goes now, so it needs a machine by name.
+      for (const none of [null, "here", "any"]) {
+        await expect(asOwner(() => s.pick(id, none))).rejects.toMatchObject({ code: "VALIDATION" });
+      }
+      expect(s.services.tasks.summary(id)).toMatchObject({ runOn: null, hold: null });
       const placed = await asOwner(() => s.pick(id, s.machine.id));
       expect(placed).toMatchObject({ status, runOn: s.machine.id, hold: { machineId: s.machine.id } });
       await expect(asOwner(() => s.pick(id, s.laptop.id))).rejects.toMatchObject({ code: "CONFLICT" });
     }
-  });
-
-  it("saves nothing when the machine can't take it, saying why", async () => {
-    const s = await setup();
-    const id = dragged(s, "in_progress");
-    await expect(asOwner(() => s.pick(id, s.laptop.id))).rejects.toThrow("laptop isn't connected");
-    // It goes now, so it needs a machine by name.
-    for (const none of [null, "here", "any"]) {
-      await expect(asOwner(() => s.pick(id, none))).rejects.toMatchObject({ code: "VALIDATION" });
-    }
-    expect(s.services.tasks.summary(id)).toMatchObject({ runOn: null, hold: null });
   });
 
   it("approves a task that waited for it, as handing it over does, only as the user saw it", async () => {

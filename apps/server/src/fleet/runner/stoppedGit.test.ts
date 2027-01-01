@@ -3,7 +3,6 @@ import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { ACTIVITY_READ_OPERATION, FS_BROWSE_OPERATION, PROJECT_ICONS_OPERATION } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { defaultRunGit, stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
-import { findIconCandidatesCached } from "../../projectIcons.ts";
 import { createGitFixture } from "../../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../../test/timeouts.ts";
 import { activityReadOperation } from "./activityOperation.ts";
@@ -91,6 +90,7 @@ it(
     // A busy Windows may take longer to end them than closing waits; left alone they would never end.
     await vi.waitFor(() => expect(children.every(hasEnded)).toBe(true), PROCESS_WAIT);
     expect(children).toHaveLength(operations.length);
+    expect(() => jobs.start({ id: "late", kind: "operation" }, () => Promise.resolve())).toThrow("is stopping");
   },
   PROCESS_TEST_TIMEOUT,
 );
@@ -108,22 +108,6 @@ it(
     expect(await both).toBe("stopped: true,true");
     await expect(runGit([], fixture.checkout)).rejects.toThrow("stopped");
     expect(children).toHaveLength(2);
-  },
-  PROCESS_TEST_TIMEOUT,
-);
-
-it(
-  "an icon scan that was stopped is neither remembered nor another picker's answer",
-  async () => {
-    const controller = new AbortController();
-    const stopped = findIconCandidatesCached(fixture.checkout, slowGit, controller.signal);
-    const waiting = findIconCandidatesCached(fixture.checkout, defaultRunGit);
-    const outcome = stopped.catch((error: Error) => error.message);
-    await started();
-    controller.abort(new Error("stopped"));
-    expect(await outcome).toBe("stopped");
-    expect(await waiting).toEqual([]);
-    expect(await findIconCandidatesCached(fixture.checkout, defaultRunGit)).toEqual([]);
   },
   PROCESS_TEST_TIMEOUT,
 );

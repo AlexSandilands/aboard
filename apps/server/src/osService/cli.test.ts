@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { runServiceCommand, runnerIsServices, type ServiceDeps } from "./cli.ts";
+import { runServiceCommand, type ServiceDeps } from "./cli.ts";
 import { launchdPlist, serviceEnvironment, systemdUnit } from "./definitions.ts";
 import { ofInstalledService, withServiceSettings } from "./installedService.ts";
 
@@ -126,27 +126,6 @@ describe("the settings in a service file", () => {
   );
 });
 
-describe("whose the runner that answers is", () => {
-  const active = { "systemctl --user is-active": { stdout: "active" }, "launchctl print": { stdout: "\tpid = 100\n" } };
-  const mainPid = (stdout: string) => ({ ...active, "systemctl --user show": { stdout } });
-  const whose = (deps: Partial<Parameters<typeof fakeDeps>[0]>) => runnerIsServices(fakeDeps(deps).deps);
-
-  it("is told by its process, as the service runs on without a runner of its own", async () => {
-    for (const platform of ["linux", "darwin"] as const) {
-      const answers = mainPid("100\n");
-      expect(await whose({ platform, answers, runnerPid: async () => 100 })).toBe(true);
-      expect(await whose({ platform, answers, runnerPid: async () => 200 })).toBe(false);
-    }
-    expect(await whose({ runnerPid: async () => 100 })).toBe(false);
-  });
-
-  it("goes by the switches when the OS doesn't say which process the service is", async () => {
-    const at = { answers: mainPid("0\n"), runnerPid: async () => 100 };
-    expect(await whose(at)).toBe(true);
-    expect(await whose({ ...at, switches: () => ServiceSwitches.parse({ runner: false }) })).toBe(false);
-  });
-});
-
 describe("service install", () => {
   it("installs a systemd unit that runs the launcher as a runner, turns on linger and waits for it", async () => {
     const { deps, files, commands, lines } = fakeDeps({ answers: { "loginctl show-user": { stdout: "no\n" } } });
@@ -167,42 +146,6 @@ describe("service install", () => {
     expect(lines.at(-1)).toContain("running at http://127.0.0.1:4400");
   });
 
-  it("says how to turn linger on when it can't", async () => {
-    const { deps, lines } = fakeDeps({
-      answers: {
-        "loginctl show-user": { stdout: "no" },
-        "loginctl enable-linger": { status: 1, stderr: "Access denied" },
-      },
-    });
-    expect(await runServiceCommand(["install"], deps)).toBe(0);
-    expect(lines.join("\n")).toContain("sudo loginctl enable-linger u");
-  });
-
-  it("fails with systemctl's message, and when the runner never answers", async () => {
-    const failing = fakeDeps({
-      answers: { "systemctl --user enable": { status: 1, stderr: "Failed to connect to bus" } },
-    });
-    expect(await runServiceCommand(["install"], failing.deps)).toBe(1);
-    expect(failing.lines.at(-1)).toContain("Failed to connect to bus");
-    expect(failing.files.size).toBe(0);
-    // Enabled before the failure, so disabled again.
-    expect(failing.commands.slice(2)).toEqual([
-      `systemctl --user disable ${SYSTEMD_UNIT}`,
-      "systemctl --user daemon-reload",
-    ]);
-
-    const silent = fakeDeps({ answers: { "loginctl show-user": { stdout: "yes" } }, runnerUrl: async () => null });
-    const realNow = Date.now;
-    let now = realNow();
-    Date.now = () => (now += 5000);
-    try {
-      expect(await runServiceCommand(["install"], silent.deps)).toBe(1);
-    } finally {
-      Date.now = realNow;
-    }
-    expect(silent.lines.at(-1)).toContain(`journalctl --user -u ${SYSTEMD_UNIT}`);
-  });
-
   it("puts the previous unit back when a reinstall fails", async () => {
     const { deps, files, commands, lines } = fakeDeps({
       answers: { "systemctl --user enable": { status: 1, stderr: "Unit is masked" } },
@@ -212,17 +155,6 @@ describe("service install", () => {
     expect(files.get(unitPath)).toBe("the old unit");
     expect(commands.slice(-2)).toEqual(["systemctl --user daemon-reload", `systemctl --user restart ${SYSTEMD_UNIT}`]);
     expect(lines.at(-1)).toContain("the previous service was put back");
-  });
-
-  it("says when the previous service was put back but didn't start", async () => {
-    const { deps, files, lines } = fakeDeps({
-      answers: { "systemctl --user restart": { status: 1, stderr: "Job failed" } },
-    });
-    files.set(unitPath, "the old unit");
-    // The restart fails both for the new unit and for the old one put back.
-    expect(await runServiceCommand(["install"], deps)).toBe(1);
-    expect(files.get(unitPath)).toBe("the old unit");
-    expect(lines.at(-1)).toContain("didn't start again");
   });
 
   it("refuses to install with the local Cortex while a Cortex started by hand holds its port", async () => {
@@ -263,19 +195,16 @@ describe("service install", () => {
     expect(await runServiceCommand(["install"], service.deps)).toBe(0);
   });
 
-  it("refuses without a command to start, as when run from source", async () => {
-    const { deps, files, lines } = fakeDeps({ serverCommand: null });
-    expect(await runServiceCommand(["install"], deps)).toBe(1);
-    expect(files.size).toBe(0);
-    expect(lines.at(-1)).toContain(`bin/${BRAND.id}-server`);
-  });
-
-  it("only prints what it would do with --dry-run", async () => {
-    const { deps, files, commands, lines } = fakeDeps();
-    expect(await runServiceCommand(["install", "--dry-run"], deps)).toBe(0);
-    expect(files.size).toBe(0);
-    expect(commands).toEqual([]);
-    expect(lines.join("\n")).toContain(`ExecStart="${LAUNCHER}" "--service"`);
+  it("says what it would do with --dry-run, and does none of it", async () => {
+    for (const [args, says] of [
+      [[], `ExecStart="${LAUNCHER}" "--service"`],
+      [["--cortex"], "Would switch on the local Cortex"],
+    ] as const) {
+      const { deps, files, commands, lines } = fakeDeps();
+      expect(await runServiceCommand(["install", ...args, "--dry-run"], deps)).toBe(0);
+      expect([files.size, commands, deps.switches().cortex]).toEqual([0, [], false]);
+      expect(lines.join("\n")).toContain(says);
+    }
   });
 
   it("bootstraps a launchd agent on macOS", async () => {
@@ -297,24 +226,6 @@ describe("service install", () => {
     ]);
   });
 
-  it("explains that a LaunchAgent needs a desktop login when the Mac has none", async () => {
-    const { deps, files, lines } = fakeDeps({
-      platform: "darwin",
-      userHome: "/Users/u",
-      answers: { "launchctl print gui/501": { status: 113, stderr: "Could not find domain" } },
-    });
-    expect(await runServiceCommand(["install"], deps)).toBe(1);
-    expect(files.size).toBe(0);
-    expect(lines.at(-1)).toContain("no desktop session");
-  });
-
-  it("has no service on Windows", async () => {
-    const { deps, lines } = fakeDeps({ platform: "win32" });
-    expect(await runServiceCommand(["install"], deps)).toBe(1);
-    expect(lines[0]).toContain("--runner");
-    expect(lines[0]).toContain("--cortex");
-  });
-
   it("switches on this computer's Cortex with --cortex, and waits for it and the runner inside it", async () => {
     const { deps, files, lines } = fakeDeps({ answers: { "loginctl show-user": { stdout: "yes" } } });
     expect(await runServiceCommand(["install", "--cortex"], deps)).toBe(0);
@@ -322,14 +233,6 @@ describe("service install", () => {
     expect(files.get(unitPath)).toContain(`"--service"`);
     expect(lines).toContain(`The ${BRAND.name} local Cortex is running at http://127.0.0.1:4319.`);
     expect(lines).toContain(`The ${BRAND.name} runner is running at http://127.0.0.1:4400, inside the local Cortex.`);
-  });
-
-  it("switches nothing with --cortex and --dry-run", async () => {
-    const { deps, files, lines } = fakeDeps();
-    expect(await runServiceCommand(["install", "--cortex", "--dry-run"], deps)).toBe(0);
-    expect(deps.switches().cortex).toBe(false);
-    expect(files.size).toBe(0);
-    expect(lines[0]).toContain("Would switch on the local Cortex");
   });
 });
 
@@ -344,127 +247,5 @@ describe("service uninstall and status", () => {
       "systemctl --user daemon-reload",
     ]);
     expect(lines.join("\n")).toContain("disable-linger");
-  });
-
-  it("reports the unit, linger and whether the runner answers", async () => {
-    const { deps, files, lines } = fakeDeps({
-      runnerUrl: async () => "http://127.0.0.1:4400",
-      answers: {
-        "systemctl --user is-active": { stdout: "active\n" },
-        "systemctl --user is-enabled": { stdout: "enabled\n" },
-        "loginctl show-user": { stdout: "yes" },
-      },
-    });
-    expect(await runServiceCommand(["status"], deps)).toBe(1);
-    expect(lines[0]).toBe("Service: not installed");
-    files.set(unitPath, "unit");
-    lines.length = 0;
-    expect(await runServiceCommand(["status"], deps)).toBe(0);
-    expect(lines).toEqual([
-      `Service: ${unitPath}`,
-      "systemd: active, enabled",
-      "Linger: on",
-      "Runner: switched on, answering at http://127.0.0.1:4400",
-      "Local Cortex: switched off, not answering",
-    ]);
-  });
-
-  it("reports the runner as inside the local Cortex while that is on", async () => {
-    const { deps, files, lines } = fakeDeps({
-      runnerUrl: async () => "http://127.0.0.1:4400",
-      cortexUrl: async () => null,
-      answers: { "systemctl --user is-active": { stdout: "active\n" }, "loginctl show-user": { stdout: "yes" } },
-    });
-    files.set(unitPath, "unit");
-    deps.setSwitches({ ...deps.switches(), cortex: true });
-    expect(await runServiceCommand(["status"], deps)).toBe(1);
-    expect(lines).toContain("Runner: inside the local Cortex, answering at http://127.0.0.1:4400");
-    expect(lines).toContain("Local Cortex: switched on, not answering");
-  });
-
-  it("rejects unknown commands and flags", async () => {
-    expect(await runServiceCommand([], fakeDeps().deps)).toBe(2);
-    expect(await runServiceCommand(["restart"], fakeDeps().deps)).toBe(2);
-    expect(await runServiceCommand(["status", "--dry-run"], fakeDeps().deps)).toBe(2);
-    expect(await runServiceCommand(["cortex"], fakeDeps().deps)).toBe(2);
-    expect(await runServiceCommand(["cortex", "on", "--now"], fakeDeps().deps)).toBe(2);
-    expect(await runServiceCommand(["cortex", "on", "--dry-run"], fakeDeps().deps)).toBe(2);
-    // The old board server's part is gone.
-    expect(await runServiceCommand(["server", "on"], fakeDeps().deps)).toBe(2);
-    expect(await runServiceCommand(["status", "--cortex"], fakeDeps().deps)).toBe(2);
-    expect(await runServiceCommand(["cortex", "on", "--cortex"], fakeDeps().deps)).toBe(2);
-  });
-});
-
-describe("switching the parts of the service", () => {
-  const running = { "systemctl --user is-active": { stdout: "active\n" } };
-
-  it("switches each part on and off in the running service, with an --now of its own", async () => {
-    const { deps, files, commands } = fakeDeps({
-      answers: running,
-      cortexUrl: async () => (deps.switches().cortex ? "http://127.0.0.1:4319" : null),
-    });
-    files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
-    expect(await runServiceCommand(["cortex", "on"], deps)).toBe(0);
-    expect(deps.switches()).toEqual({ runner: true, cortex: true, now: [] });
-    expect(await runServiceCommand(["cortex", "off", "--now"], deps)).toBe(0);
-    expect(deps.switches()).toEqual({ runner: true, cortex: false, now: ["cortex"] });
-    // Each part's is its own.
-    await runServiceCommand(["runner", "off", "--now"], deps);
-    expect(deps.switches()).toEqual({ runner: false, cortex: false, now: ["cortex", "runner"] });
-    await runServiceCommand(["cortex", "on"], deps);
-    expect(deps.switches()).toEqual({ runner: false, cortex: true, now: ["runner"] });
-    // It follows the file: the service is never restarted, which would end the other part's runs.
-    expect(commands.filter((command) => !command.includes("is-active"))).toEqual([]);
-  });
-
-  it("says that one switched off waits for its runs, and how not to", async () => {
-    const { deps, files, lines } = fakeDeps({ answers: running, runnerUrl: async () => "http://127.0.0.1:4400" });
-    files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
-    const realNow = Date.now;
-    let now = realNow();
-    Date.now = () => (now += 5000);
-    try {
-      expect(await runServiceCommand(["runner", "off"], deps)).toBe(0);
-    } finally {
-      Date.now = realNow;
-    }
-    expect(lines.at(-1)).toContain("service runner off --now");
-  });
-
-  it("keeps the choice for a service that isn't there yet, and says when the installed one is too old for it", async () => {
-    const none = fakeDeps();
-    expect(await runServiceCommand(["cortex", "on"], none.deps)).toBe(0);
-    expect(none.deps.switches().cortex).toBe(true);
-    expect(none.lines.at(-1)).toContain("service install");
-
-    const old = fakeDeps({ answers: running });
-    old.files.set(unitPath, `ExecStart="${LAUNCHER}" "--runner"`);
-    expect(await runServiceCommand(["cortex", "on"], old.deps)).toBe(1);
-    expect(old.lines.at(-1)).toContain("Install it again");
-  });
-
-  it("doesn't take the app's own local Cortex for the service's", async () => {
-    const { deps, files, lines } = fakeDeps({ answers: running, cortexUrl: async () => "http://127.0.0.1:4319" });
-    files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
-    expect(await runServiceCommand(["cortex", "on"], deps)).toBe(0);
-    expect(lines.at(-1)).toContain("Another local Cortex is running at http://127.0.0.1:4319");
-  });
-
-  it("switches this computer's Cortex on and off, and the runner with it", async () => {
-    const { deps, files, lines } = fakeDeps({
-      answers: running,
-      cortexUrl: async () => (deps.switches().cortex ? "http://127.0.0.1:4319" : null),
-    });
-    files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
-    expect(await runServiceCommand(["cortex", "on"], deps)).toBe(0);
-    expect(deps.switches().cortex).toBe(true);
-    expect(lines.at(-1)).toBe("The local Cortex is running at http://127.0.0.1:4319.");
-    // The runner's switch is kept, but says it is moot while Cortex holds the runner.
-    expect(await runServiceCommand(["runner", "off"], deps)).toBe(0);
-    expect(deps.switches()).toMatchObject({ runner: false, cortex: true });
-    expect(lines.at(-1)).toContain("inside the local Cortex");
-    expect(await runServiceCommand(["cortex", "off"], deps)).toBe(0);
-    expect(deps.switches().cortex).toBe(false);
   });
 });

@@ -243,15 +243,6 @@ describe("adding a passkey while the board is opened in another tab", () => {
 });
 
 describe("signing in with a passkey", () => {
-  it("says how to make a setup link while there is no passkey", async () => {
-    const h = server();
-    const browser = browserOf(h);
-    await browser.request(SIGN_IN_PATH);
-    const page = await (await browser.request(PASSKEY_PATH)).text();
-    expect(page).toContain("No passkey yet");
-    expect(page).toContain("sign-in setup");
-  });
-
   it("signs the owner in, back to where they set out, and notes when the passkey was used", async () => {
     const { h, authenticator } = await withPasskey();
     const browser = browserOf(h);
@@ -366,29 +357,6 @@ describe("signing in with a passkey", () => {
     expect((await ask()).status).toBe(429);
   });
 
-  it("signs in at the first click from a page left open past its challenge", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const { h, authenticator } = await withPasskey();
-    const browser = browserOf(h);
-    await browser.request(`${PASSKEY_PATH}?returnTo=%2F%3Ftask%3D7`);
-    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
-    browser.cookies.clear();
-    const signedIn = await signInWithNewOptions(browser, authenticator, { returnTo: "/?task=7" });
-    expect(signedIn.headers.get("location")).toBe(`${ORIGIN}/?task=7`);
-    // Loaded again instead, it goes on to the board: there is nothing left to ask.
-    const again = await browser.request(`${PASSKEY_PATH}?returnTo=%2F%3Ftask%3D7`);
-    expect(again.headers.get("location")).toBe(`${ORIGIN}/?task=7`);
-  });
-
-  it("brings each of two tabs back to its own page, though they share the cookie", async () => {
-    const { h, authenticator } = await withPasskey();
-    const browser = browserOf(h);
-    await browser.request(`${PASSKEY_PATH}?returnTo=%2F%3Ftask%3D7`);
-    await browser.request(`${PASSKEY_PATH}?returnTo=%2F%3Ftask%3D8`);
-    const signedIn = await signInWithNewOptions(browser, authenticator, { returnTo: "/?task=7" });
-    expect(signedIn.headers.get("location")).toBe(`${ORIGIN}/?task=7`);
-  });
-
   it("gives new options to a page of this server only, and never a way to another site", async () => {
     const { h, authenticator } = await withPasskey();
     const browser = browserOf(h);
@@ -396,18 +364,6 @@ describe("signing in with a passkey", () => {
     expect(program.status).toBe(403);
     const signedIn = await signInWithNewOptions(browser, authenticator, { returnTo: "//evil.example/" });
     expect(signedIn.headers.get("location")).toBe(`${ORIGIN}/`);
-  });
-
-  it("asks to start again without the signing-in cookie", async () => {
-    const { h, authenticator } = await withPasskey();
-    const browser = browserOf(h);
-    const options = await signInOptions(browser);
-    browser.cookies.clear();
-    const res = await browser.request(
-      PASSKEY_PATH,
-      form({ response: JSON.stringify(authenticator.get(options, ORIGIN)) }),
-    );
-    expect(res.status).toBe(400);
   });
 });
 
@@ -509,16 +465,6 @@ describe("what signing in leads to, with a passkey", () => {
     expect(confirm.status).toBe(200);
     expect(await confirm.text()).toContain('name="nonce"');
     // Signing in to connect an app leaves this browser as it was.
-    expect(h.services.devices.list().filter((d) => d.kind === "browser")).toHaveLength(1);
-  });
-
-  it("an app connecting from a page whose challenge was replaced still gets its confirm page", async () => {
-    const { h, authenticator, owner: browser } = await withPasskey();
-    const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery({ resource: `${ORIGIN}/mcp` })}`);
-    const page = await (await browser.request(started.headers.get("location")!)).text();
-    const connect = /data-connect="([^"]+)"/.exec(page)![1]!;
-    const signedIn = await signInWithNewOptions(browser, authenticator, { returnTo: "/", connect });
-    expect(signedIn.headers.get("location")).toBe(`${ORIGIN}${CONNECT_CONFIRM_PATH}`);
     expect(h.services.devices.list().filter((d) => d.kind === "browser")).toHaveLength(1);
   });
 

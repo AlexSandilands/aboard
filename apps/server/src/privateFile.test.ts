@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, type UserInfo } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join, win32 } from "node:path";
@@ -25,13 +25,16 @@ afterEach(() => {
 });
 
 describe("a private file", () => {
-  it.skipIf(process.platform === "win32")("is 0600 where there are mode bits", () => {
+  it.skipIf(process.platform === "win32")("is 0600 where there are mode bits, and again once it is read", () => {
     const dir = mkdtempSync(join(tmpdir(), "private-"));
     dirs.push(dir);
     const path = join(dir, "connection.json");
     writePrivateJson(path, { token: "a.b" });
     expect(statSync(path).mode & 0o777).toBe(0o600);
+    // A copy or a restore of the folder widened it.
+    chmodSync(path, 0o644);
     expect(readPrivateJson(path)).toEqual({ token: "a.b" });
+    expect(statSync(path).mode & 0o777).toBe(0o600);
   });
 
   /** A fake powershell.exe: records each call and its file, and answers as the script does when the DACL is right. */
@@ -99,28 +102,29 @@ describe("a private file", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("readable by this user alone"));
   });
 
-  it("on Windows, sets an existing file's DACL in place as it is first read, once a process (R14, R7, R3)", () => {
-    const { dir, path } = existing();
-    const before = statSync(path).ino;
-    const { calls, run } = fakePowerShell();
-    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
-    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
-    expect(calls.map((c) => c.path)).toEqual([path]);
-    expect(statSync(path).ino).toBe(before);
-    expect(readdirSync(dir)).toEqual(["connection.json"]);
-  });
-
-  it("on Windows, leaves the file as it is when that fails, and tries again on the next read (R2)", () => {
-    const { dir, path } = existing();
+  it("on Windows, repairs an existing file where it is as it is read, until that worked once (R14, R7, R3, R2)", () => {
+    const { dir, path } = existing("theirs");
     const before = statSync(path).ino;
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { run, tries } = failing();
-    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
-    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
-    expect(tries()).toBe(2);
-    expect(statSync(path).ino).toBe(before);
-    expect(readFileSync(path, "utf8")).toBe(JSON.stringify({ token: "a.b" }));
-    expect(readdirSync(dir)).toEqual(["connection.json"]);
+    const read = (run: Parameters<typeof restrictOnWindows>[1]) => {
+      expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "theirs" });
+      // The same file, never one written again, with nothing beside it.
+      expect(statSync(path).ino).toBe(before);
+      expect(readFileSync(path, "utf8")).toBe(JSON.stringify({ token: "theirs" }));
+      expect(readdirSync(dir)).toEqual(["connection.json"]);
+    };
+    const failed = failing();
+    read(failed.run);
+    read(failed.run);
+    expect(failed.tries()).toBe(2);
+
+    const { calls, run } = fakePowerShell();
+    // Only the temp copy is restricted by a create that finds a file there: that one isn't counted as done.
+    createPrivateJson(path, { token: "mine" }, { platform: "win32", run });
+    expect(calls.map((c) => c.path)).toEqual([expect.stringMatching(/\.tmp$/)]);
+    read(run);
+    read(run);
+    expect(calls.slice(1).map((c) => c.path)).toEqual([path]);
   });
 
   it("on Windows, never puts back a file another process removed or replaced during the repair (R3)", () => {
@@ -179,20 +183,6 @@ describe("a private file", () => {
     expect(readdirSync(dir)).toEqual(["cookie-secret.json"]);
     expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ secret: "s" });
     expect(calls).toHaveLength(1);
-  });
-
-  it("on Windows, keeps a file already there as it was, and repairs it on its first read", () => {
-    const { dir, path } = existing("theirs");
-    const { calls, run } = fakePowerShell();
-    createPrivateJson(path, { token: "mine" }, { platform: "win32", run });
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ token: "theirs" });
-    expect(readdirSync(dir)).toEqual(["connection.json"]);
-    // Only the temp copy was restricted: the file that was there isn't counted as done.
-    expect(calls).toHaveLength(1);
-    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "theirs" });
-    expect(calls.map((c) => c.path).at(-1)).toBe(path);
-    readPrivateJson(path, { platform: "win32", run });
-    expect(calls).toHaveLength(2);
   });
 
   // The only check against Windows itself: everything above fakes powershell.exe.

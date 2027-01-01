@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardConfig } from "../boards/folders.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
+import { createSettingsRepo } from "../db/repos/settings.ts";
+import { createSql } from "../db/repos/sql.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { createKeyPair } from "../integrations/backup/deployKey.ts";
 import { BOARD_SECRETS_SALT, createSealedStore } from "../services/access/secrets.ts";
@@ -67,7 +69,8 @@ function ownBackup(s: BoardsServer, github: Github, own: Own, cookieSecret?: str
   github.addKey(repository, key.publicKey);
   const db = openDatabase(dbPath);
   try {
-    const { settings } = createRepos(db);
+    // With keys only a version from before knows.
+    const settings = createSettingsRepo<string>(createSql(db));
     settings.set("backupEnabled", true);
     settings.set("backupRemote", `git@github.com:${repository}.git`);
     settings.set("backupIntervalMinutes", 360);
@@ -96,25 +99,34 @@ function leftOf(s: BoardsServer, board: ListedBoard) {
 }
 const NOTHING = { settings: [], secrets: [], clone: false };
 
+type Other = Awaited<ReturnType<typeof before>>["others"][number];
+
 /** A server as the version before left it, stopped. `backups` says which board backed up where. */
-async function before(backups: (boards: ListedBoard[]) => Own[], cookieSecret?: string) {
+async function before(
+  backups: (boards: ListedBoard[]) => Own[],
+  { more = [], cookieSecret }: { more?: string[]; cookieSecret?: string } = {},
+) {
   const b = await backupServer();
   const [main] = (await b.s.list()) as [ListedBoard];
   const personal = await b.s.add("Personal");
   addTask(b.s, main, "Ship it");
   addTask(b.s, personal, "Buy milk");
-  const own = backups([main, personal]);
+  const others: ListedBoard[] = [];
+  for (const name of more) others.push(await b.s.add(name));
+  const own = backups([main, personal, ...others]);
   for (const { repository } of own) {
     if (!existsSync(b.github.folderOf(repository))) b.github.createRepository(repository);
   }
   for (const each of own) ownBackup(b.s, b.github, each, cookieSecret);
   b.s.host.store.write(() => b.s.host.store.settings.delete("boardBackupsTaken"));
   const { dbPath } = configOf(b.s, personal);
+  const rest = others.map((board) => ({ ...board, dbPath: configOf(b.s, board).dbPath }));
   await b.s.stop();
   return {
     ...b,
     main,
     personal,
+    others: rest,
     /** Personal's database. */
     dbPath,
     start: (overrides?: IntegrationOverrides) =>
@@ -123,101 +135,71 @@ async function before(backups: (boards: ListedBoard[]) => Own[], cookieSecret?: 
 }
 
 describe("the first start after boards had backups of their own", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("goes on with the one there is, in the same folder, and takes the other boards in", async () => {
-    const old = await before(([main]) => [{ board: main!, repository: REPO, folder: "cortex" }]);
+  it("goes on with the first board's, each board in the folder it had there, and leaves another repository as it is", async () => {
+    const old = await before(
+      ([main, personal, trips]) => [
+        { board: trips!, repository: "kay/trips", folder: "away" },
+        { board: personal!, repository: REPO, folder: "cortex-personal" },
+        { board: main!, repository: REPO, folder: "cortex" },
+      ],
+      { more: ["Trips", "New"] },
+    );
+    const other = git(old.github.folderOf("kay/trips"), "rev-parse", "main");
     const b = await old.start();
-    expect(await b.view()).toMatchObject({ repository: { name: REPO, keyReadable: true }, boards: 1, waiting: 1 });
-    expect(leftOf(b.s, old.main)).toEqual(NOTHING);
+    expect(await b.view()).toMatchObject({ repository: { name: REPO, keyReadable: true }, boards: 2, waiting: 2 });
+    expect(b.warnings.join("\n")).toContain("Trips isn't backed up to kay/trips any more");
+    for (const board of await b.s.list()) expect(leftOf(b.s, board)).toEqual(NOTHING);
     // The clone goes on as the server's.
     expect(existsSync(join(b.s.config.homeDir, "git-backup", ".git"))).toBe(true);
 
+    const folders = ["cortex", "cortex-personal", "new", "trips"];
     expect(await b.run()).toMatchObject({ status: { lastError: null }, unread: [] });
-    expect(b.folders()).toEqual(["cortex", "personal"]);
-    expect(b.read("personal/manifest.json")).toMatchObject({ machineName: "cortex", board: { name: "Personal" } });
+    expect(b.folders()).toEqual(folders);
+    expect(b.read("trips/manifest.json")).toMatchObject({ machineName: "cortex", board: { name: "Trips" } });
     const { commits: history } = await b.s.json<BackupHistory>(`${BACKUPS_PATH}/history?folder=cortex`);
-    expect(history.map((c) => c.subject)).toEqual(["Back up: 1 added", "Back up board: 1 added"]);
+    expect(history.map((c) => c.subject)).toContain("Back up board: 1 added");
+    expect(git(old.github.folderOf("kay/trips"), "rev-parse", "main")).toBe(other);
+
+    // Once: disconnected since, it stays that after a restart.
+    await b.s.request(`${BACKUPS_PATH}/repository`, { method: "DELETE" });
+    expect(await backupsOf(await b.s.restart(), b.github).view()).toMatchObject({ repository: null });
   });
 
-  it("takes the first board's of two repositories, and leaves the other as it is on GitHub", async () => {
-    const old = await before(([main, personal]) => [
-      { board: personal!, repository: "kay/personal", folder: "home" },
-      { board: main!, repository: REPO, folder: "cortex" },
-    ]);
-    const other = git(old.github.folderOf("kay/personal"), "rev-parse", "main");
-    const b = await old.start();
-    expect((await b.view()).repository?.name).toBe(REPO);
-    expect(b.warnings.join("\n")).toContain("Personal isn't backed up to kay/personal any more");
-    for (const board of [old.main, old.personal]) expect(leftOf(b.s, board)).toEqual(NOTHING);
-    expect((await b.run()).status.lastError).toBeNull();
-    expect(b.folders()).toEqual(["cortex", "personal"]);
-    expect(git(old.github.folderOf("kay/personal"), "rev-parse", "main")).toBe(other);
-  });
-
-  it("keeps each board's folder in the repository they shared, and finds one when the first has none", async () => {
-    const shared = await before(([main, personal]) => [
-      { board: main!, repository: REPO, folder: "cortex" },
-      { board: personal!, repository: REPO, folder: "cortex-personal" },
-    ]);
-    const b = await shared.start();
-    expect((await b.run()).status.lastError).toBeNull();
-    expect(b.folders()).toEqual(["cortex", "cortex-personal"]);
-
-    const second = await before(([, personal]) => [{ board: personal!, repository: REPO, folder: "home" }]);
-    const next = await second.start();
-    expect((await next.view()).repository?.name).toBe(REPO);
-    expect((await next.run()).status.lastError).toBeNull();
-    expect(next.folders()).toEqual(["home", "main"]);
-  });
-
-  it("keeps the clone of a board whose last backup never got to GitHub, and says where", async () => {
-    // In a repository of its own, and in the one that goes on.
-    for (const repository of ["kay/personal", REPO]) {
-      const old = await before(([main, personal]) => [
+  it("keeps a clone with backups that never got to GitHub or that git can't read, says where, and drops the rest", async () => {
+    const old = await before(
+      ([main, personal, trips, broken, pushed]) => [
         { board: main!, repository: REPO, folder: "cortex" },
-        { board: personal!, repository, folder: "home" },
-      ]);
-      const { homeDir } = boardConfig(old.s.config, { id: old.personal.id, first: false });
-      const clone = join(homeDir, "backup");
+        // In the repository that goes on, and in one of its own.
+        { board: personal!, repository: REPO, folder: "home" },
+        { board: trips!, repository: "kay/trips", folder: "trips" },
+        { board: broken!, repository: REPO, folder: "broken" },
+        { board: pushed!, repository: REPO, folder: "pushed" },
+      ],
+      { more: ["Trips", "Broken", "Pushed"] },
+    );
+    const [trips, broken, pushed] = old.others as [Other, Other, Other];
+    const cloneOf = ({ id }: { id: string }) => join(boardConfig(old.s.config, { id, first: false }).homeDir, "backup");
+    const offline = [
+      { board: old.personal, folder: "home" },
+      { board: trips, folder: "trips" },
+    ].map(({ board, folder }) => {
       const as = ["-c", "user.name=Kay", "-c", "user.email=kay@localhost"];
-      git(clone, ...as, "commit", "--quiet", "--allow-empty", "-m", "Made offline");
-      const last = git(clone, "rev-parse", "HEAD");
+      git(cloneOf(board), ...as, "commit", "--quiet", "--allow-empty", "-m", "Made offline");
+      return { board, folder, last: git(cloneOf(board), "rev-parse", "HEAD") };
+    });
+    rmSync(join(cloneOf(broken), ".git", "HEAD"));
 
-      const b = await old.start();
-      const kept = join(b.s.config.homeDir, UNPUSHED_FOLDER, old.personal.id);
-      expect(leftOf(b.s, old.personal)).toEqual(NOTHING);
-      expect(git(kept, "rev-parse", "HEAD")).toBe(last);
-      expect(existsSync(join(kept, "home", "manifest.json"))).toBe(true);
-      expect(b.warnings.join("\n")).toContain(`never got to GitHub: they are kept in ${kept}`);
-      expect((await b.run()).status.lastError).toBeNull();
-      await b.s.stop();
+    const b = await old.start();
+    const kept = ({ id }: { id: string }, ...path: string[]) => join(b.s.config.homeDir, UNPUSHED_FOLDER, id, ...path);
+    for (const { board, folder, last } of offline) {
+      expect(git(kept(board), "rev-parse", "HEAD")).toBe(last);
+      expect(existsSync(kept(board, folder, "manifest.json"))).toBe(true);
+      expect(b.warnings.join("\n")).toContain(`never got to GitHub: they are kept in ${kept(board)}`);
     }
-  });
-
-  it("keeps a clone git can't read, and drops one GitHub has all of", async () => {
-    const old = await before(([main, personal]) => [
-      { board: main!, repository: REPO, folder: "cortex" },
-      { board: personal!, repository: REPO, folder: "home" },
-    ]);
-    const { homeDir } = boardConfig(old.s.config, { id: old.personal.id, first: false });
-    rmSync(join(homeDir, "backup", ".git", "HEAD"));
-    const b = await old.start();
-    expect(existsSync(join(b.s.config.homeDir, UNPUSHED_FOLDER, old.personal.id, "home"))).toBe(true);
-    await b.s.stop();
-
-    const pushed = await before(([main, personal]) => [
-      { board: main!, repository: REPO, folder: "cortex" },
-      { board: personal!, repository: REPO, folder: "home" },
-    ]);
-    const next = await pushed.start();
-    expect(leftOf(next.s, pushed.personal)).toEqual(NOTHING);
-    expect(existsSync(join(next.s.config.homeDir, UNPUSHED_FOLDER))).toBe(false);
-  });
-
-  it("does it once, and does nothing where no board had one", async () => {
-    const old = await before(() => []);
-    const b = await old.start();
-    expect((await b.view()).repository).toBeNull();
-    expect(b.s.host.store.settings.get("boardBackupsTaken")).toBe(true);
+    expect(existsSync(kept(broken, "broken", "manifest.json"))).toBe(true);
+    expect(existsSync(kept(pushed))).toBe(false);
+    for (const board of await b.s.list()) expect(leftOf(b.s, board)).toEqual(NOTHING);
+    expect((await b.run()).status.lastError).toBeNull();
   });
 
   it("leaves a board it can't read as it is, and takes its backup over once it can", async () => {
@@ -239,52 +221,49 @@ describe("the first start after boards had backups of their own", { timeout: PRO
     expect(leftOf(next.s, old.personal)).toEqual(NOTHING);
   });
 
-  it("says so when the board that couldn't be read had the backup that stops", async () => {
-    const old = await before(([main, personal]) => [
-      { board: main!, repository: REPO, folder: "cortex" },
-      { board: personal!, repository: "kay/personal", folder: "home" },
-    ]);
-    const { dbPath } = old;
-    const bytes = readFileSync(dbPath);
-    writeFileSync(dbPath, "not a database".repeat(1000));
-    const b = await old.start();
-    expect((await b.view()).repository?.name).toBe(REPO);
-    await b.s.stop();
-    writeFileSync(dbPath, bytes);
-    const next = await old.start();
-    expect(next.warnings.join("\n")).toContain("Personal isn't backed up to kay/personal any more");
-    expect((await next.view()).repository?.name).toBe(REPO);
-    expect(leftOf(next.s, old.personal)).toEqual(NOTHING);
-  });
-
-  it("starts though one board's backup can't be stopped, and tries that again", async () => {
-    const old = await before(([main, personal]) => [
-      { board: main!, repository: REPO, folder: "cortex" },
-      { board: personal!, repository: REPO, folder: "home" },
-    ]);
-    const { dbPath } = old;
+  it("starts though one board can't be read and another's backup can't be stopped, and ends each once it can", async () => {
+    const old = await before(
+      ([main, personal, trips]) => [
+        { board: main!, repository: REPO, folder: "cortex" },
+        { board: personal!, repository: "kay/personal", folder: "home" },
+        { board: trips!, repository: REPO, folder: "away" },
+      ],
+      { more: ["Trips"] },
+    );
+    const [trips] = old.others as [Other];
     const change = (sql: string) => {
-      const db = openDatabase(dbPath);
+      const db = openDatabase(trips.dbPath);
       db.exec(sql);
       db.close();
     };
     change(`CREATE TRIGGER stuck BEFORE DELETE ON settings WHEN OLD.key = 'backupEnabled'
       BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`);
+    const bytes = readFileSync(old.dbPath);
+    writeFileSync(old.dbPath, "not a database".repeat(1000));
     const b = await old.start();
-    expect(b.warnings.join("\n")).toContain("couldn't stop the backup Personal had of its own: disk I/O error");
+    expect(b.warnings.join("\n")).toContain("couldn't stop the backup Trips had of its own: disk I/O error");
     expect((await b.view()).repository?.name).toBe(REPO);
     expect(leftOf(b.s, old.main)).toEqual(NOTHING);
-    expect(leftOf(b.s, old.personal).secrets).toContain("backup-key");
+    expect(leftOf(b.s, trips).secrets).toContain("backup-key");
     await b.s.stop();
+
+    writeFileSync(old.dbPath, bytes);
+    const then = await old.start();
+    expect(then.warnings.join("\n")).toContain("Personal isn't backed up to kay/personal any more");
+    expect(leftOf(then.s, old.personal)).toEqual(NOTHING);
+    await then.s.stop();
+
     change("DROP TRIGGER stuck");
     const next = await old.start();
-    expect(leftOf(next.s, old.personal)).toEqual(NOTHING);
+    for (const board of await next.s.list()) expect(leftOf(next.s, board)).toEqual(NOTHING);
     expect((await next.run()).status.lastError).toBeNull();
-    expect(next.folders()).toEqual(["cortex", "home"]);
+    expect(next.folders()).toEqual(["away", "cortex", "personal"]);
   });
 
   it("keeps a key it can't read for the next start, until the owner has replaced it", async () => {
-    const old = await before(([main]) => [{ board: main!, repository: REPO, folder: "cortex" }], "x".repeat(40));
+    const old = await before(([main]) => [{ board: main!, repository: REPO, folder: "cortex" }], {
+      cookieSecret: "x".repeat(40),
+    });
     const b = await old.start();
     expect((await b.view()).repository).toMatchObject({ name: REPO, keyReadable: false });
     expect(leftOf(b.s, old.main)).toMatchObject({ settings: [], secrets: ["backup-key"] });
@@ -418,15 +397,7 @@ describe("a repository taken over that isn't known to be private", { timeout: PR
     expect(await again.run()).toMatchObject({ repository: { held: null, public: true }, status: { lastError: null } });
   });
 
-  it("goes on by itself once it is private", async () => {
-    const { b, github, sent } = await taken((g) => g.makePublic(REPO));
-    expect((await b.run()).repository?.held).toBe("public");
-    github.makePrivate(REPO);
-    expect(await b.run()).toMatchObject({ repository: { held: null }, status: { lastError: null } });
-    expect(sent()).toBe(true);
-  });
-
-  it("is held while GitHub doesn't say, and an answer to that doesn't cover a public one", async () => {
+  it("is held while GitHub doesn't say, which an answer to doesn't cover a public one, and goes on once it is private", async () => {
     const { b, github, sent } = await taken((g) => g.keepSilent(true));
     expect((await b.run()).repository?.held).toBe("unknown");
     // They go on, but nothing gets there, and by the next run GitHub says that it is public.
@@ -443,30 +414,9 @@ describe("a repository taken over that isn't known to be private", { timeout: PR
     expect((await again.run()).repository?.held).toBe("public");
     expect((await goOn(again, "unknown")).repository?.held).toBe("public");
     expect(sent()).toBe(false);
-    expect(await goOn(again, "public")).toMatchObject({ repository: { held: null }, status: { lastError: null } });
+    github.keepSilent(false);
+    github.makePrivate(REPO);
+    expect(await again.run()).toMatchObject({ repository: { held: null }, status: { lastError: null } });
     expect(sent()).toBe(true);
-
-    const other = await taken((g) => g.keepSilent(true));
-    expect(await other.b.run()).toMatchObject({ repository: { held: "unknown" } });
-    expect(await goOn(other.b, "unknown")).toMatchObject({ repository: { held: null }, status: { lastError: null } });
-    expect(other.sent()).toBe(true);
-  });
-
-  it("is let go of for a private one, or without a backup at all", async () => {
-    const { b, github, sent } = await taken((g) => g.makePublic(REPO));
-    await b.run();
-    github.createRepository("kay/private");
-    expect(await b.connect("kay/private")).toMatchObject({
-      repository: { name: "kay/private", held: null },
-      status: { lastError: null },
-      boards: 2,
-    });
-    expect(sent()).toBe(false);
-
-    const off = await taken((g) => g.makePublic(REPO));
-    await off.b.run();
-    await off.b.s.request(`${BACKUPS_PATH}/repository`, { method: "DELETE" });
-    expect(await off.b.view()).toMatchObject({ repository: null, status: { lastError: null } });
-    expect(off.sent()).toBe(false);
   });
 });

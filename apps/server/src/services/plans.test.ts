@@ -1,3 +1,4 @@
+import type { PlanStep } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -24,44 +25,6 @@ const codeOf = (fn: () => unknown): string | undefined => {
 };
 
 describe("plans", () => {
-  it("rejects a plan with no steps or a phase without steps, saying which", () => {
-    const { s, task } = setup();
-    const message = (fn: () => unknown): string | undefined => {
-      try {
-        fn();
-      } catch (error) {
-        return error instanceof AppError ? `${error.code}: ${error.message}` : "NOT_APP_ERROR";
-      }
-      return undefined;
-    };
-    expect(message(() => s.plans.setPlan(task.id, { phases: [{ title: "Empty", steps: [] }] }, "user"))).toBe(
-      "VALIDATION: The plan needs at least one step",
-    );
-    expect(message(() => s.plans.setPlan(task.id, { phases: [] }, "user"))).toBe(
-      "VALIDATION: The plan needs at least one step",
-    );
-    expect(
-      message(() =>
-        s.plans.setPlan(
-          task.id,
-          {
-            phases: [
-              { title: "One", steps: [{ title: "a" }] },
-              { title: "Tests", steps: [] },
-            ],
-          },
-          "user",
-        ),
-      ),
-    ).toBe("VALIDATION: Phase 2 'Tests' has no steps");
-    const project = s.projects.create({ title: "Q" });
-    expect(
-      codeOf(() =>
-        s.tasks.create({ projectId: project.id, title: "X", plan: { phases: [{ title: "E", steps: [] }] } }),
-      ),
-    ).toBe("VALIDATION");
-  });
-
   it("rejects plans that would leave a task outside Backlog without steps", () => {
     const { s, task } = setup();
     const [a, b] = task.phases[0]!.steps;
@@ -177,33 +140,59 @@ describe("plans", () => {
       return { ...h, detail, titles };
     }
 
-    it("patches many steps and renames a phase in one call, leaving the rest alone", () => {
+    it("keeps each edit on the step it named, whatever else the call moves", () => {
       const { s, task, detail, titles } = setupBig();
-      const [a, b] = detail.phases[0]!.steps;
+      const [[a, b], [c, d]] = detail.phases.map((p) => p.steps) as [PlanStep[], PlanStep[]];
+      s.plans.updateStep(a!.id, { notes: "started" }, "agent");
+      s.plans.updateStep(d!.id, { notes: "old" }, "agent");
+      const before = s.tasks.detail(task.id).events.length;
+      // Labels are those of the plan before the call: 1.1 moves out, and 1.2 is still b. An anchor is where it is by then.
       const result = s.plans.updatePlan(
         task.id,
         {
           phases: [{ phase: "2", title: "Two renamed" }],
           steps: [
-            { step: "1.1", status: "done", appendNotes: "shipped" },
-            { step: b!.id, status: "in_progress" },
-            { step: "2.2", title: "d renamed", notes: null },
+            { step: "1.1", status: "done", appendNotes: "shipped", move: { phase: "2" } },
+            { step: b!.id, status: "in_progress", move: { before: "1.1" } },
+            { step: "2.1", title: "c renamed", move: { phase: "1" } },
+            { step: "2.2", notes: null },
           ],
         },
         "agent",
       );
-      expect(result.phases.map((p) => p.title)).toEqual(["One", "Two renamed"]);
-      expect(titles()).toEqual([
-        ["a", "b"],
-        ["c", "d renamed"],
+      const shown = result.phases.map((p) => [p.title, p.steps.map((st) => [st.id, st.title, st.status, st.notes])]);
+      expect(shown).toEqual([
+        ["One", [[c!.id, "c renamed", "todo", null]]],
+        [
+          "Two renamed",
+          [
+            [d!.id, "d", "todo", null],
+            [b!.id, "b", "in_progress", null],
+            [a!.id, "a", "done", "started\n\nshipped"],
+          ],
+        ],
       ]);
-      expect(result.phases[0]!.steps.map((st) => [st.id, st.status, st.notes])).toEqual([
-        [a!.id, "done", "shipped"],
-        [b!.id, "in_progress", null],
-      ]);
-      const types = s.tasks.detail(task.id).events.map((e) => e.type);
-      expect(types.filter((t) => t === "step_updated")).toHaveLength(3);
+      const types = s.tasks
+        .detail(task.id)
+        .events.slice(before)
+        .map((e) => e.type);
       expect(types.filter((t) => t === "phase_updated")).toHaveLength(1);
+
+      // With no phase named, a step goes to its anchor's.
+      s.plans.updatePlan(task.id, { steps: [{ step: "2.2", move: { after: "1.1" } }] }, "agent");
+      expect(titles()).toEqual([
+        ["c renamed", "b"],
+        ["d", "a"],
+      ]);
+      s.plans.updatePlan(task.id, { steps: [{ step: "2.2", move: { before: "2.1" } }] }, "agent");
+      s.plans.addSteps(result.phases[1]!.id, [{ title: "x" }], "agent", { afterStepId: a!.id });
+      expect(titles()).toEqual([
+        ["c renamed", "b"],
+        ["a", "x", "d"],
+      ]);
+      s.plans.moveStep(c!.id, { phaseId: result.phases[1]!.id }, "agent");
+      expect(s.plans.resolveStepId(task.id, "2.4")).toBe(c!.id);
+      expect(s.tasks.summary(task.id).currentStep?.index).toBe("1.1");
     });
 
     it("is all-or-nothing: one bad ref changes nothing", () => {
@@ -243,96 +232,5 @@ describe("plans", () => {
         ["c", "d"],
       ]);
     });
-
-    it("resolves labels against the plan as it was before the call", () => {
-      const { s, task, titles } = setupBig();
-      // 1.1 moves out of phase 1, so "1.2" would become "1.1" if labels were resolved one edit at a time.
-      s.plans.updatePlan(
-        task.id,
-        {
-          steps: [
-            { step: "1.1", move: { phase: "2" } },
-            { step: "1.2", status: "done" },
-            { step: "2.1", title: "c renamed" },
-          ],
-        },
-        "agent",
-      );
-      expect(titles()).toEqual([["b"], ["c renamed", "d", "a"]]);
-      expect(s.tasks.detail(task.id).phases[0]!.steps[0]).toMatchObject({ title: "b", status: "done" });
-    });
-
-    it("follows an anchor that was moved earlier in the same call", () => {
-      const { s, task, titles } = setupBig();
-      s.plans.updatePlan(
-        task.id,
-        {
-          steps: [
-            { step: "1.1", move: { phase: "2" } },
-            { step: "1.2", move: { before: "1.1" } },
-          ],
-        },
-        "agent",
-      );
-      expect(titles()).toEqual([[], ["c", "d", "b", "a"]]);
-    });
-
-    it("moves a step within a phase and next to a step in another phase", () => {
-      const { s, task, titles } = setupBig();
-      s.plans.updatePlan(task.id, { steps: [{ step: "1.2", move: { before: "1.1" } }] }, "agent");
-      expect(titles()).toEqual([
-        ["b", "a"],
-        ["c", "d"],
-      ]);
-      // No phase given: the step goes to the anchor's phase.
-      s.plans.updatePlan(task.id, { steps: [{ step: "1.1", move: { after: "2.1" } }] }, "agent");
-      expect(titles()).toEqual([["a"], ["c", "b", "d"]]);
-      // Phase only: appended at the end.
-      s.plans.updatePlan(task.id, { steps: [{ step: "2.1", move: { phase: "1" } }] }, "agent");
-      expect(titles()).toEqual([
-        ["a", "c"],
-        ["b", "d"],
-      ]);
-    });
-  });
-
-  it("sets and clears step timestamps", () => {
-    const { s, task } = setup();
-    const id = task.phases[0]!.steps[0]!.id;
-    const started = s.plans.updateStep(id, { status: "in_progress" }, "agent");
-    expect(started.startedAt).not.toBeNull();
-    expect(started.completedAt).toBeNull();
-    const done = s.plans.updateStep(id, { status: "done" }, "agent");
-    expect(done.completedAt).not.toBeNull();
-    expect(done.startedAt).toBe(started.startedAt);
-    const reopened = s.plans.updateStep(id, { status: "in_progress" }, "agent");
-    expect(reopened.completedAt).toBeNull();
-    expect(reopened.startedAt).toBe(started.startedAt);
-    const reset = s.plans.updateStep(id, { status: "todo" }, "agent");
-    expect(reset.startedAt).toBeNull();
-    expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({
-      type: "step_updated",
-      payload: { stepId: id, from: "in_progress", to: "todo" },
-    });
-  });
-
-  it("appends notes, adds and moves steps, and resolves phase.step labels", () => {
-    const { s, task } = setup();
-    const phase = task.phases[0]!;
-    const [a, b] = phase.steps;
-    s.plans.updateStep(a!.id, { notes: "one" }, "agent");
-    expect(s.plans.updateStep(a!.id, { appendNotes: "two" }, "agent").notes).toBe("one\n\ntwo");
-
-    const [x] = s.plans.addSteps(phase.id, [{ title: "x" }], "agent", { afterStepId: a!.id });
-    const titles = () => s.tasks.detail(task.id).phases[0]!.steps.map((st) => st.title);
-    expect(titles()).toEqual(["a", "x", "b"]);
-    s.plans.moveStep(b!.id, { beforeId: a!.id }, "agent");
-    expect(titles()).toEqual(["b", "a", "x"]);
-
-    const second = s.plans.addPhase(task.id, "Two", "agent");
-    s.plans.moveStep(x!.id, { phaseId: second.id }, "agent");
-    expect(s.plans.resolveStepId(task.id, "2.1")).toBe(x!.id);
-    expect(s.tasks.summary(task.id).currentStep?.index).toBe("1.1");
-    expect(codeOf(() => s.plans.resolveStepId(task.id, "9.9"))).toBe("NOT_FOUND");
   });
 });

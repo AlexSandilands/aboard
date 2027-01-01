@@ -44,6 +44,7 @@ import { SettingsNote, SettingsRow, SettingsSubsection } from "../shell/settings
 import { useScopeParam, useSettingsScope } from "../shell/SettingsScope";
 import { filterProjects, PROJECT_FILTER_FROM, shortRepository } from "../shell/settingsScope.logic";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 // The picker pulls in lucide's full icon index; load it only when someone picks an icon.
 const ProjectIconPickerDialog = lazy(() =>
@@ -52,7 +53,7 @@ const ProjectIconPickerDialog = lazy(() =>
   })),
 );
 
-const ARCHIVED_ID = "board.data.archived-projects";
+const ARCHIVED_ID = "board.data.archived-projects" satisfies SettingId;
 
 const taskWords = (count: number) => (count === 1 ? "1 task" : `${count} tasks`);
 
@@ -261,7 +262,12 @@ function ArchivedProjects() {
     return <SettingsNote>Couldn&apos;t load archived projects: {archived.error.message}</SettingsNote>;
   if (projects.length === 0) return null;
   return (
-    <Collapsible id="board.data.archived-projects" className="shrink-0" open={open} onOpenChange={setOpen}>
+    <Collapsible
+      id={"board.data.archived-projects" satisfies SettingId}
+      className="shrink-0"
+      open={open}
+      onOpenChange={setOpen}
+    >
       <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 sm:px-4">
         <ChevronRightIcon
           aria-hidden
@@ -433,12 +439,17 @@ function ProjectDetail({
                   Archive
                 </Button>
                 {onMove ? (
-                  <Button id="project.danger-zone.move" size="sm" variant="outline" onClick={() => onMove()}>
+                  <Button
+                    id={"project.danger-zone.move" satisfies SettingId}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onMove()}
+                  >
                     Move to another board…
                   </Button>
                 ) : null}
                 <Button
-                  id="project.danger-zone.delete"
+                  id={"project.danger-zone.delete" satisfies SettingId}
                   size="sm"
                   variant="destructive-outline"
                   className="ms-auto"

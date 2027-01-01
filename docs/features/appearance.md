@@ -500,7 +500,7 @@ Those have no theme, and mostly no script, so they get a still of the same drawi
 | ----------------------------------------------------------- | -------------------------------------------------------------------- |
 | `apps/web/src/theme/palettes.ts`                            | Roles, types, T3 Code's colours and themes, role → variable          |
 | `apps/web/src/theme/builtInThemes.ts`                       | The themes on offer, in order, their light sides by the rules        |
-| `apps/web/src/theme/lightRules.ts` (tested)                 | The rules for light themes                                           |
+| `apps/web/src/theme/lightRules.ts`                 | The rules for light themes                                           |
 | `apps/web/src/theme/aboardPalettes.ts`                      | The board's own themes: Bridge (the default), Firefly, Tide          |
 | `apps/web/src/theme/themeFile.ts`                           | T3 Code's theme file: parse, serialize, stored themes               |
 | `apps/web/src/theme/color.ts`, `derive.ts`                  | Colour parsing and contrast; deriving palettes and colour families   |

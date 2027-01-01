@@ -91,7 +91,7 @@ export const NO_ACTION_RUNS_PER_PR = 20;
  * What a gave-up notice (`fix:gave_up:<link>:<what>`) says ran out on PR link `linkId`: a budget, or the attempts at
  * one head commit (`head:<sha>`). The no-action notice is the comments budget's. Null for any other key.
  */
-export function gaveUpScope(dedupeKey: string, linkId: string): string | null {
+function gaveUpScope(dedupeKey: string, linkId: string): string | null {
   const prefix = `${FIX_GAVE_UP_KEY_PREFIX}${linkId}:`;
   if (!dedupeKey.startsWith(prefix)) return null;
   const what = dedupeKey.slice(prefix.length);
@@ -172,7 +172,7 @@ const triggerBudget = (kind: FixTriggerKind): FixBudget | null =>
  * Every budget an attempt given these trigger keys counts against: one that answers both Sail's review and a
  * colleague's comments uses an attempt of each, so neither can use up the other's.
  */
-export function attemptBudgets(keys: readonly string[]): FixBudget[] {
+function attemptBudgets(keys: readonly string[]): FixBudget[] {
   const kinds = keys.map(kindOf);
   if (kinds.length > 0 && kinds.every((k) => k === "conflict")) return ["conflicts"];
   const budgets = (["review", "comments"] as const).filter((b) => kinds.some((k) => triggerBudget(k) === b));
@@ -180,7 +180,7 @@ export function attemptBudgets(keys: readonly string[]): FixBudget[] {
 }
 
 /** The budget an attempt is named after ("attempt 2 of 3"): Sail's review and checks before people's comments. */
-export const attemptBudget = (keys: readonly string[]): FixBudget => attemptBudgets(keys)[0]!;
+const attemptBudget = (keys: readonly string[]): FixBudget => attemptBudgets(keys)[0]!;
 
 /**
  * Whether the newest finished attempt on people's comments ended in no action: the agent judged them discussion,
@@ -197,7 +197,7 @@ export const attemptBudget = (keys: readonly string[]): FixBudget => attemptBudg
  * change the answer, so the check records its verdict, either way, as a run of its own (`FIX_VERDICT_KEY_PREFIX`) and
  * reads it back from there.
  */
-export function isNoAction(
+function isNoAction(
   attempt: {
     run: Pick<SailRun, "status" | "startedAt" | "finishedAt">;
     headOid: string;
@@ -233,7 +233,7 @@ const onCommentsOnly = (triggers: readonly string[]): boolean => {
  * didn't say, or it has seen no activity since the hand-off; a terminal session, whose files don't say), so the
  * attempt is never judged to have done nothing.
  */
-export function attemptEndedAt(
+function attemptEndedAt(
   task: Pick<TaskSummary, "links">,
   run: Pick<SailRun, "runner" | "threadUrl" | "finishedAt">,
 ): string | null {
@@ -251,7 +251,7 @@ export function attemptEndedAt(
 const threadKey = (t: { id: string; lastCommentId: number | null }) => `${t.id}@${t.lastCommentId ?? ""}`;
 
 /** The dedupe key of resolving these threads (`threadKey`s) at this head: a new push, or another comment, looks again. */
-export function resolveDedupeKey(linkId: string, headOid: string, threads: readonly string[]): string {
+function resolveDedupeKey(linkId: string, headOid: string, threads: readonly string[]): string {
   const hash = createHash("sha1")
     .update([...threads].sort().join(","))
     .digest("hex")
@@ -355,7 +355,7 @@ export const fixDedupeKey = (linkId: string, headOid: string, triggers: readonly
   `${fixRunKeyPrefix(linkId)}${headOid}:${triggers.map((t) => t.key).join("+")}`;
 
 /** The head commit and trigger keys of a fix attempt on the link, or null when the key is another link's or not one. */
-export function parseFixKey(dedupeKey: string, linkId: string): { headOid: string; triggers: string[] } | null {
+function parseFixKey(dedupeKey: string, linkId: string): { headOid: string; triggers: string[] } | null {
   const prefix = fixRunKeyPrefix(linkId);
   if (!dedupeKey.startsWith(prefix)) return null;
   const [headOid, triggers = ""] = dedupeKey.slice(prefix.length).split(":");
@@ -605,7 +605,7 @@ const hasUsersOwn = (t: FixTrigger): boolean =>
   (t.kind === "conversation" && t.own.length > 0);
 
 /** What to fix, one section per trigger, and the rules every fix follows. */
-export function fixPrompt({
+function fixPrompt({
   task,
   pr,
   round,

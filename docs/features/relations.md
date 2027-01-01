@@ -125,7 +125,7 @@ Starting blocked tasks automatically is the sail's job and reads `blocked`; noth
 | `apps/server/src/services/backup/*`                    | Dump, folder file and restore of relations                              |
 | `apps/server/src/commands/actions/taskChanges.ts`, `mcp/format.ts`  | The arguments, and how relations render for agents                      |
 | `packages/contracts/src/derive.ts`                     | `isBlocked`                                                             |
-| `apps/web/src/components/board/dependencies.logic.ts`  | Chain traversal, picker candidates, colours and curve geometry (tested) |
+| `apps/web/src/components/board/dependencies.logic.ts`  | Chain traversal, picker candidates, colours and curve geometry |
 | `apps/web/src/components/board/DependencyLines.tsx`    | The overlay: hover and Shift, measuring, stubs, the fade after a board transition |
 | `apps/web/src/components/board/TaskCard.tsx`           | The lock                                                                |
 | `apps/web/src/components/task/RelationsSection.tsx`    | The panel section and picker                                            |

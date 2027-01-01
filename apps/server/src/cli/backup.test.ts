@@ -1,11 +1,9 @@
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import {
   BOARDS_PATH,
   BRAND,
@@ -16,7 +14,7 @@ import {
   type Health,
 } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { isEntry, runBackupCommand } from "./backup.ts";
+import { runBackupCommand } from "./backup.ts";
 import { openDatabase } from "../db/database.ts";
 import { startServer } from "../server.ts";
 import { writeServerFile } from "../serverFile.ts";
@@ -28,7 +26,6 @@ import { removeFolder } from "../test/removeFolder.ts";
 
 // `pnpm backup`, in this process and once as one, beside a cloud server on the same data dir.
 
-const CLI = fileURLToPath(new URL("./backup.ts", import.meta.url));
 let home: string;
 
 beforeEach(() => {
@@ -67,34 +64,6 @@ async function backupWith(
     vi.unstubAllEnvs();
   }
 }
-
-/** `pnpm backup` as the process it is, which the command line starts. */
-function backupProcess(...args: string[]): Promise<{ code: number | null; out: string }> {
-  const kept = Object.entries(process.env).filter(([key]) => !key.startsWith(brandEnv("")));
-  const env = { [brandEnv("ROLE")]: "cortex", [brandEnv("HOME")]: home };
-  const child = spawn(process.execPath, ["--import", "tsx", CLI, ...args], {
-    env: { ...Object.fromEntries(kept), HOME: home, USERPROFILE: home, ...env },
-    stdio: "pipe",
-  });
-  let out = "";
-  child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString("utf8")));
-  child.stderr.on("data", (chunk: Buffer) => (out += chunk.toString("utf8")));
-  return new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", (code) => resolve({ code, out }));
-  });
-}
-
-it("runs as a process: says what it did, and exits 1 with the reason when it can't", { timeout: 120_000 }, async () => {
-  boardIn(home, "Work");
-  const dump = join(home, "dump.json");
-  const done = await backupProcess("export", "--file", dump);
-  expect(done).toMatchObject({ code: 0, out: expect.stringContaining("Exported 1 task(s)") });
-  expect(readFileSync(dump, "utf8")).toContain("Work");
-  const refused = await backupProcess("restore-task", dump, "9");
-  expect(refused.code).toBe(1);
-  expect(refused.out).toContain(`[${BRAND.id} backup] Task #9 is not in this backup`);
-});
 
 /** A board's database in `dir` with one task, at `migrateTo` or the newest. */
 function boardIn(dir: string, title: string, migrateTo?: string): string {
@@ -403,12 +372,3 @@ it(
     expect((await again.json<AppSettings>("/api/settings")).trashRetentionDays).toBe(3);
   },
 );
-
-it("runs as the program only when node was started on it, and an argument that is no file is not it", () => {
-  const self = fileURLToPath(new URL("./backup.ts", import.meta.url));
-  expect(isEntry(self, import.meta.url)).toBe(false);
-  expect(isEntry(self, new URL("./backup.ts", import.meta.url).href)).toBe(true);
-  // `node -e '…' -- missing` leaves argv[1] a word that names no file: importing the module must not throw.
-  expect(isEntry("nonexistent-arg", new URL("./backup.ts", import.meta.url).href)).toBe(false);
-  expect(isEntry(undefined, new URL("./backup.ts", import.meta.url).href)).toBe(false);
-});

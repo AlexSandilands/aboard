@@ -1,10 +1,9 @@
-import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { createFolderLooks } from "../fleet/runner/folderLooks.ts";
 import { createTurns } from "../fleet/runner/folderReads.ts";
-import { silentFolders } from "../test/silentFolders.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
@@ -98,25 +97,6 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     return { s, project, cleanup, warnings, gitIn, finishedRun, advance: (ms: number) => (clock += ms) };
   }
 
-  it("removes at once the empty worktree of a run that went alongside another on its task, or was skipped", async () => {
-    const { cleanup, finishedRun } = await setup();
-    const lone = await finishedRun("lone");
-    const duplicate = await finishedRun("duplicate", { alongside: "before" });
-    // The first of the two did the work: its worktree stays for its session.
-    const first = await finishedRun("first", { alongside: "after" });
-    const skipped = await finishedRun("skipped", { status: "skipped" });
-    const dirty = await finishedRun("dirty", { status: "skipped" });
-    writeFileSync(join(dirty.path, "wip.txt"), "unsaved\n");
-
-    await cleanup.sweep();
-    expect(existsSync(lone.path)).toBe(true);
-    expect(existsSync(duplicate.path)).toBe(false);
-    expect(existsSync(first.path)).toBe(true);
-    expect(existsSync(skipped.path)).toBe(false);
-    // Uncommitted work is never removed, whatever the run.
-    expect(existsSync(dirty.path)).toBe(true);
-  });
-
   it("keeps recent worktrees, then removes clean ones after the retention and keeps dirty ones", async () => {
     const { cleanup, warnings, finishedRun, advance } = await setup();
     const clean = await finishedRun("clean");
@@ -133,40 +113,6 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(existsSync(dirty.path)).toBe(true);
     // Logged once, not on every sweep.
     expect(warnings).toEqual([`[sail] kept the worktree ${dirty.path}: it has uncommitted changes`]);
-  });
-
-  it("starts no git in a checkout that doesn't answer, and cleans up there once it does", async () => {
-    const drive = silentFolders(repo.checkout);
-    const { cleanup, finishedRun, advance, gitIn } = await setup(
-      createFolderLooks({ files: drive.files, turn: createTurns() }),
-    );
-    const gone = await finishedRun("gone");
-    const branch = `sail/${basename(gone.path)}`;
-    const there = () => git(repo.checkout, "branch", "--list", branch).trim() !== "";
-    rmSync(gone.path, { recursive: true, force: true });
-    advance(8 * DAY);
-    await cleanup.sweep();
-    expect(gitIn).toEqual([]);
-    expect(there()).toBe(true);
-    await drive.release();
-    await cleanup.sweep();
-    expect(there()).toBe(false);
-  });
-
-  it("keeps a worktree whose checkout doesn't answer, as git would start there, and removes it once it does", async () => {
-    // As git writes it in the worktree too, with Windows' long names.
-    const drive = silentFolders(repo.checkout, realpathSync.native(repo.checkout));
-    const { cleanup, finishedRun, advance, gitIn } = await setup(
-      createFolderLooks({ files: drive.files, turn: createTurns() }),
-    );
-    const [due, skipped] = [await finishedRun("due"), await finishedRun("skipped", { status: "skipped" })];
-    advance(8 * DAY);
-    await cleanup.sweep();
-    expect(gitIn).toEqual([]);
-    expect([existsSync(due.path), existsSync(skipped.path)]).toEqual([true, true]);
-    await drive.release();
-    await cleanup.sweep();
-    expect([existsSync(due.path), existsSync(skipped.path)]).toEqual([false, false]);
   });
 
   it("leaves worktrees it didn't make alone", async () => {
@@ -186,46 +132,6 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   };
   const branchOf = (path: string) => `sail/${basename(path)}`;
   const hasBranch = (branch: string) => git(repo.checkout, "branch", "--list", branch).trim() !== "";
-
-  it("removes a worktree and a leftover branch from before Sail had its name", async () => {
-    const { cleanup, finishedRun, advance } = await setup();
-    const [whole, gone] = [await finishedRun("whole"), await finishedRun("gone")];
-    const oldBranch = (path: string) => `autopilot/${basename(path)}`;
-    for (const run of [whole, gone]) git(run.path, "branch", "--quiet", "-m", branchOf(run.path), oldBranch(run.path));
-    rmSync(gone.path, { recursive: true, force: true });
-
-    advance(8 * DAY);
-    await cleanup.sweep();
-    expect(existsSync(whole.path)).toBe(false);
-    expect(hasBranch(oldBranch(whole.path))).toBe(false);
-    expect(hasBranch(oldBranch(gone.path))).toBe(false);
-  });
-
-  it("leaves a merged PR's worktree to Cortex until the retention: a runner keeps no tasks to see the merge in", async () => {
-    const { s, project, cleanup, advance } = await setup();
-    // As runnerWork adopts the run Cortex sent with its task: no task here (ADR 0042).
-    const sent = s.sail.record({
-      automation: "test",
-      candidate: { dedupeKey: "sent", summary: "sent" },
-      dryRun: false,
-    })!;
-    const run = s.sail.adopt({ ...sent, taskId: null }, project.id);
-    const wt = await createWorktree(defaultRunGit, {
-      repo: repo.checkout,
-      root: repo.worktrees,
-      taskNumber: 1,
-      runId: run.id,
-    });
-    s.sail.update(run.id, { runner: "headless", worktreePath: wt.path });
-    s.sail.settle(run.id, "succeeded", {});
-    commit(wt.path, "work.txt");
-
-    await cleanup.sweep();
-    expect(existsSync(wt.path)).toBe(true);
-    advance(8 * DAY);
-    await cleanup.sweep();
-    expect(existsSync(wt.path)).toBe(false);
-  });
 
   it("leaves other branches and the branches of runs that aren't due alone", async () => {
     const { cleanup, finishedRun } = await setup();

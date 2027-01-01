@@ -28,6 +28,7 @@ import { Callout } from "../fleet/parts";
 import { LineCard } from "../shell/listRows";
 import { oldBoardsLeft, oldBoardsOffer, oldBoardsState, openedByFirstRun } from "./boardFiles.logic";
 import { BroughtList, combinedLines, ComingBoard, ComingBoards, SailWillPause, UnreadableBoards } from "./boardsComing";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 type FoundOldBoards = Extract<OldBoardsView, { found: true }>;
 type Brought = NonNullable<FoundOldBoards["brought"]>;
@@ -74,7 +75,7 @@ export function OldBoards() {
   return (
     <>
       {/* Its id was a section's, and links to it still land here. */}
-      <div id="server.boards.old" className="scroll-mt-4">
+      <div id={"server.boards.old" satisfies SettingId} className="scroll-mt-4">
         {data?.brought ? (
           <LineCard
             icon={FolderInputIcon}

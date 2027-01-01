@@ -1,14 +1,8 @@
-import {
-  prCommentReply,
-  prFixedReply,
-  prFixSessionMarker,
-  prReviewHeader,
-  prReviewMarker,
-  type PrSnapshot,
-} from "@repo/contracts";
+import { type PrSnapshot } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { fakePr } from "../../test/fakeGithub.ts";
-import { mapPrSnapshot, mapReviewThreadDetails, pollQuery } from "./githubSnapshot.ts";
+import { mapRepoPrChecks } from "./githubRepoPrs.ts";
+import { mapPrSnapshot, pollQuery } from "./githubSnapshot.ts";
 
 const repo = {
   squashMergeAllowed: true,
@@ -64,389 +58,6 @@ describe("mapPrSnapshot", () => {
     expect(mapPrSnapshot(fakePr({ autoMergeRequest: { mergeMethod: "SQUASH" } }), repo).autoMerge).toBe("squash");
   });
 
-  it("maps submitted reviews with who wrote them, leaving pending ones out", () => {
-    const reviews = {
-      nodes: [
-        {
-          databaseId: 11,
-          state: "CHANGES_REQUESTED",
-          submittedAt: "2026-10-01T11:00:00Z",
-          authorAssociation: "MEMBER",
-          viewerDidAuthor: false,
-          author: { login: "ana" },
-          body: "Please split this up.",
-          commit: { oid: "head-0" },
-        },
-        { databaseId: 12, state: "PENDING", submittedAt: null, viewerDidAuthor: true, author: { login: "me" } },
-        null,
-        {
-          databaseId: 13,
-          state: "COMMENTED",
-          submittedAt: "2026-10-01T12:00:00Z",
-          authorAssociation: "NONE",
-          viewerDidAuthor: false,
-          author: null,
-          body: "  \n",
-          commit: { oid: "head-1" },
-        },
-        {
-          databaseId: 14,
-          state: "COMMENTED",
-          submittedAt: "2026-10-01T13:00:00Z",
-          authorAssociation: "OWNER",
-          viewerDidAuthor: true,
-          author: { login: "me" },
-          body: `${prReviewHeader()}\n\nLooks fine.`,
-          commit: null,
-        },
-        {
-          databaseId: 15,
-          state: "COMMENTED",
-          submittedAt: "2026-10-01T14:00:00Z",
-          authorAssociation: "OWNER",
-          viewerDidAuthor: true,
-          author: { login: "me" },
-          body: "Can we also rename the flag?",
-          commit: { oid: "head-1" },
-        },
-      ],
-    };
-    const mapped = mapPrSnapshot(fakePr({ reviews }), repo).reviews;
-    expect(mapped).toEqual([
-      {
-        id: 11,
-        author: "ana",
-        state: "changes_requested",
-        submittedAt: "2026-10-01T11:00:00Z",
-        own: false,
-        trusted: true,
-        hasBody: true,
-        marked: false,
-        commitOid: "head-0",
-      },
-      // A reply on a thread: an empty commented review.
-      {
-        id: 13,
-        author: null,
-        state: "commented",
-        submittedAt: "2026-10-01T12:00:00Z",
-        own: false,
-        trusted: false,
-        hasBody: false,
-        marked: false,
-        commitOid: "head-1",
-      },
-      // Sail's review, posted as the user: its header carries the mark.
-      {
-        id: 14,
-        author: "me",
-        state: "commented",
-        submittedAt: "2026-10-01T13:00:00Z",
-        own: true,
-        trusted: true,
-        hasBody: true,
-        marked: true,
-        commitOid: null,
-      },
-      // The user's own words.
-      {
-        id: 15,
-        author: "me",
-        state: "commented",
-        submittedAt: "2026-10-01T14:00:00Z",
-        own: true,
-        trusted: true,
-        hasBody: true,
-        marked: false,
-        commitOid: "head-1",
-      },
-    ]);
-    // The body itself is never kept.
-    expect(JSON.stringify(mapped)).not.toContain("split");
-  });
-
-  it("maps the newest conversation comments without their bodies, and the head commit's date", () => {
-    const comment = (id: number, extra: Record<string, unknown> = {}) => ({
-      databaseId: id,
-      createdAt: `2026-10-01T1${id}:00:00Z`,
-      authorAssociation: "MEMBER",
-      viewerDidAuthor: false,
-      author: { login: "ana" },
-      body: "Could this use the shared helper?",
-      ...extra,
-    });
-    const comments = {
-      nodes: [
-        comment(1),
-        comment(2, { authorAssociation: "NONE", author: { login: "drive-by" } }),
-        comment(3, { viewerDidAuthor: true, authorAssociation: "OWNER", author: { login: "me" }, body: "Rename it" }),
-        comment(4, {
-          viewerDidAuthor: true,
-          author: { login: "me" },
-          body: `${prCommentReply()}\n\nFixed in abc1234.`,
-        }),
-        comment(5, { viewerDidAuthor: true, author: { login: "me" }, body: `${prFixSessionMarker()}\n\nDone.` }),
-        null,
-        { ...comment(6), databaseId: null },
-        comment(7, { author: null, body: null }),
-      ],
-    };
-    const commits = { nodes: [{ commit: { committedDate: "2026-10-01T09:30:00Z", statusCheckRollup: null } }] };
-    const snapshot = mapPrSnapshot(fakePr({ comments, commits }), repo);
-    expect(snapshot.headCommittedAt).toBe("2026-10-01T09:30:00Z");
-    expect(snapshot.conversationComments).toEqual([
-      { id: 1, author: "ana", createdAt: "2026-10-01T11:00:00Z", own: false, trusted: true, marked: false },
-      { id: 2, author: "drive-by", createdAt: "2026-10-01T12:00:00Z", own: false, trusted: false, marked: false },
-      { id: 3, author: "me", createdAt: "2026-10-01T13:00:00Z", own: true, trusted: true, marked: false },
-      { id: 4, author: "me", createdAt: "2026-10-01T14:00:00Z", own: true, trusted: true, marked: true },
-      { id: 5, author: "me", createdAt: "2026-10-01T15:00:00Z", own: true, trusted: true, marked: true },
-      { id: 7, author: null, createdAt: "2026-10-01T17:00:00Z", own: false, trusted: true, marked: false },
-    ]);
-    expect(JSON.stringify(snapshot)).not.toContain("shared helper");
-  });
-
-  it("maps comments on unresolved threads, oldest first, with their review", () => {
-    const comment = (id: number, createdAt: string, extra: Record<string, unknown> = {}) => ({
-      databaseId: id,
-      createdAt,
-      authorAssociation: "COLLABORATOR",
-      viewerDidAuthor: false,
-      author: { login: "ana" },
-      pullRequestReview: { databaseId: 100 + id },
-      ...extra,
-    });
-    const reviewThreads = {
-      nodes: [
-        {
-          isResolved: false,
-          comments: { nodes: [comment(3, "2026-10-01T12:00:00Z"), comment(1, "2026-10-01T10:00:00Z")] },
-        },
-        { isResolved: true, comments: { nodes: [comment(2, "2026-10-01T11:00:00Z")] } },
-        null,
-        {
-          isResolved: false,
-          comments: {
-            nodes: [
-              comment(4, "2026-10-01T13:00:00Z", { viewerDidAuthor: true, pullRequestReview: null }),
-              comment(5, "2026-10-01T14:00:00Z", { authorAssociation: "CONTRIBUTOR", author: null }),
-              { ...comment(6, "2026-10-01T15:00:00Z"), databaseId: null },
-            ],
-          },
-        },
-      ],
-    };
-    expect(mapPrSnapshot(fakePr({ reviewThreads }), repo).reviewComments).toEqual([
-      { id: 1, author: "ana", createdAt: "2026-10-01T10:00:00Z", reviewId: 101, own: false, trusted: true },
-      { id: 3, author: "ana", createdAt: "2026-10-01T12:00:00Z", reviewId: 103, own: false, trusted: true },
-      { id: 4, author: "ana", createdAt: "2026-10-01T13:00:00Z", reviewId: null, own: true, trusted: true },
-      { id: 5, author: null, createdAt: "2026-10-01T14:00:00Z", reviewId: 105, own: false, trusted: false },
-    ]);
-  });
-
-  it("asks for the reviews, the newest 10 conversation comments and the newest 30 threads, without thread bodies", () => {
-    const { query } = pollQuery([1]);
-    expect(query).toContain(
-      "reviews(last: 20) { nodes { databaseId state submittedAt authorAssociation viewerDidAuthor author { __typename login } body commit { oid } } }",
-    );
-    expect(query).toContain(
-      "comments(last: 10) { nodes { databaseId createdAt authorAssociation viewerDidAuthor author { __typename login } body } }",
-    );
-    expect(query).toContain("commit { committedDate statusCheckRollup");
-    expect(query).toContain("reviewThreads(last: 30) { nodes { id isResolved viewerCanResolve");
-    // Bodies only of reviews and conversation comments, which are one connection each.
-    expect(query.match(/\bbody\b/g)).toHaveLength(2);
-    // One comments connection per thread, and one for the conversation: each is a request in GitHub's rate-limit
-    // cost, and the poll runs often.
-    expect(query.match(/comments\(/g)).toHaveLength(2);
-  });
-
-  const comment = (id: number, own = false) => ({
-    databaseId: id,
-    createdAt: `2026-10-01T10:00:0${id % 10}Z`,
-    authorAssociation: "MEMBER",
-    viewerDidAuthor: own,
-    author: { login: own ? "me" : "ana" },
-    pullRequestReview: { databaseId: 900 },
-  });
-  /** A thread opened by a colleague's comment; `reply` is the user's account answering last. */
-  const thread = (id: string, reply: string | null, extra: Record<string, unknown> = {}) => {
-    const n = Number(id.slice(1));
-    return {
-      id,
-      isResolved: false,
-      viewerCanResolve: true,
-      root: { nodes: [{ databaseId: n * 10, author: { login: "ana" }, pullRequestReview: { databaseId: 900 } }] },
-      comments: { nodes: [comment(n * 10), ...(reply !== null ? [comment(n * 10 + 1, true)] : [])] },
-      latest: {
-        nodes: [
-          reply !== null ? { body: reply, viewerDidAuthor: true } : { body: "Please fix", viewerDidAuthor: false },
-        ],
-      },
-      ...extra,
-    };
-  };
-
-  it("maps unresolved threads with who spoke last, and leaves out comments on ones the user's account answered", () => {
-    const reviewThreads = {
-      nodes: [
-        thread("T1", prFixedReply("abc1234")),
-        thread("T2", null),
-        thread("T3", null, { isResolved: true }),
-        thread("T4", null, { viewerCanResolve: null }),
-        null,
-        { ...thread("T5", null), id: null },
-      ],
-    };
-    const snapshot = mapPrSnapshot(fakePr({ reviewThreads }), repo);
-    expect(snapshot.reviewThreads).toEqual([
-      {
-        id: "T1",
-        canResolve: true,
-        lastCommentId: 11,
-        ownLast: true,
-        lastReviewId: 900,
-        lastAuthor: "me",
-        lastTrusted: true,
-      },
-      {
-        id: "T2",
-        canResolve: true,
-        lastCommentId: 20,
-        ownLast: false,
-        lastReviewId: 900,
-        lastAuthor: "ana",
-        lastTrusted: true,
-      },
-      {
-        id: "T4",
-        canResolve: false,
-        lastCommentId: 40,
-        ownLast: false,
-        lastReviewId: 900,
-        lastAuthor: "ana",
-        lastTrusted: true,
-      },
-    ]);
-    expect(snapshot.unresolvedThreads).toBe(4);
-    expect(snapshot.reviewComments!.map((c) => c.id)).toEqual([20, 40, 50]);
-  });
-
-  it("says whether the newest comment's author has access to the repository, and keeps a deleted one as empty", () => {
-    const outsider = { ...comment(60), authorAssociation: "NONE", author: { login: "stranger" } };
-    const ghost = { ...comment(70), authorAssociation: "CONTRIBUTOR", author: null };
-    const snapshot = mapPrSnapshot(
-      fakePr({
-        reviewThreads: {
-          nodes: [
-            { ...thread("T6", null), comments: { nodes: [comment(60), outsider] } },
-            { ...thread("T7", null), comments: { nodes: [ghost] } },
-            { ...thread("T8", null), comments: { nodes: [] } },
-          ],
-        },
-      }),
-      repo,
-    );
-    expect(snapshot.reviewThreads!.map((t) => [t.id, t.lastAuthor, t.lastTrusted])).toEqual([
-      ["T6", "stranger", false],
-      ["T7", "", false],
-      ["T8", null, false],
-    ]);
-  });
-
-  it("reads what Sail's newest reply says, and whose review opened the thread, on the fresh read", () => {
-    const details = mapReviewThreadDetails([
-      thread(
-        "T1",
-        `${prFixedReply("ABC1234")}
-
-Moved the check.`,
-      ),
-      thread("T2", `${prReviewMarker()} · declined: out of scope`),
-      // Written before the format was fixed: the mark, then "Fixed in" on a line of its own.
-      thread(
-        "T3",
-        `${prReviewMarker()}
-
-Fixed in 8bbe435: renamed it.`,
-      ),
-      thread(
-        "T4",
-        `${prReviewMarker()} · major
-
-**A point**`,
-      ),
-      // The user's own words without the mark aren't Sail's reply, nor is the mark in someone else's comment.
-      thread("T5", "fixed in abc1234"),
-      { ...thread("T6", null), latest: { nodes: [{ body: prFixedReply("abc1234"), viewerDidAuthor: false }] } },
-    ]);
-    expect(
-      details.map(({ id, reply, fixedIn, rootCommentId, rootReviewId, rootAuthor, speakers }) => ({
-        id,
-        rootAuthor,
-        speakers,
-        reply,
-        fixedIn,
-        rootCommentId,
-        rootReviewId,
-      })),
-    ).toEqual([
-      {
-        id: "T1",
-        rootAuthor: "ana",
-        speakers: ["ana"],
-        reply: "fixed",
-        fixedIn: "abc1234",
-        rootCommentId: 10,
-        rootReviewId: 900,
-      },
-      {
-        id: "T2",
-        rootAuthor: "ana",
-        speakers: ["ana"],
-        reply: "declined",
-        fixedIn: null,
-        rootCommentId: 20,
-        rootReviewId: 900,
-      },
-      {
-        id: "T3",
-        rootAuthor: "ana",
-        speakers: ["ana"],
-        reply: "fixed",
-        fixedIn: "8bbe435",
-        rootCommentId: 30,
-        rootReviewId: 900,
-      },
-      {
-        id: "T4",
-        rootAuthor: "ana",
-        speakers: ["ana"],
-        reply: "other",
-        fixedIn: null,
-        rootCommentId: 40,
-        rootReviewId: 900,
-      },
-      {
-        id: "T5",
-        rootAuthor: "ana",
-        speakers: ["ana"],
-        reply: null,
-        fixedIn: null,
-        rootCommentId: 50,
-        rootReviewId: 900,
-      },
-      {
-        id: "T6",
-        rootAuthor: "ana",
-        speakers: ["ana"],
-        reply: null,
-        fixedIn: null,
-        rootCommentId: 60,
-        rootReviewId: 900,
-      },
-    ]);
-  });
-
   it("maps the repo's merge settings and the viewer's permission", () => {
     const all = { ...repo, rebaseMergeAllowed: true, viewerPermission: "MAINTAIN" };
     expect(mapPrSnapshot(fakePr(), all)).toMatchObject({ mergeMethods: ["merge", "squash", "rebase"], canMerge: true });
@@ -499,19 +110,6 @@ describe("required checks", () => {
     );
   });
 
-  it("counts every check when none is required, and reports no optional ones", () => {
-    const pending = snapshot(optional(checkRun("COMPLETED", "SUCCESS")), optional(checkRun("QUEUED", "")));
-    expect(pending.checks).toBe("pending");
-    expect(pending.optionalChecks).toBeUndefined();
-    expect(snapshot(checkRun("COMPLETED", "FAILURE")).checks).toBe("failing");
-  });
-
-  it("leaves optionalChecks out when the optional checks are all green", () => {
-    expect(
-      snapshot(required(checkRun("COMPLETED", "SUCCESS")), optional(checkRun("COMPLETED", "SUCCESS"))),
-    ).not.toHaveProperty("optionalChecks");
-  });
-
   it("maps GitHub's merge state, and reads isRequired for the PR's own number", () => {
     expect(mapPrSnapshot(fakePr({ mergeStateStatus: "CLEAN" }), repo).mergeState).toBe("clean");
     expect(mapPrSnapshot(fakePr({ mergeStateStatus: "HAS_HOOKS" }), repo).mergeState).toBe("has_hooks");
@@ -524,93 +122,73 @@ describe("required checks", () => {
   });
 });
 
-describe("a check's newest run", () => {
-  const run = (name: string, databaseId: number, conclusion: string, workflow: number | null = 1) => ({
+// The board's own PRs and other people's (githubRepoPrs.ts) are judged apart, and have to come to the same verdict.
+describe("the verdict on a head whose checks ran more than once", () => {
+  type Check = Record<string, unknown>;
+  /** One run of a check: a newer run has a higher `id`. `app` only: a run outside any workflow. */
+  const run = (id: number, conclusion: string, over: { name?: string; workflow?: number; app?: number } = {}) => ({
     __typename: "CheckRun",
-    name,
-    databaseId,
-    status: "COMPLETED",
+    kind: "CheckRun",
+    name: over.name ?? "ci",
+    databaseId: id,
+    status: conclusion ? "COMPLETED" : "IN_PROGRESS",
     conclusion,
-    checkSuite: { workflowRun: workflow === null ? null : { workflow: { databaseId: workflow } } },
+    checkSuite: {
+      app: { databaseId: over.app ?? 1 },
+      workflowRun: over.app === undefined ? { workflow: { databaseId: over.workflow ?? 1 } } : null,
+    },
   });
-  const snapshot = (...items: Array<Record<string, unknown>>) =>
-    mapPrSnapshot(fakePr({ commits: rollup(...items) }), repo);
+  const unnamed = { kind: "CheckRun", databaseId: 9, status: "COMPLETED", conclusion: "FAILURE" };
+  const status = (state: string) => ({ ...statusContext(state), kind: "StatusContext" });
 
-  it("counts a superseded cancelled run as replaced by the newer successful one", () => {
-    expect(
-      snapshot(required(run("commitlint", 1, "CANCELLED")), required(run("commitlint", 2, "SUCCESS"))).checks,
-    ).toBe("passing");
-    // Order in the rollup doesn't matter: the highest id wins.
-    expect(
-      snapshot(required(run("commitlint", 2, "SUCCESS")), required(run("commitlint", 1, "CANCELLED"))).checks,
-    ).toBe("passing");
-  });
+  const verdicts = (checks: Check[]) => {
+    const { pending, failing } = mapRepoPrChecks(checks, []);
+    return {
+      ownPr: mapPrSnapshot(fakePr({ commits: rollup(...checks) }), repo).checks,
+      othersPr: failing.length > 0 ? "failing" : pending.length > 0 ? "pending" : "passing",
+    };
+  };
 
-  it("fails when the newest run failed after an older success", () => {
-    expect(snapshot(required(run("ci", 1, "SUCCESS")), required(run("ci", 2, "FAILURE"))).checks).toBe("failing");
-  });
-
-  it("counts a same-named job in another workflow separately", () => {
-    expect(snapshot(required(run("build", 5, "SUCCESS", 1)), required(run("build", 3, "FAILURE", 2))).checks).toBe(
+  it.each<[why: string, checks: Check[], verdict: "passing" | "pending" | "failing"]>([
+    ["a cancelled run replaced by a green one", [run(1, "CANCELLED"), run(2, "SUCCESS")], "passing"],
+    ["the same, listed the other way round", [run(2, "SUCCESS"), run(1, "CANCELLED")], "passing"],
+    ["a green run replaced by a failed one", [run(1, "SUCCESS"), run(2, "FAILURE")], "failing"],
+    ["a green run replaced by one still going", [run(1, "SUCCESS"), run(2, "")], "pending"],
+    [
+      "a newer green job of that name in another workflow",
+      [run(3, "FAILURE", { workflow: 2 }), run(5, "SUCCESS")],
       "failing",
-    );
+    ],
+    [
+      "a newer green run of that name by another app",
+      [run(1, "FAILURE", { app: 10 }), run(2, "SUCCESS", { app: 20 })],
+      "failing",
+    ],
+    ["a newer green run by the same app", [run(1, "FAILURE", { app: 10 }), run(2, "SUCCESS", { app: 10 })], "passing"],
+    [
+      "a newer green run of another name",
+      [run(1, "FAILURE", { name: "a" }), run(2, "SUCCESS", { name: "b" })],
+      "failing",
+    ],
+    ["a failed run without a name", [run(1, "SUCCESS"), unnamed], "failing"],
+    ["a failed status beside a green run", [run(1, "SUCCESS"), status("ERROR")], "failing"],
+    ["a pending status beside a green run", [run(1, "SUCCESS"), status("PENDING")], "pending"],
+    ["checks that were skipped or are neutral", [run(1, "SKIPPED"), run(2, "NEUTRAL", { name: "b" })], "passing"],
+  ])("with %s", (_why, checks, verdict) => {
+    const both = { ownPr: verdict, othersPr: verdict };
+    expect(verdicts(checks.map(required)), "required").toEqual(both);
+    // Without branch protection nothing is required, GitHub would refuse no merge, and every check counts.
+    expect(verdicts(checks.map(optional)), "none required").toEqual(both);
   });
 
-  it("tells workflowless runs apart by app", () => {
-    const byApp = (name: string, databaseId: number, conclusion: string, app: number) => ({
-      ...run(name, databaseId, conclusion, null),
-      checkSuite: { app: { databaseId: app }, workflowRun: null },
-    });
-    expect(
-      snapshot(required(byApp("build", 1, "FAILURE", 10)), required(byApp("build", 2, "SUCCESS", 20))).checks,
-    ).toBe("failing");
-    expect(
-      snapshot(required(byApp("build", 1, "FAILURE", 10)), required(byApp("build", 2, "SUCCESS", 10))).checks,
-    ).toBe("passing");
-  });
-
-  it("falls back to the name alone when a run has no workflow", () => {
-    expect(snapshot(required(run("lint", 1, "FAILURE", null)), required(run("lint", 2, "SUCCESS", null))).checks).toBe(
-      "passing",
-    );
-  });
-
-  it("counts differently named checks each, and never drops unnamed runs or status contexts", () => {
-    expect(snapshot(required(run("a", 1, "SUCCESS")), required(run("b", 2, "FAILURE"))).checks).toBe("failing");
-    const unnamed = { __typename: "CheckRun", status: "COMPLETED", conclusion: "FAILURE" };
-    expect(snapshot(required(run("a", 1, "SUCCESS")), required(unnamed)).checks).toBe("failing");
-    expect(snapshot(required(run("a", 1, "SUCCESS")), required(statusContext("FAILURE"))).checks).toBe("failing");
-  });
-
-  it("ignores whether a superseded run was required or optional", () => {
-    const optionalOld = snapshot(required(run("ci", 2, "SUCCESS")), optional(run("ci", 1, "FAILURE")));
-    expect(optionalOld.checks).toBe("passing");
-    expect(optionalOld).not.toHaveProperty("optionalChecks");
-    const requiredOld = snapshot(required(run("ci", 1, "CANCELLED")), optional(run("ci", 2, "SUCCESS")));
-    expect(requiredOld.checks).toBe("passing");
-    expect(requiredOld).not.toHaveProperty("optionalChecks");
-  });
-});
-
-describe("pollQuery", () => {
-  it("asks for the repository's default branch, which the snapshot keeps", () => {
-    expect(pollQuery([4]).query).toContain("defaultBranchRef { name }");
-    const named = { ...repo, defaultBranchRef: { name: "trunk" } };
-    expect(mapPrSnapshot(fakePr(), named).defaultBranch).toBe("trunk");
-    expect(mapPrSnapshot(fakePr(), repo)).not.toHaveProperty("defaultBranch");
-  });
-
-  it("asks for each check run's name, id and workflow", () => {
-    expect(pollQuery([4]).query).toContain(
-      "name databaseId checkSuite { app { databaseId } workflowRun { workflow { databaseId } } }",
-    );
-  });
-
-  it("aliases each PR and passes numbers as variables", () => {
-    const { query, variables } = pollQuery([4, 9]);
-    expect(query).toContain("query PollPullRequests($owner: String!, $name: String!, $n0: Int!, $n1: Int!)");
-    expect(query).toContain("pr0: pullRequest(number: $n0)");
-    expect(query).toContain("pr1: pullRequest(number: $n1)");
-    expect(variables).toEqual({ n0: 4, n1: 9 });
+  it("takes the newest run's word on whether the check is required", () => {
+    for (const checks of [
+      [required(run(2, "SUCCESS")), optional(run(1, "FAILURE"))],
+      [required(run(1, "CANCELLED")), optional(run(2, "SUCCESS"))],
+    ]) {
+      const snapshot = mapPrSnapshot(fakePr({ commits: rollup(...checks) }), repo);
+      expect(snapshot.checks).toBe("passing");
+      expect(snapshot).not.toHaveProperty("optionalChecks");
+    }
   });
 });

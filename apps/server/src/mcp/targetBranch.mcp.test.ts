@@ -112,7 +112,7 @@ describe("target branches", () => {
     await call("add_to_backlog", { title: "Next", repository });
     const other = task("#1");
     const link = h.services.links.add(other.id, { value: "https://github.com/acme/app/pull/7" }, "agent");
-    h.services.links.setSnapshot(link.id, {
+    const snapshot = {
       state: "open",
       title: "Login",
       checks: "none",
@@ -120,7 +120,8 @@ describe("target branches", () => {
       mergeable: "mergeable",
       headRef: "feat/login",
       updatedAt: null,
-    });
+    } as const;
+    h.services.links.setSnapshot(link.id, snapshot);
     expect(await refused("update_task", { task: "#2", targetBranch: "feat/login" })).toMatch(
       /feat\/login is the branch #1's own work is on/,
     );
@@ -128,6 +129,13 @@ describe("target branches", () => {
     expect(
       await refused("create_epic", { title: "E", repository, delivery: "main", deliveryBranch: "develop" }),
     ).toMatch(/goes with delivery/);
+    // The same name in another repository is another branch.
+    await call("add_to_backlog", { title: "Docs", repository });
+    const docs = h.services.links.add(task("#3").id, { value: "https://github.com/acme/docs/pull/7" }, "agent");
+    h.services.links.setSnapshot(docs.id, { ...snapshot, headRef: "develop" });
+    await call("update_task", { task: "#2", targetBranch: "develop" });
+    expect(target("#2").branch).toBe("develop");
+
     h.services.tasks.close(other.id, { resolution: "wont_do" }, "user");
     await call("update_task", { task: "#2", targetBranch: "feat/login" });
     expect(target("#2").branch).toBe("feat/login");
@@ -241,51 +249,6 @@ describe("target branches", () => {
     expect((await byUser("PATCH", `/api/tasks/${task("#1").id}`, { projectId: other })).status).toBe(200);
   });
 
-  it("keep the approval when the user picks the epic's branch themself", async () => {
-    await call("create_task", { title: "A", repository, markdown });
-    await call("create_epic", { title: "E", repository, tasks: ["#1"] });
-    const id = task("#1").id;
-    asOwner(() => h.services.approvals.approve(id, task("#1").gate!.version!));
-    const set = { delivery: "integration", branch: "develop" };
-    expect((await byUser("PUT", `/api/tasks/${task("#2").id}/delivery`, set)).status).toBe(200);
-    expect(target("#1").branch).toBe("develop");
-    expect(task("#1").gate).toMatchObject({ needed: false, version: null });
-  });
-
-  it("lets an epic use a branch that exists, for its tasks, without making or taking the default branch", async () => {
-    await call("add_to_backlog", { title: "A", repository });
-    await call("create_epic", {
-      title: "Release",
-      repository,
-      tasks: ["#1"],
-      delivery: "integration",
-      deliveryBranch: "release/4",
-    });
-    expect(gh.mutations.filter((m) => m.operation === "CreateRef")).toEqual([]);
-    expect(target("#1")).toEqual({ branch: "release/4", source: "epic", boardMade: false });
-    const other = { title: "Other", repository, delivery: "integration" };
-    expect(await call("create_epic", { ...other, deliveryBranch: "release/4" })).toMatch(
-      /wasn't set: release\/4 is epic #2's branch/,
-    );
-    expect(await call("create_epic", { ...other, deliveryBranch: "main" })).toMatch(/main is the default branch/);
-    expect(await call("create_epic", { ...other, deliveryBranch: "gone" })).toMatch(/no branch gone/);
-    // Back to a branch of the board's own while nothing has started.
-    const id = task("#2").id;
-    await byUser("PUT", `/api/tasks/${id}/delivery`, { delivery: "integration", branch: null });
-    expect(target("#1")).toEqual({ branch: "epic/2-release", source: "epic", boardMade: true });
-  });
-
-  it("links an existing branch's open pull request into the default branch on the epic, and no other", async () => {
-    gh.prs.set("acme/app#4", fakePr({ headRefName: "release/4", baseRefName: "develop" }));
-    gh.prs.set("acme/app#5", fakePr({ headRefName: "release/4", baseRefName: "main" }));
-    const delivery = { repository, delivery: "integration" };
-    await call("create_epic", { ...delivery, title: "Release", deliveryBranch: "release/4" });
-    await call("create_epic", { ...delivery, title: "No PR yet", deliveryBranch: "develop" });
-    expect(task("#1").links.map((l) => l.url)).toEqual(["https://github.com/acme/app/pull/5"]);
-    expect(task("#2").links).toEqual([]);
-    expect(gh.mutations).toEqual([]);
-  });
-
   it("keeps a started epic's tasks on their branch, and agents from moving started work onto another", async () => {
     await call("create_task", { title: "A", repository, markdown });
     await call("create_task", { title: "Loose", repository, markdown });
@@ -304,38 +267,30 @@ describe("target branches", () => {
     expect(await refused("update_task", { task: "#1", epic: null })).toMatch(/only the user/);
   });
 
-  it("lists the branches to pick from", async () => {
-    await call("add_to_backlog", { title: "A", repository });
-    const read = await browser.request(`/api/projects/${projectId()}/branches?query=e`);
-    expect(await read.json()).toEqual({
-      defaultBranch: "main",
-      branches: ["develop", "release/4", "feat/login"],
-      more: false,
-    });
-  });
-
-  it("drops a target when the task moves to another repository's project", async () => {
-    await call("add_to_backlog", { title: "A", repository, targetBranch: "develop" });
-    h.services.projects.create({ title: "Other", repository: "github.com/acme/other" });
-    await call("update_task", { task: "#1", moveToRepository: "github.com/acme/other" });
-    expect(target("#1").branch).toBeNull();
-    expect(task("#1").events.some((e) => e.type === "target_changed")).toBe(true);
-  });
-
-  it("are kept where they are named again in the move to another repository", async () => {
+  it("go with a move to another repository's project unless named again there, and hold an epic's branch back", async () => {
     installOn(["app", "other"]);
-    gh.branches.set(
-      "acme/other",
-      new Map([
-        ["main", "m"],
-        ["develop", "d"],
-      ]),
-    );
+    const branches = [
+      ["main", "m"],
+      ["develop", "d"],
+    ] as const;
+    gh.branches.set("acme/other", new Map(branches));
     const other = h.services.projects.create({ title: "Other", repository: "github.com/acme/other" }).id;
-    await call("create_task", { title: "A", repository, markdown, targetBranch: "develop" });
-    const { id } = task("#1");
-    expect((await byUser("PATCH", `/api/tasks/${id}`, { projectId: other, targetBranch: "develop" })).status).toBe(200);
-    expect(task("#1")).toMatchObject({ projectId: other, targetBranch: "develop" });
+    const away = { moveToRepository: "github.com/acme/other" };
+    await call("add_to_backlog", { title: "Dropped", repository, targetBranch: "develop" });
+    await call("create_task", { title: "Named again", repository, markdown, targetBranch: "develop" });
+    await call("update_task", { task: "#1", ...away });
+    expect(task("#1")).toMatchObject({ projectId: other, targetBranch: null });
+    expect(task("#1").events.some((e) => e.type === "target_changed")).toBe(true);
+    const again = { projectId: other, targetBranch: "develop" };
+    expect((await byUser("PATCH", `/api/tasks/${task("#2").id}`, again)).status).toBe(200);
+    expect(task("#2")).toMatchObject(again);
+
+    await call("create_epic", { title: "E", repository, delivery: "integration" });
+    expect(await refused("update_task", { task: "#3", ...away })).toMatch(
+      /delivered through epic\/3-e, a branch of its project's/,
+    );
+    await call("update_task", { task: "#3", delivery: "main" });
+    await call("update_task", { task: "#3", ...away });
   });
 
   it("can be set by a session planning the task on a machine, and not once it has gone there to be worked on", async () => {
@@ -376,14 +331,41 @@ describe("target branches", () => {
     await call("update_task", { task: "#6", ...develop });
   });
 
-  it("free an epic's delivery from the tasks that have one of their own", async () => {
-    await call("create_task", { title: "Own", repository, markdown, targetBranch: "release/4" });
+  it("come from the branch of an epic for its tasks, but for one with a target of its own", async () => {
+    gh.prs.set("acme/app#4", fakePr({ headRefName: "release/4", baseRefName: "develop" }));
+    gh.prs.set("acme/app#5", fakePr({ headRefName: "release/4", baseRefName: "main" }));
+    await call("create_task", { title: "Own", repository, markdown, targetBranch: "feat/login" });
     await call("create_task", { title: "Follows", repository, markdown });
-    await call("create_epic", { title: "E", repository, tasks: ["#1", "#2"], delivery: "integration" });
+    await call("create_epic", { title: "Release", repository, tasks: ["#1", "#2"] });
+    const follows = task("#2").id;
+    asOwner(() => h.services.approvals.approve(follows, task("#2").gate!.version!));
+    // The user picks the branch themself, so what they approved stays approved.
+    const put = async (branch: string | null) =>
+      (await byUser("PUT", `/api/tasks/${task("#3").id}/delivery`, { delivery: "integration", branch })).status;
+    expect(await put("release/4")).toBe(200);
+    expect(target("#1")).toMatchObject({ branch: "feat/login", source: "task" });
+    expect(target("#2")).toEqual({ branch: "release/4", source: "epic", boardMade: false });
+    expect(task("#2").gate).toMatchObject({ needed: false, version: null });
+    // It existed: nothing is made, and its pull request into the default branch is the epic's.
+    expect(gh.mutations).toEqual([]);
+    expect(task("#3").links.map((l) => l.url)).toEqual(["https://github.com/acme/app/pull/5"]);
+
+    const other = { title: "Other", repository, delivery: "integration" };
+    for (const [deliveryBranch, why] of [
+      ["release/4", /wasn't set: release\/4 is epic #3's branch/],
+      ["main", /main is the default branch/],
+      ["gone", /no branch gone/],
+    ] as const) {
+      expect(await call("create_epic", { ...other, deliveryBranch })).toMatch(why);
+    }
+
+    // Only the work that follows it, once started, keeps the epic on its branch.
     h.services.tasks.move(task("#1").id, { status: "in_progress" }, "agent");
+    expect(await put(null)).toBe(200);
+    expect(target("#2")).toEqual({ branch: "epic/3-release", source: "epic", boardMade: true });
     await call("update_task", { task: "#3", delivery: "integration", deliveryBranch: "develop" });
-    expect([target("#1").branch, target("#2").branch]).toEqual(["release/4", "develop"]);
-    h.services.tasks.move(task("#2").id, { status: "in_progress" }, "agent");
+    expect([target("#1").branch, target("#2").branch]).toEqual(["feat/login", "develop"]);
+    h.services.tasks.move(follows, { status: "in_progress" }, "agent");
     expect(await refused("update_task", { task: "#3", delivery: "main" })).toMatch(/#2 already started/);
   });
 
@@ -448,23 +430,6 @@ describe("target branches", () => {
     await call("update_task", { task: "#2", targetBranch: "release/4" });
   });
 
-  it("may have the name of a branch another repository's pull request is from", async () => {
-    await call("add_to_backlog", { title: "Elsewhere", repository });
-    await call("add_to_backlog", { title: "Next", repository });
-    const link = h.services.links.add(task("#1").id, { value: "https://github.com/acme/docs/pull/7" }, "agent");
-    h.services.links.setSnapshot(link.id, {
-      state: "open",
-      title: "Docs",
-      checks: "none",
-      reviewDecision: null,
-      mergeable: "mergeable",
-      headRef: "develop",
-      updatedAt: null,
-    });
-    await call("update_task", { task: "#2", targetBranch: "develop" });
-    expect(target("#2").branch).toBe("develop");
-  });
-
   it("let another epic use the branch once the epic it was is Done, and not from another project before", async () => {
     await call("create_task", { title: "A", repository, markdown });
     const delivery = { delivery: "integration", deliveryBranch: "develop" };
@@ -490,7 +455,7 @@ describe("target branches", () => {
     };
     const project = () => h.services.projects.get(projectId());
 
-    it("asks the new repository for a target set in the same change", async () => {
+    it("keeps a target only where the repository it goes with has it", async () => {
       await call("add_to_backlog", { title: "A", repository });
       installOn(["app", "renamed"]);
       const branches = [
@@ -498,110 +463,53 @@ describe("target branches", () => {
         ["next", "n"],
       ] as const;
       gh.branches.set("acme/renamed", new Map(branches));
+      // Set in the same change, it is the new repository that is asked for it.
       const { note } = await patch({ repository: renamed, targetBranch: "develop" });
       expect(note).toContain(
         `${renamed} has no branch develop (the project's target branch, which wasn't set). Push it there`,
       );
       expect(project()).toMatchObject({ repository: renamed, targetBranch: null });
       await patch({ repository });
-      expect(await patch({ repository: renamed, targetBranch: "next" })).toMatchObject({
-        repository: renamed,
-        targetBranch: "next",
-        note: null,
-      });
-      expect(project().targetBranch).toBe("next");
-    });
+      const next = { repository: renamed, targetBranch: "next" };
+      expect(await patch(next)).toMatchObject({ ...next, note: null });
 
-    it("says which branches its open work goes into the new one lacks, and nothing after a rename", async () => {
-      await call("add_to_backlog", { title: "A", repository, targetBranch: "release/4" });
-      await call("create_epic", { title: "E", repository, delivery: "integration", deliveryBranch: "feat/login" });
-      await patch({ targetBranch: "develop" });
-      installOn(["renamed", "third"]);
-      gh.branches.set("acme/renamed", new Map(gh.branches.get("acme/app")));
-      expect((await patch({ repository: renamed })).note).toBeNull();
-      expect(project()).toMatchObject({ repository: renamed, targetBranch: "develop" });
-      expect(target("#1").branch).toBe("release/4");
-
-      const only = [
-        ["main", "m"],
-        ["develop", "d"],
-      ] as const;
-      gh.branches.set("acme/third", new Map(only));
-      const { note } = await patch({ repository: "github.com/acme/third" });
-      expect(note).toContain("feat/login (epic #2's branch)");
-      expect(note).toContain("release/4 (#1's target branch)");
-      expect(note).not.toContain("develop (");
-    });
-
-    it("says so when it can't look there", async () => {
-      await call("add_to_backlog", { title: "A", repository, targetBranch: "release/4" });
-      const { note } = await patch({ repository: renamed });
-      expect(note).toContain(`couldn't check that ${renamed} has the branches`);
-      expect(note).toContain("release/4: #1's target branch");
-    });
-
-    it("forgets the project's target with the repository", async () => {
-      await call("add_to_backlog", { title: "A", repository });
-      await patch({ targetBranch: "develop" });
+      // With no repository there is none, neither kept nor set.
+      const change = async (json: unknown) => {
+        const answer = await byUser("PATCH", `/api/projects/${projectId()}`, json);
+        return [answer.status, await answer.text()];
+      };
+      expect(await change({ repository: null, targetBranch: "next" })).toEqual([
+        400,
+        expect.stringContaining("would have no repository, so next can't be its target branch"),
+      ]);
+      expect(project()).toMatchObject(next);
       await patch({ repository: null });
       expect(project()).toMatchObject({ repository: null, targetBranch: null });
-    });
-
-    it("refuses a target set in the change that takes the repository away", async () => {
-      await call("add_to_backlog", { title: "A", repository });
-      const both = { repository: null, targetBranch: "develop" };
-      const answer = await byUser("PATCH", `/api/projects/${projectId()}`, both);
-      expect(answer.status).toBe(400);
-      expect(await answer.text()).toContain("would have no repository, so develop can't be its target branch");
-      expect(project()).toMatchObject({ repository, targetBranch: null });
-      await patch({ repository: null });
-      expect((await byUser("PATCH", `/api/projects/${projectId()}`, { targetBranch: "develop" })).status).toBe(400);
+      expect((await change({ targetBranch: "next" }))[0]).toBe(400);
       expect(project().targetBranch).toBeNull();
     });
 
-    it("treats the epic branches the board made as ones that existed already, and says so", async () => {
+    it("doesn't take the epic branches it made in the old repository for its own in the new one", async () => {
       await call("create_task", { title: "A", repository, markdown });
       await call("create_epic", { title: "Open", repository, tasks: ["#1"], delivery: "integration" });
       await call("create_task", { title: "B", repository, markdown });
       await call("create_epic", { title: "Shipped", repository, tasks: ["#3"], delivery: "integration" });
-      h.services.tasks.move(task("#3").id, { status: "done" }, "user");
-      h.services.tasks.move(task("#4").id, { status: "done" }, "user");
+      for (const ref of ["#3", "#4"]) h.services.tasks.move(task(ref).id, { status: "done" }, "user");
+      await call("create_epic", { title: "Switched back", repository, delivery: "integration" });
+      const put = (json: unknown) => byUser("PUT", `/api/tasks/${task("#5").id}/delivery`, json);
+      expect((await put({ delivery: "main" })).status).toBe(200);
       installOn(["renamed"]);
       gh.branches.set("acme/renamed", new Map(gh.branches.get("acme/app")));
       const { note } = await patch({ repository: renamed });
+      // One in use is from here on a branch that existed already, which the user is told.
       expect(note).toContain("epic/2-open (epic #2's)");
       expect(note).not.toContain("epic/4-shipped");
       expect(target("#1")).toEqual({ branch: "epic/2-open", source: "epic", boardMade: false });
       expect(task("#4")).toMatchObject({ status: "done", integrationBranchAdopted: true });
-    });
-
-    it("doesn't take a branch it made in the old repository for its own in the new one", async () => {
-      await call("create_epic", { title: "E", repository, delivery: "integration" });
-      const id = task("#1").id;
-      const put = (json: unknown) => byUser("PUT", `/api/tasks/${id}/delivery`, json);
-      expect((await put({ delivery: "main" })).status).toBe(200);
-      installOn(["renamed"]);
-      gh.branches.set(
-        "acme/renamed",
-        new Map([
-          ["main", "m"],
-          ["epic/1-e", "theirs"],
-        ]),
-      );
-      await patch({ repository: renamed });
+      // One that isn't is somebody else's there.
       const answer = await put({ delivery: "integration" });
-      expect(answer.status).toBe(400);
-      expect(await answer.text()).toContain("epic/1-e");
-      expect(task("#1").integrationBranch).toBeNull();
-    });
-
-    it("keeps an epic delivered through a branch out of another repository's project", async () => {
-      await call("create_epic", { title: "E", repository, delivery: "integration" });
-      h.services.projects.create({ title: "Other", repository: "github.com/acme/other" });
-      const move = { task: "#1", moveToRepository: "github.com/acme/other" };
-      expect(await refused("update_task", move)).toMatch(/delivered through epic\/1-e, a branch of its project's/);
-      await call("update_task", { task: "#1", delivery: "main" });
-      await call("update_task", move);
+      expect([answer.status, await answer.text()]).toEqual([400, expect.stringContaining("epic/5-switched-back")]);
+      expect(task("#5").integrationBranch).toBeNull();
     });
   });
 

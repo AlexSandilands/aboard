@@ -289,7 +289,7 @@ import tools ([upgrading](ticket-systems.md#upgrading-from-the-jira-settings)).
 The import is the `issueImport` operation ([Sail's Models](sail.md#models)): `operationModels.issueImport`
 is a `ModelChoice`, the light tier when unset. A GitHub issue needs a provider that can return structured output and
 lock a run down to read untrusted input: Claude Code, Antigravity, or Codex with its note. A ticket also
-needs the user's own MCP servers (`IMPORT_TICKET_NEEDS`, `userMcp`), so it runs only on the provider picked for them or one that has them,
+needs the user's own MCP servers (`userMcp`, in its request shape), so it runs only on the provider picked for them or one that has them,
 and a model typed for Issue import on another provider refuses it. With no such provider, a GitHub issue imports
 as written (the log says why) and a ticket import fails with the reason. A tier runs its model for that provider at
 its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Source control & issues → Importing issues, whose line says which model it resolves to. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one

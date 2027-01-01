@@ -4,6 +4,7 @@ import { createSettingsRepo } from "../db/repos/settings.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { messageOf, type Logger } from "../integrations/util.ts";
 import { SERVER_COPY_KEY, TIME_ZONE_CHANGED_KEY } from "../services/settings.ts";
+import type { SettingKey } from "../services/settingOwners.ts";
 import { TIME_ZONE_KEY } from "../services/timeZone.ts";
 import type { ServerStore } from "./store.ts";
 
@@ -32,7 +33,11 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === 
 const reposAt = (dbPath: string) => {
   const db = openDatabase(dbPath);
   const sql = createSql(db);
-  return { db, devices: createDevicesRepo(sql), settings: createSettingsRepo(sql) };
+  return {
+    db,
+    devices: createDevicesRepo(sql),
+    settings: createSettingsRepo<SettingKey | (typeof SERVER_SETTINGS)[number]>(sql),
+  };
 };
 
 /**

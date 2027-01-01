@@ -32,7 +32,7 @@ export { SAIL_IMPROVE };
  * How much of the current texts the prompt carries, in characters, for all of them together. One that doesn't fit is
  * named instead, and the agent reads it with get_editable_prompt: half a text would hide what it repeats.
  */
-export const IMPROVE_TEXTS_MAX = 60_000;
+const IMPROVE_TEXTS_MAX = 60_000;
 
 /** Which suggestion targets the agent may use: skills (`skill:`), automation prompts, or both. */
 const TARGETS = ["all", "skills", "prompts"] as const;
@@ -114,7 +114,7 @@ const TARGET_WORDS: Record<ImproveConfig["targets"], string> = {
  * What the agent follows: the built-in skill's text, or the chosen skill as the board holds it. Throws when the board
  * holds none of that name.
  */
-export function improveSkillText(
+function improveSkillText(
   skill: ImproveConfig["skill"],
   skills: Pick<Services["skills"], "find">,
 ): { name: string; text: string } {
@@ -138,7 +138,7 @@ const textFenceSafe = (text: string): string => text.replace(/<\/current-text/gi
  * The part of the prompt with the texts themselves, side by side, so the agent can see what repeats or contradicts
  * across them. Whole texts only, up to `IMPROVE_TEXTS_MAX`.
  */
-export function improveTextsPart(texts: readonly ImproveText[]): string | null {
+function improveTextsPart(texts: readonly ImproveText[]): string | null {
   if (texts.length === 0) return null;
   let left = IMPROVE_TEXTS_MAX;
   const shown: string[] = [];
@@ -164,7 +164,7 @@ export function improveTextsPart(texts: readonly ImproveText[]): string | null {
  * The run's prompt. The skill is part of it, not something the agent has to find: an agent that can't load its skill
  * would otherwise find nothing wrong and say so, and the weekly run would look fine.
  */
-export function improvePrompt(input: {
+function improvePrompt(input: {
   project: Pick<Project, "id" | "title">;
   machine: Pick<RunMachine, "name">;
   /** The opted-in automations this machine ran in the window, by title. */
@@ -227,7 +227,7 @@ export const improveTargetAllowed = (
  * built-in's own built-in skill isn't one: accepting a change to it switches the board's review and planning settings,
  * not the automation's.
  */
-export function improveSkills(services: Services, projectId: string, automations: readonly string[]): string[] {
+function improveSkills(services: Services, projectId: string, automations: readonly string[]): string[] {
   const names = new Set<string>();
   const ran = new Set(automations);
   for (const key of automations) {

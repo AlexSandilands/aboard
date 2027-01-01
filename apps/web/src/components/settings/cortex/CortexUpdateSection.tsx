@@ -32,6 +32,7 @@ import {
   updateProgressView,
   updateWay,
 } from "./cortexUpdate.logic";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 const checksOf = (settings: AppSettings) => settings.checkForUpdates;
 
@@ -62,7 +63,7 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
   const itself = way?.button ? release : null;
   const canCheck = canCheckNow(update, on);
   return (
-    <div id="server.updates" className="scroll-mt-4">
+    <div id={"server.updates" satisfies SettingId} className="scroll-mt-4">
       <DetailSection title="Updates">
         <SettingsRow
           id="server.updates.version"

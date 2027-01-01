@@ -1563,8 +1563,8 @@ export function createTasksService(
     purge(refs, actor) {
       const removed = core.write((fx) => {
         const ids: string[] = [];
-        for (const ref of refs) {
-          const task = trashedRecord(ref);
+        // All of them first: an epic takes the tasks deleted with it along, which may be named here too.
+        for (const task of refs.map(trashedRecord)) {
           if (!ids.includes(task.id)) ids.push(...purgeIn(task, actor, fx));
         }
         return ids;

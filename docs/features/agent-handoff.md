@@ -113,7 +113,7 @@ picked cards.
 
 The prompt (`planTasksPrompt` in `packages/contracts/src/planPrompt.ts`) lists each task with its `get_task` call and
 says how to plan: the built-in **aboard-plan** skill's text (`BUILTIN_PLAN_SKILL_BODY`, shipped as
-`skills/aboard-plan/SKILL.md`; a test keeps them identical), or a pointer to the skill chosen in Settings → Tasks →
+`skills/aboard-plan/SKILL.md`; `pnpm check` keeps them identical), or a pointer to the skill chosen in Settings → Tasks →
 Planning skill or, per project, under Settings → Projects → Planning and review (`planSkill`, the same shape as the review skill; the project's wins).
 The skill has the agent research each task, print the draft plan before asking anything, approve simple tasks as a
 set and complex ones one at a time, then save each (`set_plan` with a tier, labels, `move_task` to planned) and ask
@@ -617,19 +617,19 @@ Epics add the writes an agent can trigger, `start_task_thread` and `message_task
 | File | What it does |
 |---|---|
 | `packages/contracts/src/handoff.ts` | The hand-off prompts (`taskHandoffPrompt`: work, plan, orchestrate, subagent), the suggested model line and the default mode |
-| `packages/contracts/src/customHandoffs.ts` | Custom hand-offs: rendering a prompt, which a task offers (`customHandoffsFor`), the model per target and its warning (tested); the schema is in `schemas.ts` |
-| `apps/server/src/integrations/agents/customHandoff.ts` | Starting a custom hand-off without its dialog, on the T3 or the CLI path (tested) |
+| `packages/contracts/src/customHandoffs.ts` | Custom hand-offs: rendering a prompt, which a task offers (`customHandoffsFor`), the model per target and its warning; the schema is in `schemas.ts` |
+| `apps/server/src/integrations/agents/customHandoff.ts` | Starting a custom hand-off without its dialog, on the T3 or the CLI path |
 | `packages/contracts/src/planPrompt.ts` | Plan tasks: the built-in planning skill, `planTasksPrompt`, which tasks can be planned |
 | `apps/server/src/services/planning.ts` | Checks a planning session's tasks (`tasksToPlan`) and resolves the project's planning skill |
 | `packages/contracts/src/providers/modelTiers.ts` | Model tiers, the task's `suggestedModel` and the tier settings |
-| `packages/contracts/src/providers/modelProfiles.ts` | Custom models, `ModelChoice` and `resolveTaskModel`, a task's own model; `operations.ts` resolves an operation's (tested) |
+| `packages/contracts/src/providers/modelProfiles.ts` | Custom models, `ModelChoice` and `resolveTaskModel`, a task's own model; `operations.ts` resolves an operation's |
 | `packages/contracts/src/providers/t3Launch.ts` | Launch options and launch input schemas, runtime modes and clamping, the default base ref |
 | `apps/server/src/integrations/t3/t3Rpc.ts` | Minimal Effect-RPC client: ticket, socket, request/Exit frames, error mapping |
 | `apps/server/src/integrations/t3/t3Launch.ts` | Lenient schemas for T3's responses, defaults, the suggested tier's model (`resolveSuggestion`), workspace → `workspaceStrategy`, a launch without the dialog (`autoLaunchSettings`) |
 | `apps/server/src/integrations/t3/t3.ts` | `launchOptions`, `startThread` and `launchTaskThread`, and linking the new thread to the task; `startProjectThread` for a project's Suggest epics |
 | `packages/contracts/src/taskBranches.ts` | The task's branches: `TaskBranch` and `linkBranches` (sources, order, exclusions) |
 | `apps/server/src/integrations/git/taskBranches.ts` | Sessions' branches and each branch's worktree from `git worktree list`, and a folder's branches (`readBranches`) |
-| `apps/web/src/components/handoff/CustomHandoffMenu.tsx`, `customHandoffLaunch.ts`, `customHandoffs.logic.ts` | The Custom hand-offs submenu, running one (its dialog, or the launch and its toast) and the toast's text (tested) |
+| `apps/web/src/components/handoff/CustomHandoffMenu.tsx`, `customHandoffLaunch.ts`, `customHandoffs.logic.ts` | The Custom hand-offs submenu, running one (its dialog, or the launch and its toast) and the toast's text |
 | `apps/web/src/components/handoff/` | Buttons, the dialog (for a task, a project or a set of tasks to plan) and its pickers (`BranchPicker.tsx`: the branch picker with the pinned group), `PlanTasksDialog`; pasted images (`LaunchImages.tsx`, `launchImages.logic.ts`); pure logic in `handoff.logic.ts` |
 | `apps/web/src/components/board/boardSelection.logic.ts` | [Picking](bulk-select.md) cards, and which of them a planning session can take |
-| `apps/web/src/components/settings/agents/ModelsSection.tsx`, `modelTiers.logic.ts` | Settings → Models; which providers' rows show and the per-tier update (`modelTiers.logic.ts` is tested) |
+| `apps/web/src/components/settings/agents/ModelsSection.tsx`, `modelTiers.logic.ts` | Settings → Models; which providers' rows show and the per-tier update |

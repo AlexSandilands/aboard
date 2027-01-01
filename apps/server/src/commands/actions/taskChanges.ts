@@ -172,7 +172,8 @@ export const taskChangingActions = [
         task: brief(on, id),
         to: args.status,
         epic:
-          moved.kind !== "epic"
+          // Asked for the status it has, an epic is left as it is.
+          moved.kind !== "epic" || args.status === before.status
             ? null
             : before.resolution !== null && moved.resolution === null
               ? "reopened"

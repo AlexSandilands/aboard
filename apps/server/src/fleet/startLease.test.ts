@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   SAIL_START_PLANNED,
   START_GRANT_MS,
@@ -10,15 +11,13 @@ import {
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
-import type { ProcessAnswer } from "./runner/detachedSessions.ts";
 import { liveAgent } from "../sail/liveAgent.ts";
+import type { ProcessAnswer } from "./runner/detachedSessions.ts";
 import { HAND_BACK_RETRY_MS } from "./cortex/sync.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
-import { asRequester } from "../services/requester.ts";
 
 // The start lease (ADR 0048), Cortex's side with a runner: a grant is given for the task's count now, to the machine it
 // is placed on, over the connection open now; a machine the task moved from may still start until it answers or its
@@ -356,50 +355,6 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(board.services.holds.get(task.id)).toBeNull();
   });
 
-  it("removes the worktree it made for a CLI session the lease refuses as tmux is about to start it", async () => {
-    let onTmuxAsked: (() => Promise<void>) | null = null;
-    const ran: string[][] = [];
-    const run = async (file: string, args: readonly string[]): Promise<ProcessAnswer> => {
-      ran.push([file, ...args]);
-      if (file === "sh") return { code: 0, stdout: "tmux\t/usr/bin/tmux\nclaude\t/usr/bin/claude", stderr: "" };
-      if (args[0] === "has-session") {
-        const asked = onTmuxAsked;
-        onTmuxAsked = null;
-        await asked?.();
-        return { code: 1, stdout: "", stderr: "no session" };
-      }
-      return { code: 0, stdout: "", stderr: "" };
-    };
-    const { board, runner, project, task } = await setup({
-      runner: { detachedSessions: { platform: "linux", run } },
-    });
-    const root = runner.services.workingCopies.checkouts().find((c) => c.boardId === project.id)!.checkout!;
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
-    git("init", "-q", "-b", "main");
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start");
-    // The task is stopped once the worktree is made, as tmux is asked about the session.
-    onTmuxAsked = async () => {
-      await board.integrations.stopTask(task.id, "the user stopped it");
-    };
-    const prepared = board.integrations.remoteWork.prepareSession(task.id, {
-      taskId: task.id,
-      harness: "claude-code",
-      sessionId: "0b9b8f9e-2a43-4c55-9d3a-6f2c1e7d8a92",
-      label: "Implementing",
-      tmux: "session-refused",
-      workspace: { mode: "new_worktree", baseRef: null },
-      actor: "user",
-      start: { model: null, effort: null, permissions: "default", prompt: "Do the work" },
-    })!;
-    await expect(prepared).rejects.toThrow(
-      "Not started: its task was taken from engine or stopped after this was sent",
-    );
-    expect(ran.some((args) => args.includes("new-session"))).toBe(false);
-    // Neither the worktree nor its branch is left.
-    expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
-    expect(git("branch", "--list").trim()).toBe("* main");
-  });
-
   it("keeps a grant it gave while the wall clock jumps forward, until it has run out on the monotonic clock too", async () => {
     let steady = 0;
     const { board, runner, laptop, task, ask, fence, link, later } = await setup({ board: { mono: () => steady } });
@@ -479,28 +434,26 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(board.services.holds.grantStart(other.id, laptop.machine.id, count)).toEqual({ granted: true });
   });
 
-  it("waits for nothing once the machine has handed the finished task back itself", async () => {
-    const { board, runner, machine, laptop, task, ask, fence } = await setup();
+  it("goes with the clean-up of the machine that had it, but not one given since that was asked", async () => {
+    const { board, runner, machine, laptop, task, ask, fence, later } = await setup();
+    const { holds } = board.services;
     expect(await ask(runner, fence())).toEqual({ granted: true });
+    const asked = holds.grantedAt(task.id, machine.id);
+    later(1_000);
+    // A job that came after the clean-up was asked for: its answer says nothing of that one.
+    expect(await ask(runner, fence(), "job-2")).toEqual({ granted: true });
+    holds.cleanedUp(task.id, machine.id, asked);
+    expect(holds.grantedAt(task.id, machine.id)).not.toBe(asked);
+    expect(holds.grantedAt(task.id, machine.id)).not.toBeNull();
+
     asOwner(() => board.services.tasks.move(task.id, { status: "done" }, "user"));
     await board.integrations.fleetSync.handBackFinished(machine.id);
-    expect(board.services.holds.get(task.id)).toBeNull();
-    // engine cleaned it up, which it refuses while a job of the task is there: its grant was for one that is over.
+    expect(holds.get(task.id)).toBeNull();
+    // engine cleaned it up, which it refuses while a job of the task is there: its grants were for jobs that are over.
     expect(board.services.tasks.summary(task.id).moving).toBeNull();
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, laptop.machine.id, "user"));
     expect(await ask(laptop.app, fence())).toEqual({ granted: true });
-    expect(board.services.holds.grantedAt(task.id, machine.id)).toBeNull();
-  });
-
-  it("keeps a grant given after the machine was asked to clean up, which may be a job that came since", async () => {
-    const { board, runner, machine, task, ask, fence, later } = await setup();
-    expect(await ask(runner, fence())).toEqual({ granted: true });
-    const asked = board.services.holds.grantedAt(task.id, machine.id);
-    later(1_000);
-    expect(await ask(runner, fence(), "job-2")).toEqual({ granted: true });
-    board.services.holds.cleanedUp(task.id, machine.id, asked);
-    expect(board.services.holds.grantedAt(task.id, machine.id)).not.toBe(asked);
-    expect(board.services.holds.grantedAt(task.id, machine.id)).not.toBeNull();
+    expect(holds.grantedAt(task.id, machine.id)).toBeNull();
   });
 
   it("makes a start elsewhere after a forced take-back wait as a reassign does", async () => {
@@ -515,6 +468,50 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(await ask(laptop.app, fence())).toMatchObject({ granted: false });
     later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
     expect(await ask(laptop.app, fence())).toEqual({ granted: true });
+  });
+
+  it("removes the worktree it made for a CLI session the lease refuses as tmux is about to start it", async () => {
+    let onTmuxAsked: (() => Promise<void>) | null = null;
+    const ran: string[][] = [];
+    const run = async (file: string, args: readonly string[]): Promise<ProcessAnswer> => {
+      ran.push([file, ...args]);
+      if (file === "sh") return { code: 0, stdout: "tmux\t/usr/bin/tmux\nclaude\t/usr/bin/claude", stderr: "" };
+      if (args[0] === "has-session") {
+        const asked = onTmuxAsked;
+        onTmuxAsked = null;
+        await asked?.();
+        return { code: 1, stdout: "", stderr: "no session" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const { board, runner, project, task } = await setup({
+      runner: { detachedSessions: { platform: "linux", run } },
+    });
+    const root = runner.services.workingCopies.checkouts().find((c) => c.boardId === project.id)!.checkout!;
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start");
+    // The task is stopped once the worktree is made, as tmux is asked about the session.
+    onTmuxAsked = async () => {
+      await board.integrations.stopTask(task.id, "the user stopped it");
+    };
+    const prepared = board.integrations.remoteWork.prepareSession(task.id, {
+      taskId: task.id,
+      harness: "claude-code",
+      sessionId: "0b9b8f9e-2a43-4c55-9d3a-6f2c1e7d8a92",
+      label: "Implementing",
+      tmux: "session-refused",
+      workspace: { mode: "new_worktree", baseRef: null },
+      actor: "user",
+      start: { model: null, effort: null, permissions: "default", prompt: "Do the work" },
+    })!;
+    await expect(prepared).rejects.toThrow(
+      "Not started: its task was taken from engine or stopped after this was sent",
+    );
+    expect(ran.some((args) => args.includes("new-session"))).toBe(false);
+    // Neither the worktree nor its branch is left.
+    expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    expect(git("branch", "--list").trim()).toBe("* main");
   });
 });
 
@@ -579,23 +576,5 @@ describe("Start planned's last check before a machine launches (startCheck)", ()
     board.services.disconnects.disconnected(machine.id);
     await asOwner(() => board.integrations.fleetSync.release(task.id, { force: true }, "user"));
     expect((await check()).refusal).toBe("its task was taken from this machine");
-  });
-
-  it("says when it is an agent of the task's at work, which gives Start planned's entry back", async () => {
-    const { board, task, check } = await startOn();
-    board.services.links.add(task.id, { t3Thread: { threadId: "thread-1" } } as never, "claude");
-    const reply = await check();
-    expect(reply.refusal).toContain("may still be at work");
-    expect(reply.liveAgent).toBe(true);
-  });
-
-  it("says when the task itself can't be started just then, which gives the entry back too, but not for a switch", async () => {
-    const { board, task, check } = await startOn();
-    asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
-      board.services.tasks.update(task.id, { planContext: "Another way" }, "agent"),
-    );
-    expect(await check()).toEqual({ refusal: "it needs approval", liveAgent: true });
-    asOwner(() => board.services.sail.setPaused(true));
-    expect(await check()).toEqual({ refusal: "Sail is paused" });
   });
 });

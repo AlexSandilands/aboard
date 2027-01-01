@@ -116,30 +116,29 @@ describe("Task sessions", () => {
     expect(s.tasks.detail(task.id).events.some((e) => e.type === "note")).toBe(true);
   });
 
-  it("goes by Orchestrate's switch and its Sessions it starts: Runner setting, and has no switch of its own", async () => {
-    const { s, project, ask, pass, on, sessions } = setup();
+  it("goes by Orchestrate's switch and runner setting, dropping a request with a note where it is off or waited too long", async () => {
+    const { s, project, other, ask, pass, on, sessions } = setup();
+    // Off everywhere: the request waits. It has no switch of its own to turn on.
     ask();
     await pass();
     expect(sessions()).toEqual([]);
     expect(() => s.sail.setScope("board", null, SAIL_TASK_SESSIONS, { mode: "on" })).toThrow(/part of Orchestrate/);
-    on({ runner: "t3" });
-    s.sail.setScope("project", project.id, SAIL_ORCHESTRATE, { mode: "on", config: { runner: "headless" } });
-    await pass();
-    expect(sessions().map((r) => r.options)).toEqual([{ runner: "headless" }]);
-    // Not listed as an automation of its own, but named as Orchestrate's part.
     const overview = s.sail.overview();
     expect(overview.automations.map((a) => a.key)).not.toContain(SAIL_TASK_SESSIONS);
     expect(overview.parts).toEqual([expect.objectContaining({ key: SAIL_TASK_SESSIONS, partOf: "orchestrate" })]);
-  });
 
-  it("drops a request whose project Orchestrate is off in, and one that waited too long", async () => {
-    const { s, other, ask, pass, on, sessions } = setup();
-    on();
+    on({ runner: "t3" });
+    s.sail.setScope("project", project.id, SAIL_ORCHESTRATE, { mode: "on", config: { runner: "headless" } });
     s.sail.setScope("project", other.id, SAIL_ORCHESTRATE, { mode: "off" });
-    const elsewhere = ownersTask(s, { projectId: other.id, title: "Elsewhere", plan });
-    s.tasks.move(elsewhere.id, { status: "in_progress" }, "agent");
+    const inReach = (title: string, projectId: string) => {
+      const made = ownersTask(s, { projectId, title, plan });
+      s.tasks.move(made.id, { status: "in_progress" }, "agent");
+      return made;
+    };
+    const elsewhere = inReach("Elsewhere", other.id);
     const dropped = ask(elsewhere.id);
     await pass();
+    expect(sessions().map((r) => r.options)).toEqual([{ runner: "headless" }]);
     expect(s.taskSessions.get(dropped.id)).toMatchObject({ droppedReason: "Orchestrate is off in its project" });
     // The task says so, for the next Orchestrate run that reads it.
     expect(s.tasks.detail(elsewhere.id).events.map((e) => e.payload.text)).toContain(
@@ -147,13 +146,13 @@ describe("Task sessions", () => {
     );
 
     s.sail.setPaused(true);
-    const held = ask();
+    const held = ask(inReach("Held", project.id).id);
     await pass();
     vi.setSystemTime(Date.now() + 3 * 60 * MINUTE);
     s.sail.setPaused(false);
     await pass();
     expect(s.taskSessions.get(held.id)).toMatchObject({ droppedReason: "it waited too long for room to run" });
-    expect(sessions()).toEqual([]);
+    expect(sessions()).toHaveLength(1);
   });
 
   it("is held by pause and by a full machine, and starts once they lift", async () => {
@@ -210,7 +209,7 @@ describe("Task sessions", () => {
     expect(sessions()[0]).toMatchObject({ workspace: { prBase: "epic/9-checkout" } });
   });
 
-  it("skips a request whose task moved on while it waited", async () => {
+  it("skips a request whose task moved on while it waited, and offers no retry of it", async () => {
     const { s, task, ask, pass, on, sessions, runs } = setup();
     on();
     ask();
@@ -219,76 +218,57 @@ describe("Task sessions", () => {
     expect(sessions()).toEqual([]);
     expect(runs()[0]).toMatchObject({ status: "skipped" });
     expect(runs()[0]!.summary).toContain("sessions start only on tasks In Progress or in Review");
+    // It did nothing, so there is nothing to retry: for the service, the Retry buttons and retry_sail_run's pick alike.
+    expect(() => s.sail.retry(runs()[0]!.id, "orchestrator")).toThrow(/nothing to retry/);
+    expect(canRetryRun(runs()[0]!, runs())).toBe(false);
   });
 
-  it("fails a session that couldn't start, and runs the request again when the run is retried", async () => {
+  it("runs a failed session's request again on a retry, and refuses one that could no longer run", async () => {
     let fail = true;
-    const { s, ask, pass, on, sessions, runs } = setup({
+    const { s, project, task, ask, pass, on, sessions, runs } = setup({
       agent: () =>
         fail ? Promise.reject(new Error("CLI missing")) : Promise.resolve({ runner: "headless", result: "" }),
     });
+    const orchestrateHere = (mode: "on" | "off") =>
+      s.sail.setScope("project", project.id, SAIL_ORCHESTRATE, { mode, config: { everyMinutes: 1440 } });
+    const failed = () => runs().find((r) => r.status === "failed")!;
     on();
     ask();
     await pass();
-    expect(runs()[0]).toMatchObject({ status: "failed" });
-    expect(runs()[0]!.error).toContain("CLI missing");
+    expect(failed().error).toContain("CLI missing");
+
+    orchestrateHere("off");
+    expect(() => s.sail.retry(failed().id, "orchestrator")).toThrow(/Orchestrate is off/);
+    orchestrateHere("on");
     fail = false;
-    s.sail.retry(runs()[0]!.id, "orchestrator");
+    s.sail.retry(failed().id, "orchestrator");
     await pass();
     expect(sessions()).toHaveLength(2);
     expect(runs().filter((r) => r.status === "succeeded")).toHaveLength(1);
-  });
 
-  it("refuses to retry a failed session whose request could no longer run, instead of reporting success", async () => {
-    const failing = () => {
-      const t = setup({ agent: () => Promise.reject(new Error("CLI missing")) });
-      t.on();
-      t.ask();
-      return t;
-    };
-
-    // More than a day after the request: its note may no longer fit, and the check no longer looks at it.
-    const old = failing();
-    await old.pass();
-    vi.setSystemTime(Date.now() + 25 * 60 * MINUTE);
-    expect(() => old.s.sail.retry(old.runs()[0]!.id, "orchestrator")).toThrow(/more than a day old/);
-    expect(old.runs()[0]).toMatchObject({ needsAttention: true });
-
-    // Orchestrate switched off in the project since.
-    const off = failing();
-    await off.pass();
-    off.s.sail.setScope("board", null, SAIL_ORCHESTRATE, { mode: "off" });
-    expect(() => off.s.sail.retry(off.runs()[0]!.id, "orchestrator")).toThrow(/Orchestrate is off/);
-  });
-
-  it("drops a retried request with a note when Orchestrate goes off in its project before it runs", async () => {
-    const { s, project, task, ask, pass, on, sessions, runs } = setup({
-      agent: () => Promise.reject(new Error("CLI missing")),
-    });
-    on();
+    // Switched off between the retry and its run.
+    vi.setSystemTime(Date.now() + 61 * MINUTE);
+    fail = true;
     const request = ask();
     await pass();
-    s.sail.retry(runs()[0]!.id, "orchestrator");
-    // Off here only: with it off everywhere the engine runs no check at all, as for Orchestrate's own Run now.
-    s.sail.setScope("project", project.id, SAIL_ORCHESTRATE, { mode: "off" });
+    expect(sessions()).toHaveLength(3);
+    s.sail.retry(runs().find((r) => r.id === s.taskSessions.get(request.id)!.runId)!.id, "orchestrator");
+    orchestrateHere("off");
     await pass();
-    expect(sessions()).toHaveLength(1);
+    expect(sessions()).toHaveLength(3);
     expect(s.taskSessions.get(request.id)).toMatchObject({ droppedReason: "Orchestrate is off in its project" });
     expect(s.tasks.detail(task.id).events.map((e) => e.payload.text)).toContain(
       "Sail dropped Orchestrate's request for a new session: Orchestrate is off in its project.",
     );
-  });
 
-  it("refuses to retry a skipped session, in the service and in canRetryRun (the Retry buttons and the default pick)", async () => {
-    const { s, task, ask, pass, on, runs } = setup();
-    on();
-    ask();
-    s.tasks.move(task.id, { status: "done" }, "user");
+    // More than a day after the request its note may no longer fit, and the check no longer looks at it.
+    orchestrateHere("on");
+    vi.setSystemTime(Date.now() + 61 * MINUTE);
+    const old = ask();
     await pass();
-    expect(runs()[0]).toMatchObject({ status: "skipped" });
-    expect(() => s.sail.retry(runs()[0]!.id, "orchestrator")).toThrow(/nothing to retry/);
-    // The Retry buttons and retry_sail_run's default pick go by canRetryRun, which agrees.
-    expect(canRetryRun(runs()[0]!, runs())).toBe(false);
+    const oldRun = s.taskSessions.get(old.id)!.runId!;
+    vi.setSystemTime(Date.now() + 25 * 60 * MINUTE);
+    expect(() => s.sail.retry(oldRun, "orchestrator")).toThrow(/more than a day old/);
   });
 });
 

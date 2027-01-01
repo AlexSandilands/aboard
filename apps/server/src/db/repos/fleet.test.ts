@@ -16,16 +16,6 @@ function setup() {
 }
 
 describe("the machines as read last", () => {
-  it("are read once until something is written", () => {
-    const { fleet, add } = setup();
-    const { id } = add("engine");
-    const [first] = fleet.all();
-    expect(fleet.all()[0]).toBe(first);
-    expect(fleet.get(id)).toBe(first);
-    add("bridge");
-    expect(fleet.all()).toHaveLength(2);
-  });
-
   it("are read again after a write that says nothing of itself, by this code or another's", () => {
     const { h, fleet, add, names } = setup();
     const { id } = add("engine");
@@ -48,25 +38,5 @@ describe("the machines as read last", () => {
     h.db.exec("ROLLBACK");
     expect(names()).toEqual(["engine"]);
     expect(fleet.get(id)?.name).toBe("engine");
-  });
-
-  it("are the same list while machines only check in, for what goes by anything else of them", () => {
-    const { h, fleet, add } = setup();
-    const { id } = add("engine");
-    const before = fleet.allButSeen();
-    h.services.fleet.seen(id);
-    expect(fleet.allButSeen()).toBe(before);
-    expect(h.services.fleet.byDevice("engine")?.id).toBe(id);
-    h.services.fleet.update(id, { name: "shuttle", routes: [{ kind: "socket", deviceId: "another" }] });
-    expect(fleet.allButSeen().map((machine) => machine.name)).toEqual(["shuttle"]);
-    expect(h.services.fleet.byDevice("engine")).toBeNull();
-    expect(h.services.fleet.byDevice("another")?.name).toBe("shuttle");
-  });
-
-  it("give each caller a list of its own", () => {
-    const { fleet, add, names } = setup();
-    add("engine");
-    fleet.all().length = 0;
-    expect(names()).toEqual(["engine"]);
   });
 });

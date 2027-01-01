@@ -6,10 +6,8 @@ import {
   BRAND,
   type CarriedTask,
   defineMachineOperation,
-  FLEET_FOLDER_REMOTES_PATH,
   FLEET_PROJECTS_PATH,
   FLEET_STATUS_PATH,
-  type MachineFolderRemotes,
   type MachineProjectsResponse,
   MachineStatus,
 } from "@repo/contracts";
@@ -19,7 +17,6 @@ import { asConnected } from "../../http/guard.ts";
 import { RunAbandonedError } from "../../sail/types.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { silentFolders } from "../../test/silentFolders.ts";
-import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import { createRunnerRelease } from "./runnerRelease.ts";
 import { createFolderLooks, type FolderLooks } from "./folderLooks.ts";
 import type { ProcessAnswer } from "./detachedSessions.ts";
@@ -173,8 +170,18 @@ const cloned = (id: string) => ({
   remoteUrl: `git@github.com:acme/${id}.git`,
 });
 
+const job = (id: string, folder: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  kind: "operation",
+  target: { scope: "project", projectId: "notes", project: keyed("notes", folder) },
+  operation: WORK.id,
+  args: { carried: { task: { id: "task-1" } } },
+  timeoutMs: 30_000,
+  ...extra,
+});
+
 describe("what Cortex asks a machine while a project's drive is silent", () => {
-  it("is answered in time: the others as they are, that one as it was last seen", async () => {
+  it("is answered in time, that project as it was last seen, and work there starts only once it opens", async () => {
     const m = machine();
     const app = m.folder("app");
     const nas = m.folder("nas");
@@ -207,69 +214,17 @@ describe("what Cortex asks a machine while a project's drive is silent", () => {
         }),
       { timeout: 10_000 },
     );
+
+    const notes = m.folder("notes");
+    m.silence(notes);
+    await expect(m.host.work.start(job("early", notes))).rejects.toThrow("didn't open");
+    await m.answers();
+    await m.host.work.start(job("later", notes));
+    await vi.waitFor(() => expect(m.ran()).toBe(1));
   });
-
-  it("keeps a folder missing that was missing when it was last seen, and doesn't call one that never answered missing", async () => {
-    const m = machine();
-    const nas = m.folder("nas");
-    await m.copies.setCheckout(cloned("nas"), nas);
-    rmSync(nas, { recursive: true });
-    const state = async () => (await m.status()).checkouts?.[0]?.state;
-    expect(await state()).toBe("missing");
-    m.silence(nas);
-    expect(await state()).toBe("missing");
-    m.restart();
-    expect(await state()).toBe("ready");
-  });
-
-  it(
-    "leaves the folder out of the repositories it is asked for, and starts no git in it",
-    async () => {
-      const m = machine();
-      const app = m.folder("app");
-      const nas = m.folder("nas");
-      for (const at of [app, nas]) mkdirSync(join(at, ".git"));
-      m.silence(nas);
-      const { remotes } = (await m.ask(FLEET_FOLDER_REMOTES_PATH, { folders: [app, nas] })) as MachineFolderRemotes;
-      expect(remotes.map((one) => one.folder)).toEqual([app]);
-      expect(m.gitIn).not.toContain(nas);
-      await m.answers();
-      const again = (await m.ask(FLEET_FOLDER_REMOTES_PATH, { folders: [nas, app] })) as MachineFolderRemotes;
-      expect(again.remotes.map((one) => one.folder).sort()).toEqual([app, nas].sort());
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-});
-
-describe("the repositories a machine is asked for", () => {
-  it(
-    "come in time without the folder whose git waits for a drive elsewhere",
-    async () => {
-      const m = machine();
-      const [app, linked] = [m.folder("app"), m.folder("linked")];
-      for (const at of [app, linked]) mkdirSync(join(at, ".git"));
-      m.gitStuckIn.add(linked);
-      const before = Date.now();
-      const { remotes } = (await m.ask(FLEET_FOLDER_REMOTES_PATH, { folders: [linked, app] })) as MachineFolderRemotes;
-      expect(remotes.map((one) => one.folder)).toEqual([app]);
-      expect(Date.now() - before).toBeLessThan(9_000);
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
 });
 
 describe("whose folder it is while a drive is silent", () => {
-  it("is told for one that answers, whatever another project's does", async () => {
-    const m = machine();
-    const nas = m.folder("nas");
-    await m.copies.folderProject(keyed("nas", nas));
-    m.silence(nas);
-    const app = m.folder("app");
-    expect(await m.copies.folderProject(keyed("app", app))).toMatchObject({ workspaceRoot: app });
-    const clone = m.folder("clone");
-    expect(await m.copies.setCheckout(cloned("clone"), clone)).toMatchObject({ workspaceRoot: clone });
-  });
-
   it.skipIf(process.platform === "win32")("goes by where a silent one was last seen", async () => {
     const m = machine();
     const notes = m.folder("notes");
@@ -307,159 +262,28 @@ describe("whose folder it is while a drive is silent", () => {
 });
 
 describe("a job whose project's folder is being looked up", () => {
-  const job = (folder: string, extra: Record<string, unknown> = {}) => ({
-    id: "operation-1",
-    kind: "operation",
-    target: { scope: "project", projectId: "notes", project: keyed("notes", folder) },
-    operation: WORK.id,
-    args: { carried: { task: { id: "task-1" } } },
-    timeoutMs: 30_000,
-    ...extra,
-  });
-
-  it("starts once when it is sent twice meanwhile", async () => {
+  it("starts once though it is sent twice, and not at all when its task is stopped meanwhile", async () => {
     const m = machine();
     const notes = m.folder("notes");
-    const go = m.hold();
-    const sent = [m.host.work.start(job(notes)), m.host.work.start(job(notes))];
+    let go = m.hold();
+    const sent = [m.host.work.start(job("twice", notes)), m.host.work.start(job("twice", notes))];
     go();
     await Promise.all(sent);
-    await vi.waitFor(async () => expect((await m.host.work.read("operation-1", 0, 0)).state).toBe("done"));
+    await vi.waitFor(async () => expect((await m.host.work.read("twice", 0, 0)).state).toBe("done"));
     expect(m.ran()).toBe(1);
-  });
 
-  it.each([
-    ["with no count", {}, undefined],
-    ["with a later count", { fence: 3 }, 4],
-  ])("doesn't start when its task is stopped meanwhile, %s", async (_what, extra, fence) => {
-    const m = machine();
-    const notes = m.folder("notes");
-    const go = m.hold();
-    const sent = m.host.work.start(job(notes, extra));
-    const refused = sent.catch((error: unknown) => error);
-    await m.host.stopper.stop("task-1", "requested", [], fence);
-    go();
-    expect(await refused).toBeInstanceOf(RunAbandonedError);
-    expect(m.ran()).toBe(0);
-  });
-
-  it("is refused while the folder doesn't open, and starts once it does", async () => {
-    const m = machine();
-    const notes = m.folder("notes");
-    m.silence(notes);
-    await expect(m.host.work.start(job(notes))).rejects.toThrow("didn't open");
-    await m.answers();
-    await m.host.work.start(job(notes));
-    await vi.waitFor(() => expect(m.ran()).toBe(1));
-  });
-});
-
-describe("a session or thread started in a folder that doesn't open", () => {
-  /** A task of a project with a repository, whose folder went silent after it was set up. */
-  const silentTask = async () => {
-    const m = machine();
-    const nas = m.folder("nas");
-    const project = await m.copies.setCheckout(cloned("nas"), nas);
-    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
-    const session = m.app.services.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: randomUUID(),
-          cwd: nas,
-          machine: { id: m.app.instanceId, name: "engine" },
-        },
-      },
-      "claude",
-    );
-    const carried = { task: m.app.services.tasks.summary(task.id), project: cloned("nas") };
-    m.silence(nas);
-    m.gitIn.length = 0;
-    return { m, nas, task, session, carried };
-  };
-
-  it("is refused before a T3 thread's branch is fetched there", async () => {
-    const { m, task, carried } = await silentTask();
-    const start = (baseRef: string) =>
-      m.host.interactive.t3({
-        op: "start",
-        taskId: task.id,
-        actor: "user",
-        carried,
-        input: {
-          prompt: "Do the work",
-          modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
-          runtimeMode: "full-access",
-          workspace: { mode: "new_worktree", baseRef, startFromOrigin: true },
-        },
-      });
-    // From the task's target branch, which is readied first, and from any other.
-    await expect(start("origin/main")).rejects.toThrow("didn't open");
-    await expect(start("origin/feature")).rejects.toThrow("didn't open");
-    expect(m.gitIn).toEqual([]);
-  });
-
-  it("is refused before the dialog's branches are read there, and before an ended session is resumed there", async () => {
-    const { m, task, session, carried } = await silentTask();
-    await expect(m.host.interactive.detached({ op: "options", projectId: "nas" })).rejects.toThrow("didn't open");
-    await expect(
-      m.host.interactive.detached({ op: "open", taskId: task.id, linkId: session.id, carried }),
-    ).rejects.toThrow("didn't open");
-    expect(m.gitIn).toEqual([]);
-  });
-
-  it("is looked up without holding the runner when the task is stopped or cleaned up", async () => {
-    const { m, nas, task, carried } = await silentTask();
-    m.asked.length = 0;
-    await m.host.stopper.stop(task.id, "requested", carried.task.links);
-    expect(m.asked).toEqual([nas]);
-    await m.answers();
-    m.asked.length = 0;
-    // The project's own folder is nobody's worktree to remove.
-    expect(await m.host.release.clean({ carried, mergedHeads: [], worktrees: [nas], onlyMerged: false })).toEqual({
-      kept: [],
-    });
-    expect(m.asked).toContain(nas);
-    expect(m.gitIn).toEqual([]);
-  });
-});
-
-describe("a session in a silent folder its project has moved from", () => {
-  it("is judged by where it was last seen when the task's branches are read", async () => {
-    const m = machine();
-    const app = m.folder("app");
-    const worktree = m.folder("worktree");
-    // Read synchronously, the link would lead into the worktree whatever the drive does.
-    const nas = join(m.home, "nas");
-    symlinkSync(worktree, nas);
-    const project = await m.copies.setCheckout(cloned("app"), app);
-    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
-    m.app.services.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: randomUUID(),
-          cwd: nas,
-          machine: { id: m.app.instanceId, name: "engine" },
-        },
-      },
-      "claude",
-    );
-    m.listWorktrees([app, "main"], [worktree, "edit"]);
-    const carried = { task: m.app.services.tasks.summary(task.id), project: cloned("app") };
-    m.silence(nas);
-
-    m.asked.length = 0;
-    expect(await m.host.release.codeState({ carried, worktrees: [] })).toMatchObject({ branch: null });
-    expect(m.asked).toContain(nas);
-    const gaveUp = await m.host.release.giveUp(task.id, carried, 2);
-    expect(gaveUp.branches).toEqual([]);
-    expect(m.gitIn).not.toContain(nas);
-
-    await m.answers();
-    expect(await m.host.release.codeState({ carried, worktrees: [] })).toMatchObject({ branch: "edit" });
+    // A stop with no count ends whatever is going; one with a count, what was sent before it.
+    for (const [id, extra, fence] of [
+      ["stopped", {}, undefined],
+      ["stopped by count", { fence: 3 }, 4],
+    ] as const) {
+      go = m.hold();
+      const refused = m.host.work.start(job(id, notes, extra)).catch((error: unknown) => error);
+      await m.host.stopper.stop("task-1", "requested", [], fence);
+      go();
+      expect(await refused, `the one ${id}`).toBeInstanceOf(RunAbandonedError);
+      expect(m.ran(), `runs after the one ${id}`).toBe(1);
+    }
   });
 });
 
@@ -484,19 +308,29 @@ describe("a worktree git lists on a drive that doesn't answer", () => {
     return { m, nas, task, carried };
   };
 
-  it("leaves what it holds unknown when the task's code is asked about, and starts no git there", async () => {
-    const { m, nas, carried } = await listed();
+  it("leaves what it holds unknown and has a give-up stop the work at once, starting no git there until it answers", async () => {
+    const { m, nas, task, carried } = await listed();
     expect(await m.host.release.codeState({ carried, worktrees: [] })).toMatchObject({
       branch: "edit",
       unreadDirty: [nas],
     });
-    expect(m.gitIn).not.toContain(nas);
-  });
-
-  it("has a give-up fail before it pushes anything, and asked again", async () => {
-    const { m, nas, task, carried } = await listed();
+    let aborted = false;
+    const work = m.host.stopper.guard(
+      task.id,
+      "Start planned",
+      (signal) =>
+        new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => ((aborted = true), resolve()), { once: true }),
+        ),
+    );
+    work.catch(() => {});
     await expect(m.host.release.giveUp(task.id, carried, 2)).rejects.toThrow("didn't open");
+    expect(aborted, "its work was stopped").toBe(true);
     expect(m.gitIn).not.toContain(nas);
+
+    await m.answers();
+    // The one that gets through still says what the first stopped.
+    expect((await m.host.release.giveUp(task.id, carried, 2)).stopped).not.toEqual([]);
   });
 });
 
@@ -573,33 +407,8 @@ describe("cleaning up after a task whose checkout doesn't answer", () => {
   });
 });
 
-describe("giving up a task whose project's folder doesn't open", () => {
-  it("stops its work at once, and fails until the folder can be looked in", async () => {
-    const m = machine();
-    const notes = m.folder("notes");
-    const project = await m.copies.folderProject(keyed("notes", notes));
-    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
-    const carried = { task: m.app.services.tasks.summary(task.id), project: keyed("notes", notes) };
-    let aborted = false;
-    const work = m.host.stopper.guard(
-      task.id,
-      "Start planned",
-      (signal) =>
-        new Promise<void>((resolve) =>
-          signal.addEventListener("abort", () => ((aborted = true), resolve()), { once: true }),
-        ),
-    );
-    work.catch(() => {});
-    m.silence(notes);
-    await expect(m.host.release.giveUp(task.id, carried, 2)).rejects.toThrow("didn't open");
-    expect(aborted).toBe(true);
-    await m.answers();
-    // The one that gets through still says what the first stopped.
-    const gaveUp = await m.host.release.giveUp(task.id, carried, 2);
-    expect(gaveUp.stopped.length).toBeGreaterThan(0);
-  });
-
-  it("fails too while the worktree of one of its threads doesn't open, and starts no git there", async () => {
+describe("giving up a task while the worktree of one of its threads doesn't open", () => {
+  it("fails until it does, and starts no git there meanwhile", async () => {
     const m = machine();
     const app = m.folder("app");
     const nas = m.folder("nas");

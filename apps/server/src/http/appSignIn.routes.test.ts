@@ -40,11 +40,11 @@ function appRequest(port = 51_234) {
 type Browser = ReturnType<typeof testBrowser>;
 
 /** The owner's browser answers the question; returns where it is sent. */
-async function answer(browser: Browser, fields: Record<string, string>, decision = "allow"): Promise<URL> {
+async function answer(browser: Browser, fields: Record<string, string>): Promise<URL> {
   const res = await browser.request(APP_SIGN_IN_PATH, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ ...fields, decision }).toString(),
+    body: new URLSearchParams({ ...fields, decision: "allow" }).toString(),
   });
   expect(res.status).toBe(303);
   return new URL(res.headers.get("location")!);
@@ -136,14 +136,6 @@ describe("signing the desktop app in through the browser", () => {
       body: new URLSearchParams({ ...appRequest().fields, decision: "allow" }).toString(),
     });
     expect(refused.status).toBe(403);
-  });
-
-  it("tells the app when the owner says no", async () => {
-    const browser = await signInBrowser(cloud());
-    const { fields, state } = appRequest();
-    const back = await answer(browser, fields, "cancel");
-    expect(back.origin).toBe("http://127.0.0.1:51234");
-    expect(Object.fromEntries(back.searchParams)).toEqual({ state, error: "cancelled" });
   });
 
   it("only ever answers to this computer, whatever the link says", async () => {

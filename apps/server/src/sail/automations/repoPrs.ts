@@ -578,7 +578,7 @@ function statusLine(issues: readonly PrReviewIssue[], round: number, maxRounds: 
 }
 
 /** The hand-off comment: the same layout as a review, saying whose it is now and why, with every point in the body. */
-export function renderHandoff(input: {
+function renderHandoff(input: {
   summary: string;
   issues: readonly PrReviewIssue[];
   viewer: string;

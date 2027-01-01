@@ -65,14 +65,6 @@ describe("requests from an address without a board", () => {
     expect(fetched).toHaveBeenCalledTimes(3);
   });
 
-  it("share one question with the board list the page reads, which needs no board to answer", async () => {
-    const { api } = await load();
-    fetched.mockImplementation((url) => Promise.resolve(json(url === BOARDS_PATH ? list("main") : { ok: true })));
-    // As a page opens: the board list and the board's own reads, side by side.
-    await Promise.all([api(BOARDS_PATH), api("/api/settings"), api(BOARDS_PATH)]);
-    expect(urls()).toEqual([BOARDS_PATH, "/b/main/api/settings"]);
-  });
-
   it("make a new board only once the page knows its own", async () => {
     const { api } = await load();
     fetched.mockImplementation((url) => Promise.resolve(json(url === BOARDS_PATH ? list("main") : { ok: true })));

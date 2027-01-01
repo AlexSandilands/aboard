@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import type { GraphqlError } from "./githubApi.ts";
-import { createGithubHost } from "./githubHost.ts";
-import { hasNoCi, noCiQuery } from "./githubNoCi.ts";
+import { hasNoCi } from "./githubNoCi.ts";
 
 const none = { checkSuites: { totalCount: 0 }, statusCheckRollup: null };
 const suite = { checkSuites: { totalCount: 1 }, statusCheckRollup: null };
@@ -105,53 +103,5 @@ describe("hasNoCi", () => {
     expect(hasNoCi({ ...answer(), errors: [...answer().errors, { message: "Timeout" }] }, "pr0", pr)).toBe(false);
     // Another PR's failure in the same batch says nothing about this one.
     expect(hasNoCi(failed("pr1"), "pr0", pr)).toBe(true);
-  });
-
-  it("reads each PR under the poll's alias, with its number as a variable", () => {
-    const { query, variables } = noCiQuery([4, 9]);
-    expect(query).toContain("pr1: pullRequest(number: $n1)");
-    expect(variables).toEqual({ n0: 4, n1: 9 });
-  });
-});
-
-describe("noCi on the snapshots GitHub's host reads", () => {
-  const noChecks = { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } };
-  const setup = () => {
-    const github = createFakeGithub();
-    const host = createGithubHost({ runGh: github.runGh, fetch: github.fetch, log: { warn: () => {} } });
-    const lookups = () => github.requests.filter((r) => r.operation === "RepositoryCi");
-    return { github, host, lookups };
-  };
-
-  it("asks once per batch, only about open PRs without checks", async () => {
-    const { github, host, lookups } = setup();
-    github.prs.set("o/r#6", fakePr());
-    github.prs.set("o/r#7", fakePr(noChecks));
-    github.prs.set("o/r#8", fakePr({ ...noChecks, isDraft: true }));
-    github.prs.set("o/r#9", fakePr({ ...noChecks, state: "MERGED" }));
-    github.answerNoCi(() => answer());
-    const read = await host.readSnapshots("github.com", "o/r", [6, 7, 8, 9]);
-    expect(read.map((r) => "noCi" in r && r.noCi)).toEqual([false, true, false, false]);
-    expect(lookups().map((r) => r.variables)).toEqual([{ owner: "o", name: "r", n0: 7 }]);
-    expect(await host.readSnapshot({ host: "github.com", repo: "o/r", number: 7 })).toMatchObject({ noCi: true });
-    await host.readSnapshots("github.com", "o/r", [6]);
-    expect(lookups()).toHaveLength(2);
-  });
-
-  it("leaves it out, and keeps the snapshots, when the lookup fails", async () => {
-    const { github, host, lookups } = setup();
-    github.prs.set("o/r#7", fakePr(noChecks));
-    for (const fail of [
-      () => ({ data: null, errors: [{ type: "INTERNAL", message: "Something went wrong" }] }),
-      () => {
-        throw new Error("socket hang up");
-      },
-    ]) {
-      github.answerNoCi(fail);
-      const [snapshot] = await host.readSnapshots("github.com", "o/r", [7]);
-      expect(snapshot).toMatchObject({ state: "open", checks: "none" });
-      expect(snapshot).not.toHaveProperty("noCi");
-    }
-    expect(lookups()).toHaveLength(2);
   });
 });

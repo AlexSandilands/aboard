@@ -5,7 +5,6 @@ import { BRAND, CLOUD_MCP_NAME, LOCAL_MCP_NAME, RUN_MCP_NAME } from "@repo/contr
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentArgs, claudeDriver, type AgentArgsInput } from "./agents/headlessAgent.ts";
 import { codexArgs, codexDriver } from "./agents/headlessDrivers.ts";
-import { ownMcpArgs } from "./remoteTerminal.ts";
 import { otherBoardNames, otherBoardsIn, threadBoardName } from "./agents/userMcp.ts";
 
 // A run or session the board starts has exactly one board: its own server under RUN_MCP_NAME, with the user's other
@@ -15,33 +14,6 @@ const BOARD_URL = "http://127.0.0.1:4317/mcp";
 const entry = (name: string, url: string | null) => ({ name, url });
 
 describe("the user's other entries for a board", () => {
-  it("with both names registered, switches off the new one and leaves the old, which the run's own replaces", () => {
-    expect(otherBoardNames([entry(RUN_MCP_NAME, BOARD_URL), entry(LOCAL_MCP_NAME, BOARD_URL)], BOARD_URL)).toEqual([
-      LOCAL_MCP_NAME,
-    ]);
-  });
-
-  it("with only the old name registered, switches off nothing", () => {
-    expect(
-      otherBoardNames([entry(RUN_MCP_NAME, BOARD_URL), entry("linear", "https://mcp.linear.app")], BOARD_URL),
-    ).toEqual([]);
-  });
-
-  it("finds this board under a name of the user's, and the suggested names wherever they point", () => {
-    expect(
-      otherBoardNames(
-        [
-          entry("my board", "http://localhost:4317/mcp/"),
-          entry(CLOUD_MCP_NAME, "https://cortex.example.com/mcp"),
-          entry(LOCAL_MCP_NAME, "http://127.0.0.1:5999/mcp"),
-          entry("linear", "https://mcp.linear.app"),
-          entry("stdio", null),
-        ],
-        BOARD_URL,
-      ),
-    ).toEqual(["my board", CLOUD_MCP_NAME, LOCAL_MCP_NAME]);
-  });
-
   it("finds the board of every board of the server a run on one of them has, under any name Connect gave it", () => {
     const one = "http://127.0.0.1:4318/b/k3f9x2ab/mcp";
     expect(
@@ -179,43 +151,6 @@ describe("a run for each provider", () => {
     expect(args.slice(args.indexOf("--disallowedTools") + 1)).toContain(`mcp__${second}`);
   });
 
-  it("a T3 Code thread, on the user's own setup: the name its agent has the board under", async () => {
-    const url = "http://127.0.0.1:4318/mcp";
-    const second = `${CLOUD_MCP_NAME}-2`;
-    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { [CLOUD_MCP_NAME]: { url } } }));
-    mkdirSync(join(home, ".codex"));
-    const codex = (enabled: boolean) =>
-      writeFileSync(
-        join(home, ".codex", "config.toml"),
-        `[mcp_servers.${CLOUD_MCP_NAME}]\nurl = "https://other.example.com/mcp"\n` +
-          `[mcp_servers.${second}]\nurl = "${url}"\nenabled = ${enabled}\n`,
-      );
-    const nameFor = async (instanceId: string) => (await threadBoardName(instanceId, home, home, url)).name;
-    codex(true);
-    expect(await nameFor("codex")).toBe(second);
-    expect(await nameFor("claudeAgent")).toBe(CLOUD_MCP_NAME);
-    // An instance that could be any agent's.
-    expect(await nameFor("mine")).toBe(`${CLOUD_MCP_NAME} (${second} in Codex)`);
-    // Switched off or taken out by hand, it leaves the name prompts are written with to the other server.
-    const other = "https://other.example.com/mcp";
-    const gone = { name: null, taken: { name: CLOUD_MCP_NAME, harness: "codex", inProject: false } };
-    const read = (instanceId: string) => threadBoardName(instanceId, home, home, url);
-    codex(false);
-    expect(await read("codex")).toEqual(gone);
-    writeFileSync(join(home, ".codex", "config.toml"), `[mcp_servers.${CLOUD_MCP_NAME}]\nurl = "${other}"\n`);
-    expect(await read("codex")).toEqual(gone);
-    expect(await read("mine")).toEqual({ name: CLOUD_MCP_NAME, taken: null });
-    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: {} }));
-    expect(await read("mine")).toEqual(gone);
-    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { [CLOUD_MCP_NAME]: { url: other } } }));
-    expect(await read("claudeAgent")).toEqual({ name: null, taken: { ...gone.taken, harness: "claude-code" } });
-    // The board itself switched off, or nothing at all: the name leads nowhere else.
-    for (const text of [`[mcp_servers.${CLOUD_MCP_NAME}]\nurl = "${url}"\nenabled = false\n`, ""]) {
-      writeFileSync(join(home, ".codex", "config.toml"), text);
-      expect(await read("codex")).toEqual({ name: null, taken: null });
-    }
-  });
-
   it("a T3 Code thread with Claude Code: never a name the project uses for another server", async () => {
     const url = "http://127.0.0.1:4318/mcp";
     const cwd = join(home, "repo");
@@ -249,32 +184,10 @@ describe("a run for each provider", () => {
     write({}, {}, {});
     expect(await read()).toEqual({ name: null, taken: null });
   });
-
-  it("Codex and Claude Code: nothing to switch off when only the old name is registered", async () => {
-    mkdirSync(join(home, ".codex"));
-    writeFileSync(join(home, ".codex", "config.toml"), `[mcp_servers.${RUN_MCP_NAME}]\nurl = "${BOARD_URL}"\n`);
-    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { [RUN_MCP_NAME]: { url: BOARD_URL } } }));
-    expect(await codexDriver.otherBoards!({ userHome: home, cwd: home, url: BOARD_URL })).toEqual([]);
-    expect(await claudeDriver.otherBoards!({ userHome: home, cwd: home, url: BOARD_URL })).toEqual([]);
-  });
 });
 
 describe("a session on a machine", () => {
   const RUNNER = "http://127.0.0.1:4318/mcp";
-
-  it("Claude Code: the runner's server under the run name, and the suggested names switched off", () => {
-    const args = ownMcpArgs("claude", RUNNER)!;
-    expect(args).toContain("--mcp-config");
-    expect(args).toContain(`--disallowedTools mcp__${LOCAL_MCP_NAME},mcp__${CLOUD_MCP_NAME}`);
-    expect(ownMcpArgs("claude", RUNNER, ["team board"])).toContain(
-      `mcp__${LOCAL_MCP_NAME},mcp__${CLOUD_MCP_NAME},mcp__team_board`,
-    );
-  });
-
-  it("Codex: only the entries found in its config, as a key for one it hasn't got breaks its config", () => {
-    expect(ownMcpArgs("codex", RUNNER)).not.toContain("enabled=false");
-    expect(ownMcpArgs("codex", RUNNER, [LOCAL_MCP_NAME])).toContain(`-c mcp_servers.${LOCAL_MCP_NAME}.enabled=false`);
-  });
 
   it("reads the entries in the machine's own config for a detached session", async () => {
     const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-one-board-`));

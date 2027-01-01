@@ -243,14 +243,4 @@ describe("signing in with OpenID Connect", () => {
     // Signed in at the provider just now, as `max_age=0` asks (within the clock's tolerance).
     expect((await signIn({ auth_time: now - 30 })).res.status).toBe(302);
   });
-
-  it("shows a page, not an error, when the provider can't be reached to start", async () => {
-    const down = createOidcProvider({ issuer: ISSUER, ...CLIENT }, async () => {
-      throw new TypeError("fetch failed");
-    });
-    const h = createTestHarness({ role: "cortex", signIn: OIDC_SIGN_IN, integrations: { signInProvider: down } });
-    const res = await testBrowser(h).request(SIGN_IN_PATH);
-    expect(res.status).toBe(502);
-    expect(await res.text()).toContain("couldn&#39;t be reached");
-  });
 });

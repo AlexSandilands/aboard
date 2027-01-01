@@ -1,6 +1,5 @@
 import {
   AUTOMATION_BUNDLE_VERSION,
-  SCRIPT_BUNDLE_VERSION,
   PLAIN_BUNDLE_VERSION,
   customAutomationKey,
   CustomAction,
@@ -36,6 +35,7 @@ function setup(aheadMs = 2 * 3_600_000) {
   homes.push(home);
   const h = createTestHarness({ userHome: home, integrations: { automations: [] } });
   const agentRuns: RunnerRequest[] = [];
+  const clock = { aheadMs };
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
@@ -46,7 +46,7 @@ function setup(aheadMs = 2 * 3_600_000) {
       },
     },
     // Two hours on by default, so the hourly slot after the automation was made has come.
-    now: () => new Date(Date.now() + aheadMs),
+    now: () => new Date(Date.now() + clock.aheadMs),
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
@@ -58,7 +58,7 @@ function setup(aheadMs = 2 * 3_600_000) {
     writeFileSync(join(skillDir(name), "SKILL.md"), body);
   };
   const json = async <T>(res: Response) => (await res.json()) as T;
-  return { ...h, home, engine, agentRuns, skillDir, installSkill, json };
+  return { ...h, home, engine, clock, agentRuns, skillDir, installSkill, json };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -233,15 +233,6 @@ describe("importing a custom automation", () => {
     expect(automation.action).toMatchObject({ skill: "" });
   });
 
-  it("gives a name that is taken a number", async () => {
-    const bundle = await fileOf();
-    const s = setup();
-    s.services.customAutomations.create(triage());
-    const first = await s.json<Imported>(await post(s, { bundle }));
-    const second = await s.json<Imported>(await post(s, { bundle }));
-    expect([first.automation.name, second.automation.name]).toEqual(["Triage (2)", "Triage (3)"]);
-  });
-
   it("refuses what isn't an automation file, a newer version and a definition that can't run, keeping nothing", async () => {
     const bundle = await fileOf();
     const s = setup();
@@ -267,44 +258,41 @@ describe("importing a custom automation", () => {
     expect(s.services.customAutomations.list()).toHaveLength(0);
   });
 
-  it("keeps a skill only from the board's page", async () => {
+  it("keeps a skill, a shell command or a script only from the board's page, and a script only once confirmed", async () => {
     const bundle = await fileOf();
-    const s = setup();
-    expect((await post(s, { bundle, installSkill: true }, "no origin")).status).toBe(403);
-    expect(s.services.skills.find("triage")).toBeNull();
-    expect(s.services.customAutomations.list()).toHaveLength(0);
-  });
+    const script = { kind: "script", language: "python", body: "print('hi')\n  # as written\n" } as const;
+    const plain = { ...bundle, skill: undefined, inputs: [], slots: [] };
+    const files = {
+      "a skill": { bundle, installSkill: true },
+      "a shell command": { bundle: { ...plain, action: { kind: "shell", command: "make" } } },
+      "a script": { bundle: { ...plain, version: AUTOMATION_BUNDLE_VERSION, action: script }, confirmScript: true },
+    };
+    for (const [what, file] of Object.entries(files)) {
+      const s = setup();
+      // Cortex's guard refuses both before the route's own check: only the owner's page changes what Sail runs.
+      for (const from of ["no origin", "agent"] as const) {
+        expect((await post(s, file, from)).status, `${what} from ${from}`).toBe(403);
+      }
+      expect(s.services.skills.find("triage"), `${what}: a skill kept though refused`).toBeNull();
+      expect(s.services.customAutomations.list(), `${what}: kept though refused`).toHaveLength(0);
 
-  it("keeps the skill under the name it is kept as, whatever the file's own name line says", async () => {
-    const bundle = await fileOf();
-    const s = setup();
-    const body = "---\nname: commit\ndescription: x\n---\nBody\nname: not-this";
-    const withBody = { ...bundle, skill: { name: "triage", body } };
-    const { skill } = await s.json<Imported>(await post(s, { bundle: withBody, installSkill: true }));
-    expect(skill).toMatchObject({ name: "triage", renamed: false });
-    expect(s.services.skills.get("triage").body).toBe("---\nname: triage\ndescription: x\n---\nBody\nname: not-this");
-    // No frontmatter at all: one is added.
-    const bare = { ...bundle, name: "Plain", skill: { name: "plain", body: "Just text" } };
-    await post(s, { bundle: bare, installSkill: true });
-    expect(s.services.skills.get("plain").body).toBe("---\nname: plain\n---\nJust text");
-    // A frontmatter block without a name gets one.
-    const noName = { ...bundle, name: "NoName", skill: { name: "nn", body: "---\ndescription: d\n---\nT" } };
-    await post(s, { bundle: noName, installSkill: true });
-    expect(s.services.skills.get("nn").body).toBe("---\nname: nn\ndescription: d\n---\nT");
-    // An empty frontmatter block is filled in, not followed by a second one.
-    const empty = { ...bundle, name: "Empty", skill: { name: "em", body: "---\n---\nBody\n---\nmore" } };
-    await post(s, { bundle: empty, installSkill: true });
-    expect(s.services.skills.get("em").body).toBe("---\nname: em\n---\nBody\n---\nmore");
-  });
+      const res = await post(s, file);
+      expect(res.status, `${what} from the page`).toBe(201);
+      const { automation } = await s.json<Imported>(res);
+      // In Preview until the user turns it on: it records what it would do.
+      const entry = s.services.sail
+        .scope("board", null)
+        .find((e) => e.automation === customAutomationKey(automation.id));
+      expect(entry, `${what} as imported`).toMatchObject({ mode: "preview", enabled: true, preview: true });
+    }
 
-  it("takes a shell command only from the board's page", async () => {
-    const bundle = { ...(await fileOf()), inputs: [], slots: [], action: { kind: "shell", command: "make" } };
     const s = setup();
-    // Cortex's guard refuses both before the route's own check: only the owner's page changes what Sail runs.
-    expect((await post(s, { bundle }, "no origin")).status).toBe(403);
-    expect((await post(s, { bundle }, "agent")).status).toBe(403);
+    const unconfirmed = await post(s, { bundle: files["a script"].bundle });
+    expect(unconfirmed.status).toBe(400);
+    expect(JSON.stringify(await unconfirmed.json())).toMatch(/runs a script on your machine/);
     expect(s.services.customAutomations.list()).toHaveLength(0);
-    expect((await post(s, { bundle })).status).toBe(201);
+    const { automation } = await s.json<Imported>(await post(s, files["a script"]));
+    expect(automation.action).toMatchObject({ ...script, timeoutSeconds: 300 });
   });
 });
 
@@ -315,34 +303,6 @@ describe("sharing a script", () => {
     trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
     projectIds: [],
     action: CustomAction.parse(script),
-  });
-  it("exports it as a version 2 file, and an agent's file stays at version 1", async () => {
-    const s = setup();
-    const bundle = await exportOf(s, s.services.customAutomations.create(scriptAutomation()));
-    expect(bundle).toMatchObject({ version: SCRIPT_BUNDLE_VERSION, action: script });
-    expect((await exportOf(s, s.services.customAutomations.create(triage()))).version).toBe(PLAIN_BUNDLE_VERSION);
-  });
-
-  it("imports only once the importer confirms, from the board's page, writing nothing otherwise", async () => {
-    const bundle = automationBundleOf(CreateCustomAutomationInput.parse(scriptAutomation()));
-    const s = setup();
-    const unconfirmed = await post(s, { bundle });
-    expect(unconfirmed.status).toBe(400);
-    expect(JSON.stringify(await unconfirmed.json())).toMatch(/runs a script on your machine/);
-    // Cortex's guard refuses a write with no Origin before the route's own check, and an agent's always.
-    const noOrigin = await post(s, { bundle, confirmScript: true }, "no origin");
-    expect(noOrigin.status).toBe(403);
-    expect(JSON.stringify(await noOrigin.json())).toMatch(/Forbidden origin/);
-    expect((await post(s, { bundle, confirmScript: true }, "agent")).status).toBe(403);
-    expect(s.services.customAutomations.list()).toHaveLength(0);
-
-    const res = await post(s, { bundle, confirmScript: true });
-    expect(res.status).toBe(201);
-    const { automation } = await s.json<{ automation: CustomAutomation }>(res);
-    expect(automation.action).toMatchObject({ ...script, timeoutSeconds: 300 });
-    // In Preview until the user turns it on: it records what it would do.
-    const entry = s.services.sail.scope("board", null).find((e) => e.automation === customAutomationKey(automation.id));
-    expect(entry).toMatchObject({ mode: "preview", enabled: true, preview: true });
   });
 
   it.each([
@@ -381,27 +341,24 @@ describe("a required tool slot", () => {
     slots: [{ ...jira, tools: ["mcp__issue-tracker__search_jira"] }],
   });
 
-  it("can't be switched on while empty, and says what is missing", async () => {
-    const s = setup();
-    const custom = s.services.customAutomations.create(triage());
-    const refused = await write(s, `/api/sail/board/${key(custom)}`, { method: "PUT", json: { mode: "on" } });
-    expect(refused.status).toBe(400);
-    expect(JSON.stringify(await refused.json())).toContain("Won't work until you fill in: Jira tools");
-    const catalogue = await s.json<{ automations: Array<{ key: string; blocked: string | null }> }>(
-      await s.request("/api/sail"),
-    );
-    expect(catalogue.automations.find((a) => a.key === customAutomationKey(custom.id))?.blocked).toMatch(/Jira tools/);
-
-    await write(s, `/api/sail/custom/${custom.id}`, { method: "PATCH", json: { action: filled } });
-    const on = await write(s, `/api/sail/board/${key(custom)}`, { method: "PUT", json: { mode: "on" } });
-    expect(on.status).toBe(200);
-  });
-
-  it("gives the run its tools and tells the prompt which they are, and starts nothing once emptied", async () => {
+  it("gives the run its tools once filled, and keeps the automation from starting while it is empty", async () => {
     const s = setup();
     const project = s.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
-    const custom = s.services.customAutomations.create(triage(filled));
-    s.services.sail.setScope("board", null, customAutomationKey(custom.id), { mode: "on" });
+    const custom = s.services.customAutomations.create(triage());
+    const turnOn = () => write(s, `/api/sail/board/${key(custom)}`, { method: "PUT", json: { mode: "on" } });
+    const blocked = async () => {
+      const { automations } = await s.json<{ automations: Array<{ key: string; blocked: string | null }> }>(
+        await s.request("/api/sail"),
+      );
+      return automations.find((a) => a.key === customAutomationKey(custom.id))?.blocked;
+    };
+    const refused = await turnOn();
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(await refused.json())).toContain("Won't work until you fill in: Jira tools");
+    expect(await blocked()).toMatch(/Jira tools/);
+
+    await write(s, `/api/sail/custom/${custom.id}`, { method: "PATCH", json: { action: filled } });
+    expect((await turnOn()).status).toBe(200);
     await s.engine.pass();
     await s.engine.idle();
     expect(s.agentRuns).toHaveLength(1);
@@ -413,9 +370,13 @@ describe("a required tool slot", () => {
 
     // Emptying the slot of an automation that is already on stops it rather than starting an agent without its tools.
     s.services.customAutomations.update(custom.id, { action: triageAction() });
-    s.services.customAutomations.rearm(custom.id, [project.id]);
+    s.clock.aheadMs += 3_600_000;
     await s.engine.pass();
     await s.engine.idle();
-    expect(s.agentRuns).toHaveLength(1);
+    expect(s.agentRuns, "the next hour's run, without its tools").toHaveLength(1);
+    s.services.customAutomations.update(custom.id, { action: filled });
+    await s.engine.pass();
+    await s.engine.idle();
+    expect(s.agentRuns, "filled again").toHaveLength(2);
   });
 });

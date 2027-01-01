@@ -1,8 +1,8 @@
 // The settings index: every page, section and row of Settings with the words people search for it by, and where it
 // lives. Settings search matches over it, and the settings "Ask" puts it in its prompt, so it stays plain data. Pages
 // and sections come from `SETTINGS_GROUPS` and the rows that are generated (notification switches, model tiers) from
-// their contracts; the rest are listed here by hand, which `settingsIndex.logic.test.ts` checks against
-// the ids the components render, so a row added without an entry fails a test.
+// their contracts; the rest are listed here by hand. The ids components and links use come from here (`SettingId`), so a
+// row added without an entry doesn't compile, and `settingsIndex.logic.test.ts` finds an entry whose row is gone.
 import {
   SAIL_FIX_PRS,
   SAIL_IMPROVE,
@@ -24,11 +24,17 @@ import {
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "../keybindings.logic";
-import { SETTINGS_GROUPS, sectionOf, type SettingsPageId, type SettingsSectionDef } from "./settingsNav.logic";
+import {
+  SETTINGS_GROUPS,
+  sectionOf,
+  type SettingsPageId,
+  type SettingsSectionDef,
+  type SettingsSectionId,
+} from "./settingsNav.logic";
 
 export interface SettingsIndexEntry {
   /** The settings target: what `useOpenSettings` takes, and the element id on the page. */
-  id: string;
+  id: SettingsTarget;
   /** A page or one of its sections, a titled card inside one, or a single setting. */
   kind: "section" | "card" | "row";
   title: string;
@@ -48,42 +54,21 @@ export interface SettingsIndexEntry {
   within?: string;
 }
 
-type Draft = Pick<SettingsIndexEntry, "id" | "title" | "description" | "keywords"> &
+type Draft<Id extends string = string> = { id: Id } & Pick<SettingsIndexEntry, "title" | "description" | "keywords"> &
   Partial<Pick<SettingsIndexEntry, "kind" | "foldedIn" | "within">>;
 
-const draft = (id: string, title: string, description: string, keywords: ReadonlyArray<string> = []): Draft => ({
-  id,
-  title,
-  description,
-  keywords,
-});
-
-/**
- * Cards and rows whose ids can't be listed: one per repository the server's GitHub App is asked about, one per custom
- * model, one per custom hand-off, one per ticket system and a project's folder on each machine. A row may use one of
- * these prefixes without an entry of its own.
- */
-export const DYNAMIC_ROW_PREFIXES: ReadonlyArray<string> = [
-  "integrations.github.repo-",
-  "agents.models.custom.",
-  "agents.handoffs.",
-  "integrations.tickets.system-",
-  "project.general.machine-folder.",
-  "agents.providers.machine-",
-  "agents.skills.skill-",
-];
+const draft = <Id extends string>(
+  id: Id,
+  title: string,
+  description: string,
+  keywords: ReadonlyArray<string> = [],
+): Draft<Id> => ({ id, title, description, keywords });
 
 /** Orchestrate's row in the Sail list, which opens its detail. */
 const ORCHESTRATE_ID = "sail.automations.orchestrate";
 
-/** Titles and descriptions of the built-in automations, as the server defines them (a test compares the titles). */
-export const AUTOMATION_ENTRIES: ReadonlyArray<{
-  key: string;
-  title: string;
-  description: string;
-  /** Extra words that find this one. */
-  keywords?: ReadonlyArray<string>;
-}> = [
+/** Titles and descriptions of the built-in automations, as the server defines them. */
+const AUTOMATION_ENTRIES = [
   {
     key: SAIL_START_PLANNED,
     title: "Start planned tasks",
@@ -113,9 +98,15 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
     // Its name until it became Dream.
     keywords: ["improve automations", "improvements", "suggested changes", "audit", "tidy", "dreaming"],
   },
-];
+] as const satisfies ReadonlyArray<{
+  key: string;
+  title: string;
+  description: string;
+  /** Extra words that find this one. */
+  keywords?: ReadonlyArray<string>;
+}>;
 
-const WRITTEN: ReadonlyArray<Draft> = [
+const WRITTEN = [
   // Appearance
   draft(
     "board.appearance.theme",
@@ -810,7 +801,7 @@ const OPERATION_ROWS: Record<BoardOperationId, { title: string; within?: string 
 };
 
 /** Rows made from lists in the contracts, so a new notification switch or model tier is found without an entry here. */
-function generated(): Draft[] {
+function generated() {
   return [
     ...NOTIFICATION_SWITCHES.map(({ id, label, description }) =>
       draft(`board.notifications.group-${id}`, label, description, NOTIFICATION_WORDS[id]),
@@ -919,15 +910,15 @@ function generated(): Draft[] {
       ]),
       ...(OPERATION_ROWS[op].within ? { within: OPERATION_ROWS[op].within } : {}),
     })),
-    ...AUTOMATION_ENTRIES.map(({ key, title, description, keywords = [] }) =>
-      draft(`sail.automations.${key}`, title, description, [
+    ...AUTOMATION_ENTRIES.map((entry) =>
+      draft(`sail.automations.${entry.key}`, entry.title, entry.description, [
         "automation",
         "sail",
         "switch",
         "inherit",
         "on",
         "off",
-        ...keywords,
+        ...("keywords" in entry ? entry.keywords : []),
       ]),
     ),
     draft(
@@ -939,8 +930,35 @@ function generated(): Draft[] {
   ];
 }
 
+/** The cards and rows with an entry of their own. */
+export type ListedSettingId = (typeof WRITTEN | ReturnType<typeof generated>)[number]["id"];
+
+/** What has no entry: those whose ids can't be listed, one per repository, custom model, hand-off, automation, machine and so on. */
+type UnlistedSettingId =
+  | `agents.handoffs.${string}`
+  | `agents.models.custom.${string}`
+  | `agents.providers.machine-${string}`
+  | `agents.skills.skill-${string}`
+  | `integrations.github.repo-${string}`
+  | `integrations.tickets.system-${string}`
+  | `project.general.machine-folder.${string}`
+  | `sail.automations.${string}`
+  | `server.fleet.machine.${string}`
+  // The hidden social network's, which search isn't to find.
+  | "social"
+  | "social.enabled"
+  | "social.feed";
+
+/**
+ * The id of anything Settings shows, which is its element's id and what a link to it names. `<section>.settings` is the
+ * card a section's rows sit in, which the section's own entry finds.
+ */
+export type SettingId = SettingsSectionId | ListedSettingId | UnlistedSettingId | `${SettingsSectionId}.settings`;
+/** What `useOpenSettings` opens: a page, or something on one. */
+export type SettingsTarget = SettingsPageId | SettingId;
+
 // Cards that name a thing the user would call a section: the entry says "card" so a row of the same name sorts first.
-const CARD_IDS: ReadonlySet<string> = new Set([
+const CARD_IDS: ReadonlySet<string> = new Set<ListedSettingId>([
   ORCHESTRATE_ID,
   "agents.models.tiers.list",
   "agents.models.custom.list",
@@ -948,9 +966,9 @@ const CARD_IDS: ReadonlySet<string> = new Set([
 
 /** Every page, section, card and row of Settings, in sidebar order. */
 export function settingsIndex(): SettingsIndexEntry[] {
-  const rows = new Map<SettingsSectionDef, Draft[]>();
+  const rows = new Map<SettingsSectionDef, Draft<ListedSettingId>[]>();
   // What the index says of a section that is one card, whose id is the section's.
-  const own = new Map<SettingsSectionDef, Draft>();
+  const own = new Map<SettingsSectionDef, Draft<ListedSettingId>>();
   for (const entry of [...WRITTEN, ...generated()]) {
     const section = sectionOf(entry.id);
     if (!section) throw new Error(`Settings index: ${entry.id} is not under a section`);
@@ -1025,5 +1043,5 @@ export function entryAt(
       (best, entry) => (best && best.id.length >= entry.id.length ? best : entry),
       undefined,
     );
-  return holder && { ...holder, id, kind: "row" };
+  return holder && { ...holder, id: id as SettingsTarget, kind: "row" };
 }

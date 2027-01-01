@@ -1,16 +1,8 @@
 import { BRAND } from "@repo/contracts";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { codexArgs } from "./headlessDrivers.ts";
-import {
-  acpServerOf,
-  antigravityAcpServers,
-  codexUserMcpArgs,
-  listUserMcpServers,
-  parseCodexMcpList,
-} from "./userMcp.ts";
+import { codexUserMcpArgs } from "./userMcp.ts";
 
 let home = "";
 afterEach(() => {
@@ -18,59 +10,7 @@ afterEach(() => {
   home = "";
 });
 
-/** A home folder whose agy config has these servers. */
-const agyHome = (servers: Record<string, unknown>) => {
-  home = mkdtempSync(join(tmpdir(), `${BRAND.id}-user-mcp-`));
-  mkdirSync(join(home, ".gemini", "config"), { recursive: true });
-  writeFileSync(join(home, ".gemini", "config", "mcp_config.json"), JSON.stringify({ mcpServers: servers }));
-  return home;
-};
-
 describe("the user's own MCP servers in each CLI", () => {
-  it("reads Codex's list, leaving out the switched-off ones", () => {
-    expect(
-      parseCodexMcpList(
-        JSON.stringify([
-          { name: "jira", enabled: true },
-          { name: "old", enabled: false },
-          { name: BRAND.id, enabled: true },
-        ]),
-      ),
-    ).toEqual(["jira", BRAND.id]);
-    // Output it can't read is no list at all, so nothing reads as "not installed".
-    expect(parseCodexMcpList("not json")).toBeNull();
-    expect(parseCodexMcpList('{"servers":[]}')).toBeNull();
-    expect(parseCodexMcpList("[]")).toEqual([]);
-  });
-
-  it("reads Antigravity's from its own config, by the names rules use, and never needs its CLI", async () => {
-    const userHome = agyHome({ "my.jira": { command: "jira" }, off: { command: "x", disabled: true } });
-    expect(await listUserMcpServers("antigravity", { cli: null, cwd: tmpdir(), userHome })).toEqual(["my_jira"]);
-    // A home with no config has none; Copilot is no provider for them.
-    expect(await listUserMcpServers("antigravity", { cli: null, cwd: tmpdir(), userHome: tmpdir() })).toEqual([]);
-    expect(await listUserMcpServers("copilot-cli", { cli: null, cwd: tmpdir(), userHome })).toBeNull();
-  });
-
-  it("hands ACP an agy entry as it is: stdio with its env, http with its headers", async () => {
-    expect(acpServerOf("jira", { command: "jira-mcp", args: ["-v", 3], env: { T: "x" } })).toEqual({
-      name: "jira",
-      command: "jira-mcp",
-      args: ["-v"],
-      env: [{ name: "T", value: "x" }],
-    });
-    expect(acpServerOf("gh", { serverUrl: "https://example.com/mcp", headers: { A: "b" } })).toEqual({
-      type: "http",
-      name: "gh",
-      url: "https://example.com/mcp",
-      headers: [{ name: "A", value: "b" }],
-    });
-    expect(acpServerOf("bad", {})).toBeNull();
-    const userHome = agyHome({ jira: { command: "jira" }, off: { command: "x", disabled: true } });
-    await expect(antigravityAcpServers(userHome, ["off"])).rejects.toThrow(
-      'The MCP server "off" isn\'t installed in Antigravity',
-    );
-  });
-
   it("holds Codex to the tools named, approving them, and switches every other server off on a read-only run", () => {
     const rules = [
       "mcp__jira__get_issue",

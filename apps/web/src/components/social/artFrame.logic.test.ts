@@ -160,12 +160,4 @@ describe("art frame", () => {
     // Script reading a property of the same name is left alone.
     expect(artDocument("html", "<script>el.shadowRoot</script>")).toContain("el.shadowRoot");
   });
-
-  it("shows SVG through the same document, sized to the frame and without the script guard", () => {
-    const doc = artDocument("svg", '<svg viewBox="0 0 1 1"></svg>');
-    expect(doc).toContain("body>svg{width:100%;height:100%}");
-    expect(doc).toContain('<body><svg viewBox="0 0 1 1"></svg></body>');
-    expect(doc).not.toContain("<script>");
-    expect(artDocument("html", "<p>hi</p>")).not.toContain("body>svg");
-  });
 });

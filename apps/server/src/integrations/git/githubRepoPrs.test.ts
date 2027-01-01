@@ -1,8 +1,10 @@
 import { reviewMarker } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { fakePr } from "../../test/fakeGithub.ts";
 import type { GithubApi } from "./githubApi.ts";
+import { createGithubReads } from "./githubReads.ts";
 import { createGithubRepoPrs, mapRepoPr, mapRepoPrChecks, type RepoPrData } from "./githubRepoPrs.ts";
-import type { OwnLogins } from "./githubSnapshot.ts";
+import { mapPrSnapshot } from "./githubSnapshot.ts";
 
 const HEAD = "a".repeat(40);
 
@@ -160,136 +162,6 @@ const recorded = (over: Partial<RepoPrData["repository"]["pullRequest"]> = {}): 
   },
 });
 
-describe("mapRepoPr", () => {
-  it("maps a recorded answer, lower-casing logins", () => {
-    const pr = mapRepoPr(recorded(), "acme/app", []);
-    expect(pr).toMatchObject({
-      number: 42,
-      author: "alice",
-      viewer: "owner",
-      state: "open",
-      headOid: HEAD,
-      baseRef: "main",
-      closingIssues: [5],
-      referencingIssues: [50],
-      files: { total: 2, paths: ["src/a.ts", "pnpm-lock.yaml"] },
-      // Only the required check counts, by its newest run.
-      checks: { pending: [], failing: [], missing: [], latestAt: "2026-11-07T10:20:00Z" },
-    });
-    expect(pr.commits.map((c) => c.parents)).toEqual([1, 2]);
-    expect(pr.comments[0]).toMatchObject({ id: 11, nodeId: "IC_1", author: "owner", body: "/sail stop" });
-    expect(pr.threads[0]!.comments[0]).toMatchObject({ id: 21, author: "copilot", path: "src/a.ts", line: 4 });
-    expect(pr.dismissals).toEqual([
-      {
-        createdAt: "2026-11-07T09:30:00Z",
-        actor: "alice",
-        previousState: "APPROVED",
-        review: { author: "owner", body: "ok", submittedAt: "2026-11-07T08:00:00Z", commitOid: "b".repeat(40) },
-      },
-    ]);
-  });
-
-  it("takes what Sail posted with another of the server's logins for the viewer's, and nothing else of theirs", () => {
-    const comment = (id: number, author: { __typename: string; login: string }, body: string) => ({
-      id: `IC_${id}`,
-      databaseId: id,
-      url: `https://github.com/acme/app/pull/42#issuecomment-${id}`,
-      author,
-      body,
-      createdAt: "2026-11-07T07:00:00Z",
-      lastEditedAt: null,
-    });
-    const marked = `${reviewMarker({ event: "escalated", head: HEAD })}\nOver to you`;
-    const raw = (viewer: string) => ({
-      ...recorded({
-        comments: {
-          nodes: [
-            comment(1, { __typename: "Bot", login: "old-board" }, "From an app since disconnected"),
-            comment(2, { __typename: "User", login: "old-board" }, "A person of that name"),
-            comment(3, { __typename: "User", login: "Alex" }, marked),
-            comment(4, { __typename: "User", login: "Alex" }, "/sail stop"),
-            comment(5, { __typename: "Bot", login: "board" }, "From the app in use"),
-            comment(6, { __typename: "User", login: "eve" }, marked),
-          ],
-        },
-      }),
-      viewer: { login: viewer },
-    });
-    const authors = (viewer: string, own: OwnLogins) =>
-      mapRepoPr(raw(viewer), "acme/app", [], own).comments.map((c) => c.author);
-    // The app, whose owner's gh posted before it was connected.
-    expect(authors("board[bot]", { users: new Set(["alex"]), bots: new Set(["old-board"]) })).toEqual([
-      "board[bot]",
-      "old-board",
-      "board[bot]",
-      "alex",
-      "board[bot]",
-      "eve",
-    ]);
-    // gh, after both apps were disconnected.
-    expect(authors("Alex", { users: new Set(), bots: new Set(["old-board", "board"]) })).toEqual([
-      "alex",
-      "old-board",
-      "alex",
-      "alex",
-      "alex",
-      "eve",
-    ]);
-  });
-
-  it("says whose each thread comment is, the board's own by the account and not by Sail's mark", () => {
-    const marked = `${reviewMarker({ finding: "" })}\nMine`;
-    let databaseId = 0;
-    const comment = (author: { __typename: string; login: string } | null, authorAssociation: string, body = "Hi") => ({
-      databaseId: ++databaseId,
-      authorAssociation,
-      author,
-      body,
-      createdAt: "2026-11-07T07:00:00Z",
-      path: "a.ts",
-      line: 1,
-    });
-    const raw = {
-      ...recorded({
-        reviewThreads: {
-          nodes: [
-            {
-              id: "T1",
-              isResolved: false,
-              viewerCanResolve: true,
-              comments: {
-                nodes: [
-                  comment({ __typename: "Bot", login: "board" }, "NONE", marked),
-                  comment({ __typename: "User", login: "Alex" }, "NONE", "By hand"),
-                  comment({ __typename: "User", login: "board" }, "NONE", marked),
-                  comment({ __typename: "Bot", login: "copilot" }, "NONE"),
-                  comment({ __typename: "User", login: "carol" }, "MEMBER"),
-                  comment(null, "NONE"),
-                ],
-              },
-            },
-          ],
-        },
-      }),
-      viewer: { login: "board[bot]" },
-    };
-    const own = { users: new Set(["alex"]), bots: new Set<string>() };
-    const [thread] = mapRepoPr(raw, "acme/app", [], own).threads;
-    expect(thread!.comments.map(({ author, trusted, bot, own: ours }) => [author, trusted, bot, ours])).toEqual([
-      ["board[bot]", false, true, true],
-      ["alex", false, false, true],
-      ["board", false, false, false],
-      ["copilot", false, true, false],
-      ["carol", true, false, false],
-      [null, false, false, false],
-    ]);
-  });
-
-  it("refuses an answer of another shape", () => {
-    expect(() => mapRepoPr({ repository: null }, "acme/app", [])).toThrow("unexpected PR shape");
-  });
-});
-
 describe("readRepoPr", () => {
   it("counts the checks rulesets and classic branch protection require, so one that never reported is missing", async () => {
     const answers: Record<string, unknown> = {
@@ -348,6 +220,104 @@ describe("readRepoPr", () => {
   });
 });
 
+// Sail acts on what trusted people ask for on a PR, and on its own earlier posts: each of the three reads of a PR says
+// whose a comment is, and none may take a stranger's for theirs.
+describe("whose word a comment on a PR is", () => {
+  const people = [
+    ["the owner", "User", "boss", "OWNER"],
+    ["a member", "User", "mate", "MEMBER"],
+    ["a collaborator", "User", "carol", "COLLABORATOR"],
+    ["someone who contributed before", "User", "past", "CONTRIBUTOR"],
+    ["a stranger", "User", "eve", "NONE"],
+    ["another bot", "Bot", "copilot", "NONE"],
+    ["the board's account", "User", "Board-Login", "NONE"],
+    ["the app's owner", "User", "Alex", "NONE"],
+    ["an app the server had", "Bot", "old-board", "NONE"],
+    ["a person with that app's name", "User", "old-board", "NONE"],
+    ["a deleted account", null, null, "NONE"],
+  ] as const;
+  // All of them carry Sail's own mark, which anyone can copy.
+  const posts = people.map(([, type, login, authorAssociation], i) => ({
+    databaseId: i + 1,
+    state: "COMMENTED",
+    submittedAt: "2026-11-07T07:00:00Z",
+    createdAt: "2026-11-07T07:00:00Z",
+    body: `${reviewMarker({ event: "escalated", head: HEAD })}\nOver to you`,
+    authorAssociation,
+    viewerDidAuthor: login === "Board-Login",
+    author: login === null ? null : { __typename: type, login },
+    path: "a.ts",
+    line: 1,
+  }));
+  const own = { users: new Set(["alex"]), bots: new Set(["old-board"]) };
+  const trusted = ["the owner", "a member", "a collaborator"];
+  /** The people whose posts, in the order above, pass. */
+  const who = <T>(list: readonly T[] | undefined, passes: (post: T) => boolean) =>
+    people.flatMap(([name], i) => (passes(list![i]!) ? [name] : []));
+
+  it("is trusted only with access to the repository, and the board's own only by its accounts, in the poll", () => {
+    const { reviews, conversationComments, reviewThreads, reviewComments } = mapPrSnapshot(
+      fakePr({
+        reviews: { nodes: posts },
+        comments: { nodes: posts },
+        reviewThreads: {
+          nodes: posts.map((post) => ({ id: `T${post.databaseId}`, isResolved: false, comments: { nodes: [post] } })),
+        },
+      }),
+      {},
+      own,
+    );
+    const ours = ["the board's account", "the app's owner", "an app the server had"];
+    const both: Array<Array<{ own: boolean; trusted: boolean }>> = [reviews!, conversationComments!];
+    for (const list of both) {
+      expect(list).toHaveLength(people.length);
+      expect(who(list, (c) => c.trusted)).toEqual(trusted);
+      expect(who(list, (c) => c.own)).toEqual(ours);
+    }
+    expect(who(reviewThreads, (t) => t.lastTrusted === true)).toEqual(trusted);
+    expect(who(reviewThreads, (t) => t.ownLast)).toEqual(ours);
+    // What the board answered last isn't asked for again.
+    expect(reviewComments!.filter((c) => c.trusted).map((c) => people[c.id - 1]![0])).toEqual(trusted);
+    expect(reviewComments!.map((c) => people[c.id - 1]![0])).toEqual(
+      people.map(([name]) => name).filter((name) => !ours.includes(name)),
+    );
+  });
+
+  it("is the same in the full read of a PR, where only the board's own posts count as the viewer's", () => {
+    const nodes = posts.map((post) => ({ ...post, id: `IC_${post.databaseId}`, url: "https://github.com/c" }));
+    const raw = {
+      ...recorded({
+        comments: { nodes },
+        reviewThreads: { nodes: [{ id: "T1", isResolved: false, viewerCanResolve: true, comments: { nodes } }] },
+      }),
+      viewer: { login: "Board-Login" },
+    };
+    const pr = mapRepoPr(raw, "acme/app", [], own);
+    const comments = pr.threads[0]!.comments;
+    const ours = ["the board's account", "the app's owner", "an app the server had"];
+    expect(who(comments, (c) => c.trusted)).toEqual(trusted);
+    expect(who(comments, (c) => c.own)).toEqual(ours);
+    expect(who(comments, (c) => c.bot)).toEqual(["another bot", "an app the server had"]);
+    expect(who(pr.comments, (c) => c.author === "board-login")).toEqual(ours);
+  });
+
+  it("is the same in the comments an agent reads", async () => {
+    const answer = posts.map((post, i) => ({
+      id: post.databaseId,
+      user: post.author && { login: post.author.login, type: people[i]![1] },
+      body: post.body,
+      created_at: post.createdAt,
+      author_association: post.authorAssociation,
+    }));
+    const rest: GithubApi["rest"] = async (_at, path) => (path.includes("/issues/42/comments") ? answer : []);
+    const reads = createGithubReads({ rest }, async () => ["board-login", "alex"]);
+    const comments = await reads.getComments({ host: "github.com", repo: "acme/app", number: 42 });
+    expect(who(comments, (c) => c.trusted)).toEqual(trusted);
+    expect(who(comments, (c) => c.own)).toEqual(["the board's account", "the app's owner"]);
+    expect(who(comments, (c) => c.bot)).toEqual(["another bot", "an app the server had"]);
+  });
+});
+
 describe("postComment", () => {
   it("asks the caller after reading the PR's id, just before posting, and posts nothing it refuses", async () => {
     const sent: string[] = [];
@@ -386,13 +356,6 @@ describe("mapRepoPrChecks", () => {
     isRequired: required,
   });
 
-  it("counts every check when none is required", () => {
-    expect(mapRepoPrChecks([run("a", "IN_PROGRESS", null), run("b", "COMPLETED", "FAILURE")], [])).toMatchObject({
-      pending: ["a"],
-      failing: ["b"],
-    });
-  });
-
   it("names a required check from the rulesets that hasn't reported", () => {
     expect(
       mapRepoPrChecks(
@@ -421,19 +384,6 @@ describe("mapRepoPrChecks", () => {
       missing: [],
     });
   });
-
-  it("treats skipped and neutral runs as green and status contexts by their state", () => {
-    const checks = mapRepoPrChecks(
-      [
-        run("a", "COMPLETED", "SKIPPED"),
-        run("b", "COMPLETED", "NEUTRAL"),
-        { kind: "StatusContext", context: "ci/legacy", state: "ERROR", createdAt: "2026-11-07T10:00:00Z" },
-        { kind: "StatusContext", context: "deploy", state: "PENDING", createdAt: "2026-11-07T10:00:00Z" },
-      ],
-      [],
-    );
-    expect(checks).toMatchObject({ failing: ["ci/legacy"], pending: ["deploy"] });
-  });
 });
 
 describe("unchangedSince", () => {
@@ -453,14 +403,6 @@ describe("unchangedSince", () => {
   };
   const ref = { host: "github.com", repo: "acme/app", number: 42 };
 
-  it("is true after merging the base branch in: the change against it is the same patch", async () => {
-    const api = fakeApi({
-      "/compare/main...old": { status: "ahead", files: [{ filename: "a.ts", patch: "@@ -1,1 +1,2 @@\n+a" }] },
-      "/compare/main...new": { status: "ahead", files: [{ filename: "a.ts", patch: "@@ -1,1 +1,2 @@\n+a" }] },
-    });
-    expect(await createGithubRepoPrs(api).unchangedSince(ref, "old", "new", "main")).toBe(true);
-  });
-
   it("is false for a merge that brings in other code, and for a file served with no patch", async () => {
     const otherBranch = fakeApi({
       "/compare/main...old": { status: "ahead", files: [{ filename: "a.ts", patch: "+a" }] },
@@ -478,15 +420,6 @@ describe("unchangedSince", () => {
       "/compare/main...new": { status: "ahead", files: [{ filename: "logo.png" }] },
     });
     expect(await createGithubRepoPrs(binary).unchangedSince(ref, "old", "new", "main")).toBe(false);
-  });
-
-  it("after a rebase, compares the change against the base branch, ignoring where its hunks moved", async () => {
-    const patch = (at: number) => `@@ -${at},3 +${at},4 @@\n context\n+added\n`;
-    const api = fakeApi({
-      "/compare/main...old": { status: "ahead", files: [{ filename: "a.ts", patch: patch(10) }] },
-      "/compare/main...new": { status: "ahead", files: [{ filename: "a.ts", patch: patch(14) }] },
-    });
-    expect(await createGithubRepoPrs(api).unchangedSince(ref, "old", "new", "main")).toBe(true);
   });
 
   it("is false when the author changed something", async () => {

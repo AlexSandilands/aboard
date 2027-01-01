@@ -81,11 +81,11 @@ All under `apps/web/src/`.
 
 | File                                                 | What it does                                                          |
 | ---------------------------------------------------- | --------------------------------------------------------------------- |
-| `components/board/boardSelection.logic.ts`           | What a click does, ranges, a section's share (tested)                 |
+| `components/board/boardSelection.logic.ts`           | What a click does, ranges, a section's share                 |
 | `state/ui.ts` (`useBoardPick`)                       | The pick and its anchor, not stored                                   |
 | `components/board/pickPress.ts`                      | A click that picks, and the order on screen                           |
 | `components/board/PickArea.tsx`, `usePickedTasks.ts` | The bar, and the tasks it is about                                    |
 | `components/board/PickBox.tsx`                       | The tick box and the picked colours                                   |
-| `components/board/useLongPress.ts`, `longPress.logic.ts` (tested) | A long press that doesn't open the menu                               |
+| `components/board/useLongPress.ts`, `longPress.logic.ts` | A long press that doesn't open the menu                               |
 | `components/board/BulkMenuItems.tsx`, `bulkActions.ts`, `bulkMenu.logic.ts` | The bulk actions, shared with the card menu    |
 | `components/list/useTaskPress.ts`, `TaskRow.tsx`, `TaskTable.tsx` | Clicks and keys of a row, the rows' and sections' boxes  |

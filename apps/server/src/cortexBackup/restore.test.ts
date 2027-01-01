@@ -16,7 +16,7 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardConfig } from "../boards/folders.ts";
-import { addTask, backupServer, contextOf, endBackups, git, pushTo, REPO } from "../test/backups.ts";
+import { addTask, backupServer, backupsOf, contextOf, endBackups, git, pushTo, REPO } from "../test/backups.ts";
 import { testEnv } from "../test/gitEnv.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 
@@ -250,24 +250,16 @@ describe("restoring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     return { b, r, main, home, milk, bread, earlier: then!.commit };
   }
 
-  it("lists the boards with their names, when and by what they were saved, and where they are now", async () => {
-    const { b, r, main, home } = await changed();
-    await b.s.json(`${BOARDS_PATH}/${home.id}/archive`, { method: "POST" });
-    const [first, second] = await r.boards();
-    expect(first).toMatchObject({ folder: "home", name: "Home", tasks: 2, boardId: home.id, archived: true });
-    expect(second).toMatchObject({ folder: "main", boardId: main.id, archived: false, broughtBackAs: null });
-    expect(Date.parse(first!.savedAt!)).toBeGreaterThan(0);
-    expect(first!.savedBy).toBeTruthy();
-  });
-
-  it("puts back the tasks picked, on their board alone", async () => {
+  it("puts back the tasks picked, a whole board, or one that was deleted, and leaves the others", async () => {
     const { b, r, main, home, milk, bread, earlier } = await changed();
+    addTask(b.s, main, "Newer");
     const diff = await r.diff("home", earlier);
     expect(diff.tasks.map((t) => `${t.title}: ${t.change}`).toSorted()).toEqual([
       "Buy bread: missing",
       "Buy milk: changed",
     ]);
 
+    // Tasks.
     const askAgain = vi.spyOn(contextOf(b.s, home).integrations.linkRepair, "restored");
     await r.tasks({ folder: "home", commit: earlier, numbers: [99] });
     expect(askAgain).not.toHaveBeenCalled();
@@ -276,48 +268,51 @@ describe("restoring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(askAgain).toHaveBeenCalledOnce();
     expect(results.map((x) => x.ok)).toEqual([true, true, false]);
     expect(titles(b, home)).toEqual(["Buy bread", "Buy eggs", "Buy milk"]);
-    expect(titles(b, main)).toEqual(["Ship it"]);
-  });
 
-  it("puts a whole board back as it was, keeps a copy of how it is, and leaves the others", async () => {
-    const { b, r, main, home, earlier } = await changed();
-    addTask(b.s, main, "Newer");
+    // The whole board, which is the same one: it goes on in its folder.
     const restored = await r.board({ folder: "home", commit: earlier });
     expect(restored).toMatchObject({ board: { id: home.id, name: "Home" }, added: false });
     expect(existsSync(restored.safetyCopy!)).toBe(true);
     expect(titles(b, home)).toEqual(["Buy bread", "Buy milk"]);
-    expect(titles(b, main)).toEqual(["Newer", "Ship it"]);
-    // The board is the same one, so it goes on in its folder.
+    addTask(b.s, home, "Buy jam");
     await b.run();
     expect(b.folders()).toEqual(["home", "main"]);
-  });
 
-  it("brings a deleted board back, from any day, and refuses what is here or archived", async () => {
-    const { b, r, home, earlier } = await changed();
+    // Nothing is added or put back of a board that is here, or archived.
     expect(await r.refusal("bring-back", { folders: ["home"] })).toEqual([409, '"Home" is on Cortex already']);
     await b.s.json(`${BOARDS_PATH}/${home.id}/archive`, { method: "POST" });
     const archived = [409, expect.stringContaining('"Home" is archived')];
     expect(await r.refusal("restore-board", { folder: "home" })).toEqual(archived);
     expect(await r.refusal("restore-tasks", { folder: "home", numbers: [1] })).toEqual(archived);
-    await b.s.request(`${BOARDS_PATH}/${home.id}`, { method: "DELETE", json: { name: "Home" } });
 
-    // Saved while it was open, so that is how it comes back.
+    // Deleted, it comes back as a board of its own: as it was last saved, which was while it was open, or on any day.
+    await b.s.request(`${BOARDS_PATH}/${home.id}`, { method: "DELETE", json: { name: "Home" } });
     expect((await r.boards())[0]).toMatchObject({ folder: "home", name: "Home", boardId: null, archived: false });
     expect((await r.refusal("restore-tasks", { folder: "home", numbers: [1] }))[0]).toBe(409);
     const [back] = (await r.bringBack("home")).boards;
-    expect(titles(b, back!)).toEqual(["Buy eggs", "Buy oat milk"]);
+    expect(titles(b, back!)).toEqual(["Buy bread", "Buy jam", "Buy milk"]);
     expect(await r.refusal("bring-back", { folders: ["home"] })).toEqual([409, '"Home" is on Cortex already']);
     const older = await r.board({ folder: "home", commit: earlier });
     expect(titles(b, older.board)).toEqual(["Buy bread", "Buy milk"]);
     expect((await r.refusal("bring-back", { folders: ["nope"] }))[0]).toBe(404);
     expect((await r.refusal("restore-board", { folder: "home", commit: "0000000" }))[0]).toBeGreaterThanOrEqual(400);
+    expect(titles(b, main)).toEqual(["Newer", "Ship it"]);
   });
 
-  it("tells a deleted board's backups from those of a new board in its folder", async () => {
+  it("keeps a board's history when its folder was deleted on GitHub, and from a new board in that folder", async () => {
     const { b, r, home, earlier } = await changed();
+    const emptied = () => pushTo(b.github, REPO, (work) => rmSync(join(work, "home"), { recursive: true }));
+    const before = await r.history("home");
+    emptied();
+    expect((await b.run()).status.lastError).toBeNull();
+    expect((await r.history("home")).slice(1)).toEqual(before);
+    await r.board({ folder: "home", commit: earlier });
+    expect(titles(b, home)).toEqual(["Buy bread", "Buy milk"]);
+
+    // Deleted, and its folder too: a new board of its name gets the folder, and none of its backups.
     await b.s.json(`${BOARDS_PATH}/${home.id}/archive`, { method: "POST" });
     await b.s.request(`${BOARDS_PATH}/${home.id}`, { method: "DELETE", json: { name: "Home" } });
-    pushTo(b.github, REPO, (work) => rmSync(join(work, "home"), { recursive: true }));
+    emptied();
     await b.run();
     const next = await b.s.add("Home");
     addTask(b.s, next, "New here");
@@ -329,62 +324,9 @@ describe("restoring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(titles(b, next)).toEqual(["New here"]);
   });
 
-  it("keeps the history of a board whose folder was deleted on GitHub and is written again", async () => {
-    const { b, r, home, earlier } = await changed();
-    const before = await r.history("home");
-    pushTo(b.github, REPO, (work) => rmSync(join(work, "home"), { recursive: true }));
-    expect((await b.run()).status.lastError).toBeNull();
-    const after = await r.history("home");
-    expect(after.slice(1)).toEqual(before);
-    await r.board({ folder: "home", commit: earlier });
-    expect(titles(b, home)).toEqual(["Buy bread", "Buy milk"]);
-  });
-
-  it("lets the empty board go at the next start, when a stop came as soon as the others were back", async () => {
-    const { b, main } = await changed();
-    const next = await backupServer({ github: b.github });
-    await next.connect();
-    // Connected, and nothing of this Cortex is in it.
-    expect(await next.view()).toMatchObject({ boards: 0, waiting: 0 });
-    const starter = next.s.host.defaultId();
-    vi.spyOn(next.s.host.moving, "replaceStarter").mockRejectedValueOnce(new Error("stopped"));
-    await restoring(next).bringBack("main", "home");
-    expect(await next.view()).toMatchObject({ boards: 0, waiting: 3 });
-    const restarted = await next.s.restart();
-    await vi.waitFor(() => expect(restarted.host.store.boards.get(starter)).toBeNull());
-    expect((await restarted.list()).map((x) => x.name)).toEqual([main.name, "Home"]);
-  });
-
-  it("brings every board onto an empty Cortex, the first one's settings with it, Sail paused", async () => {
+  it("replaces a new Cortex's empty board and what is set there only when told to, over a stop too, Sail paused", async () => {
     const { b, main } = await changed();
     contextOf(b.s, main).services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
-    contextOf(b.s, main).services.settings.update({ ticketSystems: [ACME] });
-    await b.run();
-
-    const next = await backupServer({ github: b.github });
-    await next.connect();
-    const r = restoring(next);
-    expect((await r.boards()).map((x) => [x.name, x.boardId])).toEqual([
-      ["Home", null],
-      [main.name, null],
-    ]);
-    const { boards } = await r.bringBack("main", "home");
-    expect((await next.s.list()).map((x) => x.name)).toEqual([main.name, "Home"]);
-    expect(titles(next, boards[0]!)).toEqual(["Ship it"]);
-    expect(titles(next, boards[1]!)).toEqual(["Buy eggs", "Buy oat milk"]);
-    for (const board of boards) expect(contextOf(next.s, board).services.sail.status().paused).toBe(true);
-    // The settings every board shares come from the first of them.
-    for (const { id } of boards) {
-      expect(contextOf(next.s, { id }).services.settings.get().ticketSystems).toEqual([ACME]);
-    }
-    // Both go on, each Cortex in folders of its own.
-    await next.run();
-    await b.run();
-    expect(b.folders()).toEqual(["home", "home-2", "main", "main-2"]);
-  });
-
-  it("keeps the empty board and what is set in Cortex, unless the owner was told they go", async () => {
-    const { b, main } = await changed();
     contextOf(b.s, main).services.settings.update({ ticketSystems: [ACME] });
     await b.run();
     /** An empty Cortex its owner has set up already. */
@@ -393,27 +335,36 @@ describe("restoring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       contextOf(next.s, (await next.s.list())[0]!).services.settings.update({ ticketSystems: [MINE] });
       await next.connect();
       expect((await next.view()).starter).toBe(true);
-      const systems = (board: { id: string }) => contextOf(next.s, board).services.settings.get().ticketSystems;
-      return { next, systems };
+      return { next, starter: next.s.host.defaultId() };
     };
-    for (const [path, what] of [
-      ["bring-back", { folders: ["home"] }],
-      ["restore-board", { folder: "home" }],
-    ] as const) {
-      const { next, systems } = await setUp();
-      const starter = next.s.host.defaultId();
-      await next.post(path, what);
-      const boards = await next.s.list();
-      expect(boards.map((x) => x.name)).toEqual(["Main", "Home"]);
-      expect(boards[0]!.id).toBe(starter);
-      expect(boards.map(systems)).toEqual([[MINE], [MINE]]);
-      expect((await next.view()).starter).toBe(false);
-    }
-    const { next, systems } = await setUp();
-    await next.post("restore-board", { folder: "home", replaceStarter: true });
-    const boards = await next.s.list();
-    expect(boards.map((x) => x.name)).toEqual(["Home"]);
-    expect(boards.map(systems)).toEqual([[ACME]]);
+    const systems = (s: Server["s"], board: { id: string }) =>
+      contextOf(s, board).services.settings.get().ticketSystems;
+
+    const { next: untold, starter: kept } = await setUp();
+    await untold.post("restore-board", { folder: "home" });
+    const both = await untold.s.list();
+    expect(both.map((x) => x.name)).toEqual(["Main", "Home"]);
+    expect(both[0]!.id).toBe(kept);
+    expect(both.map((x) => systems(untold.s, x))).toEqual([[MINE], [MINE]]);
+    expect((await untold.view()).starter).toBe(false);
+
+    // Told, the empty board goes, at the next start when a stop came as soon as the others were back.
+    const { next, starter } = await setUp();
+    vi.spyOn(next.s.host.moving, "replaceStarter").mockRejectedValueOnce(new Error("stopped"));
+    await restoring(next).bringBack("main", "home");
+    const s = await next.s.restart();
+    await vi.waitFor(() => expect(s.host.store.boards.get(starter)).toBeNull());
+    const boards = await s.list();
+    expect(boards.map((x) => x.name)).toEqual([main.name, "Home"]);
+    const again = { ...next, ...backupsOf(s, b.github) };
+    expect(boards.map((x) => titles(again, x))).toEqual([["Ship it"], ["Buy eggs", "Buy oat milk"]]);
+    for (const board of boards) expect(contextOf(s, board).services.sail.status().paused).toBe(true);
+    // The settings every board shares come from the first of them.
+    expect(boards.map((x) => systems(s, x))).toEqual([[ACME], [ACME]]);
+    // Both go on, each Cortex in folders of its own.
+    await again.run();
+    await b.run();
+    expect(b.folders().filter((folder) => folder.startsWith("home"))).toEqual(["home", "home-2"]);
   });
 
   it("restores nothing while the server moves away", async () => {

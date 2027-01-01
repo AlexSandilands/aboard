@@ -28,9 +28,9 @@ import {
   resolveOperationModel,
   type OperationContext,
   type OperationId,
-  type OperationNeed,
   type UserMcp,
 } from "../operations.ts";
+import type { OperationNeed } from "../requestShapes.ts";
 import {
   OFFERED_HARNESSES,
   OFFERED_PROVIDERS,

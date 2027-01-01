@@ -130,7 +130,7 @@ Each step is made of the parts its settings page has.
 | `packages/contracts/src/setupGuide.ts` | The path, the things, their states, the setting |
 | `apps/server/src/services/setup.ts`, `http/routes/setup.ts` | What is there |
 | `apps/web/src/state/setup.ts` | Reading it |
-| `apps/web/src/components/setup/setup.logic.ts` | The rules: steps, order, what is missing, when the button shows and the guide opens (tested) |
+| `apps/web/src/components/setup/setup.logic.ts` | The rules: steps, order, what is missing, when the button shows and the guide opens |
 | `apps/web/src/components/setup/useSetupGuide.ts` | What this device shows, opening the guide, saving what was said |
 | `apps/web/src/components/setup/GuideWindow.tsx`, `Frame.tsx`, `guide.ts` | The window at `/setup`, a screen's frame, where it goes next |
 | `apps/web/src/components/setup/Choose.tsx`, `AgentsStep.tsx`, `GithubStep.tsx`, `ProjectsStep.tsx`, `SailStep.tsx`, `End.tsx` | The screens |

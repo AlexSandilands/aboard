@@ -10,7 +10,7 @@ import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.t
 
 /**
  * Body of the board's built-in planning skill. `skills/aboard-plan/SKILL.md` ships the same text with
- * frontmatter (a test keeps them identical); it lives here so the bundled server can hand it to agents
+ * frontmatter (`pnpm check` keeps them identical); it lives here so the bundled server can hand it to agents
  * without reading files from the repo.
  */
 export const BUILTIN_PLAN_SKILL_BODY = `# Planning tasks

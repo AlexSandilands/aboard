@@ -10,7 +10,7 @@ sign-in as [set up](../../docs/features/cortex.md#setting-up-sign-in). How it wo
   ([ADR 0025](../../docs/decisions/0025-cortex-cloud-server.md)).
 - After changing the Dockerfile, `src/entrypoint.ts`, `src/trials.ts`, `src/hosting.ts` or the server's `updates/`, build the
   image and run `.github/scripts/cortex-image-test.sh <image>`, or only `cortex-image-update-test.sh` for its updates. `pnpm check`
-  doesn't: it has no Docker.
+  doesn't: it has no Docker, and the full run on main only does after the merge.
 - The entry point starts releases older and newer than itself. Raise `IMAGE_LEVEL` (`apps/server/src/updates/imageLevel.ts`) in the
   change that makes the server need something new of the image
   ([ADR 0060](../../docs/decisions/0060-the-image-starts-a-release-from-its-volume.md)).

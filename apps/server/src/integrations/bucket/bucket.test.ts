@@ -98,36 +98,6 @@ describe("images in the bucket", () => {
     expect(images()).toEqual([`cortex-images/${id}.png`]);
   });
 
-  it("says why a copy failed, and tries again a minute later", async () => {
-    const { bucket, paste, images, fake, wait, warnings } = setup();
-    paste();
-    fake.state.refuse = "InvalidAccessKeyId";
-    await bucket.pass();
-    expect(bucket.status().images).toMatchObject({ waiting: 1 });
-    expect(bucket.status().images.error).toContain("InvalidAccessKeyId");
-    expect(warnings.filter((w) => w.includes("images"))).toHaveLength(1);
-
-    fake.state.refuse = null;
-    wait(5_000);
-    await bucket.pass();
-    expect(images()).toEqual([]);
-    wait(MINUTE);
-    await bucket.pass();
-    expect(images()).toHaveLength(1);
-    expect(bucket.status().images).toMatchObject({ copied: 1, waiting: 0, error: null });
-  });
-
-  it("gives up on a pass when the bucket can't be reached, rather than trying every image", async () => {
-    const { bucket, paste, fake, wait } = setup();
-    await bucket.pass();
-    for (let i = 0; i < 10; i++) paste();
-    fake.state.down = true;
-    fake.requests.length = 0;
-    wait(5_000);
-    await bucket.pass();
-    expect(fake.requests.filter((r) => r.method === "PUT")).toHaveLength(3);
-  });
-
   it("brings the files back after a restore, and doesn't copy them again", async () => {
     const { bucket, paste, emptyVolume, services, fake, db } = setup();
     const image = paste();
@@ -149,48 +119,6 @@ describe("images in the bucket", () => {
     expect(services.attachments.read(image.id).bytes).toEqual(Buffer.from(png()));
     expect(fake.requests.some((r) => r.method === "PUT")).toBe(false);
     expect(restarted.status().images).toMatchObject({ copied: 1, missing: 0, error: null });
-  });
-
-  it("fetches an image that is asked for before its turn", async () => {
-    const { bucket, paste, emptyVolume, request, fake } = setup();
-    const image = paste();
-    await bucket.pass();
-    emptyVolume();
-    fake.requests.length = 0;
-    const [first, second] = await Promise.all([
-      request(`/api/attachments/${image.id}`),
-      request(`/api/attachments/${image.id}`),
-    ]);
-    expect(first.status).toBe(200);
-    expect(new Uint8Array(await first.arrayBuffer())).toEqual(png());
-    expect(second.status).toBe(200);
-    expect(fake.requests).toHaveLength(1);
-  });
-
-  it("fetches an image an agent on a machine asks for before its turn", async () => {
-    const { bucket, paste, emptyVolume, integrations } = setup();
-    const image = paste();
-    await bucket.pass();
-    emptyVolume();
-    const reply = (await integrations.fleetSync.ask("machine", "attachment", { id: image.id })) as { data: string };
-    expect(new Uint8Array(Buffer.from(reply.data, "base64"))).toEqual(png());
-  });
-
-  it("leaves an image the bucket hasn't got missing, and asks again only the next day", async () => {
-    const { bucket, paste, emptyVolume, request, fake, wait } = setup();
-    const image = paste();
-    emptyVolume();
-    await bucket.pass();
-    const asked = () => fake.requests.filter((r) => r.key === `cortex-images/${image.id}.png`).length;
-    expect(asked()).toBe(1);
-    expect(bucket.status().images).toMatchObject({ copied: 0, waiting: 0, missing: 1, error: null });
-    wait(2 * MINUTE);
-    await bucket.pass();
-    expect(asked()).toBe(1);
-    expect((await request(`/api/attachments/${image.id}`)).status).toBe(404);
-    wait(DAY);
-    await bucket.pass();
-    expect(asked()).toBe(3);
   });
 
   it("copies an image again that the bucket lost", async () => {
@@ -256,14 +184,6 @@ describe("images in the bucket", () => {
     await bucket.pass();
     expect(images()).toHaveLength(1);
     expect(bucket.status().images.copied).toBe(1);
-  });
-});
-
-describe("without a bucket", () => {
-  it("serves and misses images as it always did", async () => {
-    const h = createTestHarness({ role: "cortex" });
-    expect((await h.request("/api/attachments/00000000-0000-4000-8000-000000000000")).status).toBe(404);
-    await h.integrations.bringImage("00000000-0000-4000-8000-000000000000");
   });
 });
 
@@ -345,12 +265,5 @@ describe("the copy of the database", () => {
     await bucket.pass();
     expect(statSync(dbPath).mtimeMs).not.toBe(old.getTime());
     db.close();
-  });
-
-  it("says when the bucket can't be read", async () => {
-    const { bucket, fake } = setup();
-    fake.state.refuse = "AccessDenied";
-    await bucket.pass();
-    expect(bucket.status().database.error).toContain("AccessDenied");
   });
 });

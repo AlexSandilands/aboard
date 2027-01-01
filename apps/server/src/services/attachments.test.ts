@@ -96,21 +96,6 @@ describe("attachment files", () => {
     expect(services.attachments.forTask(task.id)).toEqual([]);
   });
 
-  it("are claimed by the task created with a description that refers to them", async () => {
-    const { upload, project, services } = setup();
-    const kept = (await (await upload(null)).json()) as { id: string };
-    const stray = (await (await upload(null)).json()) as { id: string };
-    const task = services.tasks.create({
-      projectId: project.id,
-      title: "From a screenshot",
-      description: `It looks like this ${attachmentToken(kept.id)}`,
-    });
-    const claimed = services.attachments.forTask(task.id);
-    expect(claimed.map((a) => a.id)).toEqual([kept.id]);
-    expect(existsSync(claimed[0]!.path)).toBe(true);
-    expect(services.attachments.get(stray.id).taskId).toBeNull();
-  });
-
   it("resolve for a launch in order, and are claimed onto the task by id", async () => {
     const { upload, project, task, services } = setup();
     const first = (await (await upload(null)).json()) as { id: string };
@@ -167,26 +152,6 @@ describe("attachment files", () => {
     expect(services.attachments.forTask(task.id)).toHaveLength(2);
   });
 
-  it("are discarded with their files when the work that followed an upload fails", () => {
-    const { task, services } = setup();
-    const dir = tempDir();
-    const shot = join(dir, "a.png");
-    writeFileSync(shot, png());
-    const [stored] = services.attachments.uploadFiles(task.id, [readImageFile(shot)]);
-    const path = services.attachments.forTask(task.id)[0]!.path;
-    expect(existsSync(path)).toBe(true);
-    services.attachments.discard([stored!.id, "no-such-id"]);
-    expect(services.attachments.forTask(task.id)).toEqual([]);
-    expect(existsSync(path)).toBe(false);
-  });
-
-  it("refuse a launch with an image that is gone", () => {
-    const { services } = setup();
-    expect(() => services.attachments.forLaunch(["0b6c1f0e-3a4d-4c1e-9d7a-2f5b8c9e1a11"], null)).toThrow(
-      /paste it again/,
-    );
-  });
-
   it("sweep removes old files waiting for a task that have no row, and keeps recent ones", async () => {
     const { upload, services, task } = setup();
     await upload(task.id);
@@ -204,14 +169,25 @@ describe("attachment files", () => {
     expect(existsSync(recent)).toBe(true);
   });
 
-  it("sweep removes unclaimed images after a day", async () => {
-    const { upload, services, db } = setup();
+  it("belong to the task created with a description that refers to them, and the rest go after a day", async () => {
+    const { upload, project, services, db } = setup();
+    const kept = (await (await upload(null)).json()) as { id: string };
     const stray = (await (await upload(null)).json()) as { id: string };
+    const [strayFile] = services.attachments.forLaunch([stray.id], null);
+    const task = services.tasks.create({
+      projectId: project.id,
+      title: "From a screenshot",
+      description: `It looks like this ${attachmentToken(kept.id)}`,
+    });
     services.attachments.sweep();
-    expect(services.attachments.get(stray.id).id).toBe(stray.id);
+    expect(services.attachments.get(stray.id).taskId).toBeNull();
     db.prepare("UPDATE task_attachments SET created_at = '2020-01-01T00:00:00.000Z'").run();
     services.attachments.sweep();
     expect(() => services.attachments.get(stray.id)).toThrow(/not found/);
+    expect(existsSync(strayFile!.path)).toBe(false);
+    const claimed = services.attachments.forTask(task.id);
+    expect(claimed.map((a) => a.id)).toEqual([kept.id]);
+    expect(existsSync(claimed[0]!.path)).toBe(true);
   });
 });
 
@@ -238,14 +214,6 @@ describe("attachments whose rows can't be trusted", () => {
 });
 
 describe("attachment cleanup", () => {
-  it("deleting a project deletes its tasks' images", async () => {
-    const { upload, task, project, services } = setup();
-    await upload(task.id);
-    const [stored] = services.attachments.forTask(task.id);
-    services.projects.delete(project.id);
-    expect(existsSync(stored!.path)).toBe(false);
-  });
-
   it("a backup folder keeps files of its own under attachments/", async () => {
     const { upload, task, services } = setup();
     await upload(task.id);

@@ -11,6 +11,7 @@ import { boardAtAddress, splitPagePath, type BoardList } from "../../packages/co
 import { BRAND, brandEnv, storageKey } from "../../packages/contracts/src/brand.ts";
 import { DEFAULT_CORTEX_PORT, DEFAULT_WEB_PORT } from "../../packages/contracts/src/desktop.ts";
 import { APPLE_ICON_PATH, MANIFEST_PATH } from "../../packages/contracts/src/webAppFiles.ts";
+import { recorded } from "../../scripts/check/recording.ts";
 import { testWorkers } from "../../scripts/test-workers.ts";
 import { installable } from "./installFiles.ts";
 import defaultThemePaintSnapshot from "./src/theme/defaultThemePaint.json" with { type: "json" };
@@ -33,7 +34,7 @@ const changeOrigin = env[brandEnv("SANDBOX_LIVE")] === "1";
 
 /**
  * The default theme's paint snapshot, for the boot script to paint a new browser with before the app loads. It is a
- * checked-in copy (themeState.logic.test.ts keeps it equal to buildPaintSnapshot's) so the config loads no app code.
+ * checked-in copy (theme/themeCopies.test.ts keeps it equal to buildPaintSnapshot's) so the config loads no app code.
  */
 const defaultThemePaint = JSON.stringify(defaultThemePaintSnapshot);
 
@@ -266,7 +267,7 @@ export default defineConfig({
       "^/b/[^/]+/events": events,
     },
   },
-  test: {
+  test: recorded({
     environment: "node",
     // The files share one module graph per worker rather than re-importing React and the board's modules for
     // each, which halves the suite. A file that leaves module state behind for the next would break this.
@@ -274,5 +275,5 @@ export default defineConfig({
     // So no file's mocks and fake globals reach the next, and shared stores start each test as they were made.
     setupFiles: ["src/test/afterFile.ts", "src/test/resetStores.ts"],
     ...testWorkers(),
-  },
+  }),
 });

@@ -24,7 +24,7 @@
     "desktop:build": "pnpm build && pnpm --filter @repo/server bundle && pnpm --filter @repo/desktop build",
     "desktop:package": "pnpm desktop:build && pnpm --filter @repo/desktop package",
     "server:package": "pnpm build && pnpm --filter @repo/server bundle --tarballs",
-    "test": "pnpm -r --no-bail --workspace-concurrency=1 test && vitest run --dir scripts",
+    "test": "vitest run",
     "typecheck": "pnpm -r typecheck && tsc -p scripts",
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --fix",
@@ -34,10 +34,12 @@
     "docs:check": "node scripts/check-doc-links.ts",
     "github:check": "node scripts/github-setup.ts --check",
     "github:setup": "node scripts/github-setup.ts",
+    "release:ready": "node scripts/full-run/ready.ts",
     "flash:check": "node scripts/flash-check.ts",
     "demo:record": "node scripts/demo/record.ts",
     "skill:embed": "node scripts/embed-board-skill.ts",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm knip && pnpm docs:check && pnpm github:check && pnpm test",
+    "check": "node scripts/check.ts",
+    "check:all": "node scripts/check.ts --all",
     "prepare": "lefthook install"
   },
   "devDependencies": {

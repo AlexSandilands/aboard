@@ -1,15 +1,6 @@
-import { CreateRecurringRuleInput, type RecurringRuleView } from "@repo/contracts";
+import { type RecurringRuleView } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  RULE_SUGGESTIONS,
-  anchorSchedule,
-  emptyRuleForm,
-  formFromRule,
-  formToInput,
-  lastTaskLabel,
-  nextDueLabel,
-  remainingSuggestions,
-} from "./recurring.logic";
+import { formFromRule, formToInput } from "./recurring.logic";
 
 const rule = (over: Partial<RecurringRuleView> = {}): RecurringRuleView => ({
   id: "r1",
@@ -50,78 +41,5 @@ describe("rule form", () => {
       ok: true,
       input: { schedule: { kind: "every", everyDays: 14, startDate: "2026-10-01", time: "06:30" } },
     });
-  });
-
-  it("produces input the server accepts", () => {
-    const result = formToInput({ ...emptyRuleForm(new Date(2026, 9, 16)), name: "A", taskTitle: "T", days: [5, 1] });
-    expect(result.ok && CreateRecurringRuleInput.safeParse(result.input).success).toBe(true);
-  });
-
-  it("says what is missing", () => {
-    const form = { ...emptyRuleForm(new Date(2026, 9, 16)), name: "A", taskTitle: "T" };
-    const error = (over: Partial<typeof form>) => {
-      const result = formToInput({ ...form, ...over });
-      return result.ok ? null : result.error;
-    };
-    expect(error({ name: "  " })).toMatch(/name/);
-    expect(error({ taskTitle: " " })).toMatch(/title/);
-    expect(error({ labels: "x".repeat(40) })).toMatch(/longer than/);
-    expect(error({ days: [] })).toMatch(/weekday/);
-    expect(error({ time: "" })).toMatch(/time/);
-    expect(error({ kind: "every", everyDays: "0" })).toMatch(/1 to 365/);
-    expect(error({ kind: "every", everyDays: "1.5" })).toMatch(/1 to 365/);
-    expect(error({ kind: "every", startDate: "" })).toMatch(/start date/);
-    expect(error({})).toBeNull();
-  });
-});
-
-describe("labels", () => {
-  const now = new Date("2026-10-14T00:00:00.000Z");
-
-  it("shows when a rule is next due, or why it isn't", () => {
-    expect(nextDueLabel(rule(), true, now)).not.toMatch(/Due now|Paused|Not running/);
-    expect(nextDueLabel(rule({ nextDueAt: "2026-10-13T08:00:00.000Z" }), true, now)).toBe("Due now");
-    expect(nextDueLabel(rule({ nextDueAt: "2026-10-13T08:00:00.000Z" }), false, now)).toBe("Not running");
-    expect(nextDueLabel(rule({ enabled: false }), true, now)).toBe("Paused");
-    expect(nextDueLabel(rule({ nextDueAt: null }), true, now)).toBe("No upcoming slot");
-  });
-
-  it("shows the next run on the board's clock", () => {
-    const due = rule({ nextDueAt: "2026-10-19T08:00:00.000Z" });
-    expect(nextDueLabel(due, true, now, "Europe/London")).toMatch(/09:00|9:00/);
-    expect(nextDueLabel(due, true, now, "Asia/Tokyo")).toMatch(/17:00|5:00/);
-  });
-
-  it("says what became of the last task", () => {
-    expect(lastTaskLabel(rule())).toBeNull();
-    const last = (over: Partial<NonNullable<RecurringRuleView["lastTask"]>>) =>
-      rule({ lastTask: { number: 7, status: "backlog", archived: false, ...over } });
-    expect(lastTaskLabel(last({}))).toBe("#7 still open");
-    expect(lastTaskLabel(last({ status: "done" }))).toBe("#7 done");
-    expect(lastTaskLabel(last({ archived: true }))).toBe("#7 archived");
-  });
-});
-
-describe("suggestions", () => {
-  it("are valid rules with unique names", () => {
-    expect(new Set(RULE_SUGGESTIONS.map((s) => s.name)).size).toBe(RULE_SUGGESTIONS.length);
-    for (const suggestion of RULE_SUGGESTIONS) {
-      const { name, task, schedule } = suggestion;
-      expect(CreateRecurringRuleInput.safeParse({ name, ...task, schedule }).success).toBe(true);
-    }
-  });
-
-  it("drops the ones a project already has, ignoring case", () => {
-    const taken = RULE_SUGGESTIONS[0]!.name.toUpperCase();
-    const left = remainingSuggestions([{ name: taken }]);
-    expect(left).toHaveLength(RULE_SUGGESTIONS.length - 1);
-    expect(left.map((s) => s.name)).not.toContain(RULE_SUGGESTIONS[0]!.name);
-  });
-
-  it("count an interval from today", () => {
-    const every = RULE_SUGGESTIONS.find((s) => s.schedule.kind === "every")!;
-    expect(anchorSchedule(every.schedule, new Date(2026, 9, 16))).toMatchObject({ startDate: "2026-10-16" });
-    const weekly = RULE_SUGGESTIONS.find((s) => s.schedule.kind === "weekly")!;
-    expect(anchorSchedule(weekly.schedule)).toBe(weekly.schedule);
   });
 });

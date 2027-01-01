@@ -113,7 +113,7 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     expect(createConnectionFile(homes.runner).read()?.url).toBe(boardAddress(again.url));
   });
 
-  it("joins again by itself when its credential was revoked", async () => {
+  it("joins again by itself when its credential was revoked, or Cortex's data started again at its address", async () => {
     const homes = dirs();
     const first = await startCortex(homes);
     await connected(first);
@@ -126,25 +126,23 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     const [fresh] = runnerDevices(again);
     expect(fresh!.id).not.toBe(device!.id);
     expect(createConnectionFile(homes.runner).read()?.token.startsWith(`${fresh!.id}.`)).toBe(true);
-  });
 
-  it("joins again by itself when Cortex's data started again at the same address", async () => {
-    const homes = dirs();
-    const first = await startCortex(homes);
-    await connected(first);
-    const port = Number(new URL(first.url).port);
-    await first.close();
-    // A Cortex with nothing of the first one's, on the port the runner knows.
-    const fresh = tempDir("cortex");
-    const again = await start(
-      localCortexConfig({ homeDir: fresh, dbPath: join(fresh, "data.sqlite"), port }, { runnerHome: homes.runner }),
+    const port = Number(new URL(again.url).port);
+    await again.close();
+    // A Cortex with nothing of that one's, on the port the runner knows.
+    const empty = tempDir("cortex");
+    const other = await start(
+      localCortexConfig({ homeDir: empty, dbPath: join(empty, "data.sqlite"), port }, { runnerHome: homes.runner }),
     );
-    await connected(again);
-    expect(createConnectionFile(homes.runner).read()?.board.instanceId).toBe(again.ctx.instanceId);
+    await connected(other);
+    expect(createConnectionFile(homes.runner).read()?.board.instanceId).toBe(other.ctx.instanceId);
   });
 
   it("lets agents on this computer use Cortex's MCP over loopback, with no credential", async () => {
+    // With the runner switched off, which leaves Cortex no machine of its own.
     const cortex = await startCortex(dirs(), { runner: false });
+    expect(cortex.localRunner).toBeNull();
+    expect(machinesOf(cortex)).toEqual([]);
     const call = (method: string, params: object = {}) =>
       ownFetch(`${cortex.url}/mcp`, {
         method: "POST",
@@ -161,12 +159,6 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     const tools = await call("tools/list");
     expect(tools.status).toBe(200);
     expect(await tools.text()).toContain("add_to_backlog");
-  });
-
-  it("can be switched off, and then Cortex has no machine of its own", async () => {
-    const cortex = await startCortex(dirs(), { runner: false });
-    expect(cortex.localRunner).toBeNull();
-    expect(machinesOf(cortex)).toEqual([]);
   });
 
   it("starts none for a runner that works for another server, and leaves its connection alone", async () => {
@@ -332,14 +324,9 @@ describe("where this computer's runner reaches Cortex", () => {
     return { joined, stored: createConnectionFile(homes.runner).read()?.url };
   }
 
-  it("is this computer's loopback address with `local` sign-in", async () => {
-    expect(await joinedAt(localCortexConfig().signIn)).toEqual({
-      joined: "http://127.0.0.1:4319",
-      stored: "http://127.0.0.1:4319",
-    });
-  });
-
-  it("is Cortex's public address with another sign-in, whose guard answers only that one", async () => {
+  it("is loopback with `local` sign-in, and else Cortex's public address, the only one its guard answers", async () => {
+    const loopback = "http://127.0.0.1:4319";
+    expect(await joinedAt(localCortexConfig().signIn)).toEqual({ joined: loopback, stored: loopback });
     const workos = {
       provider: { kind: "workos" as const, apiKey: "sk_test", clientId: "client_test" },
       ownerEmail: "owner@example.com",

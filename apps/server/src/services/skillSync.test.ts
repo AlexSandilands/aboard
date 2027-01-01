@@ -1,4 +1,4 @@
-import { boardSkillFile, BRAND, brandEnv, SKILLS_SYNC_OPERATION, type SyncedSkill } from "@repo/contracts";
+import { BRAND, brandEnv, SKILLS_SYNC_OPERATION, type SyncedSkill } from "@repo/contracts";
 import {
   existsSync,
   mkdirSync,
@@ -12,7 +12,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { skillOperations } from "../fleet/runner/skillOperations.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { harnessHomesFrom } from "./skillSync.ts";
 
@@ -118,47 +117,18 @@ describe("skills.sync on a machine", () => {
     expect((await sync([skill("triage", "New")])).harnesses[0]).toMatchObject({ kept: [], removed: [] });
   });
 
-  it("adopts an identical copy already there, and reports the machine's own skills", async () => {
-    const { put, at, sync } = setup();
-    put(at("triage"), skill("triage").body);
-    put(at("mine"), "---\nname: mine\ndescription: My own\n---\nx");
-    const result = await sync([skill("triage")]);
-    expect(result.harnesses[0]).toMatchObject({ installed: ["triage"], differs: [] });
-    expect(result.others).toEqual([{ name: "mine", description: "My own", root: "~/.claude/skills" }]);
-    // Adopted: the board updates it from now on.
-    await sync([skill("triage", "v2")]);
-    expect(readFileSync(at("triage"), "utf8")).toContain("v2");
-    // But the folder was the user's before: no longer sent, the board only forgets it.
-    const off = await sync([]);
-    expect(off.harnesses[0]).toMatchObject({ removed: [], kept: [] });
-    expect(readFileSync(at("triage"), "utf8")).toContain("v2");
-    // Forgotten: sent again later, it is adopted again rather than counted as the board's own.
-    await sync([skill("triage", "v2")]);
-    expect((await sync([])).harnesses[0]).toMatchObject({ removed: [] });
-    expect(existsSync(at("triage"))).toBe(true);
-  });
-
-  it("never deletes a folder of the user's it wrote over with Overwrite", async () => {
-    const { put, at, sync } = setup();
+  it("never deletes a folder that was the user's first: one it wrote over with Overwrite, or adopted as it was the same", async () => {
+    const { put, read, at, sync } = setup();
+    const both = [skill("triage"), skill("deploy")];
     put(at("triage"), "---\nname: triage\n---\nMine");
-    expect((await sync([skill("triage")])).harnesses[0]).toMatchObject({ differs: ["triage"] });
-    await sync([skill("triage")], { overwrite: ["triage"] });
-    expect(readFileSync(at("triage"), "utf8")).toContain("Do it.");
+    put(at("deploy"), skill("deploy").body);
+    expect((await sync(both)).harnesses[0]).toMatchObject({ installed: ["deploy"], differs: ["triage"] });
+    await sync(both, { overwrite: ["triage"] });
+    expect(read("triage")).toContain("Do it.");
+    // Kept up to date from now on, and only forgotten once the board no longer sends them.
+    await sync([skill("triage", "v2"), skill("deploy", "v2")]);
     expect((await sync([])).harnesses[0]).toMatchObject({ removed: [] });
-    expect(existsSync(at("triage"))).toBe(true);
-  });
-
-  it("takes the skills out of an agent app no longer listed, and installs into each one listed", async () => {
-    const { home, at, sync } = setup();
-    await sync([skill("triage")], { harnesses: ["claude", "codex"] });
-    expect(existsSync(join(home, ".codex", "skills", "triage", "SKILL.md"))).toBe(true);
-    const result = await sync([skill("triage")], { harnesses: ["claude"] });
-    expect(result.harnesses.map((h) => [h.harness, h.removed])).toEqual([
-      ["claude", []],
-      ["codex", ["triage"]],
-    ]);
-    expect(existsSync(join(home, ".codex", "skills", "triage"))).toBe(false);
-    expect(existsSync(at("triage"))).toBe(true);
+    for (const name of ["triage", "deploy"]) expect(read(name)).toContain("v2");
   });
 
   it("refuses a file that would climb out of the skill's folder or replace its SKILL.md", () => {
@@ -181,22 +151,6 @@ describe("skills.sync on a machine", () => {
     expect(read("triage")).toContain("Mine");
   });
 
-  it("reads one of the machine's own skills for skill.read", async () => {
-    const { h, put, at } = setup();
-    put(at("mine"), "---\nname: mine\n---\nMy text");
-    const [, readOp] = skillOperations(() => h.services.skillSync);
-    const run = (name: string) =>
-      readOp!.run({
-        args: { name },
-        cwd: "",
-        signal: new AbortController().signal,
-        update: () => {},
-        exec: () => Promise.reject(new Error("no")),
-      });
-    expect(await run("mine")).toEqual({ skill: { name: "mine", body: "---\nname: mine\n---\nMy text" } });
-    expect(await run("nope")).toEqual({ skill: null });
-  });
-
   it("keeps what each board installed apart: one board's sync never takes away another's", async () => {
     const home = tempHome();
     const a = createTestHarness({ userHome: home, role: "runner" });
@@ -209,28 +163,6 @@ describe("skills.sync on a machine", () => {
 });
 
 describe("where each agent app reads skills from", () => {
-  it("installs where the harness's env var moves its folder", async () => {
-    const home = tempHome();
-    const copilotHome = tempHome("skill-sync-copilot-");
-    const found = harnessHomesFrom({ COPILOT_HOME: copilotHome }, home);
-    expect(found).toEqual({
-      claude: join(home, ".claude"),
-      copilot: copilotHome,
-      codex: join(home, ".codex"),
-      antigravity: join(home, ".gemini", "config"),
-    });
-
-    const h = createTestHarness({ userHome: home, harnessHomes: found, role: "runner" });
-    const result = await h.services.skillSync.sync({
-      skills: [{ name: BRAND.id, body: boardSkillFile(), files: {} }],
-      harnesses: ["copilot"],
-      overwrite: [],
-    });
-    expect(result.harnesses[0]!.path).toBe(join(copilotHome, "skills"));
-    expect(readFileSync(join(copilotHome, "skills", BRAND.id, "SKILL.md"), "utf8")).toBe(boardSkillFile());
-    expect(existsSync(join(home, ".copilot"))).toBe(false);
-  });
-
   it("ignores the harnesses' env vars when the home is overridden, as the sandbox does", () => {
     const env = {
       [brandEnv("USER_HOME")]: "/sandbox/user",
@@ -244,14 +176,5 @@ describe("where each agent app reads skills from", () => {
       codex: join("/sandbox/user", ".codex"),
       antigravity: join("/sandbox/user", ".gemini", "config"),
     });
-  });
-
-  it("installs Antigravity's skills under ~/.gemini/config, which GEMINI_HOME doesn't move (agy ignores it)", async () => {
-    const home = tempHome();
-    const found = harnessHomesFrom({ GEMINI_HOME: "/somewhere/else" }, home);
-    expect(found.antigravity).toBe(join(home, ".gemini", "config"));
-    const h = createTestHarness({ userHome: home, harnessHomes: found, role: "runner" });
-    await h.services.skillSync.sync({ skills: [skill("triage")], harnesses: ["antigravity"], overwrite: [] });
-    expect(existsSync(join(home, ".gemini", "config", "skills", "triage", "SKILL.md"))).toBe(true);
   });
 });

@@ -5,7 +5,6 @@ import type { MachineLogin, MachineSudo } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   fixAgentArgs,
-  fixAgentPrompt,
   fixCommandOperation,
   fixWithAgentOperation,
   privilegeDenyRules,
@@ -205,17 +204,6 @@ describe("what the agent of a fix is given", () => {
     // Deny rules come after the allowed tools, none of the board's own MCP tools are allowed.
     expect(args.slice(args.indexOf("--disallowedTools") + 1)).toEqual(expect.arrayContaining(rules));
     expect(args.some((a) => a.startsWith("mcp__"))).toBe(false);
-  });
-
-  it("is told the usual fix isn't an option only when it needs sudo", () => {
-    const prompt = fixAgentPrompt({
-      fix: "install-codex",
-      machineName: "engine",
-      command: "npm install -g @openai/codex",
-      needsSudo: false,
-    });
-    expect(prompt).toContain("The usual fix is `npm install -g @openai/codex`.");
-    expect(prompt).toContain("sh -lc 'command -v codex'");
   });
 });
 

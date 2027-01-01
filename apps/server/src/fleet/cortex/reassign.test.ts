@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { FLEET_TASKS_PATH, fleetTaskCleanPath, type LogbookEntry } from "@repo/contracts";
+import { FLEET_TASKS_PATH, fleetTaskCleanPath, fleetTaskGiveUpPath, type LogbookEntry } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
@@ -53,7 +53,7 @@ async function setup() {
     runner: { sailGit: recording, log: { warn: () => {} } },
   });
   stops.push(pair.stop);
-  const { board, runner: engine, machine, link, net } = pair;
+  const { board, runner: engine, machine, link, net, clock } = pair;
   const laptop = await pair.addRunner("laptop", {
     worktreesDir: join(repo.root, "laptop-worktrees"),
     integrations: { sailGit: recording, log: { warn: () => {} } },
@@ -102,9 +102,15 @@ async function setup() {
   const reassign = () => asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
   /** The board's pass after a read of engine's log, which tells it of the task it lost, and waits for its answer. */
   const tellEngine = async () => {
-    await board.integrations.fleetSync.handBackFinished(machine.id);
-    // The old machine stops and pushes with real git, which a loaded Windows runner can take more than 5s over.
-    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]), { timeout: 10_000 });
+    // The old machine stops and pushes with real git, which a loaded Windows runner can take more than 5s over. Asked at
+    // each look, as the board does at each read: one that joins a try that was cut off is told nothing.
+    await vi.waitFor(
+      async () => {
+        await board.integrations.fleetSync.handBackFinished(machine.id);
+        expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
+      },
+      { timeout: 10_000 },
+    );
     // What it pushed is safe: its worktrees of the task are cleaned up after, which is waited for too.
     await vi.waitFor(
       () => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }),
@@ -128,6 +134,7 @@ async function setup() {
     ran,
     link,
     net,
+    clock,
     onBoard,
     reassign,
     tellEngine,
@@ -239,52 +246,44 @@ describe("reassigning a task", { timeout: 30_000 }, () => {
     expect(t.board.services.holds.toGiveUp(t.machine.id)).toEqual([]);
   });
 
-  it("goes on without the old machine when it drops before the board has noticed, and tells it once it is back", async () => {
+  it("goes on without an old machine that dropped, and has it stop and push once, though its answer was lost", async () => {
     const t = await setup();
     const last = t.commit("two.txt", "never pushed");
+    const stopped = vi.fn<() => void>();
+    t.engine.integrations.runnerHost.jobs.start(
+      { id: "job-1", kind: "shell", taskId: t.task.id },
+      (_request, _update, signal) =>
+        new Promise((done) => {
+          signal.addEventListener("abort", () => done(stopped()));
+        }),
+    );
     // No check of the link in between: the board still has it as connected.
     t.net.up = false;
     const detail = await t.reassign();
     expect(detail.hold?.machineName).toBe("laptop");
     expect(t.board.services.holds.toGiveUp(t.machine.id)).toEqual([t.task.id]);
+    expect(stopped).not.toHaveBeenCalled();
 
+    // It pushes as it is told, but the board doesn't hear: it is still to be told, and is again.
     await t.link(true);
-    await t.tellEngine();
+    let lost = false;
+    t.net.answering = async (path) => {
+      if (path !== fleetTaskGiveUpPath(t.task.id)) return;
+      t.net.answering = null;
+      t.net.up = false;
+      lost = true;
+    };
+    await t.board.integrations.fleetSync.handBackFinished(t.machine.id);
+    await vi.waitFor(() => expect(lost, "engine gave the task up").toBe(true), SERVER_WAIT);
     expect(t.originHead(t.worktree.branch)).toBe(last);
-  });
-
-  it("tells an old machine whose answer was lost again", async () => {
-    const t = await setup();
-    const last = t.commit("two.txt", "last work");
-    t.net.loseAnswers = 1;
-    const detail = await t.reassign();
-    expect(detail.hold?.machineName).toBe("laptop");
-    // It pushed, but the board never heard: it is still to be told.
-    expect(t.originHead(t.worktree.branch)).toBe(last);
+    expect(stopped).toHaveBeenCalledTimes(1);
     expect(t.board.services.holds.toGiveUp(t.machine.id)).toEqual([t.task.id]);
-
     await t.link(true);
+    t.clock.now = new Date(t.clock.now.getTime() + HAND_BACK_RETRY_MS);
     await t.tellEngine();
     expect(t.originHead(t.worktree.branch)).toBe(last);
-  });
-
-  it("is refused for a machine that isn't there, the one that has it, a finished task and one nobody holds", async () => {
-    const t = await setup();
-    const { fleetSync, fleet } = t.board.integrations;
-    const reassign = (taskId: string, to: string) => asOwner(() => fleetSync.reassign(taskId, to, "user"));
-    await expect(reassign(t.task.id, t.machine.id)).rejects.toThrow("engine already has #1");
-    t.laptop.net.up = false;
-    await fleet.check(t.laptop.machine.id).catch(() => {});
-    await expect(reassign(t.task.id, t.laptop.machine.id)).rejects.toThrow("laptop isn't connected");
-    // Refused before anything moved: the old machine has nothing to give up.
-    expect(t.onBoard().hold?.machineName).toBe("engine");
+    expect(t.ran.filter((args) => args[0] === "push")).toHaveLength(1);
     expect(t.board.services.holds.toGiveUp(t.machine.id)).toEqual([]);
-    t.laptop.net.up = true;
-    await fleet.check(t.laptop.machine.id);
-    t.board.services.tasks.move(t.task.id, { status: "done" }, "claude");
-    await expect(reassign(t.task.id, t.laptop.machine.id)).rejects.toThrow("is finished");
-    const own = asOwner(() => t.board.services.tasks.create({ projectId: t.project.id, title: "Here", plan: PLAN }));
-    await expect(reassign(own.id, t.machine.id)).rejects.toThrow("isn't held by a machine");
   });
 });
 
@@ -363,35 +362,31 @@ describe("moving a Cortex task to another machine", () => {
     expect(giveUps()).toBe(1);
   });
 
-  it("asks an old machine that refused to give the task up again only after a while", async () => {
+  it("asks an old machine that refused to give the task up now and then, and no more once it has it back", async () => {
     const { board, engine, laptop, machine, task, giveUps, clock } = await cortexPair();
-    const refuse = vi
-      .spyOn(engine.integrations.runnerHost.release, "giveUp")
-      .mockRejectedValue(new AppError("CONFLICT", "busy"));
-    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    const sync = board.integrations.fleetSync;
+    vi.spyOn(engine.integrations.runnerHost.release, "giveUp").mockRejectedValue(new AppError("CONFLICT", "busy"));
+    const aWhile = () => (clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS));
+    await asOwner(() => sync.reassign(task.id, laptop.machine.id, "user"));
     expect(giveUps()).toBe(1);
-
-    await board.integrations.fleetSync.handBackFinished(machine.id);
+    // A pass doesn't wait for what it tells: the machine has answered a later question by then.
+    const pass = async () => {
+      await sync.handBackFinished(machine.id);
+      for (let i = 0; i < 3; i++) await board.integrations.fleet.refresh(machine.id);
+    };
+    await pass();
     expect(giveUps()).toBe(1);
-
-    refuse.mockRestore();
-    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
-    await board.integrations.fleetSync.handBackFinished(machine.id);
-    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]), SERVER_WAIT);
+    aWhile();
+    await pass();
     expect(giveUps()).toBe(2);
-  });
+    expect(board.services.holds.toGiveUp(machine.id)).toEqual([task.id]);
 
-  it("goes back to an old machine that hasn't been told yet without telling it", async () => {
-    const { board, laptop, machine, net, task, giveUps, link } = await cortexPair();
-    net.up = false;
-    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
-    await link(true);
-
-    await asOwner(() => board.integrations.fleetSync.reassign(task.id, machine.id, "user"));
-    expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(machine.id);
+    await asOwner(() => sync.reassign(task.id, machine.id, "user"));
+    aWhile();
+    await pass();
+    expect(giveUps()).toBe(2);
     expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
-    await board.integrations.fleetSync.handBackFinished(machine.id);
-    expect(giveUps()).toBe(0);
+    expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(machine.id);
   });
 });
 

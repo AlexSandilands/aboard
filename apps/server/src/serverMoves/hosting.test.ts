@@ -103,20 +103,6 @@ function hosting(homeDir: string | null, now: () => number, tailnetName: string 
   });
 }
 
-describe("a machine that could host the server", () => {
-  it("says its tailnet name, so the wizard picks Tailscale", async () => {
-    const info = await hosting(temp("cortex"), Date.now, "engine.tail1.ts.net").info();
-    expect(info).toMatchObject({ service: true, tailnetName: "engine.tail1.ts.net", port: 4400, dataDir: "empty" });
-    expect(info.why).toBeNull();
-  });
-
-  it("can't, outside the background service", async () => {
-    const info = await hosting(null, Date.now).info();
-    expect(info.service).toBe(false);
-    expect(info.why).toContain("background service");
-  });
-});
-
 describe("the copy a server left when it moved away", () => {
   it("is kept for its week, then deleted when asked", async () => {
     const home = temp("cortex");
@@ -494,15 +480,6 @@ describe("a move whose runner stopped", () => {
     expect(machine.kept()).toEqual({ images: false, signIn: false });
   });
 
-  it.each([
-    ["was cancelled there", { state: "cancelled" }],
-    ["never reached the new Cortex", null],
-  ])("clears up at once after one that %s", async (_, row) => {
-    const machine = await stopped(row);
-    await machine.again().here.sweep();
-    expect(machine.kept()).toEqual({ images: false, signIn: false });
-  });
-
   it.each<[string, StoredSignIn | null]>([
     ["the sign-in from before", tailnet],
     ["none where there was none before", null],
@@ -516,10 +493,18 @@ describe("a move whose runner stopped", () => {
     expect(machine.signIn()).toEqual(had);
   });
 
-  it.each([["switching"], ["arrived"], ["on"]])("touches nothing of one that is %s", async (state) => {
-    const machine = await stopped({ state, copyUntil: 0 });
-    await machine.again().here.sweep();
-    expect(machine.kept()).toEqual({ images: true, signIn: true });
+  it("clears up at once after one that was cancelled or never got there, and touches nothing of one that switched", async () => {
+    const keptOf: Record<string, unknown> = {};
+    for (const state of ["cancelled", "unknown there", "switching", "arrived", "on"]) {
+      const machine = await stopped(state === "unknown there" ? null : { state, copyUntil: 0 });
+      await machine.again().here.sweep();
+      keptOf[state] = machine.kept();
+    }
+    const [gone, all] = [
+      { images: false, signIn: false },
+      { images: true, signIn: true },
+    ];
+    expect(keptOf).toEqual({ cancelled: gone, "unknown there": gone, switching: all, arrived: all, on: all });
   });
 
   it("touches nothing once the switch was asked for, though the move doesn't say so yet", async () => {

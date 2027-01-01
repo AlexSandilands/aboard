@@ -16,8 +16,7 @@ import {
 } from "@repo/contracts";
 import type { BranchRow, PinnedBranchRow } from "./handoff.logic";
 
-// The dialog's first picks are shared with start_task_thread, which makes them without it (@repo/contracts).
-export { initialModel, initialWhere, toSessionWorkspace, type SessionWhere } from "@repo/contracts";
+export { toSessionWorkspace, type SessionWhere } from "@repo/contracts";
 
 /**
  * Where a custom hand-off's dialog starts: the checkout, the task's own worktree when it has one, else what the dialog
@@ -40,6 +39,7 @@ export interface SessionPicks {
   where: SessionWhere;
 }
 
+/** Shared with start_task_thread, which makes them without the dialog (@repo/contracts). */
 export function initialSessionPicks(
   options: SessionLaunchOptions,
   harness: AgentHarness,

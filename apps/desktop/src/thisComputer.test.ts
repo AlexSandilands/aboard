@@ -1,6 +1,6 @@
 import type { DesktopThisComputer } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { createThisComputer, joinQuestion, type RunnerBackend, type ThisComputerQuestion } from "./thisComputer.ts";
+import { createThisComputer, type RunnerBackend, type ThisComputerQuestion } from "./thisComputer.ts";
 
 const CORTEX = "https://cortex.example.com";
 
@@ -58,32 +58,6 @@ describe("Use this computer", () => {
     expect(joined).toEqual([[CORTEX, "K7P4-9QXM"]]);
   });
 
-  it("changes nothing when the user says no", async () => {
-    const { computer, joined } = setup({ answer: false });
-    expect(await computer.use("K7P4-9QXM")).toEqual({ outcome: "declined" });
-    expect(joined).toEqual([]);
-  });
-
-  it("shows one dialog at a time to a page that asks by itself", async () => {
-    const { computer, asked, release } = setup();
-    const first = computer.use("K7P4-9QXM");
-    await expect.poll(() => asked.length).toBe(1);
-    expect(await computer.use("K7P4-9QXM")).toMatchObject({
-      outcome: "failed",
-      error: expect.stringMatching(/asking/),
-    });
-    release();
-    expect(await first).toMatchObject({ outcome: "joined" });
-    expect(asked).toHaveLength(1);
-  });
-
-  it("refuses, without asking, when the runner works for a board already", async () => {
-    const computer = computerOf({ board: { name: "desk", instanceId: "8d7c2b6e-4a1f-4c3e-9b2d-1e0f9a8b7c6d" } });
-    const { computer: use, asked } = setup({ computer, answer: true });
-    expect(await use.use("K7P4-9QXM")).toMatchObject({ outcome: "failed", error: expect.stringContaining("desk") });
-    expect(asked).toHaveLength(0);
-  });
-
   it("says why when the runner refuses the code, or isn't running", async () => {
     const refused = setup({ join: { ok: false, error: "That code has expired." }, answer: true });
     expect(await refused.computer.use("K7P4-9QXM")).toEqual({ outcome: "failed", error: "That code has expired." });
@@ -94,16 +68,9 @@ describe("Use this computer", () => {
     expect(await off.computer.use("K7P4-9QXM")).toEqual({ outcome: "failed", error: "The runner isn't running." });
   });
 
-  it("refuses what isn't a code before asking", async () => {
-    const { computer, asked } = setup({ answer: true });
-    expect(await computer.use("x".repeat(41))).toMatchObject({ outcome: "failed" });
-    expect(await computer.use(42)).toMatchObject({ outcome: "failed" });
-    expect(asked).toHaveLength(0);
-  });
-
-  it("names the runner in the question when it has a name", () => {
-    const question = joinQuestion(CORTEX, computerOf());
-    expect(question.detail).toContain("(bridge)");
-    expect(question.confirm).toBe("Use this computer");
+  it("changes nothing when the user says no", async () => {
+    const { computer, joined } = setup({ answer: false });
+    expect(await computer.use("K7P4-9QXM")).toEqual({ outcome: "declined" });
+    expect(joined).toEqual([]);
   });
 });

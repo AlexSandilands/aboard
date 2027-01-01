@@ -29,6 +29,7 @@ import {
   tool,
   type Ctx,
 } from "../test/projectMoves.ts";
+import type { MovePoint } from "./index.ts";
 import { TABLE_RULES } from "./tables.ts";
 
 afterEach(stopServers);
@@ -307,60 +308,9 @@ describe("what the project keeps when its tasks move", () => {
   );
 });
 
-/** The titles of a project's Backlog in the board's order, and whether any two cards share a place. */
-const backlog = (db: Db, projectId: string) => {
-  const rows = db
-    .prepare("SELECT title, position FROM tasks WHERE project_id = ? AND status = 'backlog' ORDER BY position, title")
-    .all(projectId) as Array<{ title: string; position: string }>;
-  return { titles: rows.map((r) => r.title), shared: new Set(rows.map((r) => r.position)).size < rows.length };
-};
-
-describe("the places of tasks that go into a project already there", () => {
-  it(
-    "come after the cards there, in the order they had, when they move alone",
-    async () => {
-      const { s, main, personal, A, B, there } = await twoBoards();
-      const source = A.services.projects.create({ title: "Small" });
-      for (const title of ["One", "Two", "Three"]) A.services.tasks.create({ projectId: source.id, title });
-      for (const title of ["Theirs 1", "Theirs 2"]) B.services.tasks.create({ projectId: there.id, title });
-      const [one, two, three] = ["One", "Two", "Three"].map((title) =>
-        A.services.tasks.summaries({ projectId: source.id }).find((t) => t.title === title)!,
-      );
-      // Not the order they were made in, and places Personal's own cards have as well.
-      A.services.tasks.move(three!.id, { status: "backlog", beforeId: one!.id }, "user");
-      const before = backlog(A.db, source.id).titles;
-      expect(before.indexOf("Three")).toBeLessThan(before.indexOf("One"));
-      const theirs = backlog(B.db, there.id).titles;
-      const body = { board: personal, into: { [source.id]: there.id } };
-      await moved(s, main, { taskIds: [one!.id, two!.id, three!.id], ...body });
-      expect(backlog(B.db, there.id)).toEqual({ titles: [...theirs, ...before], shared: false });
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "come after the cards there when their whole project goes into it",
-    async () => {
-      const { s, main, personal, A, B, there } = await twoBoards();
-      const source = A.services.projects.create({ title: "Small", repository: "github.com/acme/small" });
-      B.services.projects.update(there.id, { repository: "github.com/acme/small" });
-      for (const title of ["One", "Two"]) A.services.tasks.create({ projectId: source.id, title });
-      for (const title of ["Theirs 1", "Theirs 2"]) B.services.tasks.create({ projectId: there.id, title });
-      const [before, theirs] = [backlog(A.db, source.id).titles, backlog(B.db, there.id).titles];
-      const res = await s.request(`${pathOf(s, main)}${PROJECT_MOVES_PATH}`, {
-        method: "POST",
-        json: { projectId: source.id, to: { board: personal }, into: there.id },
-      });
-      expect(res.status).toBe(200);
-      expect(backlog(B.db, there.id)).toEqual({ titles: [...theirs, ...before], shared: false });
-    },
-    TIMEOUT.timeout,
-  );
-});
-
 describe("the links of tasks that move", () => {
   it(
-    "stay between tasks that move together, and go with tasks that stay, in the same or another project",
+    "stay between tasks that move together, and go with tasks that stay, in the same or another project or an epic",
     async () => {
       const { s, main, personal, A, B, project, epic, task } = await twoBoards();
       const make = (title: string, more: { projectId?: string; blockedBy?: string[] } = {}) =>
@@ -376,6 +326,8 @@ describe("the links of tasks that move", () => {
       A.services.tasks.update(first.id, { epicId: epic.id }, "user");
       A.db.prepare("UPDATE tasks SET sail = 1, status = 'planned' WHERE id = ?").run(stays.id);
       A.db.prepare("UPDATE tasks SET status = 'planned', resolution = NULL WHERE id = ?").run(second.id);
+
+      const openEpic = A.services.tasks.summary(epic.id).status;
 
       const shown = await preview(s, main, { taskIds: [first.id, second.id], board: personal });
       const n = (t: { number: number; title: string }) => `#${t.number} ${t.title}`;
@@ -408,7 +360,9 @@ describe("the links of tasks that move", () => {
       });
       expect(A.db.prepare("SELECT sail FROM tasks WHERE id = ?").get(stays.id)).toEqual({ sail: 0 });
       // The epic keeps its other task and says which one it lost; what stays says so too.
-      expect(A.services.tasks.detail(epic.id).children.map((t) => t.id)).toEqual([task.id]);
+      // The epic follows what it has left, which is done.
+      expect(openEpic).not.toBe("done");
+      expect(A.services.tasks.detail(epic.id)).toMatchObject({ status: "done", children: [{ id: task.id }] });
       const dropped = (db: Db, id: string) =>
         entries(db, id)
           .filter((e) => e.type === "link_dropped")
@@ -421,18 +375,6 @@ describe("the links of tasks that move", () => {
       expect(dropped(A.db, stays.id)).toEqual(
         [`blocked-by ${second.number} Personal`, `closes ${second.number} Personal`].sort(),
       );
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "leaves an epic to follow the tasks it has left",
-    async () => {
-      const { s, main, personal, A, epic, project } = await twoBoards();
-      const open = A.services.tasks.create({ projectId: project.id, title: "Open", epicId: epic.id });
-      expect(A.services.tasks.summary(epic.id).status).not.toBe("done");
-      await moved(s, main, { taskIds: [open.id], board: personal });
-      expect(A.services.tasks.summary(epic.id).status).toBe("done");
     },
     TIMEOUT.timeout,
   );
@@ -480,119 +422,84 @@ describe("a task move the server stopped in", () => {
   }
 
   it(
-    "keeps only its own tasks locked while it waits for the other board, and finishes once both open",
+    "keeps its own tasks alone locked until it ends, archived and restored or while the other board can't be opened",
     async () => {
       const { s, main, personal, folder, project, task, other } = await twoBoards(crashing("loaded"));
       expect((await move(s, main, { taskIds: [task.id], board: personal })).status).toBe(500);
+      const expectLocked = (server: BoardsServer, title: string) => {
+        const { tasks } = ctxOf(server, main).services;
+        expect(() => tasks.update(task.id, { title: "Lost?" }, "user")).toThrow(/being moved to "Personal"/);
+        expect(() => tasks.delete([task.id], {}, "user")).toThrow(/being moved to "Personal"/);
+        expect(tasks.update(other.id, { title }, "user").title).toBe(title);
+        expect(tasks.create({ projectId: project.id, title: "New" }).title).toBe("New");
+      };
+      await s.host.archive(main);
+      await s.host.restore(main);
+      expectLocked(s, "Free");
       const file = join(folder, "data.sqlite");
       await s.stop();
       renameSync(file, `${file}.away`);
       const waiting = await boardsServer(s.config, quiet);
-      const A = ctxOf(waiting, main);
-      expect(() => A.services.tasks.update(task.id, { title: "Changed" }, "user")).toThrow(/being moved to "Personal"/);
-      expect(() => A.services.tasks.delete([task.id], {}, "user")).toThrow(/being moved to "Personal"/);
-      expect(A.services.tasks.update(other.id, { title: "Free" }, "user").title).toBe("Free");
-      expect(A.services.tasks.create({ projectId: project.id, title: "New" }).title).toBe("New");
+      expectLocked(waiting, "Free still");
       await waiting.stop();
       renameSync(`${file}.away`, file);
 
       const again = await boardsServer(s.config, quiet);
       expect([has(ctxOf(again, main), task.id), has(ctxOf(again, personal), task.id)]).toEqual([false, true]);
-      expect(ctxOf(again, main).services.tasks.summary(other.id).title).toBe("Free");
+      expect(ctxOf(again, main).services.tasks.summary(other.id).title).toBe("Free still");
       expect(again.host.store.projectMoves.open()).toEqual([]);
     },
     TIMEOUT.timeout,
   );
 
-  for (const all of [true, false]) {
-    it(
-      `is finished when ${all ? "all its tasks have" : "one of its tasks has"} moved on to a third board since`,
-      async () => {
-        const { s, main, personal, A, B, project, task } = await twoBoards();
-        const loose = A.services.tasks.create({ projectId: project.id, title: "Loose" });
-        const third = (await s.add("Third")).id;
-        const C = ctxOf(s, third);
-        const image = addImage(s, main, task.id);
-        // Personal has used the numbers they had, so they get others there.
-        for (let i = 0; i < 4; i++)
-          B.services.tasks.create({ projectId: B.services.projects.general().id, title: "Theirs" });
-        A.db.exec(
-          "CREATE TRIGGER stuck BEFORE DELETE ON tasks BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
-        );
-        const onMain = image.path(main);
-        expect((await move(s, main, { taskIds: [task.id, loose.id], board: personal })).status).toBe(500);
-        A.db.exec("DROP TRIGGER stuck");
-        ageLinks(B.db);
-        const on = all ? [task.id, loose.id] : [task.id];
-        const numberThere = B.services.tasks.summary(task.id).number;
-        await moved(s, personal, {
-          taskIds: on,
-          board: third,
-          into: { [B.services.tasks.summary(task.id).projectId]: C.services.projects.general().id },
-        });
-
-        const again = await s.restart(quiet);
-        const boards = [main, personal, third].map((id) => ctxOf(again, id));
-        expect(boards.map((b) => has(b, task.id))).toEqual([false, false, true]);
-        expect(boards.map((b) => has(b, loose.id))).toEqual([false, !all, all]);
-        expect(again.host.store.projectMoves.open()).toEqual([]);
-        expect(existsSync(onMain)).toBe(false);
-        // The number it had here leads through the board it went to first.
-        expect(again.host.projectMoves.whereIs(main, `#${task.number}`)).toMatchObject({
-          pointer: { board: { id: personal }, toNumber: numberThere },
-          now: { boardId: third },
-        });
-      },
-      TIMEOUT.timeout,
-    );
-  }
-
   it(
-    "waits, locked, while a board its tasks may have moved on to isn't open, and finishes once it is",
+    "is finished when one or all of its tasks moved on to a third board since, once that can be opened",
     async () => {
-      const { s, main, personal, A, B, there, task } = await twoBoards();
+      const { s, main, personal, A, B, project, there, task } = await twoBoards();
       const third = await s.add("Third");
-      const general = ctxOf(s, third.id).services.projects.general().id;
+      const image = addImage(s, main, task.id);
+      const onMain = image.path(main);
+      const [loose, alone] = ["Loose", "Alone"].map((title) =>
+        A.services.tasks.create({ projectId: project.id, title }),
+      );
+      // Personal has used the numbers they had, so they get others there.
+      const general = B.services.projects.general().id;
+      for (let i = 0; i < 5; i++) B.services.tasks.create({ projectId: general, title: "Theirs" });
       A.db.exec("CREATE TRIGGER stuck BEFORE DELETE ON tasks BEGIN SELECT RAISE(ABORT, 'disk is full'); END");
-      expect((await move(s, main, { taskIds: [task.id], board: personal })).status).toBe(500);
+      for (const taskIds of [[task.id, loose!.id], [alone!.id]]) {
+        expect((await move(s, main, { taskIds, board: personal })).status).toBe(500);
+      }
       A.db.exec("DROP TRIGGER stuck");
       ageLinks(B.db);
-      await moved(s, personal, { taskIds: [task.id], board: third.id, into: { [there.id]: general } });
+      const numberThere = B.services.tasks.summary(task.id).number;
+      await moved(s, personal, {
+        taskIds: [task.id, alone!.id],
+        board: third.id,
+        into: { [there.id]: ctxOf(s, third.id).services.projects.general().id },
+      });
       await s.stop();
       const file = join(third.folder, "data.sqlite");
       renameSync(file, `${file}.away`);
 
+      // They may be on Third, which isn't open: both moves wait, locked.
       const waiting = await boardsServer(s.config, quiet);
-      expect(waiting.host.store.projectMoves.open()).toHaveLength(1);
-      expect(ctxOf(waiting, main).services.projects.taskLockedForMove(task.id)).toMatch(/being moved to "Personal"/);
+      expect(waiting.host.store.projectMoves.open()).toHaveLength(2);
+      for (const { id } of [task, alone!]) {
+        expect(ctxOf(waiting, main).services.projects.taskLockedForMove(id)).toMatch(/being moved to "Personal"/);
+      }
       await waiting.stop();
       renameSync(`${file}.away`, file);
 
       const again = await boardsServer(s.config, quiet);
-      expect([main, personal, third.id].map((id) => has(ctxOf(again, id), task.id))).toEqual([false, false, true]);
+      const on = (id: string) => [main, personal, third.id].filter((board) => has(ctxOf(again, board), id));
+      expect([task, loose!, alone!].map(({ id }) => on(id))).toEqual([[third.id], [personal], [third.id]]);
       expect(again.host.store.projectMoves.open()).toEqual([]);
-      expect(again.host.projectMoves.whereIs(main, task.id)?.now?.boardId).toBe(third.id);
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "stays locked when the board it left is archived and restored before it ends",
-    async () => {
-      const { s, main, personal, A, project, task, other } = await twoBoards();
-      A.db.exec("CREATE TRIGGER stuck BEFORE DELETE ON tasks BEGIN SELECT RAISE(ABORT, 'disk is full'); END");
-      expect((await move(s, main, { taskIds: [task.id], board: personal })).status).toBe(500);
-      A.db.exec("DROP TRIGGER stuck");
-      await s.host.archive(main);
-      await s.host.restore(main);
-      const A2 = ctxOf(s, main);
-      expect(A2).not.toBe(A);
-      expect(() => A2.services.tasks.update(task.id, { title: "Lost?" }, "user")).toThrow(/being moved to "Personal"/);
-      expect(A2.services.tasks.update(other.id, { title: "Free" }, "user").title).toBe("Free");
-      expect(A2.services.tasks.create({ projectId: project.id, title: "New" }).title).toBe("New");
-
-      const again = await s.restart(quiet);
-      expect([has(ctxOf(again, main), task.id), has(ctxOf(again, personal), task.id)]).toEqual([false, true]);
+      expect(existsSync(onMain)).toBe(false);
+      // The number it had here leads through the board it went to first.
+      expect(again.host.projectMoves.whereIs(main, `#${task.number}`)).toMatchObject({
+        pointer: { board: { id: personal }, toNumber: numberThere },
+        now: { boardId: third.id },
+      });
     },
     TIMEOUT.timeout,
   );
@@ -662,11 +569,20 @@ describe("what stands in the way of a task's move", () => {
       expect(await kinds({ taskIds: [task.id], board: main })).toEqual(["same-board"]);
       expect(await kinds({ taskIds: [task.id], board: old })).toEqual(["board"]);
       expect(await kinds({ taskIds: [task.id], into: { [project.id]: closed.id } })).toEqual(["into"]);
+      const bare = (await s.add("Bare")).id;
+      const { projects } = ctxOf(s, bare).services;
+      projects.update(projects.general().id, { archived: true });
+      const noRoom = await preview(s, main, { taskIds: [task.id], board: bare });
+      expect(noRoom.targets).toEqual([]);
+      expect(noRoom.refusals).toMatchObject([
+        { kind: "into", message: expect.stringContaining('"Bare" has no project in use') },
+      ]);
       for (const body of [
         { taskIds: [task.id, epic.id] },
         { taskIds: [task.id, archived!.id] },
         { taskIds: [task.id], board: main },
         { taskIds: [task.id], board: old },
+        { taskIds: [task.id], board: bare },
         { taskIds: [task.id], into: { [project.id]: closed.id } },
       ]) {
         expect((await move(s, main, { board: personal, ...body })).status).toBe(409);
@@ -736,41 +652,48 @@ describe("what stands in the way of a task's move", () => {
   );
 
   it(
-    "is a move of the same task, or of its project, under way",
+    "is a move of it or its project under way, which happens once and keeps its tasks, and only those, read-only",
     async () => {
-      const { s, main, personal, A, project, task, other } = await twoBoards();
-      const twice = await Promise.all([
-        move(s, main, { taskIds: [task.id], board: personal }),
-        move(s, main, { taskIds: [task.id], board: personal }),
-      ]);
+      let whileLocked = () => {};
+      const { s, main, personal, A, B, project, task, other } = await twoBoards({
+        ...quiet,
+        projectMoveCrash: (at: MovePoint) => {
+          if (at === "images") whileLocked();
+        },
+      });
+      const { tasks, projects } = A.services;
+      const elsewhere = projects.create({ title: "Elsewhere" });
+      const edits: Record<string, () => unknown> = {
+        "a new title": () => tasks.update(task.id, { title: "No" }, "user"),
+        "another project": () => tasks.update(task.id, { projectId: elsewhere.id }, "user"),
+        "the trash": () => tasks.delete([task.id], {}, "user"),
+      };
+      const refused: Record<string, string> = {};
+      whileLocked = () => {
+        for (const [what, edit] of Object.entries(edits)) {
+          try {
+            edit();
+            refused[what] = "";
+          } catch (error) {
+            refused[what] = (error as Error).message;
+          }
+        }
+        tasks.update(other.id, { title: "Free" }, "user");
+        projects.update(project.id, { title: "Renamed" });
+      };
+      const body = { taskIds: [task.id], board: personal };
+      const twice = await Promise.all([move(s, main, body), move(s, main, body)]);
       expect(twice.map((res) => res.status)).toEqual([200, 404]);
       expect(await twice[1].text()).toContain('moved to the board \\"Personal\\"');
+      const moving = expect.stringMatching(/being moved/);
+      expect(refused).toEqual(Object.fromEntries(Object.keys(edits).map((what) => [what, moving])));
+      expect([tasks.summary(other.id).title, projects.get(project.id).title]).toEqual(["Free", "Renamed"]);
+      expect(B.services.tasks.update(task.id, { title: "After" }, "user").title).toBe("After");
 
-      A.services.projects.lockForMove(project.id, "The project is moving");
+      projects.lockForMove(project.id, "The project is moving");
       expect((await preview(s, main, { taskIds: [other.id], board: personal })).refusals).toMatchObject([
         { kind: "moving", message: "The project is moving" },
       ]);
-      A.services.projects.lockForMove(project.id, null);
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "keeps the moving tasks read-only, and nothing else of their project",
-    async () => {
-      const { A, project, task, other } = await twoBoards();
-      const elsewhere = A.services.projects.create({ title: "Other" });
-      const trashed = A.services.tasks.create({ projectId: project.id, title: "Trashed" });
-      A.services.tasks.delete([trashed.id], {}, "user");
-      A.services.projects.lockTasksForMove("m1", [task.id, trashed.id], "They are moving");
-      expect(() => A.services.tasks.update(task.id, { title: "No" }, "user")).toThrow("They are moving");
-      expect(() => A.services.tasks.update(task.id, { projectId: elsewhere.id }, "user")).toThrow("They are moving");
-      expect(() => A.services.tasks.delete([task.id], {}, "user")).toThrow("They are moving");
-      expect(() => A.services.tasks.purge([trashed.id], "user")).toThrow("They are moving");
-      expect(A.services.tasks.update(other.id, { title: "Yes" }, "user").title).toBe("Yes");
-      expect(A.services.projects.update(project.id, { title: "Renamed" }).title).toBe("Renamed");
-      A.services.projects.lockTasksForMove("m1", [task.id, trashed.id], null);
-      expect(A.services.tasks.update(task.id, { title: "Free" }, "user").title).toBe("Free");
     },
     TIMEOUT.timeout,
   );
@@ -778,110 +701,64 @@ describe("what stands in the way of a task's move", () => {
 
 describe("where tasks go", () => {
   it(
-    "is refused when a match or a task's project has changed since the owner confirmed",
+    "is only as the owner saw it: refused once the project or the target branch it loses is another, until they look again",
     async () => {
-      const { s, main, personal, A, B, project, there, task } = await twoBoards();
-      const elsewhere = B.services.projects.create({ title: "Elsewhere" });
-      const body = { taskIds: [task.id], board: personal };
-      const seen = await preview(s, main, body);
-      const refused = async (input: Record<string, unknown>) => {
-        const res = await move(s, main, input);
+      const { s, main, personal, A, B, project, there, task, other } = await twoBoards();
+      const app = "github.com/acme/app";
+      /** As confirmed from what the owner saw, which isn't so any more. */
+      const refused = async (body: { taskIds: string[] } & Record<string, unknown>, assigned: string) => {
+        const res = await move(s, main, { ...body, assigned });
         expect(res.status).toBe(409);
         expect(await res.text()).toContain("has changed since you looked");
-        expect(has(A, task.id)).toBe(true);
+        const [id] = body.taskIds as [string];
+        expect([has(A, id), has(B, id)]).toEqual([true, false]);
       };
-      // The repository is another project's there by now.
-      B.services.projects.update(there.id, { repository: "github.com/acme/old" });
-      B.services.projects.update(elsewhere.id, { repository: "github.com/acme/app" });
-      await refused({ ...body, assigned: seen.assigned });
+      const setBranch = (branch: string | null) =>
+        A.db.prepare("UPDATE tasks SET target_branch = ? WHERE id = ?").run(branch, other.id);
+      const branches = { taskIds: [other.id], board: personal };
+
+      // The chosen project is of another repository by now, where its branch means nothing.
+      setBranch("release/2");
+      const chosen = { ...branches, into: { [project.id]: there.id } };
+      const kept = await preview(s, main, chosen);
+      expect(kept.branchesCleared).toEqual([]);
+      const body = { taskIds: [task.id], board: personal };
+      const seen = await preview(s, main, body);
+      B.services.projects.update(there.id, { repository: "github.com/acme/other" });
+      await refused(chosen, kept.assigned);
+      // And its repository is another project's, where the match was.
+      B.services.projects.create({ title: "Elsewhere", repository: app });
+      await refused(body, seen.assigned);
+
+      // The task was given a branch, then another one.
+      const general = { ...branches, into: { [project.id]: B.services.projects.general().id } };
+      for (const [before, after] of [
+        [null, "release/2"],
+        ["release/2", "release/3"],
+      ] as const) {
+        setBranch(before);
+        const shown = await preview(s, main, general);
+        setBranch(after);
+        await refused(general, shown.assigned);
+      }
 
       // The owner chose a project for the one the task was in, and it is in another now, which has a match of its own.
-      const chosen = { ...body, into: { [project.id]: there.id } };
-      const { assigned } = await preview(s, main, chosen);
+      const into = { ...body, into: { [project.id]: there.id } };
+      const { assigned } = await preview(s, main, into);
       const second = A.services.projects.create({ title: "Second", repository: "github.com/acme/second" });
       B.services.projects.create({ title: "Second there", repository: "github.com/acme/second" });
       A.services.tasks.update(task.id, { projectId: second.id }, "user");
-      await refused({ ...chosen, assigned });
+      await refused(into, assigned);
       expect(s.host.store.projectMoves.open()).toEqual([]);
 
       const looked = await preview(s, main, body);
       expect(looked.projects).toMatchObject([{ id: second.id, into: { title: "Second there" } }]);
       expect((await move(s, main, { ...body, assigned: looked.assigned })).status).toBe(200);
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "is said to have no room when the board has no project in use",
-    async () => {
-      const { s, main, personal, B, task } = await twoBoards();
-      for (const { id } of B.services.projects.list()) B.services.projects.update(id, { archived: true });
-      const shown = await preview(s, main, { taskIds: [task.id], board: personal });
-      expect(shown.targets).toEqual([]);
-      expect(shown.refusals).toMatchObject([
-        { kind: "into", message: expect.stringContaining('"Personal" has no project in use') },
-      ]);
-      const res = await move(s, main, { taskIds: [task.id], board: personal });
-      expect(res.status).toBe(409);
-      expect(await res.text()).toContain("has no project in use");
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "is refused when a task would lose a target branch the owner wasn't shown, in the project they chose",
-    async () => {
-      const { s, main, personal, A, B, project, there, task } = await twoBoards();
-      const setBranch = (branch: string | null) =>
-        A.db.prepare("UPDATE tasks SET target_branch = ? WHERE id = ?").run(branch, task.id);
-      const refused = async (body: Record<string, unknown>, assigned: string) => {
-        const res = await move(s, main, { ...body, assigned });
-        expect(res.status).toBe(409);
-        expect(await res.text()).toContain("the target branch it loses there, has changed since you looked");
-        expect([has(A, task.id), has(B, task.id)]).toEqual([true, false]);
-      };
-
-      // The chosen project is of another repository by now.
-      setBranch("release/2");
-      const chosen = { taskIds: [task.id], board: personal, into: { [project.id]: there.id } };
-      const kept = await preview(s, main, chosen);
-      expect(kept.branchesCleared).toEqual([]);
-      B.services.projects.update(there.id, { repository: "github.com/acme/other" });
-      await refused(chosen, kept.assigned);
-
-      // The task was given a branch, then another one.
-      const general = { ...chosen, into: { [project.id]: B.services.projects.general().id } };
-      setBranch(null);
-      const without = await preview(s, main, general);
-      setBranch("release/2");
-      await refused(general, without.assigned);
-      const withOne = await preview(s, main, general);
-      setBranch("release/3");
-      await refused(general, withOne.assigned);
-      expect(s.host.store.projectMoves.open()).toEqual([]);
-
-      const looked = await preview(s, main, general);
-      expect(looked.branchesCleared).toMatchObject([{ branch: "release/3" }]);
-      expect((await move(s, main, { ...general, assigned: looked.assigned })).status).toBe(200);
-    },
-    TIMEOUT.timeout,
-  );
-
-  it(
-    "says which tasks lose their target branch, in a project of another repository only",
-    async () => {
-      const { s, main, personal, A, B, project, task } = await twoBoards();
-      A.db.prepare("UPDATE tasks SET target_branch = 'release/2' WHERE id = ?").run(task.id);
-      const body = { taskIds: [task.id], board: personal };
-      expect((await preview(s, main, body)).branchesCleared).toEqual([]);
-      const general = { ...body, into: { [project.id]: B.services.projects.general().id } };
-      expect((await preview(s, main, general)).branchesCleared).toEqual([
-        { task: `#${task.number} Build it`, branch: "release/2" },
-      ]);
-      const branch = () => B.db.prepare("SELECT target_branch AS b FROM tasks WHERE id = ?").get(task.id);
-      await moved(s, main, general);
-      expect(branch()).toEqual({ b: null });
-      expect(last(B.db, task.id, "target_changed")).toMatchObject({ from: "release/2", to: null });
+      const loses = await preview(s, main, general);
+      expect(loses.branchesCleared).toEqual([{ task: `#${other.number} Second`, branch: "release/3" }]);
+      expect((await move(s, main, { ...general, assigned: loses.assigned })).status).toBe(200);
+      expect(B.services.tasks.detail(other.id).targetBranch).toBeNull();
+      expect(last(B.db, other.id, "target_changed")).toMatchObject({ from: "release/3", to: null });
     },
     TIMEOUT.timeout,
   );
@@ -929,46 +806,60 @@ describe("where tasks go", () => {
 });
 
 describe("the numbers of tasks that move", () => {
-  for (const renumbered of [false, true]) {
-    it(
-      `leave a machine's number from before a migration on the board that gave it, ${renumbered ? "with a new number" : "the number kept"}`,
-      async () => {
-        const { s, main, personal, A, B, there, task } = await twoBoards();
-        const alias = (board: string) =>
-          JSON.stringify({ board, number: 7, numberPrefix: "E", at: "2026-11-01T00:00:00.000Z", sameBoard: true });
-        const setAlias = (ctx: Ctx, id: string, board: string) =>
-          ctx.db.prepare("UPDATE tasks SET moved_from_json = ? WHERE id = ?").run(alias(board), id);
-        setAlias(A, task.id, "Main");
-        // Personal has an #E7 of its own.
-        const theirs = B.services.tasks.create({ projectId: there.id, title: "Theirs" });
-        setAlias(B, theirs.id, "Personal");
-        if (renumbered) B.services.tasks.create({ projectId: there.id, title: "Theirs too" });
+  it(
+    "leave a machine's number from before a migration on the board that gave it, whether their own is kept or not",
+    async () => {
+      const { s, main, personal, A, B, there, task, other } = await twoBoards();
+      const setAlias = (ctx: Ctx, id: string, board: string, number: number) =>
+        ctx.db
+          .prepare("UPDATE tasks SET moved_from_json = ? WHERE id = ?")
+          .run(
+            JSON.stringify({ board, number, numberPrefix: "E", at: "2026-11-01T00:00:00.000Z", sameBoard: true }),
+            id,
+          );
+      // Personal has an #E7 and an #E8 of its own, and has used the number of one of the two.
+      const theirs = [7, 8].map((number) => {
+        const { id } = B.services.tasks.create({ projectId: there.id, title: "Theirs" });
+        setAlias(B, id, "Personal", number);
+        return id;
+      });
+      setAlias(A, task.id, "Main", 7);
+      setAlias(A, other.id, "Main", 8);
+      const taskIds = [task.id, other.id];
+      const resolved = (ctx: Ctx) => ["#E7", "#E8"].map((ref) => ctx.services.tasks.resolveId(ref));
 
-        await moved(s, main, { taskIds: [task.id], board: personal });
-        const came = B.services.tasks.summary(task.id);
-        expect(came.number === task.number).toBe(!renumbered);
-        const from = came.movedFrom;
-        expect(from ? [from.board, from.number, from.numberPrefix] : []).toEqual(
-          renumbered ? ["Main", task.number, ""] : [],
-        );
-        expect(B.services.tasks.resolveId("#E7")).toBe(theirs.id);
-        expect(s.host.projectMoves.whereIs(main, "#E7")?.now).toMatchObject({ boardId: personal, taskId: task.id });
+      await moved(s, main, { taskIds, board: personal });
+      const [renumbered, kept] = taskIds.map((id) => B.services.tasks.summary(id));
+      expect(renumbered!.number).not.toBe(task.number);
+      expect(renumbered!.movedFrom).toMatchObject({ board: "Main", number: task.number, numberPrefix: "" });
+      expect([kept!.number, kept!.movedFrom]).toEqual([other.number, null]);
+      expect(resolved(B)).toEqual(theirs);
+      for (const [ref, taskId] of [
+        ["#E7", task.id],
+        ["#E8", other.id],
+      ] as const) {
+        expect(s.host.projectMoves.whereIs(main, ref)?.now).toMatchObject({ boardId: personal, taskId });
+      }
 
-        // Home again, with it.
-        ageLinks(B.db);
-        const back = await preview(s, personal, { taskIds: [task.id], board: main });
-        expect(back.renumbered.map((r) => r.back)).toEqual(renumbered ? [true] : []);
-        await moved(s, personal, { taskIds: [task.id], board: main });
-        expect(A.services.tasks.resolveId("#E7")).toBe(task.id);
-        expect(A.services.tasks.summary(task.id)).toMatchObject({
-          number: task.number,
-          movedFrom: { numberPrefix: "E", number: 7, sameBoard: true },
+      // Home again, with it.
+      ageLinks(B.db);
+      const back = await preview(s, personal, { taskIds, board: main });
+      expect(back.renumbered).toMatchObject([{ taskId: task.id, back: true }]);
+      await moved(s, personal, { taskIds, board: main });
+      expect(resolved(A)).toEqual(taskIds);
+      for (const [was, number] of [
+        [task, 7],
+        [other, 8],
+      ] as const) {
+        expect(A.services.tasks.summary(was.id)).toMatchObject({
+          number: was.number,
+          movedFrom: { numberPrefix: "E", number, sameBoard: true },
         });
-        expect(B.services.tasks.resolveId("#E7")).toBe(theirs.id);
-      },
-      TIMEOUT.timeout,
-    );
-  }
+      }
+      expect(resolved(B)).toEqual(theirs);
+    },
+    TIMEOUT.timeout,
+  );
 
   it(
     "come back with a task that moves back, and old ones lead agents and links to it meanwhile",

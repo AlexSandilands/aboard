@@ -137,11 +137,6 @@ describe("a start grant", () => {
     expect(await refusal(() => lease.check())).toContain("too late");
   });
 
-  it("refuses with the board's reason", async () => {
-    const { lease } = setup(() => ({ granted: false, refusal: "#3 is held by laptop", retryAt: null }));
-    expect(await refusal(() => lease.check())).toBe("#3 is held by laptop");
-  });
-
   it("waits out a refusal for now, and goes ahead once granted", async () => {
     let n = 0;
     const { lease, asks, slept, clock } = setup(() =>

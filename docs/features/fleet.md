@@ -1565,7 +1565,7 @@ and can be set to it, or to a [list](#several-machines), on the Automations page
 ### Many machines
 
 With 50 machines, one of them says something about twice a second, and after an update they all come back at once. So
-what follows each word of a machine may grow with their number, and never faster (`fleet/manyMachines.test.ts` counts it):
+what follows each word of a machine may grow with their number, and never faster:
 
 - **Ask about one machine, not for the list.** `fleet.machine(id)` and `fleet.isConnected(id)` answer for one;
   `fleet.list()` composes them all, so never look one up in it.

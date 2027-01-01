@@ -8,7 +8,7 @@ import "@tanstack/react-query";
 // the mocked modules themselves between files: those that imported them would keep the mock. A module loaded while a file
 // had a fake `window` or `localStorage` keeps what it read there as well. So a file that mocked a module or stubbed a
 // global leaves no module behind. This is done where vitest clears its mocks, since a file whose tests are all skipped
-// runs no `afterAll`. The mocker isn't in vitest's types: afterFile.test.ts fails if an upgrade moves it.
+// runs no `afterAll`. The mocker isn't in vitest's types: every file fails here if an upgrade moves it.
 interface Mocker {
   registries: Map<string, { keys(): Iterable<string> }>;
   reset(): void;

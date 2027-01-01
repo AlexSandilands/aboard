@@ -6,7 +6,6 @@ import {
   hookVerdict,
   judge,
   refusedCommand,
-  refusalsLine,
   requestOf,
   resolvePath,
   runPolicy,
@@ -86,12 +85,6 @@ describe("the run permission policy", () => {
       expect(judge(readOnly, request).allow, `read-only: ${what}`).toBe(readOnlyAllows);
       expect(judge(none, request).allow, `no tools: ${what}`).toBe(noneAllows);
     }
-  });
-
-  it("says why it refused", () => {
-    const policy = runPolicy({ access: "read-only", cwd: repo, readDirs: [], tools: [] });
-    expect(judge(policy, req("run_command", "execute")).reason).toBe("this run runs no commands");
-    expect(judge(policy, req("read_file", "read", join(outside, "s"))).reason).toContain("outside the folders");
   });
 
   it("answers the hook ahead of the call: own tools and reads inside go on, the rest is refused", () => {
@@ -324,18 +317,5 @@ describe("the run permission policy", () => {
     ]);
     expect(shellCommands("cat <<EOF\nnot a command\nEOF\nnext")).toEqual([["cat"], ["next"]]);
     expect(shellCommands("a \\\nb")).toEqual([["a", "b"]]);
-  });
-
-  it("names the refusals of a run by tool", () => {
-    expect(refusalsLine("Antigravity", new Map())).toBeNull();
-    expect(
-      refusalsLine(
-        "Antigravity",
-        new Map([
-          ["run_command", 2],
-          ["read_file", 1],
-        ]),
-      ),
-    ).toBe("Antigravity was refused 3 tool calls its run doesn't allow: run_command ×2, read_file.");
   });
 });

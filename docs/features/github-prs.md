@@ -204,7 +204,7 @@ minute to report.
 ### Required checks that haven't reported
 
 GitHub lists a check on a commit only once it was created. A job that waits for others (this repository's `check
-(windows-latest)`) isn't there until they finish, so the listed checks alone would read `passing` too early. A check the
+(ubuntu-latest)`) isn't there until they finish, so the listed checks alone would read `passing` too early. A check the
 base branch requires that isn't listed counts as `pending`, as GitHub's merge box says "Expected"; a required check that
 failed still wins (`integrations/git/githubRequiredChecks.ts`).
 
@@ -572,7 +572,7 @@ minutes, as that pull request is rarely linked on the board, and stamps `PrSnaps
 | `apps/server/src/integrations/git/mergeTaskPr.ts`            | `merge_task_pr`'s checks and merge into the task's target        |
 | `packages/contracts/src/delivery.ts`                     | `taskTarget`, `isNamedTarget`, `codeBranch`                     |
 | `apps/server/src/services/targets.ts`                    | What a target may be: `assertTargetName`, `assertTargetBranch`, `taskOnBranch` |
-| `apps/web/src/components/task/TargetBranchPicker.tsx`, `targetBranch.logic.ts` | The searched branch picker and the panel's field; what they show (tested) |
+| `apps/web/src/components/task/TargetBranchPicker.tsx`, `targetBranch.logic.ts` | The searched branch picker and the panel's field; what they show |
 | `apps/server/src/services/mergeClaims.ts`, `integrations/git/mergeBusy.ts` | One merge per task, and what else is at work on it |
 | `apps/server/src/sail/mergeGate.ts`                 | `notMergeable`, the gate shared with Merge ready PRs            |
 | `apps/server/src/commands/actions/taskWork.ts`                     | The `merge_task_pr` tool                                        |

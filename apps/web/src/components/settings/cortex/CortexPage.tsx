@@ -46,6 +46,7 @@ import {
 import { roomFor, sameSize, type Size } from "./mapLayout.logic";
 import { useAddMachine } from "./useAddMachine";
 import { type CortexServer, useCortexHome, useCortexServer, useMachine, useMachineViews } from "./useCortex";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** Narrower than this, a map's cards are too small to read: the list stands in for it. */
 const MAP_FROM = 560;
@@ -140,7 +141,7 @@ export function CortexPage() {
       <SettingsScroller fit={!map}>
         <div
           ref={measure}
-          id="server.fleet"
+          id={"server.fleet" satisfies SettingId}
           className="scroll-mt-4 space-y-4"
           style={{ minHeight: large.open ? kept : undefined }}
         >
@@ -285,7 +286,7 @@ function Machines({
     <>
       <MachineSearchInput {...tools} onEnter={goToFirst} className="min-w-40 flex-1" />
       <MachineFilters {...tools} map />
-      <Button id="server.fleet.add" size="xs" variant="outline" disabled={!onAdd} onClick={add}>
+      <Button id={"server.fleet.add" satisfies SettingId} size="xs" variant="outline" disabled={!onAdd} onClick={add}>
         <PlusIcon />
         Add machine
       </Button>

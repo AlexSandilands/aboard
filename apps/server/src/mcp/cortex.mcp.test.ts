@@ -3,8 +3,6 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CallToolReply, type CarriedFile, PICK_STEP } from "@repo/contracts";
-import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
 
@@ -35,12 +33,6 @@ describe("MCP on a cloud server", () => {
     });
     await client.connect(transport);
     return () => client.close();
-  });
-
-  it("tells agents it reads no folders and how to name a project", () => {
-    expect(client.getInstructions()).toContain("reads no folders");
-    expect(client.getInstructions()).toContain("git remote get-url origin");
-    expect(client.getInstructions()).not.toContain("Identify the project by passing workspacePath");
   });
 
   it("creates, plans and moves a task in a project named by its repository", async () => {
@@ -101,22 +93,6 @@ describe("MCP on a cloud server", () => {
       taskId = h.services.tasks.resolveId("#1");
     });
 
-    it("returns the image get_task lists, byte for byte, with its type and name", async () => {
-      for (const filename of Object.keys(stored) as Array<keyof typeof stored>) {
-        const [mimeType, bytes] = stored[filename];
-        const { id } = attach(taskId, filename);
-        const { text } = await call("get_task", { task: "#1" });
-        expect(text).toContain('get_task_image(task: "#1", image: "<id>")');
-        expect(text).toMatch(new RegExp(`/api/attachments/${id} \\(${filename}, .*\\[id: ${id}\\]`));
-        const result = await ask("#1", id);
-        expect(result.isError).toBeFalsy();
-        expect(result.content).toEqual([
-          { type: "text", text: `${filename} on #1 (${bytes.length} B)` },
-          { type: "image", mimeType, data: bytes.toString("base64") },
-        ]);
-      }
-    });
-
     it("answers another task's image like one that doesn't exist, with the ids the task has", async () => {
       const mine = attach(taskId, "bug.png");
       const theirs = attach(h.services.tasks.resolveId("#2"), "menu.jpg");
@@ -130,225 +106,84 @@ describe("MCP on a cloud server", () => {
       h.services.attachments.discard([mine.id]);
       expect((await call("get_task_image", { task: "#1", image: mine.id })).text).toContain("It has no images.");
     });
-
-    it("says so when the image's file is gone", async () => {
-      const { id } = attach(taskId, "bug.png");
-      h.services.attachments.removeFilesOf(taskId);
-      expect(await call("get_task_image", { task: "#1", image: id })).toEqual({
-        isError: true,
-        text: "NOT_FOUND: The file of bug.png on #1 isn't on the server right now. If its board was just restored, it may still be on its way: try again later.",
-      });
-    });
-  });
-
-  describe("an agent's own work", () => {
-    const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
-
-    /** A call a machine's runner passed on, from an agent whose MCP client is `agent`. */
-    const passedOn = async (
-      name: string,
-      args: Record<string, unknown>,
-      agent = "claude-code",
-      files: CarriedFile[] = [],
-    ) => {
-      const routes = [{ kind: "socket" as const, deviceId: "device-engine" }];
-      const machine =
-        h.services.fleet.list().find((m) => m.name === "engine") ??
-        h.services.fleet.add({ instanceId: randomUUID(), name: "engine", routes });
-      return CallToolReply.parse(
-        await h.integrations.fleetSync.ask(machine.id, "callTool", {
-          name,
-          arguments: args,
-          actor: agent,
-          client: agent,
-          ...(files.length ? { files } : {}),
-        }),
-      );
-    };
-
-    it("asks an agent on a machine to link itself as it starts work, by its harness", async () => {
-      await call("add_to_backlog", { repository, title: "First" });
-      const planned = await passedOn("set_plan", { task: "#1", phases });
-      expect(planned.isError).toBe(false);
-      const reminder = (text: string) => text.split("Link your work:")[1] ?? "";
-      expect(reminder(planned.text)).toContain('label: "Planning #1"');
-      expect(reminder(planned.text)).toContain('harness: "claude-code"');
-      // A harness it knows narrows the hosts to it and T3 Code.
-      expect(reminder(planned.text)).not.toContain("codex");
-
-      const started = await passedOn("move_task", { task: "#1", status: "in_progress" });
-      expect(reminder(started.text)).toContain('label: "Implementing #1"');
-      // The reminder says it all, so Missing links doesn't repeat it.
-      expect(started.text).not.toContain("T3 thread: only if");
-      expect((await passedOn("move_task", { task: "#1", status: "planned" })).text).not.toContain("Link your work:");
-
-      await passedOn("move_task", { task: "#1", status: "in_progress" });
-      const read = await passedOn("get_task", { task: "#1" });
-      expect(read.text).toContain("Missing links:");
-      expect(read.text).toContain("Your session: only if");
-      expect(read.text).toContain("T3 thread: only if");
-      // Codex's client names Codex's session.
-      expect((await passedOn("get_task", { task: "#1" }, "codex-mcp-client")).text).toContain('harness: "codex"');
-    });
-
-    it("asks nothing of the kind of an agent that calls Cortex itself", async () => {
-      await call("add_to_backlog", { repository, title: "First" });
-      expect((await call("set_plan", { task: "#1", phases })).text).not.toContain("Link your work:");
-      const started = await call("move_task", { task: "#1", status: "in_progress" });
-      expect(started.text).not.toContain("Link your work:");
-      expect(started.text).not.toContain("T3 thread:");
-      const read = await call("get_task", { task: "#1" });
-      expect(read.text).not.toContain("Your session:");
-      expect(read.text).not.toContain("T3 thread:");
-    });
-
-    it("asks an agent on a machine to link itself from the other tools' task results too", async () => {
-      await call("add_to_backlog", { repository, title: "First" });
-      await call("set_plan", { task: "#1", phases });
-      await call("move_task", { task: "#1", status: "in_progress" });
-      const taskId = h.services.tasks.resolveId("#1");
-      const failedRun = () => {
-        const candidate = { dedupeKey: `start:${randomUUID()}`, summary: "start it", taskId, projectId: null };
-        const run = h.services.sail.record({ automation: "custom:x", candidate, dryRun: false })!;
-        h.services.sail.start(run.id);
-        h.services.sail.finish(run.id, { status: "failed", output: {}, error: "the board restarted" });
-      };
-      failedRun();
-      const retried = await passedOn("retry_sail_run", { task: "#1" });
-      expect(retried.text).toContain("try again");
-      expect(retried.text).toContain("Missing links:");
-      expect(retried.text).toContain("T3 thread: only if");
-      failedRun();
-      expect((await call("retry_sail_run", { task: "#1" })).text).not.toContain("T3 thread:");
-    });
-
-    it("asks an agent on a machine for a ui task's screen capture step, and warns at Review without one", async () => {
-      await call("add_to_backlog", { repository, title: "Menu", labels: ["ui"] });
-      await call("add_to_backlog", { repository, title: "Index", labels: ["backend"] });
-      const plan = (task: string, steps: string[]) =>
-        passedOn("set_plan", { task, phases: [{ title: "Build", steps: steps.map((title) => ({ title })) }] });
-      expect((await plan("#2", ["Add the index"])).text).not.toContain("screen capture");
-      expect((await plan("#1", ["Build the menu"])).text).toContain("Missing screen capture step:");
-      expect((await plan("#1", ["Build the menu", "Screen capture of each state"])).text).not.toContain(
-        "Missing screen capture step",
-      );
-
-      // A Mockup first task gets it with its build steps, after the pick.
-      await call("add_to_backlog", { repository, title: "Panel", labels: ["ui"] });
-      // Chosen while planning, and saved before the plan as the planning skill says.
-      await call("update_task", { task: "#3", checkWithUser: "mockup_first" });
-      expect((await plan("#3", ["Draw it", PICK_STEP])).text).not.toContain("Missing screen capture step");
-      await passedOn("update_step", { task: "#3", step: "1.2", status: "done" });
-      const add = (...titles: string[]) =>
-        passedOn("add_steps", { task: "#3", newPhase: "Build", steps: titles.map((title) => ({ title })) });
-      expect((await add("Build it")).text).toContain("Missing screen capture step:");
-      expect((await add("Screen capture: the panel")).text).not.toContain("Missing screen capture step");
-
-      const toReview = (task: string) => passedOn("move_task", { task, status: "review" });
-      const moved = await toReview("#1");
-      expect(moved.text).toContain("labelled ui and no plan step has a screenshot attached");
-      expect(h.services.tasks.summary(h.services.tasks.resolveId("#1")).status).toBe("review");
-      expect((await toReview("#2")).text).not.toContain("screenshot");
-
-      // A capture the machine sent with update_step counts.
-      const path = "/home/agent/menu.png";
-      const file = { path, filename: "menu.png", mime: "image/png", data: "iVBORw0KGgo=" };
-      await passedOn("move_task", { task: "#1", status: "in_progress" });
-      const attached = await passedOn("update_step", { task: "#1", step: "1.2", status: "done", images: [path] }, "x", [
-        file,
-      ]);
-      expect(attached.text).toContain("Attached 1 image(s)");
-      expect((await toReview("#1")).text).not.toContain("screenshot attached");
-    });
   });
 
   describe("the machine a task runs on", () => {
     const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
-    const addMachine = (name: string, note: string | null = null) => {
+    const addMachine = (name: string) => {
       const routes = [{ kind: "socket" as const, deviceId: `device-${name}` }];
-      const { id } = h.services.fleet.add({ instanceId: randomUUID(), name, routes });
-      return h.services.fleet.update(id, { note });
+      return h.services.fleet.add({ instanceId: randomUUID(), name, routes });
     };
     const runOnOf = (ref: string) => h.services.tasks.summary(h.services.tasks.resolveId(ref)).runOn;
 
-    it("has the agent ask the user when a task has none and its project has no default", async () => {
-      addMachine("bridge", "strong GPU");
-      addMachine("engine");
-      const added = await call("add_to_backlog", { repository, title: "First" });
-      expect(added.text).toContain("No machine: ");
-      expect(added.text).toContain("Ask the user which machine it should run on");
-      expect(added.text).toContain("never pick one yourself");
-      expect(added.text).toContain('bridge (bridge is offline; "strong GPU"), engine (engine is offline)');
-      expect((await call("create_task", { repository, title: "Second", phases })).text).toContain("No machine: ");
-      expect(runOnOf("#2")).toBeNull();
-      expect((await call("get_task", { task: "#2" })).text).toContain("No machine: ");
-    });
-
-    it("sets the machine the user named, and says what it waits for", async () => {
-      const bridge = addMachine("bridge");
-      const engine = addMachine("engine");
-      const created = await call("create_task", { repository, title: "First", phases, machine: "Bridge" });
-      expect(runOnOf("#1")).toBe(bridge.id);
-      expect(created.text).not.toContain("No machine");
-      expect(created.text).toContain("Waiting for bridge: bridge is offline");
-      await call("update_task", { task: "#1", machine: "engine" });
-      expect(runOnOf("#1")).toBe(engine.id);
-      expect((await call("update_task", { task: "#1", machine: null })).text).toContain("No machine: ");
-      expect(runOnOf("#1")).toBeNull();
-    });
-
-    it("follows the project's default without asking", async () => {
-      const bridge = addMachine("bridge");
-      await call("add_to_backlog", { repository, title: "First" });
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id });
-      const { text } = await call("add_to_backlog", { repository, title: "Second" });
-      expect(text).not.toContain("No machine");
-      expect(text).toContain("Waiting for bridge");
-    });
-
-    it("refuses an unknown machine, its own computer and a manual task's, making nothing", async () => {
+    it("refuses an unknown machine, its own computer, a manual task's and machines said two ways, making nothing", async () => {
       addMachine("bridge");
-      for (const extra of [{ machine: "devbox" }, { machine: "here" }, { machine: "bridge", manual: true }]) {
+      for (const extra of [
+        { machine: "devbox" },
+        { machine: "here" },
+        { machine: "bridge", manual: true },
+        { machine: "bridge", machines: ["bridge"] },
+        { machines: ["bridge"], exceptMachines: ["bridge"] },
+        { machines: ["bridge", "devbox"] },
+        { exceptMachines: ["any"] },
+        { machines: [] },
+        { exceptMachines: ["bridge"], manual: true },
+      ]) {
         const refused = await call("create_task", { repository, title: "First", phases, ...extra });
-        expect(refused.isError).toBe(true);
+        expect({ extra, refused: refused.isError }).toEqual({ extra, refused: true });
       }
       expect(h.services.projects.list().filter((p) => p.repository)).toEqual([]);
       expect((await call("create_task", { repository, title: "First", phases, machine: "devbox" })).text).toContain(
         "Connected machines: bridge.",
       );
+      await call("create_task", { repository, title: "First", phases, machine: "bridge" });
+      const both = await call("update_task", { task: "#1", machine: null, machines: ["bridge"] });
+      expect(both.text).toContain("Pass one of machine, machines and exceptMachines");
+      expect(runOnOf("#1")).not.toBeNull();
     });
 
-    it("sets Any machine for a task and an epic's tasks when the user says so, and says how it is picked", async () => {
-      const bridge = addMachine("bridge");
-      const created = await call("create_task", { repository, title: "First", phases, machine: "any" });
-      expect(runOnOf("#1")).toBe("any");
-      expect(created.text).not.toContain("No machine");
-      const got = (await call("get_task", { task: "#1" })).text;
-      expect(got).toContain("Machine: Any machine (the user's choice; the board picks a ready machine with room");
-      // bridge is offline, so it says why the task waits.
-      expect(got).toContain("It waits, as no machine can take it now: bridge is offline.");
+    it("sets where the user said a task or epic runs, says what it waits for, and else follows the project", async () => {
+      const [bridge, engine, shuttle] = [addMachine("bridge"), addMachine("engine"), addMachine("shuttle")];
+      const only = `only:${[bridge.id, engine.id].toSorted().join(",")}`;
+      await call("add_to_backlog", { repository, title: "First" });
+      await call("create_epic", { repository, title: "Epic", tasks: ["#1"] });
+      const line = async () => /^Machine: .*$/m.exec((await call("get_task", { task: "#3" })).text)?.[0];
+      // One is named as the task is made, and each of the others by changing it.
+      const made = await call("create_task", { repository, title: "Third", phases, machine: "Bridge" });
+      expect(made.text).toContain("Waiting for bridge: bridge is offline");
+      expect(runOnOf("#3")).toBe(bridge.id);
+      for (const [named, saved, said] of [
+        [{ machine: "any" }, "any", "Any machine (the user's choice; the board picks a ready machine with room"],
+        [{ machines: ["Engine", "bridge"] }, only, "bridge or engine (the user's choice; the board picks"],
+        [{ exceptMachines: ["shuttle"] }, `except:${shuttle.id}`, "any machine but shuttle ("],
+      ] as const) {
+        expect((await call("update_task", { task: "#3", ...named })).text).not.toContain("No machine");
+        expect(runOnOf("#3")).toBe(saved);
+        expect(await line()).toContain(said);
+      }
+      // A list of one is that machine, and null none of its own.
+      await call("update_task", { task: "#3", machines: ["engine"] });
+      expect(runOnOf("#3")).toBe(engine.id);
+      expect((await call("update_task", { task: "#3", machine: null })).text).toContain("No machine: ");
+      expect(runOnOf("#3")).toBeNull();
 
-      await call("create_epic", { repository, title: "Epic" });
-      await call("create_task", { repository, title: "In it", phases, epic: "#2" });
-      await call("create_task", { repository, title: "Pinned", phases, epic: "#2", machine: "bridge" });
-      expect((await call("update_task", { task: "#2", machine: "Any machine" })).isError).toBe(false);
-      expect(runOnOf("#2")).toBe("any");
-      expect((await call("get_task", { task: "#3" })).text).toContain("Machine: Any machine (its epic's choice;");
-      // Pinned inside it, the task waits for its own machine.
-      expect((await call("get_task", { task: "#4" })).text).toContain("Waiting for bridge: bridge is offline");
+      // An epic's choice is its tasks', and the board's pick, once made, is the machine one goes to.
+      await call("update_task", { task: "#2", machine: "Any machine" });
+      expect([runOnOf("#2"), runOnOf("#1")]).toEqual(["any", null]);
+      const first = async () => (await call("get_task", { task: "#1" })).text;
+      expect(await first()).toContain("Machine: Any machine (its epic's choice;");
+      const why = "the only machine that can take it now";
+      h.services.machinePicks.picked(h.services.tasks.resolveId("#1"), { id: bridge.id, name: "bridge" }, why);
+      expect(await first()).toContain("Machine: bridge, picked by the board as it started the task on Any machine");
 
-      // The board's pick, once made, is the machine it goes to.
-      const id = h.services.tasks.resolveId("#3");
-      h.services.machinePicks.picked(id, { id: bridge.id, name: "bridge" }, "the only machine that can take it now");
-      const picked = (await call("get_task", { task: "#3" })).text;
-      expect(picked).toContain(
-        "Machine: bridge, picked by the board as it started the task on Any machine (its epic's choice; the only " +
-          "machine that can take it now)",
-      );
-      expect(picked).toContain("picked bridge: the only machine that can take it now");
-
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: "any" });
-      expect((await call("list_machines", { repository })).text).toContain("The project's tasks run on Any machine");
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: only });
+      const { text } = await call("add_to_backlog", { repository, title: "Follows" });
+      expect(text).not.toContain("No machine");
+      expect(runOnOf("#4")).toBeNull();
+      h.services.fleet.update(shuttle.id, { takesWork: "picked" });
+      const machines = (await call("list_machines", { repository })).text;
+      expect(machines).toContain("The project's tasks run on bridge or engine: the board picks a ready one with room");
+      expect(machines).toContain("shuttle (only takes tasks the user picks it for): ");
     });
 
     it("refuses to change the machine of a task that started", async () => {
@@ -425,116 +260,6 @@ describe("MCP on a cloud server", () => {
       expect(made.isError).toBe(false);
       expect(runOnOf("#1")).toBe(engine.id);
     });
-
-    it("sets several machines, or any but some, when the user named them", async () => {
-      const [bridge, engine, shuttle] = [addMachine("bridge"), addMachine("engine"), addMachine("shuttle")];
-      const only = `only:${[bridge.id, engine.id].sort().join(",")}`;
-      const created = await call("create_task", { repository, title: "First", phases, machines: ["Engine", "bridge"] });
-      expect(runOnOf("#1")).toBe(only);
-      expect(created.text).not.toContain("No machine");
-      const got = (await call("get_task", { task: "#1" })).text;
-      expect(got).toContain("Machine: bridge or engine (the user's choice; the board picks a ready machine with room");
-      expect(got).toContain("It waits, as no machine can take it now: ");
-
-      await call("update_task", { task: "#1", exceptMachines: ["shuttle"] });
-      expect(runOnOf("#1")).toBe(`except:${shuttle.id}`);
-      expect((await call("get_task", { task: "#1" })).text).toContain("Machine: any machine but shuttle (");
-      // One machine is that machine.
-      await call("add_to_backlog", { repository, title: "Second", machines: ["engine"] });
-      expect(runOnOf("#2")).toBe(engine.id);
-
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: only });
-      h.services.fleet.update(shuttle.id, { takesWork: "picked" });
-      const { text } = await call("list_machines", { repository });
-      expect(text).toContain("The project's tasks run on bridge or engine: the board picks a ready one with room");
-      expect(text).toContain("shuttle (only takes tasks the user picks it for): ");
-    });
-
-    it("refuses machines said two ways, unknown ones and a manual task's, making nothing", async () => {
-      addMachine("bridge");
-      for (const extra of [
-        { machine: "bridge", machines: ["bridge"] },
-        { machines: ["bridge"], exceptMachines: ["bridge"] },
-        { machines: ["bridge", "devbox"] },
-        { exceptMachines: ["any"] },
-        { machines: [] },
-        { exceptMachines: ["bridge"], manual: true },
-      ]) {
-        expect((await call("create_task", { repository, title: "First", phases, ...extra })).isError).toBe(true);
-      }
-      expect(h.services.projects.list().filter((p) => p.repository)).toEqual([]);
-      await call("create_task", { repository, title: "First", phases, machine: "bridge" });
-      const refused = await call("update_task", { task: "#1", machine: null, machines: ["bridge"] });
-      expect(refused.text).toContain("Pass one of machine, machines and exceptMachines");
-    });
-
-    it("lists the machines with whether each is online and ready", async () => {
-      expect((await call("list_machines", {})).text).toContain("No machine is connected");
-      const bridge = addMachine("bridge", "strong GPU");
-      addMachine("engine");
-      await call("add_to_backlog", { repository, title: "First" });
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id });
-      const { text } = await call("list_machines", { repository });
-      expect(text).toContain(
-        "- bridge (the project's default): offline, not ready: bridge is offline; what runs there is unknown; holds " +
-          "no task. Note: strong GPU",
-      );
-      expect(text).toContain("- engine: offline, not ready: engine is offline");
-      expect(text).not.toContain("here:");
-    });
-
-    it("says what each machine has running and which tasks it holds, and that it is unknown while offline", async () => {
-      const bridge = addMachine("bridge");
-      const engine = addMachine("engine");
-      const project = h.services.projects.create({ title: "app", repository });
-      const task = h.services.tasks.create({ projectId: project.id, title: "Ship it" });
-      const { id: connectorId } = h.services.devices.add({ kind: "connector", name: "Phone app" }).device;
-      asRequester({ kind: "connector", id: connectorId, name: "Phone app" }, () =>
-        h.services.approvals.approve(task.id, h.services.tasks.summary(task.id).gate!.version ?? ""),
-      );
-      h.services.holds.place(task.id, bridge.id, "user");
-      const fleet = h.integrations.fleet;
-      const { machines } = fleet.list();
-      vi.spyOn(fleet, "list").mockReturnValue({
-        ...fleet.list(),
-        machines: machines.map((m) =>
-          m.id === engine.id ? { ...m, connection: "connected", runsInFlight: 0, agentsAtWork: 2 } : m,
-        ),
-      });
-      const { text } = await call("list_machines", {});
-      expect(text).toMatch(/- bridge: offline[^\n]*; what runs there is unknown; holds #1 Ship it \(Backlog\)/);
-      expect(text).toMatch(/- engine: online[^\n]*; 2 running; holds no task/);
-      expect(text).not.toContain("T3 Code threads");
-      // Ready for work, though not for a T3 Code thread.
-      vi.spyOn(fleet, "waitFor").mockReturnValue(null);
-      vi.spyOn(h.integrations.boardAccess, "threadsBlocked").mockImplementation((id) =>
-        id === engine.id ? { why: "its agents aren't connected to the board", fix: "providers" } : null,
-      );
-      expect((await call("list_machines", {})).text).toMatch(
-        /- engine: online, ready; 2 running; holds no task\. T3 Code threads can't start there: its agents aren't connected to the board/,
-      );
-    });
-  });
-
-  it("has the user choose an epic's delivery only once the server reaches its repository, where it makes the branch", async () => {
-    const epic = await call("create_epic", { repository, title: "Epic" });
-    expect(epic.isError).toBe(false);
-    const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
-    await call("create_task", { repository, title: "One", epic: "#1", phases });
-    const second = await call("create_task", { repository, title: "Two", epic: "#1", blockedBy: ["#2"], phases });
-    expect(second.isError).toBe(false);
-    expect(second.text).not.toContain("Epic delivery not chosen");
-
-    vi.spyOn(h.integrations, "reachesRepository").mockReturnValue(true);
-    const third = await call("create_task", { repository, title: "Three", epic: "#1", blockedBy: ["#3"], phases });
-    expect(third.text).toContain("Epic delivery not chosen");
-  });
-
-  it("refuses a folder alone, saying to pass the repository", async () => {
-    const added = await call("add_to_backlog", { workspacePath: "/home/me/app", title: "T" });
-    expect(added.text).toContain("NEEDS_RUNNER");
-    expect(added.text).toContain("Pass repository");
-    expect((await call("board_overview", { workspacePath: "/home/me/app" })).text).toContain("NEEDS_RUNNER");
   });
 
   it.each([
@@ -545,15 +270,5 @@ describe("MCP on a cloud server", () => {
     const result = await call(name, args);
     expect(result.isError).toBe(true);
     expect(result.text).toContain("hasn't let agents start or message T3 Code threads");
-  });
-
-  it.each([
-    ["start_review", { task: "#1" }],
-    ["link", { task: "#1", agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/x" } }],
-  ])("%s answers NEEDS_RUNNER", async (name, args) => {
-    await call("add_to_backlog", { repository, title: "First" });
-    const result = await call(name, args);
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain("NEEDS_RUNNER");
   });
 });

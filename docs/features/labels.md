@@ -101,14 +101,14 @@ Cards show the first three labels and `+N` for the rest.
 
 | File                                                        | What it does                                                        |
 | ----------------------------------------------------------- | ------------------------------------------------------------------- |
-| `packages/contracts/src/labels.ts`                          | `normalizeLabel(s)`, limits, `LabelHue`, `LabelUsage` (tested)       |
+| `packages/contracts/src/labels.ts`                          | `normalizeLabel(s)`, limits, `LabelHue`, `LabelUsage`       |
 | `apps/server/src/db/migrations/005_task_labels.sql`         | `task_labels` and `label_colors`                                     |
 | `apps/server/src/db/repos/labels.ts`                        | Labels per task, usage counts, colour overrides                      |
 | `apps/server/src/services/labels.ts`                        | `setIn` (used by task create/update), usage, colour overrides        |
 | `apps/server/src/services/tasks.ts`                         | Label filter and label matching in `matchesQuery`                    |
 | `apps/server/src/http/routes/labels.ts`                     | `/api/labels` routes                                                 |
 | `apps/server/src/mcp/format.ts`                             | Labels in renders, `labelHint` (Missing labels)                      |
-| `apps/web/src/components/labels/labels.logic.ts`            | Hashed hue, chip style, suggestions, `?labels=` parsing (tested)     |
+| `apps/web/src/components/labels/labels.logic.ts`            | Hashed hue, chip style, suggestions, `?labels=` parsing     |
 | `apps/web/src/components/labels/LabelChip.tsx`, `TaskLabels.tsx`    | Chips, the colour picker, the labels under the panel's title |
 | `apps/web/src/components/filter/`                           | The label filter ([saved-views.md](saved-views.md#code-map))         |
 | `apps/web/src/state/mutations.ts`                           | `useEditLabels`, `useSetLabelColor`                                  |

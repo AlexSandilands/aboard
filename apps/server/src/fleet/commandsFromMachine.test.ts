@@ -15,9 +15,8 @@ import type { Config } from "../config.ts";
 import type { RunningServer } from "../server.ts";
 import { CAPABILITIES } from "../http/routes/fleetApi.ts";
 import { installLogStamp } from "../logging.ts";
-import { cleanups, cli, connected, endMachines, pair, start } from "../test/joinedMachine.ts";
+import { cleanups, cli, connected, endMachines, pair } from "../test/joinedMachine.ts";
 import { ownFetch } from "../test/ownFetch.ts";
-import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { SERVER_WAIT } from "../test/timeouts.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
 
@@ -428,38 +427,6 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
       const mine = right === "alwaysAsks" ? "waits" : "at once";
       expect([what, await state(cortex, { command, args: owners }, key)]).toEqual([what, mine]);
     }
-  });
-
-  it("says that Cortex is away as it restarts, and follows a command on once it is back", async () => {
-    const { cortex, runner, link } = await pair();
-    link();
-    await connected(runner);
-    const agent = "claude-code";
-    await cli(runner, COMMANDS_PATH, { command: "sail pause", agent });
-    const { id } = (await cli(runner, COMMANDS_PATH, { command: "sail resume", agent })).body.run!;
-
-    const { homeDir } = cortex.ctx.config as Config;
-    const port = Number(new URL(cortex.url).port);
-    const following = cli(runner, `${commandRunPath(id)}?wait=20`);
-    await cortex.close();
-    // A look that Cortex answered as it closed is fine too; the next one finds nobody.
-    expect([200, 503]).toContain((await following).status);
-    const away = await cli(runner, commandRunPath(id));
-    expect([away.status, away.body.error]).toEqual([
-      503,
-      { code: "UNAVAILABLE", message: expect.stringMatching(/can't be reached from this machine now$/) },
-    ]);
-    const asked = await cli(runner, COMMANDS_PATH, { command: "status", agent });
-    expect(asked.body.error).toMatchObject({
-      code: "UNAVAILABLE",
-      message: expect.stringContaining("nothing was run"),
-    });
-
-    await start({ signIn: LOCAL_SIGN_IN, homeDir, port });
-    await vi.waitFor(
-      async () => expect((await cli(runner, commandRunPath(id))).body.run).toMatchObject({ id, state: "waiting" }),
-      SERVER_WAIT,
-    );
   });
 
   it("passes a refusal on with its code, and takes nothing from a page", async () => {

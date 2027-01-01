@@ -86,6 +86,7 @@ import {
 import { MachineRows, MachineRowsTools } from "./MachineRows";
 import { NO_ROW_SEARCH, type RowSearch } from "./machineRows.logic";
 import { useSplitDetail } from "./useSplitScroll";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 const NO_SKILLS: BoardSkill[] = [];
 const NO_SYNCS: MachineSkillSync[] = [];
@@ -150,7 +151,7 @@ export function SkillsSection() {
 
   return (
     <>
-      <section id="agents.skills" className="scroll-mt-4 space-y-2.5">
+      <section id={"agents.skills" satisfies SettingId} className="scroll-mt-4 space-y-2.5">
         <CardHeading
           title="Skills"
           headerAction={

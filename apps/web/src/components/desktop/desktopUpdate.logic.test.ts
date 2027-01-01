@@ -1,6 +1,6 @@
 import type { DesktopUpdateState } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { agoText, updateStatusView } from "./desktopUpdate.logic";
+import { updateStatusView } from "./desktopUpdate.logic";
 
 const base: DesktopUpdateState = {
   mode: "self-update",
@@ -18,56 +18,35 @@ const base: DesktopUpdateState = {
 };
 const now = Date.UTC(2026, 10, 8, 12);
 
-describe("agoText", () => {
-  it("rounds down to the largest unit", () => {
-    expect(agoText(now - 10_000, now)).toBe("just now");
-    expect(agoText(now - 60_000, now)).toBe("1 minute ago");
-    expect(agoText(now - 12 * 60_000, now)).toBe("12 minutes ago");
-    expect(agoText(now - 3 * 3_600_000, now)).toBe("3 hours ago");
-    expect(agoText(now - 50 * 3_600_000, now)).toBe("2 days ago");
-  });
-});
-
 describe("updateStatusView", () => {
-  it("offers Check now when up to date, with when it last checked", () => {
-    const view = updateStatusView({ ...base, status: "up-to-date", checkedAt: now - 12 * 60_000 }, now);
-    expect(view.badge).toEqual({ label: "Up to date", tone: "success" });
-    expect(view.text).toBe("Checked 12 minutes ago.");
-    expect(view.button).toEqual({ label: "Check now", action: "check", primary: false });
-  });
-
-  it("shows progress while downloading, with the button disabled", () => {
-    const view = updateStatusView({ ...base, status: "downloading", version: "1.5.0", percent: 42 }, now);
-    expect(view.percent).toBe(42);
-    expect(view.button.action).toBeNull();
-  });
-
-  it("offers Restart to update once ready, and says why an install failed", () => {
-    const ready = { ...base, status: "ready" as const, version: "1.5.0" };
-    expect(updateStatusView(ready, now).button).toEqual({
-      label: "Restart to update",
-      action: "install",
-      primary: true,
+  // Without its button an update can't be installed, and nor can the one that would bring the button back.
+  it("has a button for every state that needs the user: to check, to install, or to read how to", () => {
+    const noticeOnly = { mode: "notice-only" as const, version: "1.5.0" };
+    const states: Record<DesktopUpdateState["status"] | "ready, install failed", Partial<DesktopUpdateState>> = {
+      idle: {},
+      checking: {},
+      "up-to-date": { checkedAt: now },
+      downloading: { version: "1.5.0", percent: 40 },
+      ready: { version: "1.5.0" },
+      "ready, install failed": { status: "ready", version: "1.5.0", error: "Access denied" },
+      installing: { version: "1.5.0" },
+      available: noticeOnly,
+      error: { error: "No connection." },
+    };
+    const actions = Object.entries(states).map(([status, state]) => {
+      const view = updateStatusView({ ...base, status: status as DesktopUpdateState["status"], ...state }, now);
+      return [status, view.button.action];
     });
-    expect(updateStatusView({ ...ready, error: "Access denied" }, now).text).toMatch(/couldn't start: Access denied/);
-  });
-
-  it("points notice-only installs at their package manager or the release page", () => {
-    const available = { ...base, mode: "notice-only" as const, status: "available" as const, version: "1.5.0" };
-    expect(updateStatusView({ ...available, noticeVia: "pacman" }, now).text).toMatch(/pacman -Syu/);
-    expect(updateStatusView({ ...available, noticeVia: "download" }, now).text).toMatch(/release page/);
-    expect(updateStatusView(available, now).button.action).toBe("notes");
-  });
-
-  it("reports a failed check with Try again", () => {
-    const view = updateStatusView({ ...base, status: "error", error: "No connection." }, now);
-    expect(view.badge?.tone).toBe("error");
-    expect(view.button).toMatchObject({ label: "Try again", action: "check" });
-  });
-
-  it("is off, with no action, when updates are", () => {
-    const view = updateStatusView({ ...base, mode: "disabled", disabledReason: "dev builds" }, now);
-    expect(view.text).toMatch(/off in dev builds/);
-    expect(view.button.action).toBeNull();
+    expect(Object.fromEntries(actions)).toEqual({
+      idle: "check",
+      checking: null,
+      "up-to-date": "check",
+      downloading: null,
+      ready: "install",
+      "ready, install failed": "install",
+      installing: null,
+      available: "notes",
+      error: "check",
+    });
   });
 });

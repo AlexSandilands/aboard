@@ -78,24 +78,45 @@ export type CardTarget =
 
 const PART_IDS = Object.keys(CARD_PARTS) as CardPart[];
 
+/**
+ * The line each part is on by default (under the title they are counted), with the two spaces between them, in the
+ * order a line shows them: a part that isn't in here doesn't compile.
+ */
+const STANDARD_LINES: Record<CardPart | "space-1" | "space-2", "top" | 0 | 1 | 2 | "bottom"> = {
+  number: "top",
+  ticket: "top",
+  project: "top",
+  manual: "top",
+  resolution: "top",
+  branch: "top",
+  review: "top",
+  sail: "top",
+  archived: "top",
+  import: "top",
+  screenshots: "top",
+  blocked: "top",
+  attention: "top",
+  due: "top",
+  "space-1": "top",
+  time: "top",
+  star: "top",
+  archive: "top",
+  labels: 0,
+  machine: 1,
+  progress: 2,
+  prs: "bottom",
+  thread: "bottom",
+  "space-2": "bottom",
+  automation: "bottom",
+  handoff: "bottom",
+};
+const standardLine = (line: "top" | 0 | 1 | 2 | "bottom") =>
+  (Object.keys(STANDARD_LINES) as Array<keyof typeof STANDARD_LINES>).filter((item) => STANDARD_LINES[item] === line);
+
 export const DEFAULT_CARD_LAYOUT: CardLayout = {
-  top: [
-    ...([
-      "number",
-      "ticket",
-      "project",
-      "manual",
-      "resolution",
-      "branch",
-      "review",
-      "sail",
-      "archived",
-      "import",
-    ] as const),
-    ...(["screenshots", "blocked", "attention", "due", "space-1", "time", "star", "archive"] as const),
-  ],
-  middle: [["labels"], ["machine"], ["progress"]],
-  bottom: ["prs", "thread", "space-2", "automation", "handoff"],
+  top: standardLine("top"),
+  middle: [standardLine(0), standardLine(1), standardLine(2)],
+  bottom: standardLine("bottom"),
   hidden: [],
   wide: ["space-1", "space-2"],
 };

@@ -86,7 +86,7 @@ export function createBoardAccessService(core: Pick<Core, "server" | "repos" | "
       const next = row === null ? others : { ...others, [keyOf(instanceId, provider)]: row };
       core.server.write(() => settings.set(BOARD_ACCESS_KEY, next));
     },
-    auto: () => Auto.safeParse(core.repos.settings.all().get(BOARD_ACCESS_AUTO_KEY)).data ?? [],
+    auto: () => Auto.safeParse(core.repos.settings.get(BOARD_ACCESS_AUTO_KEY)).data ?? [],
     joined: (instanceId) => (Keys.safeParse(settings.get(BOARD_ACCESS_JOINED_KEY)).data ?? []).includes(instanceId),
     quiet: (instanceId, provider) => quiets()[keyOf(instanceId, provider)] ?? [],
     anyQuiet: () => Object.keys(quiets()).length > 0,

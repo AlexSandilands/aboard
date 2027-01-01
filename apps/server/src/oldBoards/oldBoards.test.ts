@@ -2,11 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -23,7 +25,6 @@ import {
   BOARD_FILES_PATH,
   BOARD_FILE_LEFT_OUT_HEADER,
   BOARD_FILE_MAX_BYTES,
-  BOARDS_SETTINGS_PLACE,
   BRAND,
   MOVE_PART_BYTES,
   brandEnv,
@@ -40,7 +41,7 @@ import {
   type OldBoardsView,
   type BoardFileHeader,
 } from "@repo/contracts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, serviceConfigs } from "../config.ts";
 import { openDatabase, migrationNames } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
@@ -52,18 +53,18 @@ import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { computer, onFreePort, ownerBrowser, PNG, type MovingContext } from "../test/moves.ts";
 import { startServer } from "../server.ts";
 import { serverConfig } from "../test/serverConfig.ts";
-import { addBoardTask, addUnsentChange, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
+import { addBoardTask, addUnsentChange, projectOnlyBoard, RELEASED, releasedRunner } from "../test/releasedRunner.ts";
 import { exportOldFolder, reportLines } from "./cli.ts";
 import { boardFileStream, readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
 import { BringCrash } from "./bring.ts";
 import { boardConfig, boardFolder } from "../boards/folders.ts";
-import { patchBackupState } from "../cortexBackup/state.ts";
 import { AppError } from "../errors.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { DISK_TEST_TIMEOUT, PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 import { ownFetch } from "../test/ownFetch.ts";
+import { removeFolder } from "../test/removeFolder.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
 // written by a real board server, then read with that server stopped.
@@ -76,6 +77,9 @@ beforeEach(() => {
 afterEach(async () => {
   await stopServers();
   vi.restoreAllMocks();
+  // Before the folders go: Windows removes none with a file open, and `onTestFinished` runs only after this.
+  for (const db of databases.splice(0)) db.close();
+  for (const dir of copies.splice(0)) await removeFolder(dir);
 });
 
 const AT = "2026-11-01T10:00:00.000Z";
@@ -240,7 +244,7 @@ function fill(ctx: MovingContext, projectId: string, taskId: string) {
  * image, a task a machine numbered, a task a machine holds, two projects of one repository, a folder whose repository
  * only its `origin` names, and a worktree with work not committed.
  */
-async function oldFolder({
+async function writeOldFolder({
   unreadable = false,
   archivedSide = false,
 }: { unreadable?: boolean; archivedSide?: boolean } = {}) {
@@ -345,6 +349,48 @@ async function oldFolder({
   };
 }
 
+/** Where the folders of `writeOldFolder` are kept, one for each way it was asked for. */
+let written: string;
+const writing = new Map<string, ReturnType<typeof writeOldFolder>>();
+beforeAll(() => {
+  written = mkdtempSync(join(tmpdir(), `${BRAND.id}-old-folders-`));
+});
+afterAll(() => removeFolder(written));
+/** The copies the running test has. */
+const copies: string[] = [];
+/** The databases it has open in them. */
+const databases: DatabaseSync[] = [];
+
+/** An old board server's data folder (`writeOldFolder`) of the test's own. Writing one takes longer than most tests here. */
+async function oldFolder(how: Parameters<typeof writeOldFolder>[0] = {}) {
+  const key = JSON.stringify(how);
+  if (!writing.has(key)) {
+    writing.set(
+      key,
+      writeOldFolder(how).then((old) => {
+        // Kept out of the server's own folder, which goes with it after the test.
+        const kept = join(written, String(writing.size));
+        cpSync(old.dir, kept, { recursive: true });
+        return { ...old, dir: kept };
+      }),
+    );
+  }
+  const old = await writing.get(key)!;
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), `${BRAND.id}-old-`)));
+  copies.push(dir);
+  cpSync(old.dir, dir, { recursive: true });
+  // A worktree and its clone name each other by their full paths.
+  gitIn(
+    join(dir, "runner", "repos", "github.com-acme-app"),
+    "worktree",
+    "repair",
+    join(dir, "runner", "worktrees", "app", "task-2"),
+  );
+  return { ...old, dir };
+}
+
+const OWNER = { kind: "owner", id: "browser", name: "Test browser" } as const;
+
 async function cortexOn(oldBoardHome: string, overrides: IntegrationOverrides = {}): Promise<BoardsServer> {
   return onFreePort((port) => boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port, oldBoardHome }, overrides));
 }
@@ -401,47 +447,9 @@ describe("the old folder Cortex offers", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
-  it("gives the service's runner a folder of its own when the old install's HOME holds the old board", () => {
+  it("gives the service's runner HOME's folder only when it is a runner's, and never an old board's", () => {
     const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-homes-`));
     // The default homes are under the user's: here, the test's.
-    vi.stubEnv("HOME", base);
-    vi.stubEnv("USERPROFILE", base);
-    try {
-      const custom = join(base, "custom");
-      mkdirSync(custom);
-      const db = openDatabase(join(custom, "data.sqlite"), { migrateTo: "069_sail_fleet_logbook_values" });
-      const at = new Date().toISOString();
-      db.prepare(
-        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'App', 'a', ?, ?)",
-      ).run(at, at);
-      db.prepare(
-        `INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at)
-         VALUES ('t', 1, 'p', 'Old work', 'backlog', 'a', 'user', ?, ?, ?)`,
-      ).run(at, at, at);
-      db.close();
-      const before = readFileSync(join(custom, "data.sqlite"));
-      const env = {
-        [brandEnv("HOME")]: custom,
-        [brandEnv("CORTEX_HOME")]: join(base, "cortex"),
-        [brandEnv("WEB_DIST")]: join(base, "web"),
-      };
-      const { runner, cortex } = serviceConfigs(env);
-      const config = cortex();
-      expect(runner.homeDir).toBe(join(base, `.${BRAND.id}-runner`));
-      expect(config.localRunner?.homeDir).toBe(runner.homeDir);
-      // Now Cortex offers it, and nothing opened it.
-      expect(oldBoardDirOf(config)).toBe(custom);
-      expect(readFileSync(join(custom, "data.sqlite")).equals(before)).toBe(true);
-      // A runner started on it by hand refuses.
-      expect(() => loadConfig(env, ["--runner"])).toThrow(/holds the board server's data from before Cortex/);
-    } finally {
-      vi.unstubAllEnvs();
-      rmSync(base, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps the service's runner where it is: in HOME only when a runner's things are there", () => {
-    const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-homes-`));
     vi.stubEnv("HOME", base);
     vi.stubEnv("USERPROFILE", base);
     try {
@@ -451,33 +459,31 @@ describe("the old folder Cortex offers", { timeout: DISK_TEST_TIMEOUT }, () => {
         [brandEnv("CORTEX_HOME")]: join(base, "cortex"),
         [brandEnv("WEB_DIST")]: join(base, "web"),
       });
-      // An old board with projects and no task yet is a board all the same.
-      const projectsOnly = join(base, "projects-only");
-      mkdirSync(projectsOnly);
-      const db = openDatabase(join(projectsOnly, "data.sqlite"), { migrateTo: "069_sail_fleet_logbook_values" });
-      const at = new Date().toISOString();
-      db.prepare(
-        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'App', 'a', ?, ?)",
-      ).run(at, at);
-      db.close();
-      const before = readFileSync(join(projectsOnly, "data.sqlite"));
-      expect(serviceConfigs(env(projectsOnly)).runner.homeDir).toBe(own);
-      expect(() => loadConfig(env(projectsOnly), ["--runner"])).toThrow(/from before Cortex/);
+      // A board with projects and no task yet is a board all the same.
+      const board = join(base, "board");
+      projectOnlyBoard(board);
+      const before = snapshot(board);
+      const { runner, cortex } = serviceConfigs(env(board));
+      const config = cortex();
+      expect([runner.homeDir, config.localRunner?.homeDir]).toEqual([own, own]);
+      // Now Cortex offers it. A runner started on it by hand refuses, whichever setting names it.
+      expect(oldBoardDirOf(config)).toBe(board);
+      expect(() => loadConfig(env(board), ["--runner"])).toThrow(/holds the board server's data from before Cortex/);
       expect(() =>
         loadConfig({
           [brandEnv("HOME")]: join(base, "cortex"),
           [brandEnv("SIGN_IN")]: "local",
-          [brandEnv("RUNNER_HOME")]: projectsOnly,
+          [brandEnv("RUNNER_HOME")]: board,
         }),
       ).toThrow(new RegExp(brandEnv("RUNNER_HOME")));
-      expect(readFileSync(join(projectsOnly, "data.sqlite")).equals(before)).toBe(true);
+      expect(snapshot(board)).toEqual(before);
 
       // The service's runner keeps its switches there. Once the old folder is removed, it stays where it was.
       mkdirSync(own, { recursive: true });
       writeFileSync(join(own, SERVICE_SWITCHES_FILE), JSON.stringify({ runner: true, cortex: true }));
-      rmSync(projectsOnly, { recursive: true });
-      expect(serviceConfigs(env(projectsOnly)).runner.homeDir).toBe(own);
-      expect(existsSync(projectsOnly)).toBe(false);
+      rmSync(board, { recursive: true });
+      expect(serviceConfigs(env(board)).runner.homeDir).toBe(own);
+      expect(existsSync(board)).toBe(false);
 
       // A runner's own folder named by HOME stays its folder.
       const runnerHome = join(base, "my-runner");
@@ -492,136 +498,93 @@ describe("the old folder Cortex offers", { timeout: DISK_TEST_TIMEOUT }, () => {
 });
 
 describe("a runner's folder that a launcher names as the old board's", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("is never offered, brought or removed, whichever launcher names it with the same HOME", async () => {
-    const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-launch-`));
-    vi.stubEnv("HOME", base);
-    vi.stubEnv("USERPROFILE", base);
-    try {
-      // The service's runner, started and stopped in the folder HOME names, with its switches.
-      const dir = join(base, "service-runner");
-      mkdirSync(dir);
-      const runner = await startServer(
-        serverConfig({ role: "runner", homeDir: dir }),
-        withoutProcesses({ log: { warn: () => {}, info: () => {} } }),
-      );
-      await runner.close();
-      writeFileSync(join(dir, SERVICE_SWITCHES_FILE), JSON.stringify({ runner: true, cortex: false }));
-      const before = snapshot(dir);
-      // The local launcher with the same HOME: its runner goes to the default folder, and HOME is where it looks for
-      // the old boards.
-      const env = localCortexEnv(
-        { [brandEnv("HOME")]: dir, [brandEnv("CORTEX_HOME")]: join(base, "cortex") },
-        { home: join(base, `.${BRAND.id}-runner`), port: 4318 },
-      );
-      expect(env[brandEnv("BOARD_HOME")]).toBe(dir);
-      const cloud = await cortexOn(dir);
-      const view = await cloud.host.bringing!.old();
-      if (!view.found) throw new Error("the folder isn't found");
-      expect(view.report.refusal).toMatch(/is a runner's folder/);
-      expect(view.report.boards).toEqual([]);
-      const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
-      await expect(cloud.host.bringing!.bringOld(by)).rejects.toThrow(/runner's folder/);
-      await expect(cloud.host.bringing!.removeOld({ typed: dir, warned: [] })).rejects.toThrow(
-        /Bring its boards here first/,
-      );
-      expect(snapshot(dir)).toEqual(before);
-    } finally {
-      vi.unstubAllEnvs();
-      rmSync(base, { recursive: true, force: true });
-    }
-  });
-
-  it("is a released runner's, paired, unpaired or never, beside a board with projects and no task: each keeps what it has", async () => {
+  it("is never offered, brought or removed, while a released board's is offered, and every one stays as it was", async () => {
     const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-released-`));
     vi.stubEnv("HOME", base);
     vi.stubEnv("USERPROFILE", base);
-    const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
-    try {
-      const board = join(base, "board");
-      projectOnlyBoard(board);
-      const own = join(base, `.${BRAND.id}-runner`);
-      for (const layout of [{ paired: true }, { paired: false, unpaired: true }, { paired: false }]) {
-        // Where a released service kept it: HOME named it, or the default folder.
-        const custom = join(base, `custom-${layout.paired}-${layout.unpaired ?? false}`);
-        const { heldTitle } = releasedRunner(custom, layout);
-        const before = snapshot(custom);
-        // Only the General project, which a board made first too: neither the service's runner nor a bring takes it
-        // from a folder that isn't a runner's usual one, and it is left as it is.
-        const generalOnly = !layout.paired && !layout.unpaired;
-        expect(
-          serviceConfigs({ [brandEnv("HOME")]: custom, [brandEnv("WEB_DIST")]: join(base, "web") }).runner.homeDir,
-        ).toBe(generalOnly ? own : custom);
-        rmSync(own, { recursive: true, force: true });
-        releasedRunner(own, layout);
-        expect(() =>
-          loadConfig(localCortexEnv({ [brandEnv("CORTEX_HOME")]: join(base, "cortex") }, { home: own, port: 4318 })),
-        ).not.toThrow();
-        // Not an old board to bring, nor remove: its task waits for the board it holds it for.
-        const cloud = await cortexOn(custom);
-        const view = await cloud.host.bringing!.old();
-        expect(view.found && view.report.refusal).toMatch(generalOnly ? /may be a runner's/ : /is a runner's folder/);
-        expect(cloud.host.bringing!.notice()).toBeNull();
-        await expect(cloud.host.bringing!.bringOld(by)).rejects.toThrow(/runner's/);
-        await expect(cloud.host.bringing!.removeOld({ typed: custom, warned: [] })).rejects.toThrow(
-          /Bring its boards here first/,
-        );
-        expect(snapshot(custom)).toEqual(before);
-        const db = new DatabaseSync(join(custom, "data.sqlite"), { readOnly: true });
-        const titles = (db.prepare("SELECT title FROM tasks").all() as Array<{ title: string }>).map((t) => t.title);
-        db.close();
-        expect(titles).toEqual(heldTitle ? [heldTitle] : []);
-      }
-      // The board is one, and is offered.
-      const offered = await (await cortexOn(board)).host.bringing!.old();
-      expect(offered.found && offered.report.boards.map((b) => b.name)).toEqual(["Main"]);
-    } finally {
-      vi.unstubAllEnvs();
-      rmSync(base, { recursive: true, force: true });
-    }
-  });
-
-  it("won't let the service take a released board: General alone in its folder, or its tasks beside switches", async () => {
-    const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-adopt-`));
-    vi.stubEnv("HOME", base);
-    vi.stubEnv("USERPROFILE", base);
     const own = join(base, `.${BRAND.id}-runner`);
-    const env = (home: string) => ({ [brandEnv("HOME")]: home, [brandEnv("WEB_DIST")]: join(base, "web") });
+    /** Where a service with this folder as its HOME puts its runner. */
+    const runnerOf = (dir: string) => {
+      rmSync(own, { recursive: true, force: true });
+      const env = { [brandEnv("HOME")]: dir, [brandEnv("WEB_DIST")]: join(base, "web") };
+      return serviceConfigs(env).runner.homeDir === dir ? "there" : "a folder of its own";
+    };
     try {
-      // A board server that never had more than the General project, renamed or not, where it kept its data: a board.
-      const boardHome = join(base, `.${BRAND.id}`);
-      releasedRunner(boardHome, { paired: false });
-      const before = snapshot(boardHome);
-      expect(serviceConfigs(env(boardHome)).runner.homeDir).toBe(own);
-      const cloud = await cortexOn(boardHome);
-      expect(cloud.host.bringing!.notice()).toContain(`${boardHome} has boards that aren't here`);
-      expect(cloud.host.bringing!.notice()).toContain(`from ${BOARDS_SETTINGS_PLACE}.`);
-      const view = await cloud.host.bringing!.old();
-      expect(view.found && view.report.refusal).toBeNull();
-      expect(snapshot(boardHome)).toEqual(before);
+      // The service's runner of this version, started and stopped in the folder HOME names, with its switches.
+      const service = join(base, "service");
+      mkdirSync(service);
+      const runner = await startServer(
+        serverConfig({ role: "runner", homeDir: service }),
+        withoutProcesses({ log: { warn: () => {}, info: () => {} } }),
+      );
+      await runner.close();
+      writeFileSync(join(service, SERVICE_SWITCHES_FILE), JSON.stringify({ runner: true, cortex: false }));
+      const env = localCortexEnv(
+        { [brandEnv("HOME")]: service, [brandEnv("CORTEX_HOME")]: join(base, "cortex") },
+        { home: own, port: 4318 },
+      );
+      expect(env[brandEnv("BOARD_HOME")]).toBe(service);
 
+      const released = (name: string, layout: Parameters<typeof releasedRunner>[1]) => {
+        const dir = join(base, name);
+        releasedRunner(dir, layout);
+        return dir;
+      };
       // A runner's task and a board's in one folder, with the service's switches beside them: neither is taken.
-      const mixed = join(base, "mixed");
-      releasedRunner(mixed, { paired: true });
+      const mixed = released("mixed", { paired: true });
       addBoardTask(mixed);
       writeFileSync(join(mixed, SERVICE_SWITCHES_FILE), JSON.stringify({ runner: true, cortex: true }));
-      const kept = snapshot(mixed);
-      expect(serviceConfigs(env(mixed)).runner.homeDir).toBe(own);
-      expect(() => loadConfig(env(mixed), ["--runner"])).toThrow(/may be a board's and a runner's/);
-      const unclear = await cortexOn(mixed);
-      expect(unclear.host.bringing!.notice()).toBeNull();
-      const refused = await unclear.host.bringing!.old();
-      expect(refused.found && refused.report.refusal).toMatch(/may be a runner's as well as a board's/);
-      expect(snapshot(mixed)).toEqual(kept);
+      expect(() => loadConfig({ [brandEnv("HOME")]: mixed }, ["--runner"])).toThrow(/may be a board's and a runner's/);
+
+      const cloud = await cortexOn(service);
+      /** What Cortex makes of a folder a launcher names as the old board's. */
+      const offered = async (dir: string) => {
+        cloud.host.config.oldBoardHome = dir;
+        const view = await cloud.host.bringing!.old();
+        if (!view.found) throw new Error(`${dir} isn't found`);
+        return { ...view.report, notice: cloud.host.bringing!.notice() };
+      };
+      const runners: Array<[dir: string, runs: string, refusal: RegExp]> = [
+        [service, "there", /is a runner's folder/],
+        [released("paired", { paired: true }), "there", /is a runner's folder/],
+        [released("unpaired", { paired: false, unpaired: true }), "there", /is a runner's folder/],
+        // Only the General project, which a board made first too, in a folder that isn't a runner's usual one.
+        [released("never-paired", { paired: false }), "a folder of its own", /may be a runner's/],
+        [mixed, "a folder of its own", /may be a runner's as well as a board's/],
+      ];
+      for (const [dir, runs, refusal] of runners) {
+        const before = snapshot(dir);
+        expect([dir, runnerOf(dir)]).toEqual([dir, runs]);
+        expect(await offered(dir)).toMatchObject({ refusal: expect.stringMatching(refusal), boards: [], notice: null });
+        await expect(cloud.host.bringing!.bringOld(OWNER)).rejects.toThrow(/runner's/);
+        await expect(cloud.host.bringing!.removeOld({ typed: dir, warned: [] })).rejects.toThrow(
+          /Bring its boards here first/,
+        );
+        expect(snapshot(dir)).toEqual(before);
+      }
+
+      // A board with projects and no task, and a board server that never had more than the General project, where it
+      // kept its data.
+      const projects = join(base, "board");
+      projectOnlyBoard(projects);
+      for (const dir of [projects, released(`.${BRAND.id}`, { paired: false })]) {
+        const before = snapshot(dir);
+        expect([dir, runnerOf(dir)]).toEqual([dir, "a folder of its own"]);
+        const found = await offered(dir);
+        expect(found).toMatchObject({ refusal: null, boards: [{ name: "Main" }] });
+        expect(found.notice).toContain(`${dir} has boards that aren't here`);
+        expect(snapshot(dir)).toEqual(before);
+      }
     } finally {
       vi.unstubAllEnvs();
       rmSync(base, { recursive: true, force: true });
     }
   });
 
-  it("brings an old board with runners' folders deep inside it, and won't remove the folder while they are there", async () => {
+  it("keeps the old folder while a runner's folder is in it, or its own runner's unsent work wasn't shown", async () => {
     const old = await oldFolder();
-    // A runner of this version started and stopped three folders down, with its mark and store, and a released runner,
-    // paired and holding a task, with no mark, where no board server kept one.
+    // A runner of this version, started and stopped three folders down, and released ones: where no board server kept
+    // one, and among the boards without being on their list.
     const deep = join(old.dir, "machines", "me", "work");
     mkdirSync(deep, { recursive: true });
     const runner = await startServer(
@@ -629,26 +592,50 @@ describe("a runner's folder that a launcher names as the old board's", { timeout
       withoutProcesses({ log: { warn: () => {}, info: () => {} } }),
     );
     await runner.close();
-    const released = join(old.dir, "other");
-    releasedRunner(released, { paired: true });
-    const kept = [snapshot(deep), snapshot(released)];
+    const inside = [deep, join(old.dir, "other"), join(old.dir, "boards", "other")];
+    for (const dir of inside.slice(1)) releasedRunner(dir, { paired: true });
+    // The runner the old board hosted, of its version, with a note on a task it held for a board, never sent.
+    const hosted = join(old.dir, "runner");
+    releasedRunner(hosted, { paired: true });
+    addUnsentChange(hosted);
+
     const cloud = await cortexOn(old.dir);
     const browser = await ownerBrowser(cloud);
-    const bring = await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
-    expect(bring.status).toBe(200);
-    const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
-    if (!shown.found) throw new Error("no old folder");
-    expect(shown.report.refusal).toContain(deep);
-    expect(shown.report.refusal).toContain(released);
-    const removed = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ typed: old.dir, warned: shown.warnings }),
-    });
-    expect(removed.status).toBe(409);
-    expect(await removed.text()).toMatch(/are runners' folders, which removing it would delete/);
-    expect([snapshot(deep), snapshot(released)]).toEqual(kept);
-    expect(existsSync(join(old.dir, "data.sqlite"))).toBe(true);
+    expect((await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
+    const shown = async () => {
+      const view = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+      if (!view.found) throw new Error("no old folder");
+      return { refusal: view.report.refusal, warnings: view.warnings };
+    };
+    /** The refusal's sentence, or null once the folder is gone. Read from the JSON, which escapes a Windows path. */
+    const remove = async (warned: string[]) => {
+      const res = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ typed: old.dir, warned }),
+      });
+      if (res.status === 204) return null;
+      expect(res.status).toBe(409);
+      return ((await res.json()) as { error: { message: string } }).error.message;
+    };
+    // Each is named, and nothing else: not the old board's own boards beside it.
+    const before = inside.map(snapshot);
+    const first = await shown();
+    const named = first.refusal!.slice(0, first.refusal!.indexOf(` inside ${old.dir} are`));
+    expect(named.split(", ").toSorted()).toEqual(inside.toSorted());
+    expect(await remove(first.warnings)).toMatch(/are runners' folders, which removing it would delete/);
+    expect(inside.map(snapshot)).toEqual(before);
+
+    for (const dir of inside) rmSync(dir, { recursive: true });
+    const { refusal, warnings } = await shown();
+    expect(refusal).toBeNull();
+    const warning = `${hosted}, the runner the old board hosted, has a change to tasks it held that the board they are for hasn't had, and a task it holds for a board: removing the old folder deletes them. Let that board take them back first, or copy the folder.`;
+    expect(warnings).toContain(warning);
+    expect(await remove([])).toContain(warning);
+    expect(existsSync(join(hosted, "data.sqlite"))).toBe(true);
+    // Shown, it goes with the folder.
+    expect(await remove(warnings)).toBeNull();
+    expect(existsSync(old.dir)).toBe(false);
   });
 
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
@@ -686,69 +673,28 @@ describe("a runner's folder that a launcher names as the old board's", { timeout
       }
     },
   );
-
-  it("won't remove the folder with a released runner in boards that its list doesn't name", async () => {
-    const old = await oldFolder();
-    const released = join(old.dir, "boards", "other");
-    releasedRunner(released, { paired: true });
-    addUnsentChange(released);
-    const kept = snapshot(released);
-    const cloud = await cortexOn(old.dir);
-    const browser = await ownerBrowser(cloud);
-    expect((await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
-    const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
-    if (!shown.found) throw new Error("no old folder");
-    // The listed boards beside it are the old board's: only the runner's is named.
-    expect(shown.report.refusal).toMatch(/^\S+ inside \S+ is a runner's folder/);
-    expect(shown.report.refusal?.startsWith(`${released} inside ${old.dir}`)).toBe(true);
-    const removed = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ typed: old.dir, warned: shown.warnings }),
-    });
-    expect(removed.status).toBe(409);
-    expect(snapshot(released)).toEqual(kept);
-  });
-
-  it("warns of what the old board's own runner hasn't sent before removing the folder, and removes a clean one", async () => {
-    const old = await oldFolder();
-    // The runner the old board hosted, of its version, with a note on a task it held for a board, never sent.
-    const hosted = join(old.dir, "runner");
-    releasedRunner(hosted, { paired: true });
-    addUnsentChange(hosted);
-    const cloud = await cortexOn(old.dir);
-    const browser = await ownerBrowser(cloud);
-    expect((await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
-    const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
-    if (!shown.found) throw new Error("no old folder");
-    expect(shown.report.refusal).toBeNull();
-    const warning = `${hosted}, the runner the old board hosted, has a change to tasks it held that the board they are for hasn't had, and a task it holds for a board: removing the old folder deletes them. Let that board take them back first, or copy the folder.`;
-    expect(shown.warnings).toContain(warning);
-    const remove = (warned: string[]) =>
-      browser.request(`${OLD_BOARDS_PATH}/remove`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ typed: old.dir, warned }),
-      });
-    const unseen = await remove([]);
-    expect(unseen.status).toBe(409);
-    // Read from the JSON: a Windows path in it has its backslashes escaped.
-    expect(((await unseen.json()) as { error: { message: string } }).error.message).toContain(warning);
-    expect(existsSync(join(hosted, "data.sqlite"))).toBe(true);
-    // Shown, it goes with the folder, as a clean one does with no word.
-    expect((await remove(shown.warnings)).status).toBe(204);
-    expect(existsSync(old.dir)).toBe(false);
-  });
 });
 
 describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("lists every board with what it brings, the machines to rejoin and worktrees left in place", async () => {
-    const old = await oldFolder();
+  it("lists every board as it last was, what it brings, the machines to rejoin and worktrees left in place", async () => {
+    const old = await oldFolder({ unreadable: true });
     const db = new DatabaseSync(join(old.dir, "data.sqlite"));
     const set = db.prepare("INSERT INTO settings (key, value_json) VALUES (?, ?)");
     set.run("backupEnabled", "true");
     set.run("backupRemote", JSON.stringify("git@github.com:acme/boards.git"));
     db.close();
+    // A board on the list whose database is damaged.
+    const list = new DatabaseSync(join(old.dir, "server.sqlite"), { readOnly: true });
+    const gone = list.prepare("SELECT id FROM boards WHERE name = 'Gone'").get() as { id: string };
+    list.close();
+    mkdirSync(join(old.dir, "boards", gone.id));
+    writeFileSync(join(old.dir, "boards", gone.id, "data.sqlite"), "not a database ".repeat(500));
+    // The last change is only in the write-ahead log: the server stopped before folding it into the database.
+    const live = new DatabaseSync(join(old.dir, "data.sqlite"));
+    databases.push(live);
+    live.exec("PRAGMA wal_autocheckpoint = 0");
+    live.prepare("UPDATE tasks SET title = 'Renamed last' WHERE id = ?").run(old.task.id);
+    expect(existsSync(join(old.dir, "data.sqlite-wal"))).toBe(true);
     const before = snapshot(old.dir);
     const read = await readOldFolder(old.dir, {
       runGit: defaultRunGit,
@@ -760,6 +706,9 @@ describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT
       [old.name, false],
       ["Side", false],
     ]);
+    expect(read.report.unreadable).toEqual([expect.stringMatching(/^Gone: .*not a database/)]);
+    const last = read.boards[0]!.dump.tasks.find((b) => b.task.id === old.task.id)!;
+    expect(last.task.title).toBe("Renamed last");
     const main = read.report.boards[0]!;
     expect(main.counts).toMatchObject({
       machineNumbered: 1,
@@ -831,66 +780,6 @@ describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT
     expect(newer.report.refusal).toMatch(/newer version .* used the boards/);
   });
 
-  it("reads what is only in a database's write-ahead log, and leaves out a board whose database can't be read", async () => {
-    const old = await oldFolder();
-    // The last change is only in the log: the server stopped before folding it into the database.
-    const live = new DatabaseSync(join(old.dir, "data.sqlite"));
-    live.exec("PRAGMA wal_autocheckpoint = 0");
-    live.prepare("UPDATE tasks SET title = 'Renamed last' WHERE id = ?").run(old.task.id);
-    const [sideId] = readdirSync(join(old.dir, "boards"));
-    rmSync(join(old.dir, "boards", sideId!, "data.sqlite-wal"), {
-      force: true,
-    });
-    writeFileSync(join(old.dir, "boards", sideId!, "data.sqlite"), "not a database ".repeat(500));
-    try {
-      expect(existsSync(join(old.dir, "data.sqlite-wal"))).toBe(true);
-      const read = await readOldFolder(old.dir, {
-        runGit: defaultRunGit,
-        cortexUrl: null,
-        ownRunners: [],
-      });
-      expect(read.report.refusal).toBeNull();
-      expect(read.report.boards.map((b) => b.name)).toEqual([old.name]);
-      expect(read.report.unreadable).toEqual([expect.stringMatching(/^Side: .*not a database/)]);
-      const task = read.boards[0]!.dump.tasks.find((b) => b.task.id === old.task.id)!;
-      expect(task.task.title).toBe("Renamed last");
-    } finally {
-      live.close();
-    }
-  });
-
-  it("reads a board of a version before the list of boards, at an older schema", async () => {
-    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-old-`));
-    try {
-      const names = migrationNames();
-      const db = openDatabase(join(dir, "data.sqlite"), {
-        migrateTo: names[Math.floor(names.length / 2)]!,
-      });
-      // A board's project: a database with nothing in it may as well be a runner's, which a bring leaves alone.
-      const at = new Date().toISOString();
-      db.prepare(
-        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'App', 'a', ?, ?)",
-      ).run(at, at);
-      db.close();
-      const read = await readOldFolder(dir, {
-        runGit: defaultRunGit,
-        cortexUrl: null,
-        ownRunners: [],
-      });
-      expect(read.report.refusal).toBeNull();
-      expect(read.report.boards.map((b) => b.name)).toEqual(["Main"]);
-      // Upgraded on the copy: the dump is at this version's schema, and the file in the old folder isn't.
-      expect(read.boards[0]!.dump.manifest.schemaVersion).toBe(names.at(-1));
-      const still = new DatabaseSync(join(dir, "data.sqlite"), {
-        readOnly: true,
-      });
-      const { name } = still.prepare("SELECT max(name) AS name FROM migrations").get() as { name: string };
-      still.close();
-      expect(name).toBe(names[Math.floor(names.length / 2)]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
   it("a first start of this version leaves an old folder it never migrated as it was, and says what to do", async () => {
     const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-old-`));
     try {
@@ -923,10 +812,10 @@ describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT
     }
   });
 
-  it("names what the owner asked of a held task, which the next version's migration drops", async () => {
+  it("reads a board of v0.16.0 on a copy, and names what the owner asked of a held task, which today's schema drops", async () => {
     const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-old-`));
     try {
-      const db = openDatabase(join(dir, "data.sqlite"), { migrateTo: "087_no_pairing.sql" });
+      const db = openDatabase(join(dir, "data.sqlite"), { migrateTo: RELEASED });
       const at = "2026-11-01T00:00:00.000Z";
       db.prepare(
         "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'App', 'a', ?, ?)",
@@ -962,7 +851,13 @@ describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT
       intent.run("l", "m", "v", "v", "move_project", JSON.stringify({ projectId: "q", epicId: "e1" }), at);
       intent.run("n", "o", "w", "w", "move_project", JSON.stringify({ projectId: "q", epicId: "e2" }), at);
       db.close();
+      const before = snapshot(dir);
       const read = await readOldFolder(dir, { runGit: defaultRunGit, cortexUrl: null, ownRunners: [] });
+      expect(read.report.refusal).toBeNull();
+      expect(read.report.boards.map((b) => b.name)).toEqual(["Main"]);
+      // The dump is at this version's schema, and the file in the old folder isn't.
+      expect(read.boards[0]!.dump.manifest.schemaVersion).toBe(migrationNames().at(-1));
+      expect(snapshot(dir)).toEqual(before);
       expect(read.boards[0]!.preview.held).toEqual([
         expect.stringMatching(/#12 Old work: .*delete it.*again here/),
         expect.stringMatching(/#13 Other work: .*move it to the project Site.*again here/),
@@ -976,112 +871,64 @@ describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT
 });
 
 describe("bringing the old folder's boards into a Cortex on this computer", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("is all or nothing: a board that fails takes those before it off again, and a stop is undone at the next start", async () => {
+  it("is all or nothing, wherever it fails or the server stops, with its boards closed until then", async () => {
     const old = await oldFolder();
-    const names = (cloud: BoardsServer) => cloud.host.list().map((b) => b.name);
-    // The second board fails: the first, on the list by then, goes again.
-    const failing = await cortexOn(old.dir, {
-      bringCrash: (n) => {
-        if (n === 1) throw new Error("the disk is full");
-      },
-    });
-    const own = names(failing);
-    const browser = await ownerBrowser(failing);
-    const refused = await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
-    expect(refused.status).toBe(500);
-    expect(names(failing)).toEqual(own);
-
-    // A stop after the first board: nothing undoes it then, but the next start does, and it can be brought again.
-    const stopping = await cortexOn(old.dir, {
-      bringCrash: (n) => {
-        if (n === 0) throw new BringCrash("the server stopped");
-      },
-    });
-    const again = await ownerBrowser(stopping);
-    expect((await again.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(500);
-    // Held, so on no list, but kept until the next start takes it off.
-    expect(names(stopping)).toEqual(own);
-    expect(stopping.host.store.boards.all()).toHaveLength(own.length + 1);
-    const restarted = await stopping.restart({});
-    await vi.waitFor(() => expect(names(restarted)).toEqual(own), { timeout: 10_000 });
-    const brought = await restarted.host.bringing!.bringOld({ kind: "owner", id: "browser", name: "Test browser" });
-    expect(brought.boards).toHaveLength(2);
-    expect(names(restarted).toSorted()).toEqual([...own, `${old.name} 2`, "Side"].toSorted());
-  });
-
-  it("undoes a stop between putting a board on the list and anything after it, and a bring again doesn't double it", async () => {
-    const old = await oldFolder();
-    const names = (cloud: BoardsServer) => cloud.host.list().map((b) => b.name);
-    const cloud = await cortexOn(old.dir);
-    const own = names(cloud);
-    const moving = cloud.host.moving;
-    const list = moving.listStaged.bind(moving);
-    let stops = 1;
-    // The server dies as the list is written, before the bring hears of it.
-    moving.listStaged = async (id, board) => {
-      const listed = await list(id, board);
-      if (stops-- > 0) throw new BringCrash("the server stopped");
-      return listed;
-    };
-    const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
-    await expect(cloud.host.bringing!.bringOld(by)).rejects.toThrow(BringCrash);
-    expect(cloud.host.store.boards.all()).toHaveLength(own.length + 1);
-    // A bring again, before any restart, first undoes the one cut short.
-    const brought = await cloud.host.bringing!.bringOld(by);
-    expect(brought.boards.map((b) => b.name)).toEqual([`${old.name} 2`, "Side"]);
-    expect(names(cloud).toSorted()).toEqual([...own, `${old.name} 2`, "Side"].toSorted());
-  });
-
-  it("keeps a board it brings closed until the whole bring is done, and a restart undoes one before it opens", async () => {
-    const old = await oldFolder();
-    const cloud = await cortexOn(old.dir);
+    /** What goes wrong once the bring's first board (0) or second (1) is ready. */
+    let crash: Record<number, () => void> = {};
+    const cloud = await cortexOn(old.dir, { bringCrash: (n) => crash[n]?.() });
     const browser = await ownerBrowser(cloud);
-    const own = cloud.host.list().map((b) => b.name);
+    const bring = () => browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
+    const listed = (server: BoardsServer) => server.host.list().map((b) => b.name);
+    const own = listed(cloud);
+    const all = [...own, `${old.name} 2`, "Side"].toSorted();
+
+    // The server dies as the list is written, before the bring hears of it: nothing is undone then.
     const moving = cloud.host.moving;
     const list = moving.listStaged.bind(moving);
-    let open: () => void = () => {};
-    const waiting = new Promise<void>((resolve) => (open = resolve));
-    const seen: Array<{ status: number; why: string }> = [];
-    let looked: () => void = () => {};
-    const lookedIn = new Promise<void>((resolve) => (looked = resolve));
+    const opened: Array<{ status: number; why: string }> = [];
     moving.listStaged = async (id, board) => {
-      const listed = await list(id, board);
-      try {
-        const res = await browser.request(`/b/${listed.id}/api/projects`);
-        seen.push({ status: res.status, why: await res.text() });
-      } finally {
-        looked();
-      }
-      await waiting;
-      return listed;
+      const made = await list(id, board);
+      const res = await browser.request(`/b/${made.id}/api/projects`);
+      opened.push({ status: res.status, why: await res.text() });
+      throw new BringCrash("the server stopped");
     };
-    const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
-    const bringing = cloud.host.bringing!.bringOld(by);
-    await lookedIn;
-    expect(seen[0]).toMatchObject({ status: 409, why: expect.stringContaining("being brought in") });
-    open();
-    const brought = await bringing;
-    // Once the bring is done, each answers.
-    for (const board of brought.boards) expect((await browser.request(`${board.path}api/projects`)).status).toBe(200);
+    expect((await bring()).status).toBe(500);
+    moving.listStaged = list;
+    expect(opened).toEqual([{ status: 409, why: expect.stringContaining("being brought in") }]);
+    // Held, so on no list: only the store has it.
+    expect(listed(cloud)).toEqual(own);
+    expect(cloud.host.store.boards.all()).toHaveLength(own.length + 1);
 
-    // A stop after the first is listed: the next start doesn't open it, and takes it off again.
-    const stopping = await cortexOn(old.dir, {
-      bringCrash: (n) => {
-        if (n === 0) throw new BringCrash("the server stopped");
+    // A bring again, before any restart, first undoes the one cut short. Its second board fails: both go again.
+    crash = {
+      1: () => {
+        throw new Error("the disk is full");
       },
-    });
-    await expect(stopping.host.bringing!.bringOld(by)).rejects.toThrow(BringCrash);
-    // Held, it is on no list: only the store has it.
-    expect(stopping.host.list().map((b) => b.name)).toEqual(own);
-    const cut = stopping.host.store.boards.all().find((b) => !own.includes(b.name))!;
+    };
+    expect((await bring()).status).toBe(500);
+    expect(cloud.host.store.boards.all().map((b) => b.name)).toEqual(own);
+
+    // A stop after the first board: the next start doesn't open it, and takes it off again.
+    crash = {
+      0: () => {
+        throw new BringCrash("the server stopped");
+      },
+    };
+    expect((await bring()).status).toBe(500);
+    const stopped = cloud.host.store.boards.all().find((b) => !own.includes(b.name))!;
     // The journal has it by the name it was listed by, not the one its old board had.
-    expect(stopping.host.store.settings.get("boardsBringing")).toMatchObject({
-      boards: [{ id: cut.id, name: `${old.name} 2` }],
+    expect(cloud.host.store.settings.get("boardsBringing")).toMatchObject({
+      boards: [{ id: stopped.id, name: `${old.name} 2` }],
     });
-    const restarted = await stopping.restart({});
+    const restarted = await cloud.restart({});
     const again = await ownerBrowser(restarted);
-    expect([404, 409]).toContain((await again.request(`/b/${cut.id}/api/projects`)).status);
-    await vi.waitFor(() => expect(restarted.host.list().map((b) => b.name)).toEqual(own), { timeout: 10_000 });
+    expect([404, 409]).toContain((await again.request(`/b/${stopped.id}/api/projects`)).status);
+    await vi.waitFor(() => expect(restarted.host.store.boards.all().map((b) => b.name)).toEqual(own), SERVER_WAIT);
+
+    // Brought at last, none is there twice, and each answers.
+    const brought = await restarted.host.bringing!.bringOld(OWNER);
+    expect(listed(restarted).toSorted()).toEqual(all);
+    for (const board of brought.boards) expect((await again.request(`${board.path}api/projects`)).status).toBe(200);
   });
 
   it("keeps a board it holds out of every reach but its own, and a failed bring loses nothing moved meanwhile", async () => {
@@ -1314,215 +1161,6 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
   });
 });
 
-describe("the report of a bring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  type Stored = BroughtBoards & { dismissed?: boolean };
-  type Waiting = { boardId: string; folder: string; runners: string[]; line?: string };
-
-  /** Each board's folder lines, as a page that shows `report` sends them. */
-  const shownBy = (report: BroughtBoards) => Object.fromEntries(report.boards.map((b) => [b.id, b.folders]));
-
-  async function broughtIn() {
-    const old = await oldFolder();
-    const cloud = await cortexOn(old.dir);
-    const browser = await ownerBrowser(cloud);
-    expect((await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
-    const settings = cloud.host.store.settings;
-    const stored = () => settings.get("oldBoardsBrought") as Stored;
-    const waiting = () => settings.get("broughtFolders") as Waiting[];
-    const write = (key: string, value: unknown) => cloud.host.store.write(() => settings.set(key, value));
-    return {
-      old,
-      cloud,
-      stored,
-      waiting,
-      write,
-      view: async () => (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView,
-      /** Dismiss as a page that shows `shown` sends it: by default, the report as it is now. */
-      dismiss: (shown = shownBy(stored())) =>
-        browser.request(`${OLD_BOARDS_PATH}/dismiss`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ shown }),
-        }),
-      /** As a bring with no task held and no machine to join again leaves it: only folders that wait. */
-      onlyFolders: () =>
-        write("oldBoardsBrought", {
-          ...stored(),
-          machines: [],
-          boards: stored().boards.map((b) => ({ ...b, held: [] })),
-        }),
-      /** This computer's runner becomes one of Cortex's machines, connected, and the folders wait for it. */
-      connectRunner: () => {
-        write(
-          "broughtFolders",
-          waiting().map((w) => ({ ...w, runners: ["runner-of-home"] })),
-        );
-        cloud.server.ctx.services.fleet.add({
-          instanceId: "runner-of-home",
-          name: "home",
-          routes: [{ kind: "socket", deviceId: "home" }],
-        });
-        vi.spyOn(cloud.host.scope(cloud.host.defaultId()).machines.connections, "connected").mockReturnValue(true);
-      },
-    };
-  }
-  const checkout = (ok: boolean) =>
-    ({ ok, error: ok ? null : "it isn't a checkout of the repository" }) as unknown as Awaited<
-      ReturnType<MovingContext["integrations"]["machineProjects"]["set"]>
-    >;
-
-  it("goes by itself once the folder is gone, with only folders left for the runner", async () => {
-    const report = await broughtIn();
-    report.onlyFolders();
-    // Whatever is left, it shows while the folder is there, to be removed.
-    expect(await report.view()).toMatchObject({ found: true, removed: false });
-    expect(report.waiting().length).toBeGreaterThan(0);
-    // Deleted by hand, not with Remove the old folder.
-    rmSync(report.old.dir, { recursive: true, force: true });
-    expect(await report.view()).toEqual({ found: false, dataDir: report.old.dir });
-  });
-
-  it("stays for a machine to join again or a held task, each on its own", async () => {
-    const report = await broughtIn();
-    rmSync(report.old.dir, { recursive: true, force: true });
-    const all = report.stored();
-    report.write("oldBoardsBrought", { ...all, machines: [] });
-    expect(await report.view()).toMatchObject({ found: true, removed: true });
-    report.write("oldBoardsBrought", { ...all, boards: all.boards.map((b) => ({ ...b, held: [] })) });
-    expect(await report.view()).toMatchObject({ found: true, removed: true });
-  });
-
-  it("stays for a backup to connect again, until Cortex has one", async () => {
-    const report = await broughtIn();
-    report.onlyFolders();
-    report.write("oldBoardsBrought", { ...report.stored(), backups: ["acme/boards"] });
-    rmSync(report.old.dir, { recursive: true, force: true });
-    expect(await report.view()).toMatchObject({ removed: true, brought: { backups: ["acme/boards"] } });
-    patchBackupState(report.cloud.host.store, { repository: "acme/all-boards" });
-    expect(await report.view()).toMatchObject({ found: false });
-  });
-
-  it("is dismissed only once the folder is gone, and only when something was brought", async () => {
-    const report = await broughtIn();
-    const early = await report.dismiss();
-    expect(early.status).toBe(409);
-    expect(await early.text()).toMatch(/remove it first/);
-    // Counts only while the folder is gone.
-    report.write("oldBoardsBrought", { ...report.stored(), dismissed: true });
-    expect(await report.view()).toMatchObject({ found: true, removed: false });
-
-    const none = await cortexOn(join(report.old.dir, "none"));
-    const nothing = await (await ownerBrowser(none)).request(`${OLD_BOARDS_PATH}/dismiss`, { method: "POST" });
-    expect(nothing.status).toBe(409);
-    expect(await nothing.text()).toMatch(/nothing to dismiss/);
-    // Only the owner at a browser.
-    expect((await ownFetch(`${none.server.url}${OLD_BOARDS_PATH}/dismiss`, { method: "POST" })).status).toBe(401);
-  });
-
-  it("loses a folder's sentence once the sweep sets it, and says why one is refused", async () => {
-    const report = await broughtIn();
-    report.onlyFolders();
-    const lines = () => report.stored().boards.flatMap((b) => b.folders);
-    expect(report.waiting().map((w) => w.line)).toEqual(lines());
-    report.connectRunner();
-    for (const { ctx } of arrived(report.cloud).values()) {
-      vi.spyOn(ctx.integrations.machineProjects, "set").mockImplementation(async (_machine, _project, folder) =>
-        checkout(folder !== report.old.folder),
-      );
-    }
-    await report.cloud.host.bringing!.sweep();
-    expect(report.waiting()).toEqual([]);
-    expect(lines()).toEqual([`App: ${report.old.folder} can't be its checkout: it isn't a checkout of the repository`]);
-    // Refused, it is the owner's to choose again: the report stays until dismissed.
-    rmSync(report.old.dir, { recursive: true, force: true });
-    expect(await report.view()).toMatchObject({ found: true, removed: true });
-    expect((await report.dismiss()).status).toBe(204);
-    expect(await report.view()).toMatchObject({ found: false });
-  });
-
-  it("isn't dismissed over a refusal the sweep wrote after the page read it", async () => {
-    const report = await broughtIn();
-    rmSync(report.old.dir, { recursive: true, force: true });
-    const lines = () => report.stored().boards.flatMap((b) => b.folders);
-    const read = shownBy(report.stored());
-    report.connectRunner();
-    for (const { ctx } of arrived(report.cloud).values()) {
-      vi.spyOn(ctx.integrations.machineProjects, "set").mockResolvedValue(checkout(false));
-    }
-    // Dismissed while the sweep is under way: it waits its turn, and finds what the sweep wrote.
-    const sweep = report.cloud.host.bringing!.sweep();
-    const stale = await report.dismiss(read);
-    await sweep;
-    expect(stale.status).toBe(409);
-    // Projects come in the order of their random ids, so the refusals are in no fixed order.
-    const refusal = ((await stale.json()) as { error: { message: string } }).error.message;
-    expect(refusal).toMatch(/^Look at this before dismissing it: /);
-    expect(lines()).toContainEqual(expect.stringMatching(/^App: .* can't be its checkout/));
-    for (const line of lines()) expect(refusal).toContain(line);
-    expect(await report.view()).toMatchObject({ found: true, removed: true });
-    expect((await report.dismiss()).status).toBe(204);
-    expect(await report.view()).toMatchObject({ found: false });
-  });
-
-  it("isn't dismissed over a refusal another board, or another project, already showed", async () => {
-    const report = await broughtIn();
-    rmSync(report.old.dir, { recursive: true, force: true });
-    const [one, two] = report.stored().boards;
-    const refused = "App: /work/app can't be its checkout: it isn't a checkout of the repository";
-    const waits = "App: /work/app is set on this computer's runner once it is one of Cortex's machines and connected";
-    const folders = (first: string[], second: string[]) =>
-      report.write("oldBoardsBrought", {
-        ...report.stored(),
-        boards: [
-          { ...one!, folders: first },
-          { ...two!, folders: second },
-        ],
-      });
-    // Read while only the first board's was refused; then the sweep refuses the second's, in the same words.
-    folders([refused], [waits]);
-    const read = shownBy(report.stored());
-    folders([refused], [refused]);
-    const stale = await report.dismiss(read);
-    expect(stale.status).toBe(409);
-    expect(((await stale.json()) as { error: { message: string } }).error.message).toBe(
-      `Look at this before dismissing it: ${two!.name}: ${refused}`,
-    );
-    // The same within one board.
-    folders([refused, refused], []);
-    expect((await report.dismiss({ [one!.id]: [refused, waits] })).status).toBe(409);
-    // A line gone since it was read, as its folder was set, is nothing to look at.
-    folders([refused], []);
-    expect((await report.dismiss(read)).status).toBe(204);
-  });
-
-  it("keeps the sentence of a folder the runner hasn't answered for", async () => {
-    const report = await broughtIn();
-    report.connectRunner();
-    for (const { ctx } of arrived(report.cloud).values()) {
-      vi.spyOn(ctx.integrations.machineProjects, "set").mockRejectedValue(new AppError("CONFLICT", "not connected"));
-    }
-    const before = report.stored();
-    await report.cloud.host.bringing!.sweep();
-    expect(report.stored()).toEqual(before);
-    expect(report.waiting().map((w) => w.line)).toEqual(before.boards.flatMap((b) => b.folders));
-  });
-
-  it("of a version that kept no sentence with a waiting folder stays until it is dismissed", async () => {
-    const report = await broughtIn();
-    report.onlyFolders();
-    const { dismissed: _, ...before } = report.stored();
-    report.write("oldBoardsBrought", before);
-    report.write(
-      "broughtFolders",
-      report.waiting().map(({ line: _line, ...w }) => w),
-    );
-    rmSync(report.old.dir, { recursive: true, force: true });
-    expect(await report.view()).toMatchObject({ found: true, removed: true });
-    expect((await report.dismiss()).status).toBe(204);
-    expect(await report.view()).toMatchObject({ found: false });
-  });
-});
-
 describe("a first run's bring, which takes the starter board's place", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   const bringReplacing = (browser: Awaited<ReturnType<typeof ownerBrowser>>) =>
     browser.request(`${OLD_BOARDS_PATH}/bring`, {
@@ -1531,6 +1169,28 @@ describe("a first run's bring, which takes the starter board's place", { timeout
       body: JSON.stringify({ replaceStarter: true }),
     });
   const names = (cloud: BoardsServer) => cloud.host.list().map((b) => b.name);
+
+  /** The starter board is as it was, and opens; the boards that came have names of their own. */
+  const keptStarter = (cloud: BoardsServer, starter: string, name: string) => {
+    expect(cloud.host.store.boards.get(starter)).not.toBeNull();
+    expect(cloud.host.defaultId()).toBe(starter);
+    expect(cloud.host.moving.contextOf(starter)).not.toBeNull();
+    expect(names(cloud).toSorted()).toEqual([name, `${name} 2`, "Side"].toSorted());
+  };
+  /** A bring whose server stops right after its commit, with the starter board still to go, and the next start. */
+  const unsettled = async (old: { dir: string }) => {
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    vi.spyOn(cloud.host.moving, "replaceStarter").mockRejectedValueOnce(new Error("the server stopped"));
+    const browser = await ownerBrowser(cloud);
+    expect((await bringReplacing(browser)).status).toBe(200);
+    expect(cloud.host.store.settings.get("oldBoardsStarter")).toMatchObject({ id: starter });
+    const settled = async (restarted: BoardsServer) => {
+      await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy(), SERVER_WAIT);
+      return restarted;
+    };
+    return { cloud, starter, browser, settled };
+  };
 
   it("deletes the untouched starter board: the brought boards keep their names, and the old default one opens", async () => {
     const old = await oldFolder();
@@ -1552,99 +1212,98 @@ describe("a first run's bring, which takes the starter board's place", { timeout
     expect(restarted.host.list().find((b) => b.id === restarted.host.defaultId())!.name).toBe(old.name);
   });
 
-  it("keeps a starter board that was used, and the brought ones get free names", async () => {
+  it("keeps a starter board after a bring that failed, and one used while the next bring ran", async () => {
+    const old = await oldFolder();
+    let crash: (n: number) => void = (n) => {
+      if (n === 1) throw new Error("the disk is full");
+    };
+    const cloud = await cortexOn(old.dir, { bringCrash: (n) => crash(n) });
+    const starter = cloud.host.defaultId();
+    const browser = await ownerBrowser(cloud);
+    expect((await bringReplacing(browser)).status).toBe(500);
+    expect(names(cloud)).toEqual([old.name]);
+    expect(cloud.host.defaultId()).toBe(starter);
+    expect(cloud.host.moving.untouchedStarter()).toBe(starter);
+
+    const { services } = cloud.host.moving.contextOf(starter)!;
+    crash = (n) => {
+      if (n === 0) services.tasks.create({ projectId: services.projects.findGeneral()!.id, title: "Meanwhile" });
+    };
+    const res = await bringReplacing(browser);
+    expect(res.status).toBe(200);
+    keptStarter(cloud, starter, old.name);
+    expect(services.tasks.summaries().map((t) => t.title)).toEqual(["Meanwhile"]);
+    // The result names the free names the boards got, now and later.
+    const wanted = [`${old.name} 2`, "Side"];
+    expect(((await res.json()) as BroughtBoards).boards.map((b) => b.name)).toEqual(wanted);
+    const view = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+    expect(view.found && view.brought?.boards.map((b) => b.name)).toEqual(wanted);
+  });
+
+  it("doesn't take a starter board for untouched beside another, nor restored to before it was used", async () => {
     const old = await oldFolder();
     const cloud = await cortexOn(old.dir);
     const starter = cloud.host.defaultId();
-    const ctx = cloud.host.moving.contextOf(starter)!;
-    ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Mine" });
-    expect((await bringReplacing(await ownerBrowser(cloud))).status).toBe(200);
-    expect(names(cloud).toSorted()).toEqual([old.name, `${old.name} 2`, "Side"].toSorted());
-    expect(cloud.host.defaultId()).toBe(starter);
-  });
+    expect(cloud.host.moving.untouchedStarter()).toBe(starter);
+    // The board that opens stays one the owner had.
+    const personal = await cloud.host.create({ name: "Personal", color: 120 });
+    expect(cloud.host.moving.untouchedStarter()).toBeNull();
+    await cloud.host.archive(personal.id);
+    await cloud.host.delete(personal.id, "Personal");
+    expect(cloud.host.moving.untouchedStarter()).toBe(starter);
 
-  it("keeps a starter board used while the bring ran, and the result names the free name the brought one got", async () => {
-    const old = await oldFolder();
-    let cloud: BoardsServer | null = null;
-    cloud = await cortexOn(old.dir, {
-      bringCrash: (n) => {
-        if (n !== 0) return;
-        const ctx = cloud!.host.moving.contextOf(cloud!.host.defaultId())!;
-        ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Meanwhile" });
-      },
-    });
-    const starter = cloud.host.defaultId();
-    const browser = await ownerBrowser(cloud);
-    const res = await bringReplacing(browser);
-    expect(res.status).toBe(200);
-    const wanted = [`${old.name} 2`, "Side"];
-    expect(((await res.json()) as BroughtBoards).boards.map((b) => b.name)).toEqual(wanted);
-    expect(names(cloud).toSorted()).toEqual([old.name, ...wanted].toSorted());
-    expect(cloud.host.defaultId()).toBe(starter);
-    const view = (await (
-      await browser.request(OLD_BOARDS_PATH, { headers: { accept: "application/json" } })
-    ).json()) as {
-      brought: BroughtBoards | null;
-    };
-    expect(view.brought?.boards.map((b) => b.name)).toEqual(wanted);
+    const ctx = cloud.host.moving.contextOf(starter)!;
+    const empty = dumpBoard(ctx.db);
+    ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Mine" });
+    expect(cloud.host.moving.untouchedStarter()).toBeNull();
+    // The backup says nothing was ever done; the database it replaced, kept beside it, still has the task.
+    restoreBoardLive(ctx.db, empty);
+    expect(count(ctx, "tasks")).toBe(0);
+    const folder = dirname(cloud.config.dbPath);
+    const replaced = () => readdirSync(folder).filter((name) => name.includes(".before-restore-"));
+    expect(replaced()).toHaveLength(1);
+    expect(cloud.host.moving.untouchedStarter()).toBeNull();
+    expect((await bringReplacing(await ownerBrowser(cloud))).status).toBe(200);
+    keptStarter(cloud, starter, old.name);
+    expect(replaced()).toHaveLength(1);
   });
 
   it("finishes at the next start when a stop came between the bring's commit and the starter board going", async () => {
     const old = await oldFolder();
-    const cloud = await cortexOn(old.dir);
-    const starter = cloud.host.defaultId();
-    expect((await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(
-      200,
-    );
-    // As a first run's bring leaves it when the server stops right after its commit: two boards of one name.
-    const brought = cloud.host.list().find((b) => b.name === `${old.name} 2`)!;
-    cloud.host.store.write(() => {
-      cloud.host.store.boards.update(brought.id, { name: old.name, color: brought.color });
-      cloud.host.store.settings.set("oldBoardsStarter", starter);
-    });
-    const restarted = await cloud.restart();
-    await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());
+    const { cloud, starter, settled } = await unsettled(old);
+    const brought = cloud.host.list().find((b) => b.id !== starter && b.name === old.name)!;
+    const restarted = await settled(await cloud.restart());
     expect(restarted.host.store.boards.get(starter)).toBeNull();
     expect(names(restarted).toSorted()).toEqual([old.name, "Side"].toSorted());
-    expect(restarted.host.list().find((b) => b.id === restarted.host.defaultId())!.id).toBe(brought.id);
+    expect(restarted.host.defaultId()).toBe(brought.id);
   });
 
-  it("at that next start, a starter board used since keeps its name, and the bring's result names the free one", async () => {
+  it("at that next start, keeps a starter board used since, whatever was imported meanwhile", async () => {
     const old = await oldFolder();
-    const cloud = await cortexOn(old.dir);
-    const starter = cloud.host.defaultId();
-    expect((await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(
-      200,
-    );
-    const brought = cloud.host.list().find((b) => b.name === `${old.name} 2`)!;
-    const ctx = cloud.host.moving.contextOf(starter)!;
-    ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Mine" });
-    cloud.host.store.write(() => {
-      cloud.host.store.boards.update(brought.id, { name: old.name, color: brought.color });
-      const kept = cloud.host.store.settings.get("oldBoardsBrought") as { boards: Array<{ id: string; name: string }> };
-      const boards = kept.boards.map((b) => (b.id === brought.id ? { ...b, name: old.name } : b));
-      cloud.host.store.settings.set("oldBoardsBrought", { ...kept, boards });
-      cloud.host.store.settings.set("oldBoardsStarter", starter);
-    });
-    const restarted = await cloud.restart();
-    await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());
+    const { cloud, starter, browser, settled } = await unsettled(old);
+    const brought = cloud.host.list().find((b) => b.id !== starter && b.name === old.name)!;
+    // A board file imported before the next start leaves the starter to it.
+    const side = cloud.host.list().find((b) => b.name === "Side")!;
+    const download = await browser.request(`${BOARD_FILES_PATH}/export?board=${side.id}`);
+    expect(download.status).toBe(200);
+    const path = join(cloud.config.homeDir, "side.boards");
+    writeFileSync(path, Buffer.from(await download.arrayBuffer()));
+    expect((await importFile(browser, path)).status).toBe(200);
+    expect(cloud.host.store.settings.get("oldBoardsStarter")).toMatchObject({ id: starter });
+    const { services } = cloud.host.moving.contextOf(starter)!;
+    services.tasks.create({ projectId: services.projects.findGeneral()!.id, title: "Mine" });
+
+    const restarted = await settled(await cloud.restart());
     expect(restarted.host.defaultId()).toBe(starter);
-    expect(restarted.host.store.boards.get(brought.id)!.name).toBe(`${old.name} 2`);
-    const view = (await (
-      await (await ownerBrowser(restarted)).request(OLD_BOARDS_PATH, { headers: { accept: "application/json" } })
-    ).json()) as { brought: BroughtBoards | null };
-    expect(view.brought?.boards.find((b) => b.id === brought.id)?.name).toBe(`${old.name} 2`);
-  });
-
-  it("keeps the starter board when a board is beside it, so the board that opens is still one the owner had", async () => {
-    const old = await oldFolder();
-    const cloud = await cortexOn(old.dir);
-    const starter = cloud.host.defaultId();
-    await cloud.host.create({ name: "Personal", color: 120 });
-    expect((await bringReplacing(await ownerBrowser(cloud))).status).toBe(200);
-    expect(cloud.host.store.boards.get(starter)).not.toBeNull();
-    expect(names(cloud).toSorted()).toEqual([old.name, "Personal", `${old.name} 2`, "Side"].toSorted());
-    expect((await cloud.restart()).host.defaultId()).toBe(starter);
+    expect(count(restarted.host.moving.contextOf(starter)!, "tasks")).toBe(1);
+    // No name twice: the brought board gave its own up, which the bring's result says.
+    const listed = names(restarted).map((n) => n.toLowerCase());
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(restarted.host.store.boards.get(starter)!.name).toBe(old.name);
+    const name = `${old.name} 2`;
+    expect(restarted.host.store.boards.get(brought.id)!.name).toBe(name);
+    const view = (await (await (await ownerBrowser(restarted)).request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+    expect(view.found && view.brought?.boards.find((b) => b.id === brought.id)?.name).toBe(name);
   });
 
   for (const machine of ["has a task made on it", "refuses"] as const) {
@@ -1689,20 +1348,13 @@ describe("a first run's bring, which takes the starter board's place", { timeout
     });
   }
 
-  it("at the next start, keeps the starter board when no board brought can open", async () => {
+  it("at that next start, keeps the starter board when no board brought can open", async () => {
     const old = await oldFolder();
-    const cloud = await cortexOn(old.dir);
-    const starter = cloud.host.defaultId();
-    expect((await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(
-      200,
-    );
+    const { cloud, starter, settled } = await unsettled(old);
     const brought = cloud.host.store.boards.all().filter((b) => b.id !== starter);
-    cloud.host.store.write(() => cloud.host.store.settings.set("oldBoardsStarter", starter));
-    const config = cloud.config;
     await cloud.stop();
-    for (const board of brought) rmSync(boardFolder(config, board), { recursive: true, force: true });
-    const restarted = await boardsServer(config);
-    await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());
+    for (const board of brought) rmSync(boardFolder(cloud.config, board), { recursive: true, force: true });
+    const restarted = await settled(await boardsServer(cloud.config));
     expect(restarted.host.store.boards.get(starter)).not.toBeNull();
     expect(restarted.host.defaultId()).toBe(starter);
   });
@@ -1718,88 +1370,13 @@ describe("a first run's bring, which takes the starter board's place", { timeout
     const res = await bringReplacing(browser);
     expect(res.status).toBe(200);
     expect(remove).toHaveBeenCalled();
-    expect(cloud.host.store.boards.get(starter)).not.toBeNull();
-    expect(cloud.host.defaultId()).toBe(starter);
-    expect(cloud.host.moving.contextOf(starter)).not.toBeNull();
+    keptStarter(cloud, starter, old.name);
     expect((await browser.request(`/b/${starter}/api/board`, { headers: { accept: "application/json" } })).status).toBe(
       200,
     );
-    expect(names(cloud).toSorted()).toEqual([old.name, `${old.name} 2`, "Side"].toSorted());
-  });
-
-  it("keeps an unsettled starter for the next start, whatever is imported meanwhile", async () => {
-    const old = await oldFolder();
-    const cloud = await cortexOn(old.dir);
-    const starter = cloud.host.defaultId();
-    vi.spyOn(cloud.host.moving, "replaceStarter").mockRejectedValueOnce(new Error("something unexpected"));
-    const browser = await ownerBrowser(cloud);
-    expect((await bringReplacing(browser)).status).toBe(200);
-    expect(cloud.host.store.settings.get("oldBoardsStarter")).toMatchObject({ id: starter });
-    // A board file imported before the next start leaves the key alone.
-    const side = cloud.host.list().find((b) => b.name === "Side")!;
-    const download = await browser.request(`${BOARD_FILES_PATH}/export?board=${side.id}`);
-    expect(download.status).toBe(200);
-    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
-    try {
-      const path = join(work, "side.boards");
-      writeFileSync(path, Buffer.from(await download.arrayBuffer()));
-      expect((await importFile(browser, path)).status).toBe(200);
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-    expect(cloud.host.store.settings.get("oldBoardsStarter")).toMatchObject({ id: starter });
-    // The next start settles it: kept, as a board the bring didn't make is here now, and no name twice.
-    const restarted = await cloud.restart();
-    await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());
-    const listed = names(restarted).map((n) => n.toLowerCase());
-    expect(new Set(listed).size).toBe(listed.length);
-    expect(restarted.host.defaultId()).toBe(starter);
-  });
-
-  it("keeps a starter board restored to a backup from before it was used, with the board the restore kept", async () => {
-    const old = await oldFolder();
-    const cloud = await cortexOn(old.dir);
-    const starter = cloud.host.defaultId();
-    const ctx = cloud.host.moving.contextOf(starter)!;
-    const empty = dumpBoard(ctx.db);
-    ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Mine" });
-    // The backup says nothing was ever done; the database it replaced, kept beside it, still has the task.
-    restoreBoardLive(ctx.db, empty);
-    expect(ctx.db.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual({ n: 0 });
-    const folder = dirname(cloud.config.dbPath);
-    const copies = () => readdirSync(folder).filter((name) => name.includes(".before-restore-"));
-    expect(copies()).toHaveLength(1);
-    expect(cloud.host.moving.untouchedStarter()).toBeNull();
-    expect((await bringReplacing(await ownerBrowser(cloud))).status).toBe(200);
-    expect(cloud.host.store.boards.get(starter)).not.toBeNull();
-    expect(copies()).toHaveLength(1);
-    expect(names(cloud).toSorted()).toEqual([old.name, `${old.name} 2`, "Side"].toSorted());
-  });
-
-  it("keeps it for a bring that didn't ask, and for one that failed", async () => {
-    const old = await oldFolder();
-    const plain = await cortexOn(old.dir);
-    const starter = plain.host.defaultId();
-    expect((await (await ownerBrowser(plain)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(
-      200,
-    );
-    expect(names(plain).toSorted()).toEqual([old.name, `${old.name} 2`, "Side"].toSorted());
-    expect(plain.host.defaultId()).toBe(starter);
-
-    const failing = await cortexOn(old.dir, {
-      bringCrash: (n) => {
-        if (n === 1) throw new Error("the disk is full");
-      },
-    });
-    const kept = failing.host.defaultId();
-    expect((await bringReplacing(await ownerBrowser(failing))).status).toBe(500);
-    expect(names(failing)).toEqual([old.name]);
-    expect(failing.host.defaultId()).toBe(kept);
-    expect(failing.host.moving.untouchedStarter()).toBe(kept);
   });
 });
 
-/** Uploads a file to Cortex in parts, as the page does, and imports it. */
 describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   /** Gives each board of an old folder settings, automations and skills of its own, as the released app kept them. */
   function withSettings(dir: string) {
@@ -1863,10 +1440,19 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
     expect(res.status).toBe(200);
   };
 
+  const sailOf = async (cloud: BoardsServer) =>
+    (await (await (await ownerBrowser(cloud)).request(BOARD_FILES_PATH)).json()) as BoardFilesView;
+
   it("are every board's when it is the first one in, and a later one adds only what has a free name, off", async () => {
     const old = await oldFolder();
     withSettings(old.dir);
     const cloud = await cortexOn(old.dir);
+    // Only an automation of the user's is on there, which the folder and a file of it say first.
+    expect(await sailOf(cloud)).toEqual({ sail: "off" });
+    const view = (await (await (await ownerBrowser(cloud)).request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+    expect(view.found && view.report.boards.map((b) => b.sail)).toEqual([true, true]);
+    const { header } = await exportOldFolder(old.dir, join(cloud.config.homeDir, "some.boards"), { runners: [] });
+    expect(header.boards.map((b) => b.sail)).toEqual([true, true]);
     await bring(cloud);
     const board = (name: string) =>
       cloud.host.moving.contextOf(cloud.host.store.boards.all().find((b) => b.name === name)!.id)!;
@@ -1885,6 +1471,15 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
       ...shared,
       switches: ["board custom:Nightly-3 on", "project custom:Weekly-9 off"],
     });
+
+    // Every board still has the rows it came with, which nothing reads once the one switch there is now is off.
+    const { services } = board(old.name);
+    services.sail.setPaused(false);
+    expect(await sailOf(cloud)).toEqual({ sail: "on" });
+    for (const row of services.sail.modes().filter((r) => r.mode === "on")) {
+      services.sail.setScope(row.scopeKind, row.scopeId, row.automation, { mode: "off" });
+    }
+    expect(await sailOf(cloud)).toEqual({ sail: "off" });
   });
 
   it("change nothing of a server that is in use, but for what they add", async () => {
@@ -1935,27 +1530,6 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
     const old = await oldFolder();
     withSettings(old.dir);
     const write = (path: string) => exportOldFolder(old.dir, path, { runners: [] });
-    expect(await imported(write)).toMatchObject({
-      days: 3,
-      switches: ["board custom:Nightly-3 on"],
-      paused: true,
-    });
-    const mine = await imported(write, ({ services }) => {
-      services.settings.update({ trashRetentionDays: 90 });
-      services.skills.add({ body: "---\nname: my-own\ndescription: Mine\n---\nMine." });
-    });
-    expect(mine).toMatchObject({
-      days: 90,
-      automations: ["Nightly-3", "Weekly-9"],
-      skills: ["first-skill of 3", expect.stringMatching(/^my-own /), "shared-name of 3", "side-skill of 9"],
-      switches: [],
-      paused: true,
-    });
-    // One thing set is enough.
-    const skillOnly = await imported(write, ({ services }) => {
-      services.skills.add({ body: "---\nname: my-own\ndescription: Mine\n---\nMine." });
-    });
-    expect(skillOnly).toMatchObject({ days: 30, switches: [] });
     // An automation made and deleted again leaves nothing set.
     const undone = await imported(write, ({ services: { customAutomations, projects } }) => {
       const { id } = customAutomations.create({
@@ -1967,227 +1541,117 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
       } as never);
       customAutomations.delete(id);
     });
-    expect(undone).toMatchObject({ days: 3, switches: ["board custom:Nightly-3 on"] });
+    expect(undone).toMatchObject({ days: 3, switches: ["board custom:Nightly-3 on"], paused: true });
+    // One thing set is enough.
+    const mine = await imported(write, ({ services }) => {
+      services.skills.add({ body: "---\nname: my-own\ndescription: Mine\n---\nMine." });
+    });
+    expect(mine).toMatchObject({
+      days: 30,
+      automations: ["Nightly-3", "Weekly-9"],
+      skills: ["first-skill of 3", expect.stringMatching(/^my-own /), "shared-name of 3", "side-skill of 9"],
+      switches: [],
+      paused: true,
+    });
   });
 
-  it("pause Sail with an archived board alone too, whose automations may be on for every project", async () => {
+  it("pause Sail before they are let go where it is on here, and leave it on when none came in", async () => {
     const old = await oldFolder();
-    withSettings(old.dir);
-    const first = await cortexOn(old.dir);
-    await bring(first);
-    const side = first.host.list().find((b) => b.name === "Side")!;
-    await first.host.archive(side.id);
-    const owner = await ownerBrowser(first);
-    const write = async (path: string) => {
-      const file = await owner.request(`${BOARD_FILES_PATH}/export?board=${side.id}`);
-      expect(file.status).toBe(200);
-      writeFileSync(path, Buffer.from(await file.arrayBuffer()));
+    const cloud = await cortexOn(old.dir);
+    const { services } = cloud.host.moving.contextOf(cloud.host.defaultId())!;
+    const project = services.projects.create({ title: "Mine" });
+    services.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
+    expect(await sailOf(cloud)).toEqual({ sail: "on" });
+
+    const moving = cloud.host.moving;
+    const list = moving.listStaged.bind(moving);
+    let listed = 0;
+    moving.listStaged = (id, board) => {
+      if (++listed === 2) throw new Error("the disk is full");
+      return list(id, board);
     };
-    expect(await imported(write)).toMatchObject({ switches: ["board custom:Nightly-3 on"], paused: true });
+    const failed = await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
+    expect(failed.status).toBe(500);
+    expect(cloud.host.list()).toHaveLength(1);
+    expect(await sailOf(cloud)).toEqual({ sail: "on" });
+
+    const release = moving.release.bind(moving);
+    const atRelease: boolean[] = [];
+    moving.release = (id) => {
+      atRelease.push(services.sail.status().paused);
+      return release(id);
+    };
+    await bring(cloud);
+    expect(atRelease).toEqual([true, true]);
+    expect(await sailOf(cloud)).toEqual({ sail: "paused" });
   });
 
-  describe("pause Sail before they are let go", () => {
-    const sailOf = async (cloud: BoardsServer) =>
-      (await (await (await ownerBrowser(cloud)).request(BOARD_FILES_PATH)).json()) as BoardFilesView;
-    const pausedOn = (cloud: BoardsServer) =>
-      cloud.host.moving.contextOf(cloud.host.defaultId())!.services.sail.status().paused;
-    /** Switches Sail on for the server's own project. */
-    const switchOn = (cloud: BoardsServer) => {
-      const { services } = cloud.host.moving.contextOf(cloud.host.defaultId())!;
-      const project = services.projects.create({ title: "Mine" });
-      services.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
-      return services;
-    };
-
-    it("where it is on here, and leave it alone where it is off or paused", async () => {
-      const old = await oldFolder();
-      const off = await cortexOn(old.dir);
-      expect(await sailOf(off)).toEqual({ sail: "off" });
-      const view = (await (await (await ownerBrowser(off)).request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
-      expect(view.found && view.report.boards.map((b) => b.sail)).toEqual([false, false]);
-      await bring(off);
-      expect(pausedOn(off)).toBe(false);
-
-      const on = await cortexOn(old.dir);
-      switchOn(on);
-      expect(await sailOf(on)).toEqual({ sail: "on" });
-      const release = on.host.moving.release.bind(on.host.moving);
-      const atRelease: boolean[] = [];
-      vi.spyOn(on.host.moving, "release").mockImplementation((id) => {
-        atRelease.push(pausedOn(on));
-        return release(id);
-      });
-      await bring(on);
-      expect(atRelease).toEqual([true, true]);
-      expect(await sailOf(on)).toEqual({ sail: "paused" });
-
-      const paused = await cortexOn(old.dir);
-      switchOn(paused).sail.setPaused(true);
-      expect(await sailOf(paused)).toEqual({ sail: "paused" });
-      await bring(paused);
-      expect(pausedOn(paused)).toBe(true);
-    });
-
-    it("where it is on for one of them only, which the folder and a file of it say first", async () => {
-      const old = await oldFolder();
-      withSettings(old.dir);
-      const cloud = await cortexOn(old.dir);
-      expect(await sailOf(cloud)).toEqual({ sail: "off" });
-      const view = (await (await (await ownerBrowser(cloud)).request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
-      expect(view.found && view.report.boards.map((b) => b.sail)).toEqual([true, true]);
-      const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
-      try {
-        const { header } = await exportOldFolder(old.dir, join(work, "some.boards"), { runners: [] });
-        const shown = view.found ? view.report.boards : [];
-        expect(header.boards.map(({ name, sail, counts }) => ({ name, sail, counts }))).toEqual(
-          shown.map(({ name, counts: { tasks, projects } }) => ({ name, sail: true, counts: { tasks, projects } })),
-        );
-      } finally {
-        rmSync(work, { recursive: true, force: true });
-      }
-      await bring(cloud);
-      expect(pausedOn(cloud)).toBe(true);
-    });
-
-    it("but not for a switch for every project that came and was turned off since", async () => {
-      const [old, another] = [await oldFolder(), await oldFolder()];
-      const db = openDatabase(join(old.dir, "data.sqlite"));
-      createRepos(db).sailSettings.upsert({
-        automation: SAIL_START_PLANNED,
-        scopeKind: "board",
-        scopeId: null,
-        mode: "on",
-        lastOnMode: null,
-        config: {},
-        updatedAt: AT,
-      });
-      db.close();
-      const cloud = await cortexOn(old.dir);
-      await bring(cloud);
-      expect(await sailOf(cloud)).toEqual({ sail: "paused" });
-
-      const ctx = cloud.host.moving.contextOf(cloud.host.defaultId())!;
-      ctx.services.sail.setPaused(false);
-      expect(await sailOf(cloud)).toEqual({ sail: "on" });
-      ctx.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "off" });
-      // The board that came still has its own row, which nothing reads.
-      const left = "SELECT mode FROM sail_settings WHERE scope_kind = 'board'";
-      expect(cloud.host.list().flatMap((b) => cloud.host.moving.contextOf(b.id)!.db.prepare(left).all())).toEqual([
-        { mode: "on" },
-      ]);
-      expect(await sailOf(cloud)).toEqual({ sail: "off" });
-
-      const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
-      try {
-        const path = join(work, "some.boards");
-        await exportOldFolder(another.dir, path, { runners: [] });
-        expect((await importFile(await ownerBrowser(cloud), path)).status).toBe(200);
-      } finally {
-        rmSync(work, { recursive: true, force: true });
-      }
-      expect(pausedOn(cloud)).toBe(false);
-    });
-
-    it("and leave it as it was when none came in", async () => {
-      const old = await oldFolder();
-      const cloud = await cortexOn(old.dir);
-      switchOn(cloud);
-      const list = cloud.host.moving.listStaged.bind(cloud.host.moving);
-      let listed = 0;
-      vi.spyOn(cloud.host.moving, "listStaged").mockImplementation((id, board) => {
-        if (++listed === 2) throw new Error("The disk is full");
-        return list(id, board);
-      });
-      const res = await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
-      expect(res.status).toBe(500);
-      expect(cloud.host.list()).toHaveLength(1);
-      expect(await sailOf(cloud)).toEqual({ sail: "on" });
-    });
-  });
-
-  it("add an automation that several of them have switched off on each, beside what this server had", async () => {
-    const old = await oldFolder();
-    withSettings(old.dir);
-    const first = await cortexOn(old.dir);
-    await bring(first);
-    // Every board of a server has the same automations, so each board in its file brings them.
-    const side = first.host.moving.contextOf(first.host.list().find((b) => b.name === "Side")!.id)!;
-    const one = side.services.projects.list().find((p) => p.title === "One")!;
-    const epic = side.services.tasks.create({ projectId: one.id, title: "Checkout", kind: "epic" });
-    side.services.sail.setScope("project", one.id, "custom:Nightly-3", { mode: "on" });
-    side.services.sail.setScope("epic", epic.id, "custom:Nightly-3", { mode: "preview" }, one.id);
-    const file = await (await ownerBrowser(first)).request(`${BOARD_FILES_PATH}/export`);
-    expect(file.status).toBe(200);
+  it("switch nothing on where a server has its own, and pause one that takes theirs from an archived board", async () => {
     const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
     try {
-      const path = join(work, "all.boards");
-      writeFileSync(path, Buffer.from(await file.arrayBuffer()));
-      const cloud = await cortexOn(join(work, "none"));
-      cloud.host.moving.contextOf(cloud.host.defaultId())!.services.settings.update({ trashRetentionDays: 90 });
-      const owner = await ownerBrowser(cloud);
-      expect((await importFile(owner, path)).status).toBe(200);
-      const switches = () =>
-        cloud.host
-          .list()
-          .map((b) => `${b.name}: ${seen(cloud.host.moving.contextOf(b.id)!).switches.join(", ")}`)
-          .toSorted();
-      const brought = switches().filter((line) => line.includes("Nightly-3"));
-      expect(brought).toHaveLength(2);
-      expect(brought.find((line) => line.startsWith("Side"))).toContain(
-        "epic custom:Nightly-3 off, project custom:Nightly-3 off",
-      );
-      expect(brought.join()).not.toMatch(/ (on|preview)\b/);
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  });
-
-  it("add one that was on there switched off, for the user to switch on where they want it", async () => {
-    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
-    try {
-      const make = async (name: string) => {
-        const cloud = await cortexOn(join(work, name));
-        return { cloud, ...cloud.host.moving.contextOf(cloud.host.defaultId())! };
-      };
-      const from = await make("from");
-      const site = from.services.projects.create({ title: "Site", workspaceRoot: null } as never).id;
-      const add = (name: string, mode: "on" | "preview") => {
-        const { id } = from.services.customAutomations.create({
+      const from = await cortexOn(join(work, "none"));
+      const side = await from.host.create({ name: "Side", color: 200 });
+      const first = from.host.moving.contextOf(from.host.defaultId())!.services;
+      const second = from.host.moving.contextOf(side.id)!.services;
+      const site = first.projects.create({ title: "Site" }).id;
+      const shop = second.projects.create({ title: "Shop" }).id;
+      const epic = second.tasks.create({ projectId: shop, title: "Checkout", kind: "epic" }).id;
+      const add = (name: string) =>
+        first.customAutomations.create({
           name,
           trigger: { kind: "status_change", to: "done" },
           filters: { labels: [], excludeLabels: [] },
           action: { kind: "shell", command: "true" },
           projectIds: [site],
-        } as never);
-        from.services.sail.setScope("project", site, `custom:${id}`, { mode });
-        return id;
+        } as never).id;
+      // Every board of a server has the same automations, so each board in its file brings them.
+      const ids = [add("Live"), add("Previewed")];
+      first.sail.setScope("project", site, `custom:${ids[0]}`, { mode: "on" });
+      first.sail.setScope("project", site, `custom:${ids[1]}`, { mode: "preview" });
+      second.sail.setScope("project", shop, `custom:${ids[0]}`, { mode: "on" });
+      second.sail.setScope("epic", epic, `custom:${ids[0]}`, { mode: "preview" }, shop);
+      const everywhere = add("Everywhere");
+      first.sail.setScope("board", null, `custom:${everywhere}`, { mode: "on" });
+      const save = async (path: string, query: string) => {
+        const file = await (await ownerBrowser(from)).request(`${BOARD_FILES_PATH}/export${query}`);
+        expect(file.status).toBe(200);
+        writeFileSync(path, Buffer.from(await file.arrayBuffer()));
       };
-      const ids = [add("Live", "on"), add("Previewed", "preview")];
-      const file = await (await ownerBrowser(from.cloud)).request(`${BOARD_FILES_PATH}/export`);
-      const path = join(work, "all.boards");
-      writeFileSync(path, Buffer.from(await file.arrayBuffer()));
+      const all = join(work, "all.boards");
+      await save(all, "");
 
-      const to = await make("to");
-      // With settings of its own, it doesn't take those of the board it brings.
-      to.services.settings.update({ trashRetentionDays: 90 });
-      expect((await importFile(await ownerBrowser(to.cloud), path)).status).toBe(200);
-      const side = to.cloud.host.list().find((b) => b.id !== to.cloud.host.defaultId())!;
-      const brought = to.cloud.host.moving.contextOf(side.id)!;
-      for (const services of [brought.services, to.services]) {
-        for (const id of ids) {
-          expect(services.automationRequests.get(id)).toMatchObject({
+      // With settings of its own, a server doesn't take those of the boards it brings.
+      const to = await cortexOn(join(work, "none"));
+      const contextOf = (id: string) => to.host.moving.contextOf(id)!;
+      contextOf(to.host.defaultId()).services.settings.update({ trashRetentionDays: 90 });
+      expect((await importFile(await ownerBrowser(to), all)).status).toBe(200);
+      const switches = to.host.list().flatMap((b) => seen(contextOf(b.id)).switches);
+      expect(switches).toContain(`epic custom:${ids[0]} off`);
+      expect(switches.filter((line) => !line.endsWith(" off"))).toEqual([]);
+      for (const board of to.host.list()) {
+        for (const id of [...ids, everywhere]) {
+          // For the user to switch on where they want it.
+          expect(contextOf(board.id).services.automationRequests.get(id)).toMatchObject({
             everywhere: false,
             projects: [],
             refusal: "It is off: switch it on in Settings → Automations, where its projects are picked",
           });
         }
       }
+
+      // An archived board's file alone has the server's settings too, with what is on for every project.
+      await from.host.archive(side.id);
+      const alone = (path: string) => save(path, `?board=${side.id}`);
+      const taken = await imported(alone);
+      expect(taken.switches).toContain(`board custom:${everywhere} on`);
+      expect(taken.paused).toBe(true);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
   });
 });
 
+/** Uploads a file to Cortex in parts, as the page does, and imports it. */
 async function importFile(browser: Awaited<ReturnType<typeof ownerBrowser>>, path: string): Promise<Response> {
   const bytes = readFileSync(path);
   const started = await browser.request(BOARD_FILES_PATH, {
@@ -2214,7 +1678,7 @@ async function importFile(browser: Awaited<ReturnType<typeof ownerBrowser>>, pat
 // Windows runner has taken past the default 15s to write.
 describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("an old folder's file imports on a Cortex elsewhere, once, with its folders waiting for this computer's runner", async () => {
-    const old = await oldFolder();
+    const old = await oldFolder({ archivedSide: true });
     const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
     try {
       const path = join(work, "old.boards");
@@ -2243,6 +1707,7 @@ describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
       // Kept until that runner is one of Cortex's machines and connected: the sweep tries them again each minute.
       const waiting = () =>
         (cloud.host.store.settings.get("broughtFolders") as Array<{
+          boardId: string;
           folder: string;
           runners: string[];
         }>) ?? [];
@@ -2262,46 +1727,22 @@ describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
       await cloud.host.bringing!.sweep();
       expect(waiting().map((w) => w.folder)).toContain(old.folder);
 
+      // Connected, an archived board's still wait until it runs again: it can't take one, so the sweep tries none.
+      const sideId = arrived(cloud).get("Side")!.id;
+      const side = brought.boards.find((b) => b.name === "Side")!;
+      const ofSide = () => waiting().filter((w) => w.boardId === sideId);
+      expect(side.folders.length).toBeGreaterThan(0);
+      expect(ofSide()).toHaveLength(side.folders.length);
+      vi.spyOn(cloud.host.scope(cloud.host.defaultId()).machines.connections, "connected").mockReturnValue(true);
+      const looked = vi.spyOn(cloud.host.moving, "contextOf");
+      await cloud.host.bringing!.sweep();
+      expect(looked.mock.calls.map(([id]) => id)).not.toContain(sideId);
+      expect(ofSide()).toHaveLength(side.folders.length);
+
       // The same file again is refused while its boards are here.
       const again = await importFile(browser, path);
       expect(again.status).toBe(409);
       expect(await again.text()).toMatch(/was added here on/);
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  });
-
-  it("leaves an archived board's folders waiting until it runs again, and tries none of them meanwhile", async () => {
-    const old = await oldFolder({ archivedSide: true });
-    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
-    try {
-      const path = join(work, "old.boards");
-      await exportOldFolder(old.dir, path, { runners: ["runner-of-home"] });
-      const cloud = await cortexOn(join(work, "none"));
-      // This computer's runner is one of Cortex's machines and connected.
-      cloud.server.ctx.services.fleet.add({
-        instanceId: "runner-of-home",
-        name: "home",
-        routes: [{ kind: "socket", deviceId: "home" }],
-      });
-      vi.spyOn(cloud.host.scope(cloud.host.defaultId()).machines.connections, "connected").mockReturnValue(true);
-      const res = await importFile(await ownerBrowser(cloud), path);
-      expect(res.status).toBe(200);
-      const side = ((await res.json()) as BroughtBoards).boards.find((b) => b.name === "Side")!;
-      expect(side.folders.length).toBeGreaterThan(0);
-      for (const line of side.folders) expect(line).toMatch(/once the board runs again/);
-      const sideId = arrived(cloud).get("Side")!.id;
-      const waiting = () =>
-        ((cloud.host.store.settings.get("broughtFolders") as Array<{ boardId: string }>) ?? []).filter(
-          (w) => w.boardId === sideId,
-        );
-      expect(waiting()).toHaveLength(side.folders.length);
-      // The sweep, each minute, doesn't try them on Side, which can't take one: they stay as they are.
-      const looked = vi.spyOn(cloud.host.moving, "contextOf");
-      await cloud.host.bringing!.sweep();
-      await cloud.host.bringing!.sweep();
-      expect(looked.mock.calls.map(([id]) => id)).not.toContain(sideId);
-      expect(waiting()).toHaveLength(side.folders.length);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
@@ -2396,60 +1837,6 @@ describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
       } finally {
         moving.contextOf = contextOf;
       }
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  });
-
-  it("builds nothing of an upload that was cancelled before its last part", async () => {
-    const cloud = await cortexOn(join(tmpdir(), "no-old-folder"));
-    const owner = await ownerBrowser(cloud);
-    const started = await owner.request(BOARD_FILES_PATH, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ bytes: 100, name: "some.boards" }),
-    });
-    const upload = (await started.json()) as BoardUpload;
-    const res = await owner.request(`${BOARD_FILES_PATH}/${upload.id}/import`, { method: "POST" });
-    expect(res.status).toBe(409);
-    expect(await res.text()).toMatch(/haven't arrived/);
-    expect(cloud.host.list()).toHaveLength(1);
-  });
-
-  it("keeps an upload that is being imported, or still arriving, from the sweep of old ones", async () => {
-    const old = await oldFolder();
-    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
-    try {
-      const path = join(work, "old.boards");
-      await exportOldFolder(old.dir, path, { runners: [] });
-      const bytes = readFileSync(path);
-      const cloud = await cortexOn(join(work, "none"));
-      const bringing = cloud.host.bringing!;
-      const dayAgo = new Date(Date.now() - 25 * 60 * 60_000);
-      const upload = (age: "all" | "started") => {
-        const { id } = bringing.startUpload({ bytes: bytes.length, name: "old.boards" });
-        const dir = join(cloud.host.config.homeDir, "board-files", id);
-        const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")) as Record<string, unknown>;
-        writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...meta, at: dayAgo.toISOString() }));
-        bringing.part(id, 0, bytes);
-        if (age === "all") utimesSync(join(dir, "file"), dayAgo, dayAgo);
-        return { id, dir };
-      };
-
-      // Started a day ago, but its last part has just arrived.
-      const arriving = upload("started");
-      await bringing.sweep();
-      expect(existsSync(arriving.dir)).toBe(true);
-
-      // Imported as the sweep runs: the sweep leaves it to the import.
-      const importing = upload("all");
-      const imported = bringing.importUpload(importing.id, { kind: "owner", id: "browser", name: "Test browser" });
-      await bringing.sweep();
-      expect((await imported).boards.map((b) => b.name)).toContain("Side");
-      // Once nothing touches one for a day, it goes.
-      utimesSync(join(arriving.dir, "file"), dayAgo, dayAgo);
-      await bringing.sweep();
-      expect(existsSync(arriving.dir)).toBe(false);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

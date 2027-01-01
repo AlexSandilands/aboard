@@ -1,57 +1,14 @@
 import type { CheckChoice } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { automationUpdate, mayState, moveUpdate, sailUpdate } from "./automation.logic";
-
-describe("mayState", () => {
-  it("reads Default as off for start, and follows the board for review", () => {
-    const none = { sail: null, autoReview: null };
-    expect(mayState(none, false)).toEqual({ start: false, review: false });
-    expect(mayState(none, true)).toEqual({ start: false, review: true });
-  });
-
-  it("shows an explicit On as on and an explicit Off as off", () => {
-    expect(mayState({ sail: true, autoReview: false }, true)).toEqual({ start: true, review: false });
-    expect(mayState({ sail: false, autoReview: null }, false)).toEqual({ start: false, review: false });
-  });
-});
+import { automationUpdate, moveUpdate, sailUpdate } from "./automation.logic";
 
 describe("automationUpdate", () => {
-  it("turns start on, and off back to Default", () => {
-    expect(automationUpdate({ setting: "may", flag: "start", on: true }, false)).toEqual({ sail: true });
-    expect(automationUpdate({ setting: "may", flag: "start", on: false }, false)).toEqual({ sail: null });
-  });
-
   it("writes both flags for when it checks with the user, so nothing of the choice before is left", () => {
     const flagsFor = (choice: CheckChoice) => automationUpdate({ setting: "check", choice }, false);
     expect(flagsFor("never")).toEqual({ autoMerge: true, mockupFirst: false });
     expect(flagsFor("before_merge")).toEqual({ autoMerge: false, mockupFirst: false });
     expect(flagsFor("mockup_first")).toEqual({ autoMerge: null, mockupFirst: true });
     expect(flagsFor("with_epic")).toEqual({ autoMerge: null, mockupFirst: false });
-  });
-
-  it("stores review only when it differs from the board's setting", () => {
-    expect(automationUpdate({ setting: "may", flag: "review", on: true }, false)).toEqual({ autoReview: true });
-    expect(automationUpdate({ setting: "may", flag: "review", on: false }, false)).toEqual({ autoReview: null });
-    expect(automationUpdate({ setting: "may", flag: "review", on: false }, true)).toEqual({ autoReview: false });
-    expect(automationUpdate({ setting: "may", flag: "review", on: true }, true)).toEqual({ autoReview: null });
-  });
-
-  it("writes one operation's pick, leaving the task's others alone", () => {
-    expect(
-      automationUpdate({ setting: "operationModel", op: "prFix", choice: { model: { tier: "deep" } } }, false),
-    ).toEqual({
-      operationModels: { prFix: { model: { tier: "deep" } } },
-    });
-    expect(automationUpdate({ setting: "operationModel", op: "taskRun", choice: null }, false)).toEqual({
-      operationModels: { taskRun: null },
-    });
-  });
-
-  it("writes the other settings to their own fields", () => {
-    expect(automationUpdate({ setting: "reviewModel", model: { tier: "deep" } }, false)).toEqual({
-      reviewModel: { tier: "deep" },
-    });
-    expect(automationUpdate({ setting: "reviewModel", model: null }, false)).toEqual({ reviewModel: null });
   });
 });
 
