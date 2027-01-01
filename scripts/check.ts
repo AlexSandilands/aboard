@@ -17,7 +17,7 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { diff, type FileChange, git, ROOT, tryGit, untracked } from "./check/git.ts";
-import { isTest, pick, type Picked } from "./check/pick.ts";
+import { isTest, isUnseenTest, pick, type Picked } from "./check/pick.ts";
 import { ALSO_RUN, KEY_TESTS_FOR, RUN_ALL } from "./check/rules.ts";
 import { runSteps, stepsFor } from "./check/steps.ts";
 import { loadMap } from "./check/store.ts";
@@ -112,6 +112,12 @@ async function main(): Promise<boolean> {
   const stale = staleRules(files);
   if (stale.length > 0) {
     say(`✗ scripts/check/rules.ts names what no longer exists: ${stale.join(", ")}`);
+    return false;
+  }
+
+  const unseen = files.filter(isUnseenTest);
+  if (unseen.length > 0) {
+    say(`✗ A test file is called x.test.ts or x.test.tsx. No check or full run would see these: ${unseen.join(", ")}`);
     return false;
   }
 

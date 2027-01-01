@@ -2,9 +2,12 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { diff, type FileChange, parseDiff, ROOT, shiftLine } from "./git.ts";
-import { pick } from "./pick.ts";
+import { isUnseenTest, pick } from "./pick.ts";
+import { stepsFor } from "./steps.ts";
+import { fetchCommit } from "./store.ts";
 import { buildMap, packMap, type Recorded, unpackMap } from "./testMap.ts";
 import { judge, split, vitest } from "./vitest.ts";
 
@@ -121,7 +124,7 @@ function picked(change: FileChange | FileChange[], now: Record<string, string> =
     changes,
     mapToBase: moved,
     // Where no commit came between, the map's files and the files now differ by the change itself.
-    mapToNow: moved.length > 0 ? moved : changes,
+    mapToNow: moved.length > 0 ? moved.map(({ path }) => changeOf(FILES[path]!, files[path]!, path)) : changes,
     files: Object.keys(files),
     read: (path) => files[path]!,
   });
@@ -156,6 +159,24 @@ describe("the tests of a change", () => {
     const moved = changeOf(SOURCE, base, "apps/server/src/source.ts");
     const [change, now] = edit("return LIMIT;", "return 1;", base);
     expect(picked(change, now, [moved])).toEqual(["second", "source", "wide"]);
+  });
+
+  it("sees what was taken out from under a type, by what it was part of", () => {
+    const list = "= [\n  1,\n  2,\n];";
+    const text = SOURCE.replace(/\/\*\* How many.*\nexport const LIMIT = 5;\n\n/, "").replace(
+      "  name: string;\n}\n",
+      `$&export const LIMIT ${list}\n`,
+    );
+    const moved = changeOf(SOURCE, text, "apps/server/src/source.ts");
+    const users = ["second", "source", "user", "wide"];
+    for (const [from, to] of [
+      ["  1,\n", ""],
+      [`export const LIMIT ${list}\n`, ""],
+      [list, "= [\n  2,\n];"],
+    ]) {
+      const [change, now] = edit(from!, to!, text);
+      expect(picked(change, now, [moved])).toEqual(users);
+    }
   });
 
   it("sees code added below a comment that was reworded with it", () => {
@@ -197,10 +218,9 @@ describe("the tests of a change", () => {
     );
   });
 
-  it("adds the quick tests of a changed function to the best ones, but not the slow", () => {
+  it("runs six tests for a changed function, however quick the others are", () => {
     const names = Array.from({ length: 10 }, (_, i) => `apps/server/src/other/t${i}`);
     const many = names.map((name) => ran(name, { source: [FIRST] }));
-    const took = { [`${names[8]}.test.ts`]: 3 };
     const [change, now] = edit("x + 1", "x + 2");
     const files: Record<string, string> = {
       ...FILES,
@@ -208,14 +228,14 @@ describe("the tests of a change", () => {
       ...Object.fromEntries(names.map((name) => [`${name}.test.ts`, ""])),
     };
     const { tests } = pick({
-      map: buildMap(many, took, { commit: "c", at: "" }),
+      map: buildMap(many, {}, { commit: "c", at: "" }),
       changes: [change],
       mapToBase: [],
       mapToNow: [change],
       files: Object.keys(files),
       read: (path) => files[path]!,
     });
-    expect(names.filter((name) => !tests.has(`${name}.test.ts`))).toEqual([names[8]]);
+    expect(names.filter((name) => tests.has(`${name}.test.ts`))).toHaveLength(6);
   });
 
   it("prefers the test written for a function, then quick and narrow ones, when many run it", () => {
@@ -285,4 +305,47 @@ describe("a run of tests", () => {
     expect(parts.flat().sort()).toEqual(tests.toSorted());
     expect(parts.find((part) => part.includes(tests[0]!))).not.toContain(tests[1]);
   });
+});
+
+it("refuses a test file that no run would see", () => {
+  const seen = ["a.test.ts", "b.test.tsx", "testing.ts", "spec.ts", "x.test.md"];
+  const unseen = ["a.spec.ts", "b.spec.tsx", "c.test.js", "d.test.mts", "e.spec.cjs"];
+  expect([...seen, ...unseen].filter(isUnseenTest)).toEqual(unseen);
+});
+
+it("never gives a shell the name of a file", () => {
+  const changed = ["apps/web/src/a b.ts", "apps/web/src/$(x)&calc.ts"];
+  const steps = stepsFor({ changed, ci: false }, () => true);
+  const named = steps.filter(({ command }) => command.some((part) => part.includes("calc")));
+  expect(named.map(({ command }) => command[0])).toEqual(["node"]);
+  expect(named[0]!.command).toEqual(expect.arrayContaining(changed));
+});
+
+it("fetches the map's commit without cutting a full clone's history short", () => {
+  const origin = join(scratch, "origin");
+  const clone = join(scratch, "clone");
+  const shallow = join(scratch, "shallow");
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8" });
+  const commit = (message: string) => {
+    git(origin, "commit", "-q", "--allow-empty", "-m", message);
+    return git(origin, "rev-parse", "HEAD").trim();
+  };
+  mkdirSync(origin);
+  git(origin, "init", "-q", "-b", "main");
+  commit("one");
+  const url = pathToFileURL(origin).href;
+  git(scratch, "clone", "-q", url, clone);
+  commit("two");
+  git(scratch, "clone", "-q", "--depth=1", url, shallow);
+  const newest = commit("three");
+  for (const [folder, history] of [
+    [clone, "3"],
+    [shallow, "1"],
+  ] as const) {
+    expect(fetchCommit(newest, folder)).toBe(true);
+    expect(git(folder, "rev-list", "--count", newest).trim()).toBe(history);
+  }
+  expect(git(clone, "rev-parse", "--is-shallow-repository").trim()).toBe("false");
+  expect(fetchCommit("0".repeat(40), clone)).toBe(false);
 });

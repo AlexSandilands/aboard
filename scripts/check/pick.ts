@@ -23,14 +23,14 @@ export interface Picked {
 
 /** Tests run for each changed function. */
 const PER_FUNCTION = 6;
-/** The other tests the map has for it run too when they take less than this: they cost little, and can see more. */
-const QUICK_SECONDS = 2;
 /** Tests run for a changed constant or schema, which is used in many places, and for a file read at runtime. */
 const PER_NAME = 12;
 /** Of those, how many may be slow: a wide test runs half the server, and says little about one function. */
 const SLOW_ONES = 2;
 
 export const isTest = (path: string) => /\.test\.tsx?$/.test(path);
+/** What Vitest would take for a test by its own rules, and nothing here would: it must not be there at all. */
+export const isUnseenTest = (path: string) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path) && !isTest(path);
 const isCode = (path: string) => /\.(?:ts|tsx|mts|js|mjs|cjs)$/.test(path) && !path.endsWith(".d.ts");
 const isProse = (path: string) => /\.(?:md|txt)$/.test(path);
 
@@ -149,7 +149,7 @@ export function pick({ map, changes, mapToBase, mapToNow, files, read }: PickInp
 
     const before = inMap(toBase, oldPath ?? path);
     const names = new Set<string>();
-    let whole = oldPath !== path && !deleted && oldPath !== null;
+    let whole = deleted || (oldPath !== path && oldPath !== null);
     let imports = false;
     let code = false;
     const now = deleted ? [] : read(path).split("\n");
@@ -158,24 +158,22 @@ export function pick({ map, changes, mapToBase, mapToNow, files, read }: PickInp
 
     for (const hunk of oldPath === null ? [] : hunks) {
       if ([...hunk.removed, ...hunk.added].every(isQuiet)) continue;
-      for (const line of changedLines(hunk)) {
+      for (const line of changedLines(hunk, now)) {
         const at = before.line(line.at);
         const fn = before.entry && innermost(before.entry.functions, at, line.gap ? before.line(line.at + 1) : at);
+        code ||= Boolean(fn);
         if (fn) {
           addBest(fn[2], PER_FUNCTION, `runs ${path}:${fn[0]}`);
-          for (const { file, seconds } of fn[2].map((id) => map.tests[id]!))
-            if (seconds < QUICK_SECONDS) add(file, `runs ${path}:${fn[0]}`);
-        } else if (!line.quiet) {
-          const part = deleted ? LOOSE : topLevelPart(now, hunk.newStart + Math.min(line.index, hunk.newCount - 1));
+          continue;
+        }
+        for (const part of line.parts) {
           // A type has no effect as the code runs: `tsc` has checked it.
           if (part.kind === "type") continue;
+          // What a removed line declared may still be used under that name elsewhere.
           if (part.kind === "name") names.add(part.name);
           else if (part.kind === "import") imports = true;
           else whole = true;
-          // What a removed line declared may still be used under that name elsewhere.
-          for (const gone of hunk.removed) addName(names, gone);
         }
-        code ||= Boolean(fn);
       }
     }
     // Other imports come with the code that uses them. Alone, they swap what the whole file stands on.
@@ -208,18 +206,26 @@ function innermost(functions: TestMap["files"][string]["functions"], from: numbe
   return found;
 }
 
-/** The older side's lines a hunk touches. Lines it adds beyond the ones it takes out touch the gap they went into. */
-function changedLines(hunk: Hunk): { at: number; index: number; gap: boolean; quiet: boolean }[] {
+/**
+ * Where a hunk touches the older side, and for each place the top-level statements its lines belong to, each read on the
+ * side the line is on. Lines added beyond the ones taken out touch the gap they went into.
+ */
+function changedLines(hunk: Hunk, now: string[]): { at: number; gap: boolean; parts: Part[] }[] {
+  const above = hunk.newCount === 0 ? hunk.newStart : hunk.newStart - 1;
+  const before = [...now.slice(0, above), ...hunk.removed];
+  const added = (index: number) => {
+    const line = hunk.added[index];
+    return line === undefined || isQuiet(line) ? [] : [topLevelPart(now, hunk.newStart + index)];
+  };
   const replaced = hunk.removed.map((line, index) => ({
     at: hunk.oldStart + index,
-    index,
     gap: false,
-    quiet: isQuiet(line) && isQuiet(hunk.added[index] ?? ""),
+    parts: [...(isQuiet(line) ? [] : [topLevelPart(before, above + index + 1)]), ...added(index)],
   }));
   const gap = hunk.oldCount === 0 ? hunk.oldStart : hunk.oldStart + hunk.oldCount - 1;
-  const more = hunk.added.flatMap((line, index) =>
-    index < hunk.removed.length || isQuiet(line) ? [] : [{ at: gap, index, gap: true, quiet: false }],
-  );
+  const more = hunk.added
+    .map((_, index) => ({ at: gap, gap: true, parts: index < hunk.removed.length ? [] : added(index) }))
+    .filter(({ parts }) => parts.length > 0);
   return [...replaced, ...more];
 }
 

@@ -36,7 +36,11 @@ export function stepsFor({ changed, ci }: Scope, exists: (path: string) => boole
     steps.push({ name: "lint", command: ["oxlint", "--deny-warnings"] });
   } else {
     steps.push({ name: "lint", command: ["oxlint", "--config", ".oxlintrc.fast.json", "--deny-warnings"] });
-    if (files.length > 0) steps.push({ name: "lint with types", command: ["oxlint", "--deny-warnings", ...files] });
+    // Started without the shell that the tools need on Windows, which would read a file's name as part of the command.
+    const typed = ["node", "node_modules/oxlint/bin/oxlint", "--deny-warnings"];
+    // So many that Windows can't start a program with them all: every file, then.
+    const named = files.join(" ").length < 20_000 ? files : [];
+    if (files.length > 0) steps.push({ name: "lint with types", command: [...typed, ...named] });
   }
   for (const project of TYPED) {
     steps.push({ name: `types of ${project}`, command: ["tsc", "-p", join(project, "tsconfig.json")] });
