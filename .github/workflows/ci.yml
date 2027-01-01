@@ -1,8 +1,9 @@
 name: CI
 
+# What a pull request has to pass: the checks its change can affect (`pnpm check`, docs/features/checks.md). Main gets
+# everything, on Linux and Windows, from the full run every hour (full-run.yml).
+
 on:
-  push:
-    branches: [main]
   pull_request:
 
 concurrency:
@@ -16,96 +17,83 @@ defaults:
   run:
     shell: bash
 
-# The checks the ruleset requires are `check (ubuntu-latest)` and `check (windows-latest)`. Each is a small job that
-# passes once its OS's test jobs and the static checks pass, so the work behind it can be split across parallel jobs
-# without renaming a required check (docs/features/github-setup.md).
 jobs:
-  static:
-    name: static checks
+  # One machine does the lot for most changes: what only reads the code first, then the tests that run what changed. A
+  # change that many tests can see leaves them to `tests`.
+  affected:
+    name: affected checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      parts: ${{ steps.check.outputs.parts }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GitHub's merge of the pull request and its first parent, the target branch: the change is between them.
+          fetch-depth: 2
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm format:check
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm knip
-      - run: pnpm docs:check
-      - run: pnpm github:check
+      - &install
+        run: pnpm install --frozen-lockfile
+      - id: check
+        run: node scripts/check.ts --ci tests.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.check.outputs.parts != '[]'
+        with:
+          name: tests
+          path: tests.json
 
-  test-ubuntu:
-    name: test (ubuntu-latest, ${{ matrix.suite }})
+  tests:
+    name: tests (${{ matrix.part }})
+    needs: affected
+    if: needs.affected.outputs.parts != '[]'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # The server suite is most of the time, so it runs in shards; the packages job also builds the desktop app. The
-        # shards are split by each file's time (apps/server/src/test/shardSequencer.ts).
-        suite: [packages, server 1/4, server 2/4, server 3/4, server 4/4]
-    steps: &test-steps
-      - name: Keep Defender off the checkout and temp folders
-        if: runner.os == 'Windows'
-        shell: pwsh
-        # Real-time scanning of every file git, pnpm and the tests write is much of the Windows slowdown. Excluding
-        # them only saves time, so when Defender can't be told (rarely, error 0x800106ba) the job warns and goes on.
-        run: |
-          try {
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:LOCALAPPDATA\pnpm" -ErrorAction Stop
-          } catch {
-            Write-Output "::warning::Defender exclusion not set, so this job runs slower. $_"
-          }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        part: ${{ fromJSON(needs.affected.outputs.parts) }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Test contracts, desktop, web and scripts
-        if: matrix.suite == 'packages'
-        run: pnpm -r --no-bail --filter '!@repo/server' test && pnpm exec vitest run --dir scripts
-      - name: Build the desktop app
-        if: matrix.suite == 'packages'
-        run: pnpm desktop:build
-      - name: Test the server (shard ${{ matrix.suite }})
-        if: startsWith(matrix.suite, 'server ')
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: pnpm --filter @repo/server exec vitest run --shard="${SUITE#server }"
+          name: tests
+      - run: node scripts/check.ts --part tests.json ${{ matrix.part }}
 
-  test-windows:
-    name: test (windows-latest, ${{ matrix.suite }})
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # The same server suite takes about three times as long on Windows, where starting servers, git and node costs
-        # more, so it has six shards: with four, the slowest set the time to green at ~4.5 minutes.
-        suite: [packages, server 1/6, server 2/6, server 3/6, server 4/6, server 5/6, server 6/6]
-    steps: *test-steps
-
-  check-ubuntu:
+  # The check the ruleset requires (docs/features/github-setup.md). It runs whatever happened before it, and passes only
+  # when that is a pass: `tests` may be skipped only when `affected` ended well and said it left no tests.
+  check:
     name: check (ubuntu-latest)
     if: always()
-    needs: [static, test-ubuntu]
+    needs: [affected, tests]
     runs-on: ubuntu-latest
-    steps: &check-steps
-      - name: Every job it needs passed
+    timeout-minutes: 5
+    steps: &verdict
+      - name: Everything this change needed passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          AFFECTED: ${{ needs.affected.result }}
+          PARTS: ${{ needs.affected.outputs.parts }}
+          TESTS: ${{ needs.tests.result }}
         run: |
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then echo "A job it needs ended $result"; exit 1; fi
-          done
+          echo "affected checks: $AFFECTED, parts: $PARTS, tests: $TESTS"
+          [ "$AFFECTED" = success ] || exit 1
+          [ "$TESTS" = success ] || { [ "$TESTS" = skipped ] && [ "$PARTS" = '[]' ]; }
 
+  # No Windows here: the full run has it. The live ruleset still requires a check of this name, so this repeats the one
+  # above until `pnpm github:setup` has taken it out of the ruleset, and then this job goes.
   check-windows:
     name: check (windows-latest)
     if: always()
-    needs: [static, test-windows]
+    needs: [affected, tests]
     runs-on: ubuntu-latest
-    steps: *check-steps
+    timeout-minutes: 5
+    steps: *verdict

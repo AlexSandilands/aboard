@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import { isGreen, STATUS } from "./github.ts";
+import { judgeRun, type Needs, nextState } from "./judging.ts";
+import { planRun } from "./planning.ts";
+import type { PartResult } from "./run.ts";
+import { EMPTY, type State } from "./state.ts";
+
+// The full run's word is what releases and the fix task go by, so it must never say green for what it didn't see.
+
+const part = (system: PartResult["system"], number: number, more: Partial<PartResult> = {}): PartResult => ({
+  system,
+  part: number,
+  seconds: { [`${system}${number}.test.ts`]: 1 },
+  tests: 10,
+  failures: [],
+  unsteady: [],
+  ...more,
+});
+const ok = { result: "success" };
+const needs = (change: Needs = {}): Needs => ({
+  plan: { ...ok, outputs: { run: "true", linux: "[1,2]", windows: "[1]", image: "true", mac: "false" } },
+  static: ok,
+  linux: ok,
+  windows: ok,
+  "windows-build": ok,
+  image: ok,
+  mac: { result: "skipped" },
+  ...change,
+});
+const results = [part("linux", 1), part("linux", 2), part("windows", 1)];
+
+describe("the verdict", () => {
+  it("is green when all that was planned succeeded", () => {
+    expect(judgeRun(needs(), results)).toMatchObject({ ok: true, failures: [], tests: 20 });
+  });
+
+  it.each<[string, Needs, PartResult[], string]>([
+    ["a job failed", { static: { result: "failure" } }, results, "static: failure"],
+    ["a job was cancelled", { windows: { result: "cancelled" } }, results, "windows: cancelled"],
+    ["a job that had to run was skipped", { static: { result: "skipped" } }, results, "static: skipped"],
+    ["the image was planned and skipped", { image: { result: "skipped" } }, results, "image: skipped"],
+    ["the Mac app ran unplanned and failed", { mac: { result: "failure" } }, results, "mac: failure"],
+    ["a machine left no result", {}, results.slice(1), "linux: part 1 left no result"],
+    ["the plan failed", { plan: { result: "failure" } }, [], "plan: failure"],
+    [
+      "the plan gave Windows no tests",
+      { plan: { ...ok, outputs: { linux: "[1,2]", windows: "[]" } } },
+      results,
+      "windows",
+    ],
+    ["nothing is known at all", { plan: { result: "" } }, [], "plan: "],
+  ])("is red when %s", (_when, change, left, why) => {
+    const verdict = judgeRun(needs(change), left);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.failures.join("\n")).toContain(why);
+  });
+
+  it("names the tests that failed rather than the job they were in", () => {
+    const broken = part("windows", 1, { failures: ["windows: a.test.ts (is right)"] });
+    const verdict = judgeRun(needs({ windows: { result: "failure" } }), [...results.slice(0, 2), broken]);
+    expect(verdict.failures).toEqual(["windows: a.test.ts (is right)"]);
+  });
+});
+
+const at = "2027-01-01T12:00:00.000Z";
+const end = (state: State, commit: string, change: Needs = {}, left = results, ahead = true) => {
+  const verdict = judgeRun(needs(change), left);
+  return nextState(state, { commit, at, url: "", verdict, needs: needs(change), results: left, ahead });
+};
+
+describe("what the run remembers", () => {
+  it("keeps the last green commit through red runs, and the last good build of each kind", () => {
+    const green = end(EMPTY, "one");
+    expect(green).toMatchObject({ green: { commit: "one" }, image: { commit: "one" }, mac: null });
+    const red = end(green, "two", { image: { result: "failure" } });
+    expect(red).toMatchObject({ green: { commit: "one" }, image: { commit: "one" } });
+    expect(red.runs.map(({ commit, ok: passed }) => [commit, passed])).toEqual([
+      ["two", false],
+      ["one", true],
+    ]);
+    // A release of an older commit is recorded, but main doesn't go back to it.
+    expect(end(red, "old", {}, results, false).green).toMatchObject({ commit: "one" });
+  });
+
+  it("calls a test unsteady when it failed and then passed on the same commit", () => {
+    const failure = part("windows", 1, { failures: ["windows: src/a.test.ts (is right)"] });
+    const red = end(EMPTY, "one", { windows: { result: "failure" } }, [...results.slice(0, 2), failure]);
+    expect(end(red, "one").runs[0]).toMatchObject({ ok: true, unsteady: ["src/a.test.ts"] });
+  });
+});
+
+describe("the plan", () => {
+  const now = new Date(at);
+  const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
+  const state: State = {
+    ...EMPTY,
+    image: { commit: "old", at: hoursAgo(2) },
+    mac: { commit: "old", at: hoursAgo(2) },
+  };
+  const plan = (change: Partial<Parameters<typeof planRun>[0]>) =>
+    planRun({
+      commit: "new",
+      event: "schedule",
+      state,
+      green: false,
+      now,
+      changedSince: () => ["notes/x.md"],
+      ...change,
+    });
+
+  it("runs a commit without a green run, and the slow builds only when they are due", () => {
+    expect(plan({})).toMatchObject({ run: true, image: false, mac: false });
+    expect(plan({ green: true }).run).toBe(false);
+    expect(plan({ changedSince: () => ["apps/cortex/Dockerfile"] }).image).toBe(true);
+    // What changed can't be told, so it may have been the image.
+    expect(plan({ changedSince: () => null }).image).toBe(true);
+    const day = { ...state, image: { commit: "old", at: hoursAgo(25) }, mac: { commit: "old", at: hoursAgo(25) } };
+    expect(plan({ state: day })).toMatchObject({ image: true, mac: true });
+    expect(plan({ state: EMPTY })).toMatchObject({ image: true, mac: true });
+  });
+
+  it("tries a red commit twice on schedule, and again whenever a person or a release asks", () => {
+    const red = { commit: "new", at, ok: false, url: "", failures: ["x"], unsteady: [] };
+    expect(plan({ state: { ...state, runs: [red] } }).run).toBe(true);
+    const twice = { ...state, runs: [red, red] };
+    expect(plan({ state: twice }).run).toBe(false);
+    for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: twice, event }).run).toBe(true);
+  });
+});
+
+it("goes by the newest full-run status that the workflow itself wrote", () => {
+  const bot = { login: "github-actions[bot]" };
+  const status = (state: string, context = STATUS, creator: { login: string } | null = bot) => ({
+    state,
+    context,
+    creator,
+  });
+  expect(isGreen([status("success", "other"), status("success")])).toBe(true);
+  expect(isGreen([status("failure"), status("success")])).toBe(false);
+  expect(isGreen([status("success", STATUS, { login: "someone" })])).toBe(false);
+  expect(isGreen([])).toBe(false);
+});

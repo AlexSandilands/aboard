@@ -1,0 +1,136 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { EMPTY, type Run, type State } from "./state.ts";
+
+const ALARM = fileURLToPath(new URL("alarm.cjs", import.meta.url));
+const HOUR = 60 * 60 * 1000;
+let origin: string;
+let checkout: string;
+
+const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+    cwd,
+    env,
+    encoding: "utf8",
+  }).trim();
+const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+
+/** A commit on origin's main, merged that many hours ago. */
+function merge(hours: number): string {
+  const at = ago(hours);
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", at], {
+    cwd: origin,
+    env: { ...env, GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at },
+  });
+  return git(origin, "rev-parse", "HEAD");
+}
+
+const run = (commit: string, hours: number, more: Partial<Run> = {}): Run => ({
+  commit,
+  at: ago(hours),
+  ok: true,
+  url: `https://ci.example/${commit}`,
+  failures: [],
+  unsteady: [],
+  ...more,
+});
+
+function publish(state: Partial<State>): void {
+  writeFileSync(join(origin, ".git", "state"), JSON.stringify({ ...EMPTY, ...state }));
+  const blob = git(origin, "hash-object", "-w", ".git/state");
+  const tree = execFileSync("git", ["mktree"], { cwd: origin, env, input: `100644 blob ${blob}\tstate.json\n` });
+  const commit = git(origin, "commit-tree", tree.toString().trim(), "-m", "state");
+  git(origin, "update-ref", "refs/full-run/latest", commit);
+}
+
+function alarms(): { key: string; kind: string; failures: string[]; commit?: string; firstRed?: string }[] {
+  const said = execFileSync(process.execPath, [ALARM], {
+    env,
+    input: JSON.stringify({ project: { path: checkout } }),
+    encoding: "utf8",
+    stdio: "pipe",
+  });
+  return said.split("\n").flatMap((line) => (line ? [JSON.parse(line) as ReturnType<typeof alarms>[number]] : []));
+}
+
+beforeEach(() => {
+  origin = mkdtempSync(join(tmpdir(), "origin-"));
+  checkout = mkdtempSync(join(tmpdir(), "checkout-"));
+  git(origin, "init", "-q", "-b", "main");
+  merge(100);
+  git(checkout, "clone", "-q", origin, ".");
+});
+afterEach(() => {
+  for (const folder of [origin, checkout]) rmSync(folder, { recursive: true, force: true });
+});
+
+it("is quiet while main is green, and when only a release of an older commit failed", () => {
+  const old = merge(50);
+  const now = merge(10);
+  const green = { commit: now, at: ago(9) };
+  publish({ green, runs: [run(old, 1, { ok: false, failures: ["static: failure"] }), run(now, 9)] });
+  expect(alarms()).toEqual([]);
+  // A commit merged just now has its run still to come.
+  merge(1);
+  expect(alarms()).toEqual([]);
+});
+
+it("gives one red spell one key while the same things fail, whatever is merged, and another for a new failure", () => {
+  const good = merge(20);
+  const bad = merge(5);
+  const green = { commit: good, at: ago(19) };
+  const failed = { ok: false, failures: ["linux: a.test.ts (x)"] };
+  const runs = [run(bad, 4, failed), run(good, 19)];
+  publish({ green, runs });
+  const [first, ...others] = alarms();
+  expect(others).toEqual([]);
+  expect(first).toMatchObject({ kind: "red", commit: bad, firstRed: bad, failures: failed.failures });
+
+  const next = merge(2);
+  publish({ green, runs: [run(next, 1, failed), ...runs] });
+  expect(alarms()).toMatchObject([{ key: first!.key, commit: next, firstRed: bad }]);
+  publish({ green, runs: [run(next, 1, { ok: false, failures: ["image: failure"] }), ...runs] });
+  expect(alarms()[0]!.key).not.toBe(first!.key);
+
+  // Still red hours later: a fix may have been merged that didn't help.
+  publish({ green, runs: [run(next, 1, failed), run(bad, 8, failed), run(good, 19)] });
+  expect(alarms()[0]!.key).not.toBe(first!.key);
+});
+
+it("is red from the start, before any run was green", () => {
+  const only = merge(2);
+  publish({ runs: [run(only, 1, { ok: false, failures: ["mac: failure"] })] });
+  expect(alarms()).toMatchObject([{ kind: "red", failures: ["mac: failure"] }]);
+});
+
+it("says when the runs stop: main moved hours ago and nothing has judged it", () => {
+  const seen = merge(20);
+  merge(4);
+  publish({ green: { commit: seen, at: ago(19) }, runs: [run(seen, 19)] });
+  expect(alarms()).toMatchObject([{ kind: "silent" }]);
+});
+
+it("says when no run has ever left a result", () => {
+  expect(alarms()).toMatchObject([{ kind: "silent", key: "silent:never" }]);
+});
+
+it("names a test that keeps failing and then passing", () => {
+  const now = merge(1);
+  const unsteady = { unsteady: ["apps/a.test.ts"] };
+  const runs = [run(now, 0, unsteady), run(now, 0, unsteady), run(now, 0)];
+  const green = { commit: now, at: ago(0) };
+  publish({ green, runs });
+  expect(alarms()).toEqual([]);
+  publish({ green, runs: [run(now, 0, unsteady), ...runs] });
+  expect(alarms()).toMatchObject([{ kind: "unsteady", failures: ["apps/a.test.ts"] }]);
+});
+
+it("fails, rather than staying quiet, when it can't reach the repository", () => {
+  git(checkout, "remote", "set-url", "origin", join(origin, "gone"));
+  expect(alarms).toThrow("does not appear to be a git repository");
+});

@@ -31,9 +31,21 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
+  # Nothing is built before every test and check has passed on this exact commit, Windows included. When the hourly run
+  # has done that already, this ends at once; else everything runs now (docs/features/releases.md#the-full-run-first).
+  full-run:
+    if: github.event.release.tag_name != 'pacman'
+    uses: ./.github/workflows/full-run.yml
+    with:
+      commit: ${{ github.event.release.tag_name || inputs.tag }}
+    permissions:
+      contents: write
+      statuses: write
+
   # Checks the tag before anything is built, and that it agrees with the release's pre-release box: an rc published
   # as a normal release would become the latest release, which every install updates to.
   version:
+    needs: full-run
     # The pacman repo is a release too; publishing it isn't a release of the app.
     if: github.event.release.tag_name != 'pacman'
     runs-on: ubuntu-latest

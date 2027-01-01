@@ -1,0 +1,81 @@
+import type { PartResult } from "./run.ts";
+import { KEEP_RUNS, type State } from "./state.ts";
+
+/** How each job of the workflow ended, by its id: what `toJSON(needs)` gives. */
+export type Needs = Record<string, { result: string; outputs?: Record<string, string> }>;
+
+/** The job each output of the plan asks for. A job not in here always has to run. */
+const OPTIONAL: Record<string, string> = { image: "image", mac: "mac" };
+
+export interface Verdict {
+  ok: boolean;
+  failures: string[];
+  unsteady: string[];
+  tests: number;
+}
+
+/**
+ * Green only when everything the plan asked for succeeded and every part left its result. A job that was skipped,
+ * cancelled or never started counts as failed unless the plan left it out: silence is never green.
+ */
+export function judgeRun(needs: Needs, results: PartResult[]): Verdict {
+  const outputs = needs.plan?.outputs ?? {};
+  const failures = results.flatMap(({ failures: found }) => found);
+  if (needs.plan?.result !== "success") failures.push(`plan: ${needs.plan?.result ?? "missing"}`);
+  for (const [job, { result }] of Object.entries(needs)) {
+    if (job === "plan" || result === "success") continue;
+    const asked = OPTIONAL[job] ? outputs[OPTIONAL[job]] : "true";
+    if (result === "skipped" && asked === "false") continue;
+    // A failed test job has said which tests failed, above.
+    if (result === "failure" && results.some((r) => r.system === job && r.failures.length > 0)) continue;
+    failures.push(`${job}: ${result}`);
+  }
+  for (const system of ["linux", "windows"] as const) {
+    const expected = JSON.parse(outputs[system] || "[]") as number[];
+    if (expected.length === 0) failures.push(`${system}: the plan gave it no tests`);
+    for (const part of expected) {
+      if (!results.some((r) => r.system === system && r.part === part))
+        failures.push(`${system}: part ${part} left no result`);
+    }
+  }
+  return {
+    ok: failures.length === 0,
+    failures: [...new Set(failures)],
+    unsteady: [...new Set(results.flatMap(({ unsteady }) => unsteady))].sort(),
+    tests: results.filter(({ system }) => system === "linux").reduce((sum, { tests }) => sum + tests, 0),
+  };
+}
+
+export interface Ended {
+  commit: string;
+  at: string;
+  url: string;
+  verdict: Verdict;
+  needs: Needs;
+  results: PartResult[];
+  /** Whether the commit has the last green one behind it. A release of an older commit doesn't take main's state back. */
+  ahead: boolean;
+}
+
+export function nextState(state: State, { commit, at, url, verdict, needs, results, ahead }: Ended): State {
+  const here = { commit, at };
+  const { ok, failures } = verdict;
+  // Red and then green on the same commit is luck too, even when the rerun within a run didn't help.
+  const before = ok ? state.runs.filter((run) => run.commit === commit && !run.ok).flatMap((run) => run.failures) : [];
+  const lucky = before.flatMap((failure) => /^(?:linux|windows): (\S+\.test\.tsx?)/.exec(failure)?.[1] ?? []);
+  const unsteady = [...new Set([...verdict.unsteady, ...lucky])].sort();
+  const seconds = (system: PartResult["system"]) => {
+    const ran = results.filter((result) => result.system === system);
+    // A part that is missing would leave its files without a time.
+    return ok ? Object.assign({}, ...ran.map((result) => result.seconds)) : state.seconds[system];
+  };
+  const built = (job: string, old: State["mac"]) => (needs[job]?.result === "success" && ahead ? here : old);
+  return {
+    version: 1,
+    green: ok && ahead ? here : state.green,
+    image: built("image", state.image),
+    mac: built("mac", state.mac),
+    seconds: { linux: seconds("linux"), windows: seconds("windows") },
+    runs: [{ commit, at, ok, url, failures, unsteady }, ...state.runs].slice(0, KEEP_RUNS),
+  };
+}
