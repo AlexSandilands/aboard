@@ -1,4 +1,4 @@
-import { TASK_STATUSES, type TaskStatus, type TaskSummary } from "@repo/contracts";
+import { TASK_STATUSES, type TaskLink, type TaskStatus, type TaskSummary } from "@repo/contracts";
 
 export interface EpicChildGroup {
   status: TaskStatus;
@@ -35,17 +35,23 @@ export function showOnBoardToggle(
   return { label: pressed ? "Showing on board" : "Show on board", pressed, next: pressed ? null : epicId };
 }
 
-/** The default branch of the repository the epic's branch merges in, as the epic's own pull request says; null before it has one. */
-export function epicPrDefaultBranch(epic: Partial<Pick<TaskSummary, "integrationMerge" | "links">>): string | null {
+type EpicWithPr = Partial<Pick<TaskSummary, "integrationMerge" | "links">>;
+type PrTaskLink = Extract<TaskLink, { kind: "pr" }>;
+
+/** The link of the epic's own pull request, the one its merge is read from; null before it has one. */
+export function epicPrLink(epic: EpicWithPr): PrTaskLink | null {
   const pr = epic.integrationMerge?.pr;
-  if (!pr) return null;
-  for (const link of epic.links ?? []) {
-    if (link.kind === "pr" && link.ref?.number === pr.number && link.ref.repo === pr.repo) {
-      return link.snapshot?.defaultBranch ?? null;
-    }
-  }
-  return null;
+  const isIts = (l: TaskLink): l is PrTaskLink =>
+    l.kind === "pr" && l.ref?.number === pr?.number && l.ref?.repo === pr?.repo;
+  return (pr && epic.links?.find(isIts)) ?? null;
 }
+
+/**
+ * Where the epic's branch merges: its pull request's own base, which needn't be the default branch, else `defaultBranch`,
+ * which is null while it isn't known.
+ */
+export const epicMergesInto = (epic: EpicWithPr, defaultBranch: string | null): string =>
+  epicPrLink(epic)?.snapshot?.baseRef ?? defaultBranch ?? "the default branch";
 
 /** What the delivery means for the epic, in a line. `defaultBranch` is null while it isn't known. */
 export function deliveryDescription(

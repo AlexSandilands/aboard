@@ -15,7 +15,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMarkEpicMerged, useSetEpicDelivery } from "~/state/mutations";
 import { useBoardSelect, useFollowupCodeBranch, useIntegrationsStatus, useProjectBranches } from "~/state/queries";
-import { deliveryDescription, epicPrDefaultBranch } from "./epic.logic";
+import { deliveryDescription, epicMergesInto, epicPrLink } from "./epic.logic";
 import { TargetBranchPicker } from "./TargetBranchPicker";
 
 type EpicLike = Pick<
@@ -51,7 +51,7 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
   const children = useBoardSelect((board) => board.tasks.filter((t) => t.parent?.id === epic.id));
   const ready = useCanMakeBranch();
   const started = startedEpicTasks(children ?? []);
-  const fromPr = epicPrDefaultBranch(epic);
+  const fromPr = epicPrLink(epic)?.snapshot?.defaultBranch;
   const branches = useProjectBranches(epic.projectId, "", !!epic.integrationBranch && !fromPr && ready === true);
   const defaultBranch = fromPr ?? branches.data?.defaultBranch ?? null;
   // Nothing is pressed until someone chooses, so choosing main is saved too (and agents stop asking).
@@ -119,7 +119,7 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
           <StartedTasks tasks={started} /> already started from the branch, so the epic finishes through it.
         </p>
       ) : null}
-      <EpicMergeStatus epic={epic} into={defaultBranch ?? "the default branch"} />
+      <EpicMergeStatus epic={epic} into={epicMergesInto(epic, defaultBranch)} />
     </div>
   );
 }
@@ -164,17 +164,15 @@ const isWaitingForMerge = (epic: EpicLike): boolean =>
   });
 
 /**
- * Where an integration epic stands on merging into the default branch (`into`): it is Done once its tasks are and its branch has merged,
- * which the board sees from the epic's PR from the branch. When there is no such PR to watch, it can be marked merged.
+ * Where an integration epic stands on merging (`into`, its PR's base or the default branch): it is Done once its tasks
+ * are and its branch has merged, which the board sees from the epic's PR from the branch. When there is no such PR to watch, it can be marked merged.
  */
 function EpicMergeStatus({ epic, into }: { epic: EpicLike; into: string }) {
   const mark = useMarkEpicMerged(epic.id);
   const merge = epic.integrationMerge;
   if (!epic.integrationBranch || !merge) return null;
   const pr = merge.pr;
-  const url = pr
-    ? epic.links?.find((l) => l.kind === "pr" && l.ref?.number === pr.number && l.ref.repo === pr.repo)?.url
-    : null;
+  const url = epicPrLink(epic)?.url;
   const prLabel = pr ? `PR #${pr.number}` : null;
   const prNode = prLabel ? (
     url ? (
