@@ -42,7 +42,7 @@ const UTILITY_PROCESS = `data:text/javascript,${encodeURIComponent(
 /** Runs main.ts with `args`; with `until`, stops it once stdout matches. */
 function run(args: string[], until?: RegExp, preload: string[] = []): Promise<string> {
   return new Promise((resolve, reject) => {
-    const imports = ["tsx", ...preload].flatMap((module) => ["--import", module]);
+    const imports = [import.meta.resolve("tsx"), ...preload].flatMap((module) => ["--import", module]);
     const child = spawn(process.execPath, [...imports, MAIN, ...args], { env: env(), stdio: "pipe" });
     let out = "";
     child.stdout.on("data", (chunk: Buffer) => {

@@ -2,7 +2,9 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
   "workspaces": {
-    ".": {},
+    ".": {
+      "entry": ["scripts/check-copies.ts", "scripts/check/record.ts", "scripts/check/recordSetup.ts"]
+    },
     "apps/server": {
       "entry": ["src/test/afterFile/*.case.ts"]
     },
