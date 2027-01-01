@@ -52,10 +52,10 @@ interface LossReport {
   id: string;
   /** The task's fence count at the loss; undefined when the board sent none. */
   fence: number | undefined;
-  /** False while every try so far failed: the next give-up says it then, whichever loss that is for. */
-  answered: boolean;
-  stopped: string[];
-  pushed: GaveUp["pushed"];
+  /** What an answer already said: repeated for this loss only, as the answer may have been lost. */
+  said: Pick<GaveUp, "stopped" | "pushed">;
+  /** What a try stopped before it failed, in no answer yet: the next give-up says it, whichever loss that is for. */
+  unsaid: string[];
 }
 
 /** Two tries' pushes, by branch, the later try's commits first. */
@@ -277,29 +277,31 @@ export function createRunnerRelease(deps: {
       fence,
     );
     const before = reports.get(lost.id);
-    // One already answered is only repeated for its own loss, which takes a fence count to tell from a later one.
-    const carriesOn = before && (!before.answered || (fence !== undefined && before.fence === fence));
+    // The same loss asked about again, which takes a fence count to tell from a later one.
+    const again = fence !== undefined && before?.fence === fence ? before : null;
     const report: LossReport = {
-      id: carriesOn ? before.id : randomUUID(),
+      id: again?.id ?? randomUUID(),
       fence,
-      answered: false,
-      stopped: [...(carriesOn ? before.stopped : []), ...stopped.stopped],
-      pushed: carriesOn ? before.pushed : [],
+      said: again?.said ?? { stopped: [], pushed: [] },
+      unsaid: [...(before?.unsaid ?? []), ...stopped.stopped],
     };
     const keep = () => {
-      if (report.stopped.length + report.pushed.length > 0) reports.set(lost.id, report);
+      const { said, unsaid } = report;
+      if (said.stopped.length + said.pushed.length + unsaid.length > 0) reports.set(lost.id, report);
     };
     // Before a folder is opened, which may fail.
     keep();
     /** This try's answer, with what the loss's earlier ones did. */
     const answer = (did: Pick<GaveUp, "pushed" | "kept" | "branches">): GaveUp => {
-      report.pushed = mergePushed(report.pushed, did.pushed);
-      report.answered = true;
+      report.said = {
+        stopped: [...report.said.stopped, ...report.unsaid],
+        pushed: mergePushed(report.said.pushed, did.pushed),
+      };
+      report.unsaid = [];
       keep();
       // With no count, the same loss asked about again can't be told from a later one.
       if (fence === undefined) reports.delete(lost.id);
-      const { id, stopped: all, pushed } = report;
-      return { ...did, id, stopped: all, left: stopped.left, pushed };
+      return { ...did, id: report.id, left: stopped.left, ...report.said };
     };
     const task = await carriedHere(s, carried);
     const root = task && s.projects.get(task.projectId).workspaceRoot;

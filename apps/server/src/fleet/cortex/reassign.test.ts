@@ -293,6 +293,29 @@ describe("reassigning a task", { timeout: 30_000 }, () => {
       },
     ]);
   });
+
+  it("answers a loss it is asked about again with what both tries pushed to a branch, newest first", async () => {
+    const t = await setup();
+    const remote = "github.com/acme/app";
+    const carried = {
+      task: t.board.services.tasks.summary(t.task.id),
+      project: { id: t.project.id, title: "App", remote, remoteUrl: `https://${remote}` },
+    };
+    const giveUp = () => t.engine.integrations.runnerHost.release.giveUp(t.task.id, carried, 2);
+    const commits = (count: number, name: string) =>
+      Array.from({ length: count }, (_, i) => {
+        git(t.worktree.path, "commit", "--quiet", "--allow-empty", "-m", `${name} ${i}`);
+        return git(t.worktree.path, "rev-parse", "HEAD");
+      }).toReversed();
+    const first = commits(2, "first");
+    expect((await giveUp()).pushed).toMatchObject([{ count: 2, commits: first.map((sha) => ({ sha })) }]);
+    // Until that one is over: asked before, the board would join it.
+    await new Promise((done) => setImmediate(done));
+    const second = commits(19, "second");
+    // 20 are named, the rest counted.
+    const named = [...second, first[0]].map((sha) => ({ sha }));
+    expect((await giveUp()).pushed).toMatchObject([{ branch: t.worktree.branch, count: 21, commits: named }]);
+  });
 });
 
 describe("moving a Cortex task to another machine", () => {

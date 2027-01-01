@@ -424,6 +424,8 @@ describe("giving up a task while the worktree of one of its threads doesn't open
     const gitIn: string[] = [];
     let silent = true;
     const toStop = ["the thread"];
+    /** Until a give-up that answered is over: one asked for before that joins it. */
+    const over = () => new Promise((done) => setImmediate(done));
     const release = createRunnerRelease({
       services: () => m.app.services,
       jobs: { runningFor: () => false, sentSince: () => [] },
@@ -448,6 +450,7 @@ describe("giving up a task while the worktree of one of its threads doesn't open
     expect(gitIn).toContain(nas);
 
     // Its answer may have been lost: the same loss is told the same again, and a later one only what is its own.
+    await over();
     expect(await release.giveUp(task.id, carried, 2)).toMatchObject({ id: first.id, stopped: ["the thread"] });
     expect((await release.giveUp(task.id, carried, 4)).stopped).toEqual([]);
 
@@ -457,5 +460,13 @@ describe("giving up a task while the worktree of one of its threads doesn't open
     await expect(release.giveUp(task.id, carried, 6)).rejects.toThrow("didn't open");
     silent = false;
     expect((await release.giveUp(task.id, carried, 8)).stopped).toEqual(["a command"]);
+
+    // Asked about that loss again, it fails: a later one says only what was stopped since, not what was answered.
+    await over();
+    silent = true;
+    toStop.push("a run");
+    await expect(release.giveUp(task.id, carried, 8)).rejects.toThrow("didn't open");
+    silent = false;
+    expect((await release.giveUp(task.id, carried, 10)).stopped).toEqual(["a run"]);
   });
 });
