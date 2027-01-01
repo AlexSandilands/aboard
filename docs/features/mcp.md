@@ -27,8 +27,7 @@ Cortex can't do; Cortex's say to put screenshots in the PR, so an agent there is
 text follows the same split (`directOnCortex` in `shared.ts`): on Cortex, `link` and the `links` and `t3Thread` of
 `add_to_backlog`, `create_task` and `create_epic` say not to link one's own session or thread and drop the bare
 thread id, `move_task` doesn't promise a result that says how,
-`update_step`'s `images` says it answers `NEEDS_RUNNER`, and `get_task` gives images as addresses, with ids for `get_task_image`
-(`mcp/instructionsByRole.mcp.test.ts`).
+`update_step`'s `images` says it answers `NEEDS_RUNNER`, and `get_task` gives images as addresses, with ids for `get_task_image`.
 
 ### Connector names
 

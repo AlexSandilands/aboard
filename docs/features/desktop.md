@@ -790,18 +790,18 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/web/src/components/desktop/ReleaseNotesDialog.tsx`                      | The release notes dialog; `ReleaseNotesHost` opens it after an update                                                                                                          |
 | `apps/desktop/src/icon.ts`                                                    | Window, tray and menu icon images                                                                                                                                              |
 | `apps/desktop/src/server.ts`                                                  | `connectServer`: probe, attach, spawn, stop                                                                                                                                    |
-| `apps/desktop/src/keepConnected.ts`, `keepConnected.logic.ts`, `keepConnectedDemo.ts` | Keep this computer connected when the app is closed: its stages, cancel and rollback; what still runs, and a service switched off elsewhere (tested); the made-up computer of a sandbox |
+| `apps/desktop/src/keepConnected.ts`, `keepConnected.logic.ts`, `keepConnectedDemo.ts` | Keep this computer connected when the app is closed: its stages, cancel and rollback; what still runs, and a service switched off elsewhere; the made-up computer of a sandbox |
 | `apps/web/src/components/settings/cortex/KeepConnectedSection.tsx`, `keepConnected.logic.ts` | Its section on this computer's page, and the words for each state |
 | `apps/desktop/src/service.ts`                                                 | Whether the machine's background service runs this computer's Cortex or runner, and starting it                                                                                |
-| `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |
+| `apps/desktop/src/shell.logic.ts`                                             | Pure helpers: health check, navigation, log tail, update mode and state                                                                                               |
 | `apps/desktop/src/windowRecovery.ts`, `windowRecovery.logic.ts`, `windowLog.ts` | Reloading or asking when the window's page crashes or hangs, and `window.log` |
 | `apps/desktop/src/controlSocket.ts`, `appCommands.ts`, `pageAsk.ts`, `pageLoad.ts` | Commands from a terminal: the socket or pipe, what each does, and asking the page about its look and its unsaved work |
 | `packages/contracts/src/appControl.ts` | What the app takes and answers, and where |
-| `apps/web/src/components/desktop/appearanceAsk.ts`, `appearanceAsk.logic.ts` | The page's half: checking and saving the theme and the look (tested) |
-| `apps/web/src/components/desktop/leaving.logic.ts`, `blockInput.ts` | A page that takes no input while the next board loads (tested) |
-| `apps/web/src/lib/drafts.ts` | Whether the page holds something unsaved (tested) |
-| `apps/desktop/src/startLog.logic.ts` | The line each start adds to `start.log` (tested) |
-| `apps/desktop/src/contextMenu.logic.ts`, `spellCheckLanguages.logic.ts` | The right-click menu's items, and the dictionaries spelling is checked with (tested) |
+| `apps/web/src/components/desktop/appearanceAsk.ts`, `appearanceAsk.logic.ts` | The page's half: checking and saving the theme and the look |
+| `apps/web/src/components/desktop/leaving.logic.ts`, `blockInput.ts` | A page that takes no input while the next board loads |
+| `apps/web/src/lib/drafts.ts` | Whether the page holds something unsaved |
+| `apps/desktop/src/startLog.logic.ts` | The line each start adds to `start.log` |
+| `apps/desktop/src/contextMenu.logic.ts`, `spellCheckLanguages.logic.ts` | The right-click menu's items, and the dictionaries spelling is checked with |
 | `apps/desktop/src/titleBar.ts`                                                | Title bar overlay options and sync                                                                                                                                             |
 | `apps/desktop/src/loginItem.ts`                                               | Start at login: Electron's login item, or an XDG autostart entry on Linux                                                                                                      |
 | `packages/contracts/src/desktop.ts`                                           | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard), the ports                                                                                          |

@@ -226,7 +226,7 @@ export const useRename = () =>
 - **A refused change takes back only itself**, to what the server says now rather than what was shown at the click. The
   query is then read again, as the answer may have been lost rather than the change.
 - **Say everywhere it shows.** A task is in the board and in its own detail (`taskEdit`, `shownInTasks`), and a Sail
-  switch in every scope below that follows it (`shownScopeEdits`). `shownChanges.logic.ts` has these, tested. What the
+  switch in every scope below that follows it (`shownScopeEdits`). `shownChanges.logic.ts` has these. What the
   server works out from a change (an epic's column, a new flag) comes with its answer.
 - **News from the server goes under the changes.** Anything that patches one of these queries uses `patchServerCopy`
   rather than `setQueryData`.
@@ -287,17 +287,17 @@ and its search live in the URL ([saved-views.md](saved-views.md#filters-are-url-
 | `apps/server/src/sse.ts`                 | `GET /events`                                                   |
 | `packages/contracts/src/schemas.ts`      | `BoardEvent`, `TaskSummary`                                     |
 | `apps/web/src/state/queries.ts`          | Queries and `useBoardEvents`                                    |
-| `apps/web/src/state/connection.logic.ts`, `connection.ts` | The connection's phases (tested), `useReadOnly`, `useOffline`   |
+| `apps/web/src/state/connection.logic.ts`, `connection.ts` | The connection's phases, `useReadOnly`, `useOffline`   |
 | `apps/web/src/components/layout/OfflineBanner.tsx` | The banner and `EditingControls`                      |
-| `apps/web/src/state/liveSync.logic.ts`   | What each event refetches, open and hidden (tested)              |
-| `apps/web/src/state/hiddenPage.ts`, `missedEvents.logic.ts` | A hidden page, and the events it keeps for later (tested) |
-| `apps/web/src/state/boardReducer.ts`     | `applyBoardEvent`, where a moved card lands, `shareBoard` (tested) |
+| `apps/web/src/state/liveSync.logic.ts`   | What each event refetches, open and hidden              |
+| `apps/web/src/state/hiddenPage.ts`, `missedEvents.logic.ts` | A hidden page, and the events it keeps for later |
+| `apps/web/src/state/boardReducer.ts`     | `applyBoardEvent`, where a moved card lands, `shareBoard` |
 | `apps/web/src/state/mutations.ts`        | Mutations                                                       |
-| `apps/web/src/state/taskWrites.ts`       | Moving a task and editing its labels (tested)                   |
-| `apps/web/src/state/optimistic.ts`, `useAtOnce.ts` | Showing a change before the server has it (tested)    |
-| `apps/web/src/state/shownChanges.logic.ts` | What a change to a task, a project or a Sail switch shows (tested) |
-| `apps/web/src/state/settingsWrites.ts`   | Optimistic, ordered settings writes (tested)                    |
+| `apps/web/src/state/taskWrites.ts`       | Moving a task and editing its labels                   |
+| `apps/web/src/state/optimistic.ts`, `useAtOnce.ts` | Showing a change before the server has it    |
+| `apps/web/src/state/shownChanges.logic.ts` | What a change to a task, a project or a Sail switch shows |
+| `apps/web/src/state/settingsWrites.ts`   | Optimistic, ordered settings writes                    |
 | `apps/web/src/state/ui.ts`               | zustand UI stores                                               |
 | `apps/server/src/http/webApp.ts`         | Serves the web app, with the board's id in its pages            |
-| `apps/web/src/lib/earlyBoard.ts`         | The board `index.html` asked for (tested)                       |
+| `apps/web/src/lib/earlyBoard.ts`         | The board `index.html` asked for                       |
 | `apps/web/src/lib/api.ts`                | `api()` fetch wrapper, token capture, `eventsUrl()`             |

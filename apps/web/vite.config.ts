@@ -34,7 +34,7 @@ const changeOrigin = env[brandEnv("SANDBOX_LIVE")] === "1";
 
 /**
  * The default theme's paint snapshot, for the boot script to paint a new browser with before the app loads. It is a
- * checked-in copy (themeState.logic.test.ts keeps it equal to buildPaintSnapshot's) so the config loads no app code.
+ * checked-in copy (theme/themeCopies.test.ts keeps it equal to buildPaintSnapshot's) so the config loads no app code.
  */
 const defaultThemePaint = JSON.stringify(defaultThemePaintSnapshot);
 

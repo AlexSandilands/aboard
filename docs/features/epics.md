@@ -452,12 +452,12 @@ launch has no suggested model and returns the thread instead of a link.
 | `apps/server/src/services/tasks.ts`                    | `epicFor`, `syncEpic`, joining and leaving, the epic rules            |
 | `apps/server/src/services/summaries.ts`                | `parent` and `rollup` on summaries                                    |
 | `packages/contracts/src/derive.ts`                     | `deriveEpicRollup`, `deriveEpicStatus`, `describeEpicRollup`          |
-| `apps/web/src/components/board/board.logic.ts`         | Bands, rows, the `?epic=` filter (tested)                             |
+| `apps/web/src/components/board/board.logic.ts`         | Bands, rows, the `?epic=` filter                             |
 | `apps/web/src/components/board/EpicBand.tsx`           | The band and its Sail button                                     |
-| `apps/web/src/components/board/EpicActions.tsx`, `epicStyle.logic.ts` | The band header's and Done card's sessions and start button; the frame, header fill and accent bar (tested) |
+| `apps/web/src/components/board/EpicActions.tsx`, `epicStyle.logic.ts` | The band header's and Done card's sessions and start button; the frame, header fill and accent bar |
 | `apps/web/src/components/board/EpicRollupBar.tsx`      | The roll-up bar, shared by the band, the card and the panel           |
 | `apps/web/src/components/board/EpicCard.tsx`           | The finished epic's card in Done, with its folded tasks               |
-| `apps/web/src/components/task/EpicChildren.tsx`, `epic.logic.ts` | The epic's Tasks card; the Epic menu's options (tested)     |
+| `apps/web/src/components/task/EpicChildren.tsx`, `epic.logic.ts` | The epic's Tasks card; the Epic menu's options     |
 | `apps/server/src/commands/actions/epics.ts`, `taskLists.ts`  | `create_epic`, `epic` arguments, `epic_overview`, `get_handoff_prompt` |
 | `packages/contracts/src/handoff.ts`                     | The orchestrating prompt and the subagent work prompt                 |
 | `apps/web/src/components/handoff/HandoffActions.tsx`, `T3LaunchDialog.tsx` | Suggest epics in the lane header; the dialog launching for a task or a project |

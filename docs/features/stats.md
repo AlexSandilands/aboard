@@ -185,7 +185,7 @@ for it. It shares the series' scope: `projectIds` limits every column.
   out), so a held task is matched to a machine by name. One known limit follows: a machine renamed since gets
   its earlier tasks in a row under its old name (and two machines with one name share a row). Removing a machine
   first releases each task it holds by force (a `released` event with `forced: true`, actor `user`), so a task
-  finished on this board afterwards counts on this board (`fleet/removal.test.ts`).
+  finished on this board afterwards counts on this board.
 - **Estimated cost** sums the priced cost of token usage (as `cost_usd.estimated`) by `session_usage.machine_id`, the
   machine that read it; null is this board.
 - **Sail runs** and **failed runs** are the runs `sail.runs` counts, by `sail_runs.machine_id`.
@@ -373,7 +373,7 @@ A group under 5 tasks (`FEW_TASKS`) is greyed, its bar faded, with a "few tasks"
 groups are, a line under the band suggests a longer period. A footnote gives the phase rules in short, says costs are
 API-equivalent estimates (the figure a median, the bar a mean), and counts the `skipped` tasks. The grouping and the
 picked metric are remembered in this browser under `storageKey("stats-models")`. The logic (bands, shares, metric
-formats, the stored choice) is in `models.logic.ts`, tested in `models.logic.test.ts`.
+formats, the stored choice) is in `models.logic.ts`.
 
 ### Charts
 
@@ -404,7 +404,7 @@ The charts are hand-rolled SVG with no dependency:
   `storageKey`). Stored keys for series the chart doesn't draw now are ignored (but kept, so a series hidden before
   stays hidden when it has data again), and if the rest would hide everything, everything shows.
 
-The scale, series and legend logic is in `stats.logic.ts` and tested in `stats.logic.test.ts`.
+The scale, series and legend logic is in `stats.logic.ts`.
 
 To try it with a history, run `pnpm sandbox --seed stats` (the showcase board plus twelve weeks of finished tasks and
 runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
@@ -451,7 +451,7 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | ---- | ------------ |
 | `packages/contracts/src/stats.ts` | `StatsQuery`, `StatsResponse`, `StatsSeries`, the allowed periods |
 | `apps/server/src/services/stats.ts` | Week and day boundaries, the series, the previous-period split; gathers each finished task's phases for the model comparison |
-| `apps/server/src/services/modelComparison.ts` | The phase rules (`runPhase`, `statusPhase`, `statusAt`), which model built or planned a task, the groups (`compareModels`; tested) |
+| `apps/server/src/services/modelComparison.ts` | The phase rules (`runPhase`, `statusPhase`, `statusAt`), which model built or planned a task, the groups (`compareModels`) |
 | `packages/contracts/src/activity.ts` | `ACTIVITY_READ_OPERATION`, `ActivityReport`: what a machine is asked and answers |
 | `apps/server/src/fleet/runner/activityOperation.ts` | The machine's side: the reflogs, patch ids, the squash guard, the usage it read |
 | `apps/server/src/fleet/cortex/activityReports.ts` | When Cortex reads each machine (hourly, on connect, on Stats open), and `stats.changed` once those Stats asked for have answered |
@@ -459,13 +459,12 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/server/src/db/repos/links.ts` | `prsMergedBetween` (with the link and its creation), `sessionsStartedBetween` |
 | `apps/server/src/services/logbook.ts` | `statusStays`, shared with the Logbook report; `stallKind`, `wasRestarted`: the stall and restart definitions the friction series share with `board_logbook` |
 | `apps/server/src/http/routes/system.ts` | `GET /api/stats` |
-| `apps/server/src/services/stats.test.ts`, `http/stats.routes.test.ts` | Week boundaries, scoping, totals; query validation |
 | `apps/web/src/components/stats/StatsPage.tsx` | The route component: pickers, `StatsBody` (rail, scroll area, jumps, the hash) and the sections |
 | `apps/web/src/components/stats/StatsRail.tsx` | The rail: sections with icons, their cards, the icon rail below `md` |
 | `apps/web/src/components/stats/ModelsTable.tsx`, `models.logic.ts` | The Models section's table, its grouping and metric picker; bands, phase shares and metric formats |
 | `apps/web/src/components/stats/StatsSearch.tsx` | The rail's search box and its results |
-| `apps/web/src/components/stats/statsNav.logic.ts` | `STATS_SECTIONS` (section and card ids, rail labels), `visibleStatsCards`, `statsSectionOf`, `searchStatsNav` (tested) |
-| `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with the task's side nav, the jump (`useScrollSpyJump`), `afterScroll` (the logic is tested) |
+| `apps/web/src/components/stats/statsNav.logic.ts` | `STATS_SECTIONS` (section and card ids, rail labels), `visibleStatsCards`, `statsSectionOf`, `searchStatsNav` |
+| `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with the task's side nav, the jump (`useScrollSpyJump`), `afterScroll` |
 | `apps/web/src/components/stats/{WeeklyBars,TrendLine,KpiTile,chartParts}.tsx` | The SVG charts and what they share |
 | `apps/web/src/components/stats/CostBarCell.tsx` | The cost cell of the stats tables: a bar on a fixed track and the figure in whole dollars |
 | `apps/web/src/components/stats/useChartPrefs.ts` | A card's remembered hidden series and scale, handed to its chart through context |

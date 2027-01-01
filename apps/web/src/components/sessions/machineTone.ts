@@ -18,7 +18,7 @@ interface MachineTone {
 
 /**
  * Only the hue varies, as with labels (labels.logic.ts): the fixed lightness keeps every machine's letter readable in
- * both themes (machineTone.test.ts).
+ * both themes, at 4.5:1 or more.
  */
 export const MACHINE_TONE = {
   outline: "shadow-[color:oklch(0.62_0.17_var(--machine-hue)/0.6)]",

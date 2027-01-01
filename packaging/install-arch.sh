@@ -11,7 +11,7 @@
 # docs/features/releases.md has the rest.
 set -euo pipefail
 
-# scripts/install-arch.test.ts holds these to package.json, and the container test holds the fingerprint to
+# scripts/check-copies.ts holds these to package.json, and the container test holds the fingerprint to
 # packaging/pacman-signing-key.asc.
 repo=aboard
 github=https://github.com/AlexSandilands/aboard

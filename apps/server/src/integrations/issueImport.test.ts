@@ -13,7 +13,7 @@ import type { RunModelUsage } from "./usage/runUsage.ts";
 
 // The importer on Cortex sends each import's agent to a machine (docs/features/issue-import.md#on-a-machine). Here the
 // machine is the real pair of import operations, run in-process with a fake agent, so what the agent is given and what
-// the task ends up with are both checked; importOnMachine.test.ts runs them across a real connection.
+// the task ends up with are both checked; fleet/cortex/importMachine.test.ts covers which machine it goes to.
 
 const GH_URL = "https://github.com/acme/app/issues/45";
 /** The tools the test system allows an import to call. */
