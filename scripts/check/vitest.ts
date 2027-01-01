@@ -25,7 +25,8 @@ interface Report {
   }[];
 }
 
-const VITEST = join(dirname(createRequire(import.meta.url).resolve("vitest/package.json")), "vitest.mjs");
+/** Looked up when it is needed: the full run plans and splits with nothing installed. */
+const vitest = () => join(dirname(createRequire(import.meta.url).resolve("vitest/package.json")), "vitest.mjs");
 
 /** Runs the given test files in one Vitest run, and makes sure that each of them did run. */
 export async function runTests(files: string[], env: Record<string, string> = {}): Promise<Ran> {
@@ -35,7 +36,7 @@ export async function runTests(files: string[], env: Record<string, string> = {}
   try {
     const args = ["run", ...files, "--reporter=default", "--reporter=json", `--outputFile.json=${output}`];
     const code = await new Promise<number>((resolve, reject) => {
-      const child = spawn(process.execPath, [VITEST, ...args], {
+      const child = spawn(process.execPath, [vitest(), ...args], {
         cwd: ROOT,
         stdio: "inherit",
         env: { ...process.env, ...env },

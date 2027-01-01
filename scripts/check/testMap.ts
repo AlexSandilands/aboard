@@ -31,7 +31,7 @@ export interface Recorded {
 const KEEP = 12;
 const KEY_TESTS = 20;
 /** A test file this slow is picked for a function only when too few quick ones run it. */
-const SLOW_SECONDS = 6;
+export const SLOW_SECONDS = 6;
 
 const folder = (path: string) => path.slice(0, path.lastIndexOf("/"));
 const stem = (path: string) => path.slice(path.lastIndexOf("/") + 1).split(".")[0]!;

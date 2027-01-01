@@ -1,6 +1,6 @@
 import { type FileChange, type Hunk, shiftLine } from "./git.ts";
 import { ALSO_RUN, KEY_TESTS_FOR, RUN_ALL, under } from "./rules.ts";
-import { isOwnTest, type TestMap } from "./testMap.ts";
+import { isOwnTest, SLOW_SECONDS, type TestMap } from "./testMap.ts";
 
 export interface PickInput {
   map: TestMap;
@@ -25,6 +25,8 @@ export interface Picked {
 const PER_FUNCTION = 6;
 /** Tests run for a changed constant or schema, which is used in many places, and for a file read at runtime. */
 const PER_NAME = 12;
+/** Places a slow test loses among those that use a changed name. */
+const SLOW_COMES_LATER = 3;
 
 export const isTest = (path: string) => /\.test\.tsx?$/.test(path);
 const isCode = (path: string) => /\.(?:ts|tsx|mts|js|mjs)$/.test(path) && !path.endsWith(".d.ts");
@@ -98,9 +100,13 @@ export function pick({ map, changes, mapToBase, mapToNow, files, read }: PickInp
     }
     const seconds = (file: string) => map.tests.find((t) => t.file === file)?.seconds ?? 0;
     for (const file of direct.sort((a, b) => seconds(a) - seconds(b)).slice(0, PER_NAME)) add(file, why);
-    const ranked = [...ids].sort((a, b) => a[1] - b[1] || map.tests[a[0]]!.seconds - map.tests[b[0]]!.seconds);
+    // The slow ones are wide tests, and come after the quick ones' best.
+    const late = (id: number) => (map.tests[id]!.seconds >= SLOW_SECONDS ? SLOW_COMES_LATER : 0);
+    const ranked = [...ids]
+      .map(([id, rank]) => ({ id, rank: rank + late(id), took: map.tests[id]!.seconds }))
+      .sort((a, b) => a.rank - b.rank || a.took - b.took);
     addBest(
-      ranked.map(([id]) => id),
+      ranked.map(({ id }) => id),
       PER_NAME,
       why,
     );

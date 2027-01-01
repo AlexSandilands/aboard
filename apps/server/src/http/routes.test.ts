@@ -99,9 +99,10 @@ describe("REST", () => {
     await h.request("/api/tasks/restore", { method: "POST", json: { tasks: both } });
     expect(h.services.tasks.summary(part.id).parent?.id).toBe(epic.id);
     expect(await remove()).toEqual(both);
-    expect((await h.request("/api/tasks/trash/purge", { method: "POST", json: { tasks: [epic.id] } })).status).toBe(
-      204,
-    );
+    // Named with the epic that takes it along, a task is no reason to refuse.
+    expect(
+      (await h.request("/api/tasks/trash/purge", { method: "POST", json: { tasks: [epic.id, part.id] } })).status,
+    ).toBe(204);
     expect(await ids("/api/tasks/trash")).toEqual([]);
     expect(await ids("/api/tasks?includeArchived=true")).toEqual([h.task.id]);
   });
