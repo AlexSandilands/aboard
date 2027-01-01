@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { transaction } from "../db/database.ts";
 import { stopServers } from "../test/boards.ts";
 import { commandLine } from "../test/commandLine.ts";
 
@@ -30,13 +31,16 @@ describe("notifications", () => {
   });
 
   it("finds one that is older than all a page shows, unread or by its id", async () => {
-    const { own, agent, services, task } = await start();
+    const { own, agent, server, services, task } = await start();
     const tell = (kind: "agent_request" | "yes_passed_on", title: string, taskId: string | null = null) =>
       services.notifications.notify({ kind, taskId, title, body: "Look", dedupeKey: title })!;
     const oldest = tell("agent_request", "Oldest");
     const yes = tell("yes_passed_on", "Done with your yes", task.id);
-    for (let i = 0; i < 510; i += 1) services.notifications.markRead(tell("yes_passed_on", `Done ${i}`).id);
-    for (let i = 0; i < 510; i += 1) services.notifications.markRead(tell("agent_request", `Newer ${i}`).id);
+    // In one commit: each of its own, they took Windows CI over the 15 s a test has.
+    transaction(server.host.contexts()[0]!.db, () => {
+      for (let i = 0; i < 510; i += 1) services.notifications.markRead(tell("yes_passed_on", `Done ${i}`).id);
+      for (let i = 0; i < 510; i += 1) services.notifications.markRead(tell("agent_request", `Newer ${i}`).id);
+    });
 
     const unread = async (args = {}) =>
       ((await own("notifications list", { unread: true, ...args })).data as { items: Array<{ id: string }> }).items.map(
