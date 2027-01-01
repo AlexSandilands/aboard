@@ -21,7 +21,7 @@ function setup({ held = true } = {}) {
     });
     createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
   }
-  return { ...h, s, project, task };
+  return { ...h, s, task };
 }
 
 const expectCode = (fn: () => unknown, code: string) => {

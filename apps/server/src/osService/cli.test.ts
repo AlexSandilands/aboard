@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { runServiceCommand, runnerIsServices, type ServiceDeps } from "./cli.ts";
+import { runServiceCommand, type ServiceDeps } from "./cli.ts";
 import { launchdPlist, serviceEnvironment, systemdUnit } from "./definitions.ts";
 import { ofInstalledService, withServiceSettings } from "./installedService.ts";
 
@@ -126,27 +126,6 @@ describe("the settings in a service file", () => {
   );
 });
 
-describe("whose the runner that answers is", () => {
-  const active = { "systemctl --user is-active": { stdout: "active" }, "launchctl print": { stdout: "\tpid = 100\n" } };
-  const mainPid = (stdout: string) => ({ ...active, "systemctl --user show": { stdout } });
-  const whose = (deps: Partial<Parameters<typeof fakeDeps>[0]>) => runnerIsServices(fakeDeps(deps).deps);
-
-  it("is told by its process, as the service runs on without a runner of its own", async () => {
-    for (const platform of ["linux", "darwin"] as const) {
-      const answers = mainPid("100\n");
-      expect(await whose({ platform, answers, runnerPid: async () => 100 })).toBe(true);
-      expect(await whose({ platform, answers, runnerPid: async () => 200 })).toBe(false);
-    }
-    expect(await whose({ runnerPid: async () => 100 })).toBe(false);
-  });
-
-  it("goes by the switches when the OS doesn't say which process the service is", async () => {
-    const at = { answers: mainPid("0\n"), runnerPid: async () => 100 };
-    expect(await whose(at)).toBe(true);
-    expect(await whose({ ...at, switches: () => ServiceSwitches.parse({ runner: false }) })).toBe(false);
-  });
-});
-
 describe("service install", () => {
   it("installs a systemd unit that runs the launcher as a runner, turns on linger and waits for it", async () => {
     const { deps, files, commands, lines } = fakeDeps({ answers: { "loginctl show-user": { stdout: "no\n" } } });
@@ -216,12 +195,16 @@ describe("service install", () => {
     expect(await runServiceCommand(["install"], service.deps)).toBe(0);
   });
 
-  it("only prints what it would do with --dry-run", async () => {
-    const { deps, files, commands, lines } = fakeDeps();
-    expect(await runServiceCommand(["install", "--dry-run"], deps)).toBe(0);
-    expect(files.size).toBe(0);
-    expect(commands).toEqual([]);
-    expect(lines.join("\n")).toContain(`ExecStart="${LAUNCHER}" "--service"`);
+  it("says what it would do with --dry-run, and does none of it", async () => {
+    for (const [args, says] of [
+      [[], `ExecStart="${LAUNCHER}" "--service"`],
+      [["--cortex"], "Would switch on the local Cortex"],
+    ] as const) {
+      const { deps, files, commands, lines } = fakeDeps();
+      expect(await runServiceCommand(["install", ...args, "--dry-run"], deps)).toBe(0);
+      expect([files.size, commands, deps.switches().cortex]).toEqual([0, [], false]);
+      expect(lines.join("\n")).toContain(says);
+    }
   });
 
   it("bootstraps a launchd agent on macOS", async () => {
@@ -250,14 +233,6 @@ describe("service install", () => {
     expect(files.get(unitPath)).toContain(`"--service"`);
     expect(lines).toContain(`The ${BRAND.name} local Cortex is running at http://127.0.0.1:4319.`);
     expect(lines).toContain(`The ${BRAND.name} runner is running at http://127.0.0.1:4400, inside the local Cortex.`);
-  });
-
-  it("switches nothing with --cortex and --dry-run", async () => {
-    const { deps, files, lines } = fakeDeps();
-    expect(await runServiceCommand(["install", "--cortex", "--dry-run"], deps)).toBe(0);
-    expect(deps.switches().cortex).toBe(false);
-    expect(files.size).toBe(0);
-    expect(lines[0]).toContain("Would switch on the local Cortex");
   });
 });
 

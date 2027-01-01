@@ -1,5 +1,6 @@
-import { checkFlags, type PlanInput, type UpdateTaskInput } from "@repo/contracts";
+import { checkFlags, EMPTY_TOKEN_USAGE, type PlanInput, type UpdateTaskInput } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 
@@ -184,57 +185,51 @@ describe("events", () => {
       expect(s.tasks.summary(b.id).parent?.id).toBe(epic.id);
     });
 
-    it("leaves an epic's tasks loose when they aren't deleted with it, and its restore doesn't take them back", () => {
+    it("gives an epic back the tasks that went to the trash with it, and no others", () => {
       const { s, project } = setup();
-      const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
-      const a = s.tasks.create({ projectId: project.id, title: "A", epicId: epic.id, plan: plan("a") });
-      expect(s.tasks.delete([epic.id], {}, "user")).toEqual([epic.id]);
-      expect(s.tasks.summary(a.id).parent).toBeNull();
-      expect(s.tasks.detail(a.id).events.at(-1)).toMatchObject({
-        type: "epic_changed",
-        payload: { from: epic.number, to: null, epicDeleted: true },
-      });
-      s.tasks.restore([epic.id], "user");
-      expect(s.tasks.summary(a.id).parent).toBeNull();
-      expect(s.tasks.detail(epic.id).children).toEqual([]);
-    });
-
-    it("undoes an epic deleted with its tasks from the full id list, in any order", () => {
-      const { s, project } = setup();
-      const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
-      const a = s.tasks.create({ projectId: project.id, title: "A", epicId: epic.id, plan: plan("a") });
-      const b = s.tasks.create({ projectId: project.id, title: "B", epicId: epic.id, plan: plan("a") });
-      const deleted = s.tasks.delete([epic.id], { withTasks: true }, "user");
-      expect(s.tasks.restore([epic.id, a.id, b.id], "user").sort()).toEqual(deleted.sort());
-      expect(
-        s.tasks
-          .detail(epic.id)
-          .children.map((c) => c.id)
-          .sort(),
-      ).toEqual([a.id, b.id].sort());
-      expect(s.tasks.trash()).toEqual([]);
-    });
-
-    it("keeps an epic's task picked with it in the epic, whichever order the bulk delete lists them", () => {
-      const { s, project } = setup();
-      for (const order of ["epic first", "task first"]) {
-        const epic = s.tasks.create({ projectId: project.id, title: `Epic ${order}`, kind: "epic" });
-        const a = s.tasks.create({ projectId: project.id, title: "A", epicId: epic.id, plan: plan("a") });
-        const deleted = s.tasks.delete(order === "epic first" ? [epic.id, a.id] : [a.id, epic.id], {}, "user");
-        expect(s.tasks.trash().find((t) => t.id === a.id)?.withEpic).toBe(epic.number);
-        s.tasks.restore(deleted, "user");
-        expect(s.tasks.summary(a.id).parent?.id).toBe(epic.id);
+      // What is deleted and then restored, of an epic and its tasks a and b; the tasks the epic has after, and the trash.
+      const cases: Array<{
+        delete: string[];
+        withTasks?: boolean;
+        /** One call after the other. */
+        restore: string[][];
+        inEpic: string[];
+        trash: string[];
+      }> = [
+        { delete: ["epic"], restore: [["epic"]], inEpic: [], trash: [] },
+        { delete: ["epic"], withTasks: true, restore: [["epic"]], inEpic: ["a", "b"], trash: [] },
+        { delete: ["epic"], withTasks: true, restore: [["epic", "a", "b"]], inEpic: ["a", "b"], trash: [] },
+        { delete: ["epic"], withTasks: true, restore: [["b", "a", "epic"]], inEpic: ["a", "b"], trash: [] },
+        { delete: ["epic", "a"], restore: [["epic", "a"]], inEpic: ["a"], trash: [] },
+        { delete: ["a", "epic"], restore: [["a", "epic"]], inEpic: ["a"], trash: [] },
+        // Back while its epic is still in the trash: loose, and the epic's restore doesn't take it again.
+        { delete: ["epic"], withTasks: true, restore: [["a"]], inEpic: [], trash: ["b", "epic"] },
+        { delete: ["epic"], withTasks: true, restore: [["a"], ["epic"]], inEpic: ["b"], trash: [] },
+      ];
+      for (const given of cases) {
+        const epic = s.tasks.create({ projectId: project.id, title: "epic", kind: "epic" });
+        const make = (title: string) =>
+          s.tasks.create({ projectId: project.id, title, epicId: epic.id, plan: plan("x") }).id;
+        const ids: Record<string, string> = { epic: epic.id, a: make("a"), b: make("b") };
+        const idsOf = (names: string[]) => names.map((name) => ids[name]!);
+        const titles = (tasks: ReadonlyArray<{ title: string }>) => tasks.map((t) => t.title).sort();
+        const gone = new Set(s.tasks.delete(idsOf(given.delete), { withTasks: given.withTasks ?? false }, "user"));
+        // A task left behind is loose at once, and its Logbook says why.
+        for (const id of idsOf(["a", "b"]).filter((task) => !gone.has(task))) {
+          expect(s.tasks.summary(id).parent).toBeNull();
+          expect(s.tasks.detail(id).events.at(-1)).toMatchObject({
+            type: "epic_changed",
+            payload: { from: epic.number, to: null, epicDeleted: true },
+          });
+        }
+        for (const names of given.restore) s.tasks.restore(idsOf(names), "user");
+        const inEpic = s.tasks.summaries().filter((t) => t.parent?.id === epic.id);
+        expect({ ...given, inEpic: titles(inEpic), trash: titles(s.tasks.trash()) }).toEqual(given);
+        s.tasks.purge(
+          s.tasks.trash().map((t) => t.id),
+          "user",
+        );
       }
-    });
-
-    it("brings a task back loose when its epic is still in the trash", () => {
-      const { s, project } = setup();
-      const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
-      const a = s.tasks.create({ projectId: project.id, title: "A", epicId: epic.id, plan: plan("a") });
-      s.tasks.delete([epic.id], { withTasks: true }, "user");
-      s.tasks.restore([a.id], "user");
-      expect(s.tasks.summary(a.id).parent).toBeNull();
-      expect(s.tasks.trash().map((t) => t.id)).toEqual([epic.id]);
     });
 
     it("deletes several tasks in one write, and restores them all", () => {
@@ -270,6 +265,40 @@ describe("events", () => {
   });
 
   describe("purge", () => {
+    it("takes the token usage of the task's sessions with it, and nobody else's", () => {
+      const { s, project, db } = setup();
+      const usage = createRepos(db).sessionUsage;
+      const [gone, stays] = ["Gone", "Stays"].map((title) => s.tasks.create({ projectId: project.id, title }).id);
+      const session = (n: number) => `${n}09f26ed-ce2f-4449-b7eb-3bb01f89f268`;
+      const [own, shared, unlinked, taskless] = [1, 2, 3, 4].map(session);
+      const link = (taskId: string, sessionId: string) =>
+        s.links.add(taskId, { agentSession: { harness: "claude-code", sessionId, cwd: "/work" } }, "agent").id;
+      link(gone!, own!);
+      link(gone!, shared!);
+      link(stays!, shared!);
+      s.links.remove(link(stays!, unlinked!), "user");
+      usage.add(
+        [own!, shared!, unlinked!, taskless!].map((sessionId) => ({
+          harness: "claude-code" as const,
+          sessionId,
+          sourceFile: `${sessionId}.jsonl`,
+          day: "2026-11-10",
+          model: "claude-sonnet-5-5",
+          source: "transcript" as const,
+          taskId: null,
+          purpose: null,
+          tokens: { ...EMPTY_TOKEN_USAGE, input: 10 },
+          reportedCostUsd: null,
+        })),
+      );
+      const kept = () => usage.rowsBetween("2000-01-01", "3000-01-01").map((row) => row.sessionId);
+      s.tasks.delete([gone!], {}, "user");
+      expect(kept()).toHaveLength(4);
+      s.tasks.purge([gone!], "user");
+      // The files they were read from don't last, so what goes can't be read again.
+      expect(kept().sort()).toEqual([shared, unlinked, taskless]);
+    });
+
     it("removes a trashed task with its plan, links and Logbook", () => {
       const { s, project, db } = setup();
       const task = s.tasks.create({

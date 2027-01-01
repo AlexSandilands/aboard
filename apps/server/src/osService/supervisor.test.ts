@@ -72,22 +72,12 @@ const healthOf = async (server: RunningServer | null) =>
   server ? (((await (await ownFetch(`${server.url}/api/health`)).json()) as { role: string }).role ?? null) : null;
 
 describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("runs the runner alone by default, and stops it when it is switched off", async () => {
-    const { supervisor, set } = service(null);
-    await supervisor.start();
-    const runner = supervisor.runner();
-    expect(await healthOf(runner)).toBe("runner");
-    expect(supervisor.cortex()).toBeNull();
-
-    set({ runner: false });
-    await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), START_WAIT);
-    await expect(ownFetch(`${runner!.url}/api/health`)).rejects.toThrow("ECONNREFUSED");
-  });
-
-  it("runs this computer's Cortex in the runner's place, with the runner inside it, and the runner again after", async () => {
+  it("runs the runner alone by default, this computer's Cortex with the runner inside it in its place, and neither once off", async () => {
     const { supervisor, set, runner } = service(null);
     await supervisor.start();
     const alone = supervisor.runner()!;
+    expect(await healthOf(alone)).toBe("runner");
+    expect(supervisor.cortex()).toBeNull();
 
     set({ runner: true, cortex: true });
     await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
@@ -102,6 +92,11 @@ describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     set({ runner: true, cortex: false });
     await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), START_WAIT);
     expect(supervisor.cortex()).toBeNull();
+
+    const last = supervisor.runner()!;
+    set({ runner: false });
+    await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), START_WAIT);
+    await expect(ownFetch(`${last.url}/api/health`)).rejects.toThrow("ECONNREFUSED");
   });
 
   it("starts Cortex only once the service's runner has ended its runs", async () => {
@@ -116,22 +111,9 @@ describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
   });
 
-  it("waits while the app's own Cortex has its data, and takes over when it ends", async () => {
-    const { supervisor, cortex, lines } = service({ cortex: true });
-    const app = await startServer(cortex, withoutProcesses());
-    cleanups.push(() => app.close());
-    await supervisor.start();
-    expect(supervisor.cortex()).toBeNull();
-    expect(lines.filter((line) => line.includes(`another one is running on its data dir, at ${app.url}`))).toHaveLength(
-      1,
-    );
-    await app.close();
-    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
-  });
-
   // Keep this computer connected when the app is closed (ADR 0058): on, off and on again.
-  it("goes back and forth between the app and the service as the same machine", async () => {
-    const { supervisor, cortex, set } = service({ runner: false });
+  it("takes over from the app once it has closed, and gives back to it, as the same machine", async () => {
+    const { supervisor, cortex, set, lines } = service({ runner: false });
     await supervisor.start();
     const machineOf = async (server: RunningServer) => {
       await vi.waitFor(
@@ -175,8 +157,13 @@ describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       );
     };
     for (let round = 0; round < 2; round++) {
-      await app.close();
+      // Switched on while the app's own Cortex still has the data: it waits for that to close.
+      const waits = () =>
+        lines.filter((line) => line.includes(`another one is running on its data dir, at ${app.url}`));
       set({ runner: true, cortex: true });
+      await vi.waitFor(() => expect(waits()).toHaveLength(1), START_WAIT);
+      expect(supervisor.cortex()).toBeNull();
+      await app.close();
       await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
       await isTheSame(supervisor.cortex()!);
       set({ runner: false, cortex: false, now: ["runner", "cortex"] });

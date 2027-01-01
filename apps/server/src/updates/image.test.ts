@@ -412,17 +412,6 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
     expect(v.data()).toEqual(["old"]);
   });
 
-  it("finds its copy when the volume is mounted at another path since", async () => {
-    const v = volume();
-    v.server(OLD).ask(NEW, BOARDS);
-    expect(await v.image(OLD).settle()).toBe("try");
-    v.write("new");
-    const mark = v.files.mark()!;
-    v.files.setMark({ ...mark, homes: ["/elsewhere"], stage: "back", why: "it broke" });
-    expect(await v.image(OLD).settle()).toBe("none");
-    expect(v.data()).toEqual(["old"]);
-  });
-
   it("puts nothing back once another server had the data", async () => {
     const v = volume();
     v.server(OLD).ask(NEW, BOARDS);
@@ -442,7 +431,7 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
     expect(imageUpdateUnderWay(v.dataDir)).toBe(false);
   });
 
-  it("goes on, and back, when its volume moves to a computer of another kind", async () => {
+  it("goes on, and back, when its volume moves to a computer of another kind, mounted at another path", async () => {
     const real = process.arch;
     const on = (arch: string) => Object.defineProperty(process, "arch", { value: arch });
     try {
@@ -461,6 +450,7 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
         v.server(OLD).ask(NEW, BOARDS);
         expect(await v.image(OLD).settle()).toBe("try");
         on(from);
+        v.files.setMark({ ...v.files.mark()!, homes: ["/elsewhere"] });
         expect(v.server(NEW).onTrial()).toBe(true);
         expect(await boot(v, false)).toBe(OLD);
         expect([v.current(), v.data()]).toEqual([null, ["old"]]);

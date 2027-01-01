@@ -75,6 +75,17 @@ function updater(kept: KeptOutcome | null = null) {
   };
 }
 
+const kept = (over: Partial<KeptOutcome>): KeptOutcome => ({
+  result: "failed",
+  from: OLD,
+  to: NEW,
+  at: "2026-12-28T10:00:00.000Z",
+  why: "it broke",
+  cameBack: true,
+  told: false,
+  ...over,
+});
+
 describe("Cortex's update, before it stops", () => {
   it("downloads, holds new work, waits for what runs here, and only then stops Cortex", async () => {
     const t = updater();
@@ -167,5 +178,21 @@ describe("Cortex's update, before it stops", () => {
     await t.downloaded();
     expect(t.updater.outcome()?.why).toBe("the service is stopping");
     expect(t.state.held.at(-1)).toBe(false);
+  });
+
+  it("tells the owner at a later start when it couldn't at this one, and starts Cortex either way", () => {
+    const t = updater(kept({}));
+    t.state.reachable = false;
+    t.updater.start();
+    expect(t.state.kept?.told).toBe(false);
+    t.state.reachable = true;
+    t.state.writable = false;
+    expect(() => t.updater.start()).not.toThrow();
+    // Told, though it couldn't be written down: the next start says the same again, which the board takes as one.
+    expect([t.state.told.length, t.state.kept?.told]).toEqual([1, false]);
+    t.state.writable = true;
+    t.updater.start();
+    expect(t.state.kept?.told).toBe(true);
+    expect(new Set(t.state.told.map((outcome) => outcome.at)).size).toBe(1);
   });
 });

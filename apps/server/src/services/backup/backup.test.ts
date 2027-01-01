@@ -362,24 +362,6 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
-  it("reads a folder written before Recurring tasks, which has no recurring.json", () => {
-    const { s } = seed();
-    const dir = tempDir();
-    writeDumpDir(dir, s.backup.dump());
-    expect(readDumpDir(dir).sail_recurring).toHaveLength(1);
-    rmSync(join(dir, "recurring.json"));
-    expect(readDumpDir(dir).sail_recurring).toEqual([]);
-  });
-
-  it("reads a folder written before suggestions, which has no suggestions.json", () => {
-    const { s } = seed();
-    const dir = tempDir();
-    writeDumpDir(dir, s.backup.dump());
-    expect(readDumpDir(dir).suggestions).toHaveLength(1);
-    rmSync(join(dir, "suggestions.json"));
-    expect(readDumpDir(dir).suggestions).toEqual([]);
-  });
-
   it("keeps a script automation's body as written in the git backup's folder and the dump file", () => {
     const { s } = seed();
     const dir = tempDir();
@@ -397,23 +379,6 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     const file = join(tempDir(), "dump.json");
     writeFileSync(file, dumpFileJson(dump));
     expect(actions(readDump(file).sail_custom)).toContainEqual(script);
-  });
-
-  it("reads a folder written before custom automations, which has no custom-automations.json", () => {
-    const { s } = seed();
-    const dir = tempDir();
-    writeDumpDir(dir, s.backup.dump());
-    expect(readDumpDir(dir).sail_custom).toHaveLength(2);
-    rmSync(join(dir, "custom-automations.json"));
-    expect(readDumpDir(dir).sail_custom).toEqual([]);
-  });
-
-  it("reads a folder written before Sail, which has no sail.json", () => {
-    const { s } = seed();
-    const dir = tempDir();
-    writeDumpDir(dir, s.backup.dump());
-    rmSync(join(dir, "sail.json"));
-    expect(readDumpDir(dir).sail_settings).toEqual([]);
   });
 
   it("refuses to replace a board without force, and keeps machine settings and the old file when forced", () => {
@@ -479,16 +444,22 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
   const roundsBeforeTargets = (bundle: BoardDump["tasks"][number]) =>
     bundle.task_reviews.map(({ target_branch: _tb, round_named: _rn, ...round }) => round);
 
-  it("restores a dump from when the board kept where each automation was last on, without that", () => {
+  it("restores a backup from before some kinds of rows were in one, and leaves out what boards no longer keep", () => {
     const { s } = seed();
     const dump = s.backup.dump();
+    /** The kinds of rows that came after the first backups, and the folder's file for each. */
+    const since = {
+      task_relations: "relations.json",
+      sail_settings: "sail.json",
+      sail_recurring: "recurring.json",
+      sail_custom: "custom-automations.json",
+      suggestions: "suggestions.json",
+    } as const;
+    const kinds = Object.keys(since) as Array<keyof typeof since>;
+    // Where each automation was last on was kept for a while; target branches and Mockup first came later.
     const settings = [...dump.settings, { key: "sailLastPlaces", value_json: '{"custom:c1":{"places":[]}}' }];
-    const sail_settings = dump.sail_settings.map((row) => ({ ...row, last_on_at: "2026-12-01T00:00:00.000Z" }));
-    expect(sail_settings.length).toBeGreaterThan(0);
-    const dbPath = join(tempDir(), "data.sqlite");
-    restoreBoard(dbPath, {
+    const old: BoardDump = {
       ...dump,
-      // Nor were there target branches or Mockup first then.
       projects: dump.projects.map(({ target_branch: _tb, ...project }) => project),
       tasks: dump.tasks.map((bundle) => {
         const {
@@ -501,19 +472,47 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
         return { ...bundle, task, task_reviews: roundsBeforeTargets(bundle) };
       }),
       settings,
-      sail_settings,
+      sail_settings: dump.sail_settings.map((row) => ({ ...row, last_on_at: "2026-12-01T00:00:00.000Z" })),
       manifest: {
         ...dump.manifest,
         schemaVersion: "117_no_machine_skills.sql",
         counts: { ...dump.manifest.counts, settings: settings.length },
       },
+    };
+    const without = (gone: readonly string[]): BoardDump["manifest"] => ({
+      ...old.manifest,
+      counts: Object.fromEntries(Object.entries(old.manifest.counts).filter(([kind]) => !gone.includes(kind))),
     });
-    const restored = openDatabase(dbPath);
-    try {
-      expect(createRepos(restored).sailSettings.all()).toHaveLength(sail_settings.length);
-      expect(createRepos(restored).settings.get("sailLastPlaces")).toBeUndefined();
-    } finally {
-      restored.close();
+    const fromFolder = (gone: typeof kinds) => {
+      const dir = tempDir();
+      writeDumpDir(dir, { ...old, manifest: without(gone) });
+      for (const kind of gone) rmSync(join(dir, since[kind]));
+      return readDumpDir(dir);
+    };
+    const fromFile = (gone: typeof kinds) => {
+      const file = join(tempDir(), "board.json");
+      const rows = Object.fromEntries(Object.entries(old).filter(([kind]) => !(gone as string[]).includes(kind)));
+      writeFileSync(file, JSON.stringify({ ...rows, manifest: without(gone) }));
+      return readDump(file);
+    };
+    const restored = (from: BoardDump) => {
+      const dbPath = join(tempDir(), "data.sqlite");
+      restoreBoard(dbPath, from);
+      const db = openDatabase(dbPath);
+      try {
+        expect(createRepos(db).settings.get("sailLastPlaces")).toBeUndefined();
+        const rowsOf = (table: string) => (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+        return Object.fromEntries(["tasks", ...kinds].map((table) => [table, rowsOf(table)]));
+      } finally {
+        db.close();
+      }
+    };
+    const all = Object.fromEntries(kinds.map((kind) => [kind, dump[kind].length]));
+    for (const kind of kinds) expect([kind, all[kind]]).not.toEqual([kind, 0]);
+    const none = Object.fromEntries(kinds.map((kind) => [kind, 0]));
+    for (const read of [fromFolder, fromFile]) {
+      expect(restored(read([]))).toEqual({ tasks: dump.tasks.length, ...all });
+      expect(restored(read(kinds))).toEqual({ tasks: dump.tasks.length, ...none });
     }
   });
 
@@ -697,36 +696,6 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
   });
 });
 
-describe("backups from before relations existed", () => {
-  it("reads a folder with no relations.json and a single file with no task_relations", () => {
-    const { s } = seed();
-    const dump = s.backup.dump();
-    const { task_relations: _r, ...counts } = dump.manifest.counts;
-    const oldManifest = { ...dump.manifest, counts };
-
-    const dir = tempDir();
-    writeDumpDir(dir, { ...dump, manifest: oldManifest });
-    rmSync(join(dir, "relations.json"));
-    const fromFolder = readDumpDir(dir);
-    expect(fromFolder.task_relations).toEqual([]);
-
-    const file = join(tempDir(), "board.json");
-    const { task_relations: _t, ...bare } = dump;
-    writeFileSync(file, JSON.stringify({ ...bare, manifest: oldManifest }));
-    expect(readDump(file).task_relations).toEqual([]);
-
-    const restored = join(tempDir(), "data.sqlite");
-    restoreBoard(restored, fromFolder);
-    const db = openDatabase(restored);
-    try {
-      expect(db.prepare("SELECT count(*) AS n FROM task_relations").get()).toEqual({ n: 0 });
-      expect(db.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual({ n: dump.tasks.length });
-    } finally {
-      db.close();
-    }
-  });
-});
-
 describe("backups from before Sail had its name", { timeout: DISK_TEST_TIMEOUT }, () => {
   const oldDump = (): Record<string, unknown> => {
     const db = openDatabase(":memory:", { migrateTo: SCHEMA_BEFORE_SAIL });
@@ -767,7 +736,7 @@ describe("backups from before Sail had its name", { timeout: DISK_TEST_TIMEOUT }
     expect(all("SELECT key FROM settings WHERE key LIKE 'autopilot%'")).toEqual([]);
   };
 
-  it("restores the single file, keeping the replaced board's own settings under their present names", () => {
+  it("restores as a single file over a board as old, and as a folder onto a running one", () => {
     const file = join(tempDir(), "board.json");
     writeFileSync(file, JSON.stringify(oldDump()));
     // The database it replaces is from before the rename too, and was paused.
@@ -783,10 +752,8 @@ describe("backups from before Sail had its name", { timeout: DISK_TEST_TIMEOUT }
     } finally {
       db.close();
     }
-  });
 
-  it("restores a folder with autopilot.json onto a running board", () => {
-    const { db, s } = seed();
+    const { db: running, s } = seed();
     const dump = oldDump();
     const dir = tempDir();
     const files: Record<string, unknown> = {
@@ -809,8 +776,8 @@ describe("backups from before Sail had its name", { timeout: DISK_TEST_TIMEOUT }
       mkdirSync(dirname(join(dir, name)), { recursive: true });
       writeFileSync(join(dir, name), JSON.stringify(rows));
     }
-    restoreBoardLive(db, readDumpDir(dir));
-    expectRestored(db);
+    restoreBoardLive(running, readDumpDir(dir));
+    expectRestored(running);
 
     // The next backup into the folder has the file under its present name only.
     const { written, removed } = writeDumpDir(dir, s.backup.dump());
@@ -1012,37 +979,8 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
-  it("keeps notifications of tasks that come back and drops those of tasks that don't", () => {
+  it("fits what only this server has, folders, activity and notifications, to the projects and tasks that come back", () => {
     const { dump, db, a } = fileBoard();
-    try {
-      const insert = db.prepare(
-        "INSERT INTO notifications (id, kind, task_id, title, body, created_at, dedupe_key) VALUES (?, 'task_done', ?, 't', 'b', '2026-01-01', ?)",
-      );
-      // A task made since the backup: a copy of one under a new id and number.
-      const {
-        id: _id,
-        number: _n,
-        ...row
-      } = db.prepare("SELECT * FROM tasks WHERE id = ?").get(a.id) as Record<string, string>;
-      const columns = ["id", "number", ...Object.keys(row)];
-      db.prepare(`INSERT INTO tasks (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(
-        "new",
-        99,
-        ...Object.values(row),
-      );
-      insert.run("n1", a.id, "k1");
-      insert.run("n2", "new", "k2");
-
-      restoreBoardLive(db, dump);
-      expect(db.prepare("SELECT id FROM notifications ORDER BY id").all()).toEqual([{ id: "n1" }]);
-      expect(db.prepare("SELECT 1 FROM tasks WHERE id = 'new'").get()).toBeUndefined();
-    } finally {
-      db.close();
-    }
-  });
-
-  it("fits the map of folders to the restored projects: rows of projects gone dropped, folder keys written", () => {
-    const { dump, db } = fileBoard();
     try {
       const repos = createRepos(db);
       repos.fleet.insert({
@@ -1088,42 +1026,8 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
         seenAt: "2026-01-02T00:00:00.000Z",
       });
 
-      restoreBoardLive(db, dump);
-      expect(db.prepare("SELECT project_id, path, state FROM project_folders").all()).toEqual([
-        { project_id: keyed.id, path: "/notes", state: "ready" },
-      ]);
-    } finally {
-      db.close();
-    }
-  });
-
-  it("reads every machine's activity again from the start, since usage comes back as the backup has it", () => {
-    const { dump, db } = fileBoard();
-    try {
-      const repos = createRepos(db);
-      repos.fleet.insert({
-        id: "m1",
-        instanceId: "instance-m1",
-        name: "studio",
-        prefix: "S",
-        prefixFixed: false,
-        routes: [],
-        version: null,
-        protocolVersion: null,
-        platform: null,
-        logins: null,
-        lastSeenAt: null,
-        disconnectedAt: null,
-        note: null,
-        timeZone: null,
-        kind: null,
-        replacedAt: null,
-        createdAt: "2026-01-01T00:00:00.000Z",
-      });
-      const alpha = String((dump.projects as Array<Record<string, unknown>>).find((p) => p.title === "Alpha")!.id);
-      db.prepare(
-        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('gone', 'G', 'z0', '', '')",
-      ).run();
+      // How far each machine's activity was read, and the commits it told of.
+      const alpha = String(keyed.id);
       for (const project of [alpha, "gone"]) {
         repos.activity.setReadTo("m1", project, "2026-03-01T00:00:00.000Z", "2026-03-01T00:00:00.000Z");
         db.prepare(
@@ -1131,10 +1035,33 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
            VALUES (?, ?, 'p', '2026-03-01T00:00:00Z', 'm1', NULL, 'main', 's')`,
         ).run(project, `h-${project}`);
       }
+      // A task made since the backup, and a notification of it and of one that comes back.
+      const {
+        id: _id,
+        number: _n,
+        ...row
+      } = db.prepare("SELECT * FROM tasks WHERE id = ?").get(a.id) as Record<string, string>;
+      const columns = ["id", "number", ...Object.keys(row)];
+      db.prepare(`INSERT INTO tasks (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(
+        "new",
+        99,
+        ...Object.values(row),
+      );
+      for (const task of [a.id, "new"]) {
+        db.prepare(
+          "INSERT INTO notifications (id, kind, task_id, title, body, created_at, dedupe_key) VALUES (?, 'task_done', ?, 't', 'b', '2026-01-01', ?)",
+        ).run(`of-${task}`, task, task);
+      }
 
       restoreBoardLive(db, dump);
+      expect(db.prepare("SELECT project_id, path, state FROM project_folders").all()).toEqual([
+        { project_id: keyed.id, path: "/notes", state: "ready" },
+      ]);
+      // Usage comes back as the backup has it, so each machine's activity is read again from the start.
       expect(repos.activity.readTo("m1", alpha)).toBeNull();
       expect(db.prepare("SELECT project_id FROM machine_commits").all()).toEqual([{ project_id: alpha }]);
+      expect(db.prepare("SELECT 1 FROM tasks WHERE id = 'new'").get()).toBeUndefined();
+      expect(db.prepare("SELECT task_id FROM notifications").all()).toEqual([{ task_id: a.id }]);
     } finally {
       db.close();
     }

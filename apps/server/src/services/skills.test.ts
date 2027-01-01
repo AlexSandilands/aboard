@@ -4,10 +4,7 @@ import { createTestHarness } from "../test/harness.ts";
 
 const SKILL = "---\nname: triage\ndescription: Triage defects\n---\nLook at each defect.";
 
-function setup() {
-  const h = createTestHarness();
-  return { h, skills: h.services.skills };
-}
+const setup = () => ({ skills: createTestHarness().services.skills });
 
 describe("the board's skills", () => {
   it("refuses a name taken (a built-in's too, in any case), one it can't use, and a file with no name", () => {
@@ -27,5 +24,16 @@ describe("the board's skills", () => {
     expect(() => skills.remove(`${BRAND.id}-review`)).toThrow(/comes with the app/);
     skills.remove("triage");
     expect(skills.find("triage")).toBeNull();
+  });
+
+  it("keeps the skill an automation brings apart from the user's, and replaces only the automation's own", () => {
+    const { skills } = setup();
+    skills.add({ body: SKILL });
+    const theirs = { name: "triage-2", renamed: true };
+    expect(skills.keepFromAutomation({ name: "triage", body: "v1" }, "a1")).toEqual(theirs);
+    expect(skills.keepFromAutomation({ name: "triage", body: "v2" }, "a1")).toEqual(theirs);
+    expect(skills.keepFromAutomation({ name: "triage", body: "other" }, "a2").name).toBe("triage-3");
+    const bodies = ["triage", "triage-2", "triage-3"].map((name) => skills.get(name).body);
+    expect(bodies).toEqual([SKILL, "---\nname: triage-2\n---\nv2", "---\nname: triage-3\n---\nother"]);
   });
 });

@@ -26,18 +26,34 @@ describe("operation models", () => {
   });
 });
 
-describe("providers", () => {
-  it("skips stored entries that no longer parse, keeping the first of a repeated id", () => {
+describe("stored lists", () => {
+  it("lose only the entries that no longer parse, and repeated ids after the first", () => {
     const h = createTestHarness();
-    createRepos(h.db).settings.set("providers", [
-      { id: "codex", enabled: true, cliPath: "/opt/codex" },
-      { id: "gemini", enabled: true },
-      { id: "codex", enabled: false },
-      "junk",
-    ]);
-    expect(h.services.settings.get().providers).toEqual([{ id: "codex", enabled: true, cliPath: "/opt/codex" }]);
+    const { settings } = createRepos(h.db);
+    const provider = { id: "codex", enabled: true, cliPath: "/opt/codex" };
+    settings.set("providers", [provider, { id: "gemini", enabled: true }, { id: "codex", enabled: false }, "junk"]);
+    const model = { id: "fast", name: "Fast", labels: ["quick"], description: null, t3: null };
+    settings.set("modelProfiles", [model, { id: "deep", name: "Bad" }, { ...model, name: "Again" }, 7]);
+    const handoff = {
+      id: "sandbox",
+      name: "Sandbox check",
+      prompt: "{{task}}",
+      target: "t3-code",
+      skipDialog: true,
+      model: "inherit",
+      workspace: "task_worktree",
+      projectIds: null,
+    };
+    settings.set("customHandoffs", [handoff, { id: "bad" }, { ...handoff, name: "Again" }, 7]);
+    expect(h.services.settings.get()).toMatchObject({
+      providers: [provider],
+      modelProfiles: [model],
+      customHandoffs: [handoff],
+    });
   });
+});
 
+describe("providers", () => {
   it("hides the Copilot CLI: the route refuses it, and a stored entry reads as off and runs nothing", async () => {
     const h = createTestHarness();
     const patch = ownerPatch(h);

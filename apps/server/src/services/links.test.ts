@@ -3,10 +3,12 @@ import {
   codeBranch,
   NO_CHECKS_WAIT_MS,
   NO_CI_WAIT_MS,
+  SAIL_START_PLANNED,
   type PrSnapshot,
   type TaskStatus,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { liveAgent } from "../sail/liveAgent.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { GITHUB_ACTOR } from "./links.ts";
 
@@ -213,5 +215,52 @@ describe("when a PR's head was first seen", () => {
       expect(checksWait(noCi, seen)).toBe(seen + NO_CI_WAIT_MS);
     }
     expect(s.links.prChanges([id]).get(id)?.newHead).toBe("2026-12-14T11:21:00.000Z");
+  });
+});
+
+describe("a thread's read asked before its run ended, as the board's clock steps back", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("never counts as after the end, nor replaces a later one, and one asked after the end still counts", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-03T10:00:00.000Z"));
+    const { s, task } = setup("in_progress", []);
+    const link = s.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th" } }, "sail");
+    const run = s.sail.start(
+      s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: `start:${task.id}`, summary: "Start", taskId: task.id },
+        dryRun: false,
+      })!.id,
+    );
+    s.sail.update(run.id, { threadUrl: link.url });
+    vi.setSystemTime(new Date("2026-11-03T10:02:00.000Z"));
+    // A read is asked; then the clock is set back a minute, and the run ends before the answer comes.
+    const asked = s.links.readStamp();
+    vi.setSystemTime(new Date("2026-11-03T10:01:10.000Z"));
+    s.sail.finish(run.id, { status: "succeeded", summary: "Started" });
+    s.links.setSnapshot(link.id, { title: "T", status: "idle" }, { readAt: asked });
+    // From before the end: the thread may still be at work.
+    expect(liveAgent(s, task.id)).toContain("may still be at work");
+    // A read asked after the end isn't dropped as older news, though the clock is behind the one it was asked by.
+    vi.setSystemTime(new Date("2026-11-03T10:01:20.000Z"));
+    s.links.setSnapshot(link.id, { title: "T", status: "working" }, { readAt: s.links.readStamp() });
+    expect(s.tasks.summary(task.id).links.find((l) => l.id === link.id)).toMatchObject({
+      snapshot: { status: "working" },
+    });
+    // One asked before them all, whose answer comes last, is older news.
+    s.links.setSnapshot(link.id, { title: "T", status: "idle" }, { readAt: "2026-11-03T10:01:59.000Z" });
+    expect(s.tasks.summary(task.id).links.find((l) => l.id === link.id)).toMatchObject({
+      snapshot: { status: "working" },
+    });
+    // Until the clock is back past the end, a read ties with it, which counts as before: idle isn't taken at its word.
+    vi.setSystemTime(new Date("2026-11-03T10:01:30.000Z"));
+    s.links.setSnapshot(link.id, { title: "T", status: "idle" }, { readAt: s.links.readStamp() });
+    expect(liveAgent(s, task.id)).toContain("may still be at work");
+    vi.setSystemTime(new Date("2026-11-03T10:02:05.000Z"));
+    s.links.setSnapshot(link.id, { title: "T", status: "idle" }, { readAt: s.links.readStamp() });
+    expect(liveAgent(s, task.id)).toBeNull();
   });
 });

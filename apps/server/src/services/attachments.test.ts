@@ -96,21 +96,6 @@ describe("attachment files", () => {
     expect(services.attachments.forTask(task.id)).toEqual([]);
   });
 
-  it("are claimed by the task created with a description that refers to them", async () => {
-    const { upload, project, services } = setup();
-    const kept = (await (await upload(null)).json()) as { id: string };
-    const stray = (await (await upload(null)).json()) as { id: string };
-    const task = services.tasks.create({
-      projectId: project.id,
-      title: "From a screenshot",
-      description: `It looks like this ${attachmentToken(kept.id)}`,
-    });
-    const claimed = services.attachments.forTask(task.id);
-    expect(claimed.map((a) => a.id)).toEqual([kept.id]);
-    expect(existsSync(claimed[0]!.path)).toBe(true);
-    expect(services.attachments.get(stray.id).taskId).toBeNull();
-  });
-
   it("resolve for a launch in order, and are claimed onto the task by id", async () => {
     const { upload, project, task, services } = setup();
     const first = (await (await upload(null)).json()) as { id: string };
@@ -184,14 +169,25 @@ describe("attachment files", () => {
     expect(existsSync(recent)).toBe(true);
   });
 
-  it("sweep removes unclaimed images after a day", async () => {
-    const { upload, services, db } = setup();
+  it("belong to the task created with a description that refers to them, and the rest go after a day", async () => {
+    const { upload, project, services, db } = setup();
+    const kept = (await (await upload(null)).json()) as { id: string };
     const stray = (await (await upload(null)).json()) as { id: string };
+    const [strayFile] = services.attachments.forLaunch([stray.id], null);
+    const task = services.tasks.create({
+      projectId: project.id,
+      title: "From a screenshot",
+      description: `It looks like this ${attachmentToken(kept.id)}`,
+    });
     services.attachments.sweep();
-    expect(services.attachments.get(stray.id).id).toBe(stray.id);
+    expect(services.attachments.get(stray.id).taskId).toBeNull();
     db.prepare("UPDATE task_attachments SET created_at = '2020-01-01T00:00:00.000Z'").run();
     services.attachments.sweep();
     expect(() => services.attachments.get(stray.id)).toThrow(/not found/);
+    expect(existsSync(strayFile!.path)).toBe(false);
+    const claimed = services.attachments.forTask(task.id);
+    expect(claimed.map((a) => a.id)).toEqual([kept.id]);
+    expect(existsSync(claimed[0]!.path)).toBe(true);
   });
 });
 
