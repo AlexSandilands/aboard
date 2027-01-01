@@ -68,16 +68,19 @@ export interface Plan {
 
 export function planRun({ commit, event, state, green, now, changedSince }: PlanInput): Plan {
   const nothing = { run: false, image: false, mac: false };
-  if (green) return { ...nothing, why: "this commit passed the full run already" };
+  const stale = (built: { at: string } | null) => !built || now.getTime() - Date.parse(built.at) >= DAY_MS;
+  // Once a day the schedule goes over a green commit again: what the image and the Mac app stand on changes by itself,
+  // and a release's run, which builds no Mac app, may have been the one that made it green.
+  const due = event === "schedule" && (stale(state.image) || stale(state.mac));
+  if (green && !due) return { ...nothing, why: "this commit passed the full run already" };
   const failed = state.runs.filter((run) => run.commit === commit && !run.ok).length;
   if (event === "schedule" && failed >= TRIES) {
     return { ...nothing, why: `this commit failed ${failed} full runs, and main hasn't moved since` };
   }
-  const stale = (built: { at: string } | null) => !built || now.getTime() - Date.parse(built.at) >= DAY_MS;
   const since = state.image && changedSince(state.image.commit);
   const isImageFile = (path: string) => IMAGE_FILES.some((f) => (f.endsWith("/") ? path.startsWith(f) : path === f));
   const image = stale(state.image) || !since || since.some(isImageFile);
   // A release builds the Mac app itself.
   const mac = event !== "release" && stale(state.mac);
-  return { run: true, why: "no green full run of this commit yet", image, mac };
+  return { run: true, why: green ? "the daily builds are due" : "no green full run of this commit yet", image, mac };
 }

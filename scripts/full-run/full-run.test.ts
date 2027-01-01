@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isGreen, STATUS } from "./github.ts";
-import { judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
+import { conclude, judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
 import { planRun } from "./planning.ts";
 import type { PartResult } from "./run.ts";
 import { EMPTY, type State } from "./state.ts";
@@ -53,6 +53,29 @@ describe("the verdict", () => {
     const verdict = judgeRun(needs(change), left);
     expect(verdict.ok).toBe(false);
     expect(verdict.failures.join("\n")).toContain(why);
+  });
+
+  it.each(["static", "linux", "windows", "windows-build", "image", "mac"])(
+    "is red when nothing is said of %s",
+    (job) => {
+      const { [job]: _gone, ...left } = needs();
+      expect(judgeRun(left, results).failures).toContain(`${job}: missing`);
+    },
+  );
+
+  it("says green only once everything that comes with it is kept, and red whatever happens then", () => {
+    for (const green of [true, false]) {
+      const said: string[] = [];
+      const setStatus = () => void said.push("status");
+      conclude(green, { keep: () => void said.push("kept"), setStatus });
+      expect(said).toEqual(green ? ["kept", "status"] : ["status", "kept"]);
+      const broken = () => {
+        throw new Error("no store");
+      };
+      said.length = 0;
+      expect(() => conclude(green, { keep: broken, setStatus })).toThrow("no store");
+      expect(said).toEqual(green ? [] : ["status"]);
+    }
   });
 
   it("names the tests that failed rather than the job they were in", () => {
@@ -131,6 +154,9 @@ describe("the plan", () => {
     const day = { ...state, image: { commit: "old", at: hoursAgo(25) }, mac: { commit: "old", at: hoursAgo(25) } };
     expect(plan({ state: day })).toMatchObject({ image: true, mac: true });
     expect(plan({ state: EMPTY })).toMatchObject({ image: true, mac: true });
+    // A release's run made the commit green without a Mac app, or main stood still: the day's builds still come.
+    expect(plan({ green: true, state: { ...state, mac: day.mac } })).toMatchObject({ run: true, mac: true });
+    expect(plan({ green: true, state: day, event: "release" }).run).toBe(false);
   });
 
   it("tries a red commit twice on schedule, and again whenever a person or a release asks", () => {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { parseCheckOutput } from "../../packages/contracts/src/sail/customAutomations.ts";
 import { EMPTY, type Run, type State } from "./state.ts";
 
 const ALARM = fileURLToPath(new URL("alarm.cjs", import.meta.url));
@@ -53,14 +54,27 @@ function publish(state: Partial<State>): void {
   git(origin, "update-ref", "refs/full-run/latest", commit);
 }
 
-function alarms(): { key: string; kind: string; failures: string[]; commit?: string; firstRed?: string }[] {
+interface Alarm {
+  key: string;
+  kind: string;
+  failures: string[];
+  commit?: string;
+  firstRed?: string;
+  spell?: string;
+  left?: number;
+}
+
+/** What it says, read as the board reads it. */
+function alarms(): Alarm[] {
   const said = execFileSync(process.execPath, [ALARM], {
     env,
     input: JSON.stringify({ project: { path: checkout } }),
     encoding: "utf8",
     stdio: "pipe",
   });
-  return said.split("\n").flatMap((line) => (line ? [JSON.parse(line) as ReturnType<typeof alarms>[number]] : []));
+  const read = parseCheckOutput(said);
+  if (!read.ok) throw new Error(read.error);
+  return read.items as unknown as Alarm[];
 }
 
 beforeEach(() => {
@@ -85,7 +99,7 @@ it("is quiet while main is green, and when only a release of an older commit fai
   expect(alarms()).toEqual([]);
 });
 
-it("gives one red spell one key while the same things fail, whatever is merged, and another for a new failure", () => {
+it("calls one red spell the same whatever fails in it, and looks again at a new failure and after some hours", () => {
   const good = merge(20);
   const bad = merge(5);
   const green = { commit: good, at: ago(19) };
@@ -94,17 +108,30 @@ it("gives one red spell one key while the same things fail, whatever is merged, 
   publish({ green, runs });
   const [first, ...others] = alarms();
   expect(others).toEqual([]);
-  expect(first).toMatchObject({ kind: "red", commit: bad, firstRed: bad, failures: failed.failures });
+  const spell = `red since ${good.slice(0, 12)}`;
+  expect(first).toMatchObject({ spell, kind: "red", commit: bad, firstRed: bad, failures: failed.failures });
 
   const next = merge(2);
   publish({ green, runs: [run(next, 1, failed), ...runs] });
   expect(alarms()).toMatchObject([{ key: first!.key, commit: next, firstRed: bad }]);
   publish({ green, runs: [run(next, 1, { ok: false, failures: ["image: failure"] }), ...runs] });
+  expect(alarms()).toMatchObject([{ spell }]);
   expect(alarms()[0]!.key).not.toBe(first!.key);
 
   // Still red hours later: a fix may have been merged that didn't help.
   publish({ green, runs: [run(next, 1, failed), run(bad, 8, failed), run(good, 19)] });
+  expect(alarms()).toMatchObject([{ spell }]);
   expect(alarms()[0]!.key).not.toBe(first!.key);
+});
+
+it("says so in a line the board takes when everything fails at once, with very long names", () => {
+  const bad = merge(5);
+  const failures = Array.from({ length: 400 }, (_, i) => `windows: ${i}.test.ts (${'"é\n'.repeat(2_000)})`);
+  publish({ runs: [run(bad, 4, { ok: false, failures })] });
+  const [alarm] = alarms();
+  expect(alarm).toMatchObject({ kind: "red", commit: bad });
+  expect(alarm!.failures.length).toBeGreaterThan(5);
+  expect(alarm!.failures.length + alarm!.left!).toBe(400);
 });
 
 it("stays red when a release's run of an older commit ends green, until a commit with a fix does", () => {

@@ -16,7 +16,9 @@ change. Nothing checked a release: `release.yml` built whatever `main` was at.
 - **`main` runs everything every hour that it moved**, on Linux and Windows, with the image, and the Mac app once a
   day. That run alone says that a commit is good. It is never cancelled, and whatever it can't account for is red.
 - **A red `main` is told, and fixed first.** One task for each red spell, which Sail starts by itself.
-- **A release is built only from a commit whose full run was green.** Without one, the release runs it first.
+- **A release is cut only from a commit whose full run is green already**, as GitHub shows it the moment it is published.
+  The release's own workflow asks again before it builds, runs the full run when there is none, and refuses a commit
+  that can't be checked, one from before the full run included.
 - **What a type, a lint rule or a script can hold isn't a test.** Tests are for what hurts when it breaks, and prefer
   a whole path over its parts.
 

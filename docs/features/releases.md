@@ -11,19 +11,21 @@ get, so it runs on real machines before everyone has it ([below](#insiders-pre-r
 ### Cutting a release
 
 The quick way is the repo's **release skill** (`.claude/skills/release/SKILL.md`): ask an agent in this repo to draft
-the next release. It finds the last release, checks that the [full run](checks.md#the-full-run) passed on the commit `main` is at (and stops to ask
-if it failed), suggests the version by the rules below, writes the notes in the
-format [below](#release-notes) and creates a **draft** release; you read it on GitHub and publish it. It never
-publishes.
+the next release. It finds the last release, picks the commit `main` is at and has the [full run](checks.md#the-full-run)
+pass on it, suggests the version by the rules below, writes the notes in the
+format [below](#release-notes) and creates a **draft** release of that commit; you read it on GitHub and publish it. It
+never publishes.
 
 By hand:
 
-1. Look at the **full run** status of the newest commit on `main` (the mark beside it in the commit list, or **Actions →
-   Full run**). Red: fix that first, as the release would stop there. None yet: the release runs it first, which takes a few minutes longer.
-   The release builds whatever `main` is when you publish.
+1. Pick the commit: the newest on `main` whose **full run** status is green (the mark beside it in the commit list).
+   When the newest has none yet, run it: **Actions → Full run → Run workflow**, with its full sha. Red: fix that first.
+   Publish nothing before it is green. GitHub shows a release to everyone the moment it is published, so the
+   workflow's own check can only stop what comes after.
 2. On GitHub, **Releases → Draft a new release**.
-3. **Choose a tag** and type the next version, `vMAJOR.MINOR.PATCH`: `v1.4.2`. Target `main`. Which number to
-   raise, from the last release:
+3. **Choose a tag** and type the next version, `vMAJOR.MINOR.PATCH`: `v1.4.2`. As **Target**, pick that
+   commit under **Recent Commits**, not `main`, which may move before you publish. Which number to raise, from the last
+   release:
    - **patch** (`v1.4.2` → `v1.4.3`) for fixes only;
    - **minor** (`v1.5.0`) when it adds something;
    - **major** (`v2.0.0`) when it breaks something people or agents rely on: an MCP tool or argument removed, a
@@ -159,10 +161,14 @@ built or published from a commit that isn't green, Windows included:
 | ------------------------------ | ------------ |
 | Green | The release goes on at once |
 | None, or red | Everything runs now, on that commit. Green: the release goes on. Red: it ends there, with nothing attached, pushed or updated |
+| None, and the commit is from before the full run | Red: nothing can check it |
 
-After a red one, rerun the failed jobs if it was luck. Else fix `main` and publish the next version: a release tag can't be moved
-([the tags ruleset](github-setup.md#the-release-tags-ruleset)). Rebuilding an older release by hand works the same way; a tag from
-before the full run has none, and is built with a notice.
+This is the last guard, not the first: the release is on GitHub by then, with its notes, so [cut it](#cutting-a-release) from a
+commit that is green already. After a red one, rerun the failed jobs if it was luck. Else turn the release back into a
+draft (`gh release edit <tag> --draft`), or delete it, so that nobody is pointed to a release without files. Then fix `main` and
+publish the next version: a release tag can't be moved ([the tags ruleset](github-setup.md#the-release-tags-ruleset)).
+Rebuilding an older release by hand works the same way, so the files of one from before the full run can't be built
+again.
 
 ### The workflow
 

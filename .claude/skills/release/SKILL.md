@@ -59,24 +59,21 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    If a draft for the next version exists already, say so and ask whether to update it instead
    (`gh release edit <tag> --notes-file`).
 
-3. **Check the full run on main.** The draft targets `main`, so the build is of whatever commit `main` is at. Its
-   `full run` status says whether every test and check passed on it, Windows included (docs/features/checks.md):
+3. **Pick the commit, and check its full run.** The release is of one commit: the one `main` is at now. Keep its full
+   sha: every step below and the draft use it, not `main`. Its `full run` status says whether every test and check
+   passed on it, Windows included (docs/features/checks.md):
 
    ```sh
    git fetch origin main && git rev-parse origin/main
-   gh api "repos/{owner}/{repo}/commits/$(git rev-parse origin/main)/statuses" \
+   gh api "repos/{owner}/{repo}/commits/<sha>/statuses" \
      -q 'map(select(.context == "full run"))[0] | .state, .description, .target_url'
    ```
 
-   Keep the full sha for step 9; the short one is only for showing to the user.
-
    - **`success`:** carry on, and say so in step 8.
-   - **`failure`:** stop. Name what failed (the description and the run at the URL say), then ask whether to wait for
-     a fix. A release of this commit would run everything again and stop there, so don't draft on red unless the user
-     says so.
-   - **Nothing:** no full run has judged this commit yet. It starts within the hour. Offer to start it now (`gh workflow run
-     full-run.yml --ref main`) and carry on writing the notes; step 9 looks again. Without one, the release itself runs
-     everything first, which takes a few minutes longer.
+   - **`failure`:** stop. Name what failed (the description and the run at the URL say): it has to be fixed on `main`
+     first. Never draft a release of this commit.
+   - **Nothing:** no full run has judged it yet. Start one for it (`gh workflow run full-run.yml --ref main -f
+     commit=<sha>`; it takes some minutes) and write the notes meanwhile. Step 9 waits for it.
 
 4. **List what merged since.** PR titles follow Conventional Commits:
 
@@ -92,7 +89,7 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
 6. **Get the Details.** GitHub generates them, grouped by `.github/release.yml`:
 
    ```sh
-   gh api repos/{owner}/{repo}/releases/generate-notes -f tag_name=v<next> -f target_commitish=main \
+   gh api repos/{owner}/{repo}/releases/generate-notes -f tag_name=v<next> -f target_commitish=<sha> \
      -f previous_tag_name=<last> -q .body
    ```
 
@@ -111,26 +108,25 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    - A release with nothing user-facing gets a one-line Highlights saying so ("Fixes and upkeep; nothing new to
      try."), not an empty section.
 
-8. **Show the whole body to the user** (both parts, as it will be published) with the version and why, and where
-   `main` stands: "The full run passed on `<short sha>`", or that there is none yet. Ask for changes. Don't create anything
+8. **Show the whole body to the user** (both parts, as it will be published) with the version and why, and the
+   commit it is of: "The full run passed on `<short sha>`", or that it is still going. Ask for changes. Don't create anything
    until they approve.
 
-9. **Create the draft.** First check the full run again if step 3 wasn't a pass or `origin/main` has moved since (fetch and
-   compare the full sha): run step 3's commands for the commit `main` is at now. Go on on `success`, with no status yet (say that the
-   release will run everything first), or when the user has already said to go ahead; on `failure`, stop and ask. Then
-   create it from a file in your scratchpad:
+9. **Create the draft**, only once the commit's status is `success`: publishing shows the release to everyone at once,
+   so it must be green before that. While its run is going, wait for it (`gh run watch`); on `failure`, stop, as in
+   step 3. If `main` has moved and the user wants the newer commits too, start again from step 3 with the new commit.
+   Create it from a file in your scratchpad:
 
    ```sh
-   gh release create v<next> --draft --target main --title "<displayName> v<next>" --notes-file <file>
+   gh release create v<next> --draft --target <sha> --title "<displayName> v<next>" --notes-file <file>
    ```
 
    The title follows the earlier releases ("Aboard v0.11.0"), with the name from step 1.
 
 10. **Hand over** the draft's URL (`gh release view v<next> --json url -q .url`) and what's left to the user: read it
    on GitHub, tick **Set as the latest release**, and **Publish release**. Publishing creates the tag and starts the
-   build. Say that the draft targets `main`, not a fixed commit: publishing builds whatever `main` is then, so if
-   `main` moves before they publish, the newer commit is released. Nothing is built before every test has passed on
-   that commit, so a red one ends the release's workflow with nothing published.
+   build. Say which commit the draft is of: what `main` gets after it isn't in the release. They shouldn't change its
+   target on GitHub: the workflow builds nothing from a commit that isn't green, but the release would be out.
 
 ## Insiders pre-releases
 
@@ -155,7 +151,7 @@ everyone has it. Change the steps above like this.
 - **Step 9.** Add `--prerelease`, and title it like the others (`"<displayName> v1.5.0-rc.1"`):
 
   ```sh
-  gh release create v<next>-rc.<n> --draft --prerelease --target main --title "<displayName> v<next>-rc.<n>" --notes-file <file>
+  gh release create v<next>-rc.<n> --draft --prerelease --target <sha> --title "<displayName> v<next>-rc.<n>" --notes-file <file>
   ```
 
 - **Step 10.** Tell the user to check **Set as a pre-release** is ticked and **Set as the latest release** isn't
@@ -182,16 +178,15 @@ everyone has it. Change the steps above like this.
   gh release create v<next> --draft --target <full sha> --title "<displayName> v<next>" --notes-file <file>
   ```
 
-- **Step 10.** As for a normal release (tick **Set as the latest release**), except the draft targets a fixed commit,
-  so `main` moving doesn't change what's built. Never delete the rc releases:
+- **Step 10.** As for a normal release (tick **Set as the latest release**). Never delete the rc releases:
   Insiders installs list them in their release notes, and a board still on an rc installs its runners from them.
 
 ## Rules
 
 - Never publish, never `git push` a tag, never use `--latest` or edit a published release: publishing is the
   user's step, and it ships the app.
-- Never create the draft while the full run of the commit `main` is at is red, unless the user says to go ahead
-  anyway.
+- Never create the draft before the full run of its commit is green, and always target the commit, never `main`: what
+  is published must be what was checked.
 - The tag is `v` and three numbers, or `v` and three numbers and `-rc.N` for an Insiders pre-release, nothing else
   (scripts/release-version.ts refuses anything else, and refuses an rc not marked as a pre-release, or the reverse).
 - An rc is always drafted with `--prerelease`, and a normal release never is: a published rc that isn't marked

@@ -11,7 +11,7 @@ import { git, ROOT, tryGit } from "../check/git.ts";
 import { fetchStore, MAP_FILE, readStored, STATE_FILE, STORE_REF } from "../check/store.ts";
 import { buildMap, packMap, type Recorded } from "../check/testMap.ts";
 import { setStatus } from "./github.ts";
-import { judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
+import { conclude, judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
 import type { PartResult } from "./run.ts";
 import { readState } from "./state.ts";
 
@@ -31,22 +31,28 @@ const results = parts
   .map((path) => readJson(path) as PartResult);
 const verdict = judgeRun(needs, results);
 
-// The status first: it is what releases go by, whatever happens to the rest.
-const summary = verdict.ok
-  ? `${verdict.tests} tests on Linux and Windows passed`
-  : `${verdict.failures.length} failed: ${verdict.failures[0]}`;
-setStatus(commit, verdict.ok, summary, url);
-
 const recorded = verdict.ok
   ? parts.flatMap((part) => {
       const from = join(part, "recorded");
       return existsSync(from) ? readdirSync(from).flatMap((name) => readJson(join(from, name)) as Recorded[]) : [];
     })
   : [];
-if (verdict.ok && recorded.length === 0) throw new Error("The run was green but recorded no test map");
+// Without a map, pull requests would go on with an old one and nobody would know.
+if (verdict.ok && recorded.length === 0) {
+  verdict.ok = false;
+  verdict.failures.push("linux: no test map was recorded");
+}
 
-// A release's run can end beside main's. Each writes only over what it read, and reads again when it lost.
-for (let tries = 1; !store(); tries++) if (tries === 5) throw new Error(`${STORE_REF} could not be written`);
+const summary = verdict.ok
+  ? `${verdict.tests} tests on Linux and Windows passed`
+  : `${verdict.failures.length} failed: ${verdict.failures[0]}`;
+conclude(verdict.ok, {
+  keep: () => {
+    // A release's run can end beside main's. Each writes only over what it read, and reads again when it lost.
+    for (let tries = 1; !store(); tries++) if (tries === 5) throw new Error(`${STORE_REF} could not be written`);
+  },
+  setStatus: () => setStatus(commit, verdict.ok, summary, url),
+});
 
 const lines = [
   `## Full run ${verdict.ok ? "passed" : "failed"}`,

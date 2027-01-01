@@ -31,8 +31,9 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  # Nothing is built before every test and check has passed on this exact commit, Windows included. When the hourly run
-  # has done that already, this ends at once; else everything runs now (docs/features/releases.md#the-full-run-first).
+  # Nothing is built before every test and check has passed on this exact commit, Windows included. A release is cut from
+  # a commit where the full run is green already, and then this ends at once. Else everything runs now, and a commit that
+  # can't be checked is refused (docs/features/releases.md#the-full-run-first).
   full-run:
     if: github.event.release.tag_name != 'pacman'
     uses: ./.github/workflows/full-run.yml

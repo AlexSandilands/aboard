@@ -30,7 +30,14 @@ const works = (...args) => {
     return false;
   }
 };
-const print = (item) => console.log(JSON.stringify(item));
+/** The board refuses all that a check printed when one line is over 10,000 characters. */
+const LINE_MAX = 9_000;
+const print = ({ failures, ...item }) => {
+  const named = failures.map((failure) => (failure.length > 300 ? `${failure.slice(0, 300)}…` : failure));
+  const line = () => JSON.stringify({ ...item, failures: named, left: failures.length - named.length });
+  while (line().length > LINE_MAX) named.pop();
+  console.log(line());
+};
 
 // Failing here fails the check, which the board shows: a watcher that can't see must not look like a quiet one.
 const main = "refs/full-run/main";
@@ -69,12 +76,14 @@ if (git("ls-remote", "origin", store) === "") {
     print({
       key: `red:${green?.slice(0, 12) ?? "never"}:${same}:${Math.floor((now - began) / (LOOK_AGAIN_HOURS * HOUR))}`,
       kind: "red",
+      // The same for as long as main stays red, whatever else fails meanwhile: the one task is found by it.
+      spell: `red since ${green?.slice(0, 12) ?? "the start"}`,
       what: `Main has been red since ${red.at(-1).at}`,
       commit,
       lastGreen: green,
       firstRed: red.at(-1).commit,
       url,
-      failures: failures.slice(0, 40),
+      failures,
     });
   }
 

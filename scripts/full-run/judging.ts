@@ -4,8 +4,12 @@ import { KEEP_RUNS, type State } from "./state.ts";
 /** How each job of the workflow ended, by its id: what `toJSON(needs)` gives. */
 export type Needs = Record<string, { result: string; outputs?: Record<string, string> }>;
 
-/** The job each output of the plan asks for. A job not in here always has to run. */
-const OPTIONAL: Record<string, string> = { image: "image", mac: "mac" };
+/**
+ * The jobs that must have run, by name: one that the workflow's verdict stops waiting for, or that is renamed, is then
+ * missing rather than forgotten. The optional ones run when the plan's output of that name asks for them.
+ */
+const REQUIRED = ["static", "linux", "windows", "windows-build"];
+const OPTIONAL = ["image", "mac"];
 
 export interface Verdict {
   ok: boolean;
@@ -22,10 +26,10 @@ export function judgeRun(needs: Needs, results: PartResult[]): Verdict {
   const outputs = needs.plan?.outputs ?? {};
   const failures = results.flatMap(({ failures: found }) => found);
   if (needs.plan?.result !== "success") failures.push(`plan: ${needs.plan?.result ?? "missing"}`);
-  for (const [job, { result }] of Object.entries(needs)) {
+  for (const job of new Set([...REQUIRED, ...OPTIONAL, ...Object.keys(needs)])) {
+    const result = needs[job]?.result ?? "missing";
     if (job === "plan" || result === "success") continue;
-    const asked = OPTIONAL[job] ? outputs[OPTIONAL[job]] : "true";
-    if (result === "skipped" && asked === "false") continue;
+    if (result === "skipped" && OPTIONAL.includes(job) && outputs[job] === "false") continue;
     // A failed test job has said which tests failed, above.
     if (result === "failure" && results.some((r) => r.system === job && r.failures.length > 0)) continue;
     failures.push(`${job}: ${result}`);
@@ -44,6 +48,16 @@ export function judgeRun(needs: Needs, results: PartResult[]): Verdict {
     unsteady: [...new Set(results.flatMap(({ unsteady }) => unsteady))].sort(),
     tests: results.filter(({ system }) => system === "linux").reduce((sum, { tests }) => sum + tests, 0),
   };
+}
+
+/**
+ * Tells how the run ended. Green is said last, once all that comes with it is kept: a release and the next run go by the
+ * status alone. Red is said first, so that nothing that goes wrong after it can hide it.
+ */
+export function conclude(ok: boolean, { keep, setStatus }: { keep: () => void; setStatus: () => void }): void {
+  if (!ok) setStatus();
+  keep();
+  if (ok) setStatus();
 }
 
 export interface Ended {
