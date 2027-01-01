@@ -180,6 +180,14 @@ async function setup(
     );
     await tick();
   };
+  /**
+   * Waits until the machine was asked for this many `runs`, and then for any more to have come. `settle` alone may look
+   * before the first has reached it: on a busy computer one can take longer to be sent than it waits for something new.
+   */
+  const settledAt = async (runs: readonly unknown[], count: number) => {
+    await vi.waitFor(() => expect(runs).toHaveLength(count), SERVER_WAIT);
+    await settle();
+  };
   const pass = async (laterMs = 0, { wait = true } = {}) => {
     offsetMs = laterMs;
     await engine.pass();
@@ -200,6 +208,7 @@ async function setup(
     machine,
     folders,
     settle,
+    settledAt,
     s,
     engine,
     project,
@@ -1114,7 +1123,7 @@ describe("custom automations: actions", () => {
 
     it("runs at most a few at once, as a command does, and isn't held by the agent caps", async () => {
       const releases: Array<() => void> = [];
-      const { s, task, define, engine, settle, scriptRuns, script } = await setup({
+      const { s, task, define, engine, settle, settledAt, scriptRuns, script } = await setup({
         script: () =>
           new Promise((resolve) =>
             releases.push(() =>
@@ -1126,12 +1135,12 @@ describe("custom automations: actions", () => {
       define({ name: "Slow", trigger: { kind: "status_change", to: "review" }, action: script() });
       for (let i = 0; i < SAIL_BACKGROUND_MAX + 2; i++) s.tasks.move(task(`T${i}`).id, { status: "review" }, "agent");
       await engine.pass();
-      await settle();
+      await settledAt(scriptRuns, SAIL_BACKGROUND_MAX);
       expect(scriptRuns).toHaveLength(SAIL_BACKGROUND_MAX);
       for (const release of releases.splice(0)) release();
       await settle();
       await engine.pass();
-      await settle();
+      await settledAt(scriptRuns, SAIL_BACKGROUND_MAX + 2);
       expect(scriptRuns).toHaveLength(SAIL_BACKGROUND_MAX + 2);
       for (const release of releases.splice(0)) release();
       await engine.idle();
@@ -1140,18 +1149,18 @@ describe("custom automations: actions", () => {
 
   it("runs at most a few commands at once, and starts the rest as they finish", async () => {
     const releases: Array<() => void> = [];
-    const { s, task, define, pass, engine, settle, shellRuns, shell } = await setup({
+    const { s, task, define, pass, engine, settle, settledAt, shellRuns, shell } = await setup({
       shell: () => new Promise((resolve) => releases.push(() => resolve({ exitCode: 0, output: "", timedOut: false }))),
     });
     define({ name: "Slow", trigger: { kind: "status_change", to: "review" }, action: shell() });
     for (let i = 0; i < SAIL_BACKGROUND_MAX + 2; i++) s.tasks.move(task(`T${i}`).id, { status: "review" }, "agent");
     await engine.pass();
-    await settle();
+    await settledAt(shellRuns, SAIL_BACKGROUND_MAX);
     expect(shellRuns).toHaveLength(SAIL_BACKGROUND_MAX);
     for (const release of releases.splice(0)) release();
     await settle();
     await engine.pass();
-    await settle();
+    await settledAt(shellRuns, SAIL_BACKGROUND_MAX + 2);
     expect(shellRuns).toHaveLength(SAIL_BACKGROUND_MAX + 2);
     for (const release of releases.splice(0)) release();
     await pass();
@@ -1628,7 +1637,7 @@ describe("custom automations: an agent with a check script", () => {
   });
 
   it("runs at most a few checks at once", async () => {
-    const { s, define, pass, settle, project, scriptRuns } = await setup({
+    const { s, define, pass, settledAt, project, scriptRuns } = await setup({
       script: () => new Promise<ScriptResult>(() => {}),
     });
     s.sail.updateEngine({ maxConcurrent: 10 });
@@ -1636,9 +1645,7 @@ describe("custom automations: an agent with a check script", () => {
       define({ name: `Triage ${i}`, trigger: minutes, projectIds: [project.id], action: agent() });
     }
     await pass(SLOT);
-    // On a busy computer the first can take longer to be sent than `settle` waits for something new.
-    await vi.waitFor(() => expect(scriptRuns).toHaveLength(SAIL_BACKGROUND_MAX), SERVER_WAIT);
-    await settle();
+    await settledAt(scriptRuns, SAIL_BACKGROUND_MAX);
     expect(scriptRuns).toHaveLength(SAIL_BACKGROUND_MAX);
   });
 
