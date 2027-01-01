@@ -157,6 +157,7 @@ describe("the plan", () => {
     image: { commit: "old", at: hoursAgo(2) },
     mac: { commit: "old", at: hoursAgo(2) },
   };
+  const mainLine = ["old", "before", "new"];
   const plan = (change: Partial<Parameters<typeof planRun>[0]>) =>
     planRun({
       commit: "new",
@@ -165,6 +166,7 @@ describe("the plan", () => {
       green: false,
       now,
       changedSince: () => ["notes/x.md"],
+      isBehind: (one, other) => mainLine.indexOf(one) <= mainLine.indexOf(other) && mainLine.includes(one),
       ...change,
     });
 
@@ -197,12 +199,14 @@ describe("the plan", () => {
   });
 
   it("leaves time between scheduled runs, as the schedule asks more often than it should run", () => {
-    const ended = (hours: number): State => {
-      const run = { commit: "before", at: hoursAgo(hours), ok: true, url: "", failures: [], unsteady: [] };
-      return { ...state, runs: [run] };
+    const ended = (hours: number, commit = "before"): State => {
+      const run = { commit, at: hoursAgo(hours), ok: true, url: "", failures: [], unsteady: [] };
+      return { ...state, green: { commit: "before", at: hoursAgo(5) }, runs: [run] };
     };
     expect(plan({ state: ended(0.5) }).run).toBe(false);
     expect(plan({ state: ended(0.75) }).run).toBe(true);
+    // Neither a run of a branch nor a release's of an older commit holds main back.
+    for (const commit of ["branch", "old"]) expect(plan({ state: ended(0, commit) }).run).toBe(true);
     for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: ended(0), event }).run).toBe(true);
   });
 });

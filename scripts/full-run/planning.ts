@@ -1,3 +1,4 @@
+import { type History, takesOver } from "./judging.ts";
 import { failedRuns, type State } from "./state.ts";
 
 /**
@@ -59,6 +60,7 @@ export interface PlanInput {
   now: Date;
   /** The files that changed since a commit, or null when that can't be told. */
   changedSince: (commit: string) => string[] | null;
+  isBehind: History["isBehind"];
 }
 
 export interface Plan {
@@ -68,16 +70,19 @@ export interface Plan {
   mac: boolean;
 }
 
-export function planRun({ commit, event, state, green, now, changedSince }: PlanInput): Plan {
+export function planRun({ commit, event, state, green, now, changedSince, isBehind }: PlanInput): Plan {
   const nothing = { run: false, image: false, mac: false };
   const stale = (built: { at: string } | null) => !built || now.getTime() - Date.parse(built.at) >= DAY_MS;
   // Once a day the schedule goes over a green commit again: what the image and the Mac app stand on changes by itself,
   // and a release's run, which builds no Mac app, may have been the one that made it green.
   const due = event === "schedule" && (stale(state.image) || stale(state.mac));
   if (green && !due) return { ...nothing, why: "this commit passed the full run already" };
-  const last = state.runs[0];
+  // A run of a branch, or of an older commit for a release, says nothing about main, so main doesn't wait after it.
+  const ofMain = (run: { commit: string }) =>
+    takesOver(run.commit, state.green?.commit ?? null, { main: commit, isBehind });
+  const last = state.runs.find(ofMain);
   if (event === "schedule" && last && now.getTime() - Date.parse(last.at) < REST_MS) {
-    return { ...nothing, why: "the last full run ended less than 40 minutes ago" };
+    return { ...nothing, why: "the last full run of main ended less than 40 minutes ago" };
   }
   // A green run in between starts the count again, or the daily builds would stop for good.
   const failed = failedRuns(state, commit).length;

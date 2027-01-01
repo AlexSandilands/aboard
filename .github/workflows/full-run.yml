@@ -8,8 +8,9 @@ name: Full run
 
 on:
   schedule:
-    # GitHub starts scheduled runs late and drops some, so each hour has four chances, off the quarters, when it is
-    # busiest. The plan ends a start at once when the last run is recent, so main still gets about one an hour.
+    # GitHub starts scheduled runs late and drops some, so each hour has four chances, away from its start, which
+    # GitHub says is busiest, and from the other round times. The plan ends a start at once when the last run is recent,
+    # so main still gets about one an hour.
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
@@ -23,10 +24,12 @@ on:
         type: string
         required: true
 
-# Never cancelled: a run that is stopped halfway leaves its commit without an answer.
+# Never cancelled: a run that is stopped halfway leaves its commit without an answer. All that wait keep their place, or
+# the next scheduled start would push out a run started by hand.
 concurrency:
   group: full-run-${{ inputs.commit || 'main' }}
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read

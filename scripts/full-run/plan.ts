@@ -31,6 +31,7 @@ const plan = planRun({
     if (tryGit("cat-file", "-e", `${since}^{commit}`) === null) return null;
     return git("diff", "--name-only", "--no-renames", "-z", since, commit).split("\0").filter(Boolean);
   },
+  isBehind: (one, other) => tryGit("merge-base", "--is-ancestor", one, other) !== null,
 });
 
 const tests = git("ls-files", "-z").split("\0").filter(isTest);
