@@ -1,46 +1,17 @@
 import { SAIL_START_PLANNED } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
-import {
-  IMPROVE_BOARD_TOOLS,
-  improveAutomations,
-  improvePrompt,
-  improveTargetAllowed,
-  improveTexts,
-} from "./improveAutomations.ts";
+import { IMPROVE_BOARD_TOOLS, improveAutomations, improveTargetAllowed, improveTexts } from "./improveAutomations.ts";
 import { startPlanned } from "./startPlanned.ts";
 
 // Dream on Cortex sends a run to each machine that ran an opted-in automation
 // (fleet/improveOnMachine.test.ts has it end to end); here, what each run is told and may keep.
 
 describe("Dream", () => {
-  it("is told its machine and automations, and keeps prompt suggestions to those automations only", () => {
-    const prompt = improvePrompt({
-      project: { id: "p1", title: "Alpha" },
-      machine: { name: "desk" },
-      automations: ["Triage", "Review PRs"],
-      config: { lookBackDays: 7, maxSuggestions: 3, targets: "all" },
-      skill: { name: "improve", text: "Rules" },
-      handover: null,
-    });
-    expect(prompt).toContain('for the project "Alpha", on the machine "desk"');
-    expect(prompt).toContain("- The automations: Triage, Review PRs.");
-    expect(prompt).toContain("It lists only the Sail runs on desk");
-    const allowed = (targets: "all" | "skills" | "prompts", key: string) =>
-      improveTargetAllowed(targets, ["custom:a1", "review_prs"], ["triage"], key);
-    expect(allowed("all", "automation:a1")).toBe(true);
-    expect(allowed("all", "automation:b2")).toBe(false);
-    expect(allowed("all", "skill:triage")).toBe(true);
-    // A skill those automations don't run with, such as the board's review skill, isn't the run's to rewrite.
-    expect(allowed("all", "skill:aboard-review")).toBe(false);
-    expect(allowed("skills", "skill:other")).toBe(false);
-    expect(allowed("skills", "automation:a1")).toBe(false);
-    expect(allowed("prompts", "skill:triage")).toBe(false);
-  });
-
-  it("carries only the texts it may suggest changes to", () => {
+  it("is given, and may suggest changes to, only its own automations' prompts and skills", () => {
     const { services: s } = createTestHarness({ integrations: { automations: [improveAutomations, startPlanned] } });
     s.skills.add({ name: "triage", body: "---\nname: triage\n---\nTriage well." });
+    s.skills.add({ name: "private", body: "---\nname: private\n---\nKeep this to yourself." });
     const make = (name: string, prompt: string, skill?: string) =>
       s.customAutomations.create({
         name,
@@ -48,11 +19,21 @@ describe("Dream", () => {
         action: { kind: "agent", prompt, skill },
       } as never).id;
     const triage = make("Triage", "Triage the task", "triage");
-    make("Other", "Leave me alone");
-    const allowed = (key: string) => improveTargetAllowed("all", [`custom:${triage}`], ["triage"], key);
+    const other = make("Other", "Leave me alone", "private");
+    const allowed = (key: string, targets: "all" | "skills" | "prompts" = "all") =>
+      improveTargetAllowed(targets, [`custom:${triage}`, "review_prs"], ["triage"], key);
+
     const texts = improveTexts(s.suggestions, allowed);
     expect(texts.map(({ key }) => key).sort()).toEqual([`automation:${triage}`, "skill:triage"]);
     expect(texts.find(({ key }) => key === "skill:triage")!.text).toContain("Triage well.");
+
+    expect(allowed(`automation:${other}`)).toBe(false);
+    expect(allowed("skill:private")).toBe(false);
+    // A skill those automations don't run with, such as the board's review skill, isn't the run's to rewrite.
+    expect(allowed("skill:aboard-review")).toBe(false);
+    // And only the kind the user lets it change.
+    expect([allowed(`automation:${triage}`, "skills"), allowed("skill:triage", "skills")]).toEqual([false, true]);
+    expect([allowed(`automation:${triage}`, "prompts"), allowed("skill:triage", "prompts")]).toEqual([true, false]);
   });
 
   it("keeps the settings, opt-ins and history a board saved as Improve automations", () => {

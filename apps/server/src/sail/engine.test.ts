@@ -169,26 +169,24 @@ describe("scopes", () => {
     expect(checks()).toBe(0);
   });
 
-  it("runs where the board turns it on, unless a project turns it off", async () => {
-    const { s, engine, project, other, runs } = setup();
-    const b = s.tasks.create({ projectId: other.id, title: "Two", plan });
-    s.sail.setScope("board", null, "noop", { mode: "on" });
-    s.sail.setScope("project", other.id, "noop", { mode: "off" });
+  it("goes by the project's own switch and config over the board's, whichever of them is on", async () => {
+    const { s, engine, project, other, task, runs } = setup();
+    const there = s.tasks.create({ projectId: other.id, title: "Two", plan });
+    const labels = () => [task, there].map((t) => s.tasks.summary(t.id).labels);
+    s.sail.setScope("board", null, "noop", { mode: "off", config: { label: "board" } });
+    s.sail.setScope("project", project.id, "noop", { mode: "on", config: { label: "mine" } });
     await settle(engine);
-    expect(runs("noop").map((r) => r.projectId)).toEqual([project.id]);
+    expect(labels()).toEqual([["mine"], []]);
+
+    s.sail.setScope("project", other.id, "noop", { mode: "off" });
+    s.sail.setScope("board", null, "noop", { mode: "on" });
+    await settle(engine);
+    expect(labels(), "the board on, Beta off").toEqual([["mine"], []]);
 
     s.sail.setScope("project", other.id, "noop", { mode: "inherit" });
     await settle(engine);
-    expect(runs("noop").map((r) => r.taskId)).toContain(b.id);
-  });
-
-  it("runs in a project switched on while the board is off, with that project's config", async () => {
-    const { s, engine, task, runs } = setup();
-    s.sail.setScope("board", null, "noop", { mode: "off", config: { label: "board" } });
-    s.sail.setScope("project", task.projectId, "noop", { mode: "on", config: { label: "mine" } });
-    await settle(engine);
-    expect(runs("noop")).toHaveLength(1);
-    expect(s.tasks.summary(task.id).labels).toEqual(["mine"]);
+    expect(labels(), "the board on, Beta on Inherit").toEqual([["mine"], ["board"]]);
+    expect(runs("noop")).toHaveLength(2);
   });
 
   it("leaves a task on its way to another board alone, for whichever board has it afterwards", async () => {
@@ -262,8 +260,8 @@ describe("a pause that lifts itself", () => {
     };
   }
 
-  it("goes on after 30 minutes when only passing errors made it, on time", async () => {
-    const { engine, acted, isPaused, resumeAt, inbox } = paused();
+  it("goes on after 30 minutes when only passing errors made it, on time or at a restart, and pauses again on three more", async () => {
+    const { engine, fail, acted, isPaused, resumeAt, inbox } = paused();
     expect(resumeAt()).toBe(new Date(Date.now() + 30 * MINUTE).toISOString());
     expect(inbox()[0]!.body).toContain("It resumes there by itself after 30 minutes");
     engine.start();
@@ -275,15 +273,20 @@ describe("a pause that lifts itself", () => {
     expect(isPaused()).toBe(false);
     expect(acted()).toHaveLength(1);
     expect(inbox().every((i) => i.readAt !== null)).toBe(true);
-  });
 
-  it("goes on at the first pass after a restart when it came due meanwhile", async () => {
-    const { engine, acted, isPaused } = paused();
-    vi.setSystemTime(Date.now() + 45 * MINUTE);
-    engine.start();
-    await vi.advanceTimersByTimeAsync(1000);
+    fail(LOCKED);
+    fail(LOCKED);
     expect(isPaused()).toBe(false);
-    expect(acted()).toHaveLength(1);
+    fail(LOCKED);
+    expect(isPaused(), "an outage that lasts").toBe(true);
+    expect(resumeAt()).toBe(new Date(Date.now() + 30 * MINUTE).toISOString());
+
+    const down = paused();
+    vi.setSystemTime(Date.now() + 45 * MINUTE);
+    down.engine.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(down.isPaused(), "due while the board was down").toBe(false);
+    expect(down.acted()).toHaveLength(1);
   });
 
   it("waits for the user when one failure was a lasting one", async () => {
@@ -295,59 +298,37 @@ describe("a pause that lifts itself", () => {
     expect(isPaused()).toBe(true);
   });
 
-  it("waits for the user after all when a run still going fails for a lasting reason", () => {
+  it.each([
+    { after: "", success: false, reason: "Failed 5 times in a row. The last: No reviewer is set up" },
+    { after: ", though a success came between", success: true, reason: "The error: No reviewer is set up" },
+  ])("waits for the user after all when a run still going fails for a lasting reason$after", ({ success, reason }) => {
     const { s, project, fail, resumeAt, inbox } = paused();
-    const due = resumeAt();
     vi.setSystemTime(Date.now() + MINUTE);
+    if (success) {
+      const ok = s.sail.record({
+        automation: "noop",
+        candidate: { dedupeKey: "ok", summary: "x", projectId: project.id },
+        dryRun: false,
+      })!;
+      s.sail.start(ok.id);
+      s.sail.finish(ok.id, {});
+    }
+    const due = resumeAt();
+    expect(due).not.toBeNull();
+    // Neither says anything against lifting it: one passes, the other wasn't the automation's fault.
     fail(LOCKED);
+    if (success) fail("The board restarted while this run was going");
     expect(resumeAt()).toBe(due);
     expect(inbox()).toHaveLength(1);
     fail("No reviewer is set up");
     expect(s.sail.autoPausesIn(project.id)).toMatchObject([
-      { resumeAt: null, reason: "Failed 5 times in a row. The last: No reviewer is set up" },
-    ]);
-    expect(inbox().filter((i) => i.readAt === null)).toHaveLength(1);
-    expect(s.sail.liftDuePauses(new Date(Date.now() + 60 * MINUTE))).toBeNull();
-    expect(s.sail.isAutoPaused("noop", project.id)).toBe(true);
-  });
-
-  it("waits for the user after all when a success came before that lasting failure", () => {
-    const { s, project, fail, resumeAt, inbox } = paused();
-    vi.setSystemTime(Date.now() + MINUTE);
-    const ok = s.sail.record({
-      automation: "noop",
-      candidate: { dedupeKey: "ok", summary: "x", projectId: project.id },
-      dryRun: false,
-    })!;
-    s.sail.start(ok.id);
-    s.sail.finish(ok.id, {});
-    const due = resumeAt();
-    // Neither says anything against lifting it: one passes, the other wasn't the automation's fault.
-    fail(LOCKED);
-    fail("The board restarted while this run was going");
-    expect(resumeAt()).toBe(due);
-    fail("No reviewer is set up");
-    expect(s.sail.autoPausesIn(project.id)).toMatchObject([
-      { resumeAt: null, reason: expect.stringContaining("The error: No reviewer is set up") },
+      { resumeAt: null, reason: expect.stringContaining(reason) },
     ]);
     const unread = inbox().filter((i) => i.readAt === null);
     expect(unread).toHaveLength(1);
     expect(unread[0]!.body).toContain("It stays paused there until you resume it");
-    s.sail.liftDuePauses(new Date(Date.now() + 60 * MINUTE));
+    expect(s.sail.liftDuePauses(new Date(Date.now() + 60 * MINUTE))).toBeNull();
     expect(s.sail.isAutoPaused("noop", project.id)).toBe(true);
-  });
-
-  it("pauses again after three more failures while an outage lasts", async () => {
-    const { engine, fail, isPaused, resumeAt } = paused();
-    engine.start();
-    await vi.advanceTimersByTimeAsync(30 * MINUTE + 1000);
-    expect(isPaused()).toBe(false);
-    fail(LOCKED);
-    fail(LOCKED);
-    expect(isPaused()).toBe(false);
-    fail(LOCKED);
-    expect(isPaused()).toBe(true);
-    expect(resumeAt()).toBe(new Date(Date.now() + 30 * MINUTE).toISOString());
   });
 });
 
@@ -369,68 +350,34 @@ describe("epic scope", () => {
     expect(ran()).not.toContain(task.id);
   });
 
-  it("lets an epic switch an automation off for its tasks while the project is on", async () => {
-    const { s, engine, epic, child, task, ran } = withEpic();
-    s.sail.setScope("project", epic.projectId, "noop", { mode: "on" });
+  it("goes by the epic's switch and config for its tasks alone, and stops once it is archived", async () => {
+    const { s, engine, epic, child, task, other, ran, checks } = withEpic();
+    const noop = s.sail.automations().find((a) => a.key === "noop")!;
+    const resolve = (projectId = epic.projectId) => s.sail.resolve(noop, projectId, epic.id);
+    s.sail.setScope("project", epic.projectId, "noop", { mode: "on", config: { label: "project" } });
     s.sail.setScope("epic", epic.id, "noop", { mode: "off" }, epic.projectId);
     await settle(engine);
-    expect(ran()).toContain(task.id);
-    expect(ran()).not.toContain(child.id);
-  });
+    expect(ran(), "the epic is off, its project on").toEqual([task.id]);
 
-  it("uses the epic's config over the project's for its tasks, and the project's for the rest", async () => {
-    const { s, engine, epic, child, task } = withEpic();
-    s.sail.setScope("project", epic.projectId, "noop", { mode: "on", config: { label: "project" } });
-    s.sail.setScope("epic", epic.id, "noop", { config: { label: "epic" } }, epic.projectId);
+    s.sail.setScope("epic", epic.id, "noop", { mode: "on", config: { label: "epic" } }, epic.projectId);
     await settle(engine);
     expect(s.tasks.summary(child.id).labels).toEqual(["epic"]);
     expect(s.tasks.summary(task.id).labels).toEqual(["project"]);
-  });
-
-  it("stops counting an epic once it is archived, and counts it again when unarchived", () => {
-    const { s, epic, child } = withEpic();
-    const noop = s.sail.automations().find((a) => a.key === "noop")!;
-    s.sail.setScope("project", epic.projectId, "noop", { mode: "on", config: { label: "project" } });
-    s.sail.setScope("epic", epic.id, "noop", { mode: "off", config: { label: "epic" } }, epic.projectId);
-    const resolve = () => s.sail.resolve(noop, epic.projectId, epic.id);
-    expect(resolve()).toEqual({
-      enabled: false,
-      preview: false,
-      source: "epic",
-      config: { label: "epic" },
-      configSource: { label: "epic" },
-    });
+    expect(resolve(other.id).enabled, "an epic asked about for another project").toBe(false);
 
     // An epic can only be archived once its tasks are finished; the finished task then follows the project.
+    s.sail.setScope("project", epic.projectId, "noop", { mode: "off" });
+    expect(resolve()).toMatchObject({ enabled: true, source: "epic", config: { label: "epic" } });
     s.tasks.move(child.id, { status: "done" }, "agent");
     s.tasks.update(epic.id, { archived: true }, "user");
-    expect(resolve()).toEqual({
-      enabled: true,
-      preview: false,
-      source: "project",
-      config: { label: "project" },
-      configSource: { label: "project" },
-    });
+    expect(resolve()).toMatchObject({ enabled: false, source: "project", config: { label: "project" } });
     expect(s.sail.projectsWithEpicOn(noop).size).toBe(0);
+    const before = checks();
+    await settle(engine);
+    expect(checks(), "nothing is on, so nothing is looked at").toBe(before);
 
     s.tasks.update(epic.id, { archived: false }, "user");
-    expect(resolve()).toEqual({
-      enabled: false,
-      preview: false,
-      source: "epic",
-      config: { label: "epic" },
-      configSource: { label: "epic" },
-    });
-  });
-
-  it("doesn't look at a project for an archived epic that is on, in a real pass", async () => {
-    const { s, engine, epic, child, task, checks } = withEpic();
-    s.sail.setScope("epic", epic.id, "noop", { mode: "on" }, epic.projectId);
-    s.tasks.move(child.id, { status: "done" }, "agent");
-    s.tasks.update(epic.id, { archived: true }, "user");
-    await settle(engine);
-    expect(checks()).toBe(0);
-    expect(s.tasks.summary(task.id).labels).toEqual([]);
+    expect(resolve()).toMatchObject({ enabled: true, source: "epic", config: { label: "epic" } });
   });
 
   it("never lets an epic switch on an automation that has no task, like Recurring tasks", async () => {
@@ -444,13 +391,6 @@ describe("epic scope", () => {
     s.sail.setScope("project", epic.projectId, "project_wide", { mode: "on" });
     await settle(engine);
     expect(runs("project_wide")).toMatchObject([{ projectId: epic.projectId, taskId: null, status: "succeeded" }]);
-  });
-
-  it("ignores an epic from another project", () => {
-    const { s, epic, other } = withEpic();
-    const noop = s.sail.automations().find((a) => a.key === "noop")!;
-    s.sail.setScope("epic", epic.id, "noop", { mode: "on" }, epic.projectId);
-    expect(s.sail.resolve(noop, other.id, epic.id).enabled).toBe(false);
   });
 });
 
@@ -525,62 +465,47 @@ describe("runs", () => {
 });
 
 describe("preview", () => {
-  it("records what one automation would do while another in the same project runs for real", async () => {
-    const { s, engine, task, runs, started } = setup();
-    s.sail.setScope("board", null, "noop", { mode: "preview" });
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    // The agent's run waits on the runner, so the pass is awaited, not the engine's idle.
-    await engine.pass();
-    expect(runs("noop")).toMatchObject([{ status: "skipped", dryRun: true, summary: `Would touch #${task.number}` }]);
-    expect(s.tasks.summary(task.id).labels).toEqual([]);
-    expect(runs(AGENT)).toMatchObject([{ dryRun: false }]);
-    expect(started).toHaveLength(1);
-    started[0]!.resolve({});
-    await engine.idle();
-  });
-
-  it("previews per scope: a project in Preview under a board that is on, and an epic in Preview in a live project", async () => {
-    const { s, engine, project, other, task, runs } = setup();
-    const b = s.tasks.create({ projectId: other.id, title: "Two", plan });
+  it("holds for its own automation, project and epic, while the rest runs for real", async () => {
+    const { s, engine, project, other, task, runs, started } = setup();
+    const there = s.tasks.create({ projectId: other.id, title: "Two", plan });
     const child = s.tasks.create({ projectId: project.id, title: "In the epic", plan });
     const epic = s.tasks.createEpic({ projectId: project.id, title: "Epic" }, [child.id], "agent");
-    s.sail.setScope("board", null, "noop", { mode: "on" });
-    s.sail.setScope("project", other.id, "noop", { mode: "preview" });
-    s.sail.setScope("epic", epic.id, "noop", { mode: "preview" }, project.id);
-    await settle(engine);
-    const byTask = new Map(runs("noop").map((r) => [r.taskId, r.dryRun]));
-    expect(byTask.get(task.id)).toBe(false);
-    expect(byTask.get(b.id)).toBe(true);
-    expect(byTask.get(child.id)).toBe(true);
-  });
-
-  it("hands a check that only previews a dry run, and one with a live scope a real one", async () => {
-    const { s, engine, project, other } = setup();
-    const seen: { dryRun: boolean; projects: [string, boolean][] }[] = [];
-    const spy = s.sail.automations().find((a) => a.key === "project_wide")!;
-    const check = spy.check.bind(spy);
-    spy.check = (ctx) => {
-      seen.push({ dryRun: ctx.dryRun, projects: ctx.projects.map((p) => [p.project.id, p.dryRun]) });
+    /** What each check is told, which one with work of its own to do before its candidates goes by. */
+    const told: { dryRun: boolean; projects: [string, boolean][] }[] = [];
+    const noop = s.sail.automations().find((a) => a.key === "noop")!;
+    const check = noop.check.bind(noop);
+    noop.check = (ctx) => {
+      told.push({ dryRun: ctx.dryRun, projects: ctx.projects.map((p) => [p.project.title, p.dryRun]) });
       return check(ctx);
     };
-    s.sail.setScope("board", null, "project_wide", { mode: "preview" });
+    const previewed = () =>
+      runs("noop")
+        .filter((r) => r.dryRun)
+        .map((r) => r.taskId);
+
+    s.sail.setScope("board", null, "noop", { mode: "preview" });
+    s.sail.setScope("project", project.id, AGENT, { mode: "on" });
+    // The agent's runs wait on the runner, so the pass is awaited, not the engine's idle.
+    await engine.pass();
+    expect(new Set(previewed())).toEqual(new Set([task.id, there.id, child.id]));
+    expect(s.tasks.summary(task.id).labels).toEqual([]);
+    expect(runs(AGENT).map((r) => r.dryRun)).toEqual(started.map(() => false));
+    expect(started.length).toBeGreaterThan(0);
+    for (const run of started) run.resolve({});
+    await engine.idle();
+    s.sail.setScope("project", project.id, AGENT, { mode: "off" });
+    const both = (dryRun: boolean) => [
+      ["Alpha", dryRun],
+      ["Beta", true],
+    ];
+    expect(told.at(-1)).toEqual({ dryRun: true, projects: both(true) });
+
+    s.sail.setScope("epic", epic.id, "noop", { mode: "preview" }, project.id);
+    s.sail.setScope("project", other.id, "noop", { mode: "preview" });
+    s.sail.setScope("board", null, "noop", { mode: "on" });
     await settle(engine);
-    expect(seen.at(-1)).toEqual({
-      dryRun: true,
-      projects: [
-        [project.id, true],
-        [other.id, true],
-      ],
-    });
-    s.sail.setScope("project", other.id, "project_wide", { mode: "on" });
-    await settle(engine);
-    expect(seen.at(-1)).toEqual({
-      dryRun: false,
-      projects: [
-        [project.id, true],
-        [other.id, false],
-      ],
-    });
+    expect(told.at(-1)).toEqual({ dryRun: false, projects: both(false) });
+    expect([task, there, child].map((t) => s.tasks.summary(t.id).labels)).toEqual([["touched"], [], []]);
   });
 });
 
@@ -674,46 +599,32 @@ describe("failures and attention", () => {
       expect(strand(s, task, "k").dedupeKey).toBe("k");
     });
 
-    it("are flagged when a restart already cut the same work short", () => {
+    it("are each retried once, and flagged when cut short again or made history by a later run", () => {
       const { s, task } = setup();
-      strand(s, task, "k");
-      s.sail.recover();
-      const again = strand(s, task, "k");
-      expect(s.sail.recover().ended).toBe(1);
-      expect(s.sail.runsForTask(task.id)[0]).toMatchObject({
-        id: again.id,
-        status: "failed",
-        dedupeKey: "k",
-        needsAttention: true,
-      });
-      expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).toContain("sail");
-      // Other work on the task is not capped by it.
-      strand(s, task, "other");
-      s.sail.recover();
-      expect(s.sail.runsForTask(task.id)[0]).toMatchObject({ needsAttention: false });
-    });
-
-    it("are flagged, not retried, once a later run of the automation has made them history", () => {
-      const { s, task } = setup();
+      const run = (id: string) => s.sail.runsForTask(task.id).find((r) => r.id === id);
       const old = strand(s, task, "old");
-      const newer = strand(s, task, "newer");
-      s.sail.finish(newer.id, {});
-      s.sail.recover();
-      expect(s.sail.runsForTask(task.id).find((r) => r.id === old.id)).toMatchObject({
-        dedupeKey: "old",
-        needsAttention: true,
-      });
-    });
-
-    it("are all retried when several were stranded together", () => {
-      const { s, task } = setup();
+      s.sail.finish(strand(s, task, "newer").id, {});
       const a = strand(s, task, "a");
       const b = strand(s, task, "b");
+      expect(s.sail.recover().ended).toBe(3);
+      expect(run(old.id), "a later run has finished since").toMatchObject({ dedupeKey: "old", needsAttention: true });
+      for (const [stranded, key] of [
+        [a, "a"],
+        [b, "b"],
+      ] as const) {
+        expect(run(stranded.id)).toMatchObject({ dedupeKey: `retried:${stranded.id}:${key}`, needsAttention: false });
+      }
+      const again = strand(s, task, "a");
+      // Other work on the task is not capped by it.
+      const more = strand(s, task, "more");
       expect(s.sail.recover().ended).toBe(2);
-      expect(s.sail.runsForTask(task.id)).toMatchObject([
-        { dedupeKey: `retried:${b.id}:b`, needsAttention: false },
-        { dedupeKey: `retried:${a.id}:a`, needsAttention: false },
-      ]);
+      expect(run(again.id), "cut short twice").toMatchObject({
+        status: "failed",
+        dedupeKey: "a",
+        needsAttention: true,
+      });
+      expect(run(more.id)).toMatchObject({ needsAttention: false });
+      expect(s.tasks.summary(task.id).attention.map((x) => x.kind)).toContain("sail");
     });
 
     it("are flagged, not retried, unless they redo their work safely (an agent launch may have started)", () => {
@@ -816,25 +727,21 @@ describe("a pass over a board that takes long", () => {
     return { engine, checked };
   }
 
-  it("answers others between two automations, and looks at no more of them once Sail was paused there", async () => {
-    let answered = 0;
-    const { engine, checked } = setupLong((h) => {
-      answered += 1;
-      h.services.sail.setPaused(true);
-    });
-    engine.start();
-    await vi.waitFor(() => expect(answered).toBe(1));
-    await engine.idle();
-    expect(checked).toEqual(["long"]);
-  });
-
-  it("ends where it is when the engine is stopped meanwhile", async () => {
-    const { engine, checked } = setupLong(() => engine.stop());
-    engine.start();
-    await vi.waitFor(() => expect(checked).toEqual(["long"]));
-    await engine.idle();
-    expect(checked).toEqual(["long"]);
-  });
+  it.each(["paused", "stopped"])(
+    "answers others between two automations, and looks at no more of them once %s there",
+    async (how) => {
+      let answered = 0;
+      const { engine, checked } = setupLong((h) => {
+        answered += 1;
+        if (how === "paused") h.services.sail.setPaused(true);
+        else engine.stop();
+      });
+      engine.start();
+      await vi.waitFor(() => expect(answered).toBe(1));
+      await engine.idle();
+      expect(checked).toEqual(["long"]);
+    },
+  );
 });
 
 describe("waking", () => {

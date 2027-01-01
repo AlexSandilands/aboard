@@ -33,7 +33,7 @@ export const SAIL_DEBOUNCE_MS = 1_000;
 /** Background actions that aren't agents (shell commands, scripts) going at once; the rest wait for a later pass. */
 export const SAIL_BACKGROUND_MAX = 4;
 /** How long a run deferred for a rate limit waits when the host didn't say when the limit resets. */
-export const RATE_LIMIT_FALLBACK_MS = 10 * 60_000;
+const RATE_LIMIT_FALLBACK_MS = 10 * 60_000;
 /** A pass this long after a rate limit's reset, so the host's clock and ours needn't agree to the second. */
 const RESET_SLACK_MS = 5_000;
 /** No timer is set for longer: a pass nearer the time sets it (and Node fires one of over 24 days at once). */

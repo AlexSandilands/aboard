@@ -420,44 +420,15 @@ describe("other people's PRs: facts read again before posting", () => {
 });
 
 describe("other people's PRs: waiting for the user's approval", () => {
-  it("looks again, and approves, once the gate passes at the same head", async () => {
-    const t = setup();
-    t.turnOn();
-    t.setPr({ checks: { pending: [], failing: ["test"], missing: [], latestAt: hourAgo() } });
-    await t.pass();
-    expect(t.state()?.readySince).not.toBeNull();
-    // The check is re-run green; the PR now carries Sail's Ready comment.
-    t.setPr({
-      checks: { pending: [], failing: [], missing: [], latestAt: hourAgo() },
-      comments: [
-        {
-          id: 901,
-          nodeId: "IC_901",
-          url: URL42,
-          author: ME,
-          body: t.comments[0]!.body,
-          createdAt: hourAgo(),
-          editedAt: null,
-        },
-      ],
-    });
-    await t.pass();
-    // A fresh look, not the old review: threads or issues may have come since. It uses no round.
-    expect(t.requests).toHaveLength(2);
-    expect(t.requests[1]!.prompt).toContain("only the approval gate held it; the gate passes now");
-    expect(t.reviews).toHaveLength(1);
-    expect(t.reviews[0]!.event).toBe("approve");
-    expect(parseReviewMarker(t.reviews[0]!.body)).toMatchObject({ verdict: "approve", counted: "0" });
-    expect(t.state()).toMatchObject({ outcome: "approved", readySince: null });
-  });
-
-  it("looks again on a later pass after the same check failed again at the moment it tried", async () => {
+  it("approves once the gate passes at the same head, after a fresh look and a read just before that passes too", async () => {
     const t = setup();
     t.turnOn();
     const failing = { checks: { pending: [], failing: ["test"], missing: [], latestAt: hourAgo() } };
     const passing = { checks: { pending: [], failing: [], missing: [], latestAt: hourAgo() } };
     t.setPr(failing);
     await t.pass();
+    expect(t.state()?.readySince).not.toBeNull();
+    // The check is re-run green; the PR now carries Sail's Ready comment.
     t.setPr({
       ...passing,
       comments: [
@@ -481,10 +452,16 @@ describe("other people's PRs: waiting for the user's approval", () => {
     // Its Ready comment is edited, not posted again.
     expect(t.comments.at(-1)!.edit).not.toBeNull();
     expect(t.state()?.reasonDetail).toBe("required checks not green: test");
+
     t.onRead(null);
     t.setPr(passing);
     await t.pass();
+    // A fresh look each time, not the old review: threads or issues may have come since. It uses no round.
+    expect(t.requests).toHaveLength(3);
+    expect(t.requests[2]!.prompt).toContain("only the approval gate held it; the gate passes now");
     expect(t.reviews.map((r) => r.event)).toEqual(["approve"]);
+    expect(parseReviewMarker(t.reviews[0]!.body)).toMatchObject({ verdict: "approve", counted: "0" });
+    expect(t.state()).toMatchObject({ outcome: "approved", readySince: null });
   });
 });
 

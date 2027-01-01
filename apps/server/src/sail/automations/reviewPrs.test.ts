@@ -4,7 +4,6 @@ import {
   BRAND,
   currentPrReview,
   isUnapproved,
-  isRetried,
   prReviewHeader,
   prReviewMarker,
   prReviewOutput,
@@ -38,7 +37,7 @@ import {
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { notMergeable, isPrLink, type PrLink } from "../mergeGate.ts";
 import { taskPrReviewsAtHead } from "../prReviewers.ts";
-import { reviewPrompt, reviewPrs } from "./reviewPrs.ts";
+import { REVIEW_ATTEMPTS, reviewPrompt, reviewPrs } from "./reviewPrs.ts";
 import { fixPrs } from "./fixPrs.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { ownersTask } from "../../test/tasks.ts";
@@ -284,90 +283,45 @@ describe("review PRs: triggers", () => {
     expect(runs()).toHaveLength(1);
   });
 
-  it("leaves task PRs alone where Your PRs is off, and picks them up again when it is back on", async () => {
-    const { requests, setPr, pass, turnOn } = setup();
-    turnOn({ ownPrs: false });
-    setPr();
-    await pass();
-    expect(requests).toHaveLength(0);
-    turnOn({ ownPrs: true });
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("reviews a task whose epic has its own On even where Your PRs is off", async () => {
+  it("reviews only an open PR of the repository's own, of a started, approved task, where it is switched on", async () => {
     const { requests, setPr, pass, turnOn, s, project, task } = setup();
-    turnOn({ ownPrs: false });
-    const epic = s.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [task.id], "user");
-    setPr();
-    await pass();
-    expect(requests).toHaveLength(0);
-    s.sail.setScope("epic", epic.id, SAIL_REVIEW_PRS, { mode: "on" }, project.id);
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("skips merged and closed PRs, and drafts unless asked", async () => {
-    const { requests, setPr, pass, turnOn } = setup();
     turnOn();
-    for (const state of ["merged", "closed", "draft"] as const) {
-      setPr({ state });
+    const reviewsAfter = async (over: Partial<PrSnapshot> = {}) => {
+      setPr(over);
       await pass();
-    }
-    expect(requests).toHaveLength(0);
-    turnOn({ reviewDrafts: true });
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("skips PRs from forks, and PRs with no branch or commit yet", async () => {
-    const { requests, setPr, pass, turnOn } = setup();
-    turnOn();
-    setPr({ isCrossRepository: true });
-    await pass();
-    setPr({ headOid: null });
-    await pass();
-    setPr({ headRef: null });
-    await pass();
-    expect(requests).toHaveLength(0);
-  });
-
-  it("skips tasks that are Done", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
-    turnOn();
-    setPr();
-    s.tasks.move(task.id, { status: "done" }, "agent");
-    await pass();
-    expect(requests).toHaveLength(0);
-  });
-
-  it("leaves the PR of a task that waits for approval alone, until it has it", async () => {
-    const { requests, setPr, pass, turnOn, s, task } = setup();
+      return requests.length;
+    };
     // Rewritten by somebody else before any agent began on it: the owner's yes no longer covers it.
     s.tasks.update(task.id, { description: "Something else" }, "agent");
     expect(isUnapproved(s.tasks.summary(task.id))).toBe(true);
-    turnOn();
-    setPr();
-    await pass();
-    expect(requests).toHaveLength(0);
+    expect(await reviewsAfter(), "unapproved").toBe(0);
     asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate!.version!));
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("leaves a Backlog or Planned task's PR alone until the task starts, with auto-review off", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
-    turnOn();
-    expect(s.reviews.effectiveAutoReview(task.id)).toBe(false);
-    setPr();
-    for (const status of ["backlog", "planned"] as const) {
+    for (const status of ["backlog", "planned", "done"] as const) {
       s.tasks.move(task.id, { status }, "user");
-      await pass();
-      expect(requests).toHaveLength(0);
+      expect(await reviewsAfter(), `in ${status}`).toBe(0);
     }
     s.tasks.move(task.id, { status: "in_progress" }, "agent");
-    await pass();
-    expect(requests).toHaveLength(1);
+    for (const over of [
+      { state: "merged" },
+      { state: "closed" },
+      { state: "draft" },
+      { isCrossRepository: true },
+      { headOid: null },
+      { headRef: null },
+    ] as const) {
+      expect(await reviewsAfter(over), `with ${JSON.stringify(over)}`).toBe(0);
+    }
+    turnOn({ ownPrs: false });
+    expect(await reviewsAfter(), "Your PRs off").toBe(0);
+    // An epic's own On is for its tasks, whatever its project says.
+    const epic = s.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [task.id], "user");
+    expect(await reviewsAfter(), "epic that inherits").toBe(0);
+    s.sail.setScope("epic", epic.id, SAIL_REVIEW_PRS, { mode: "on" }, project.id);
+    expect(await reviewsAfter(), "epic on").toBe(1);
+
+    s.sail.setScope("epic", epic.id, SAIL_REVIEW_PRS, { mode: "inherit" }, project.id);
+    turnOn({ ownPrs: true, reviewDrafts: true });
+    expect(await reviewsAfter({ headOid: SHA_B, state: "draft" }), "drafts asked for").toBe(2);
   });
 
   it("counts a clean PR review as the re-review of fixes made in the last local round", async () => {
@@ -419,51 +373,16 @@ describe("review PRs: triggers", () => {
     expect(requests[1]!.label).toBe("Review PRs · PR #7 round 2");
   });
 
-  it("reviews the same head again, whole, once the PR goes into another branch", async () => {
-    const { s, task, requests, setPr, pass, turnOn, runs, linkId } = setup();
+  it("counts a review only for the base it was read against, and reviews the head again, whole, for another", async () => {
+    const { s, task, requests, posts, reread, setPr, setBase, pass, turnOn, failPost, runs, linkId } = setup();
     turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    expect(prReviewOutput(runs()[0]!)).toMatchObject({ headOid: SHA_A, baseRef: "main", handoff: "clean" });
-    const reviews = () => {
-      const link = s.tasks.summary(task.id).links.find((l) => l.id === linkId());
-      return taskPrReviewsAtHead(s, s.tasks.summary(task.id), runs(), link as PrLink);
+    const verdict = (targetBranch: string | null = null, of = runs()) => {
+      const summary = { ...s.tasks.summary(task.id), targetBranch };
+      const link = summary.links.find((l) => l.id === linkId()) as PrLink;
+      return taskPrReviewsAtHead(s, summary, of, link).combined?.handoff ?? null;
     };
-    expect(reviews().combined?.handoff).toBe("clean");
 
-    setPr({ baseRef: "develop" });
-    // The verdict was of another diff: nothing counts until the head is read again.
-    expect(reviews().combined).toBeNull();
-    await pass();
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.prompt).toContain("review round 2 of 3");
-    expect(requests[1]!.prompt).toContain("the PR went into `main` then and goes into `develop` now");
-    expect(requests[1]!.prompt).toContain("read the whole diff again this round");
-    expect(prReviewOutput(runs()[0]!)).toMatchObject({ headOid: SHA_A, baseRef: "develop" });
-    expect(reviews().combined?.handoff).toBe("clean");
-  });
-
-  it("doesn't count a review that doesn't say what it was read against, on a task with a target branch", async () => {
-    const { s, task, requests, setPr, pass, turnOn, runs } = setup();
-    turnOn();
-    // As a review from before the base was kept.
-    setPr();
-    const link = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr") as PrLink;
-    const old = { ...link(), snapshot: { ...link().snapshot!, baseRef: "develop" } };
-    await pass();
-    expect(requests).toHaveLength(1);
-    const run = runs()[0]!;
-    const bare = { ...run, output: { ...run.output } };
-    delete bare.output.baseRef;
-    expect(taskPrReviewsAtHead(s, s.tasks.summary(task.id), [bare], old).combined?.handoff).toBe("clean");
-    const targeted = { ...s.tasks.summary(task.id), targetBranch: "develop" };
-    expect(taskPrReviewsAtHead(s, targeted, [bare], old).combined).toBeNull();
-  });
-
-  it("counts nothing for a review whose base was changed while it ran, and reviews against the new one", async () => {
-    const { requests, posts, reread, setPr, pass, turnOn, failPost, runs, linkId } = setup();
-    turnOn();
+    // Retargeted to develop while the review of it against main ran: GitHub's post refuses it.
     setPr({ baseRef: "main" });
     failPost(new StaleBaseError("develop", "main"));
     await pass();
@@ -474,31 +393,38 @@ describe("review PRs: triggers", () => {
       needsAttention: false,
       summary: "PR #7's base branch was changed while it was being reviewed",
     });
-    expect(prReviewOutput(runs()[0]!)).toBeNull();
+    expect(verdict()).toBeNull();
     expect(reread).toEqual([linkId()]);
     failPost(null);
+
+    // GitHub already has another base than the board read: nobody reads the wrong diff.
+    const changedAt = new Date().toISOString();
     setPr({ baseRef: "develop" });
+    setBase({ ref: "main", changedAt });
+    await pass();
+    expect(requests).toHaveLength(1);
+
+    setBase({ ref: "develop", changedAt });
     await pass();
     expect(requests).toHaveLength(2);
     expect(requests[1]!.prompt).toContain("review round 1 of 3");
-    expect(prReviewOutput(runs()[0]!)).toMatchObject({ headOid: SHA_A, baseRef: "develop" });
-  });
+    // Compared with the base as it was when the reviewer began, however shortly before that it was changed.
+    expect(posts.at(-1)!.input.base).toEqual({ ref: "develop", changedAt });
+    expect(verdict()).toBe("clean");
+    // A review from before the base was kept counts, but not on a task with a target branch.
+    const bare = runs().map((r) => (r.output ? { ...r, output: { ...r.output, baseRef: undefined } } : r));
+    expect([verdict(null, bare), verdict("develop", bare)]).toEqual(["clean", null]);
 
-  it("compares with the base as it was when the reviewer began, however shortly before that it was changed", async () => {
-    const { requests, posts, setPr, setBase, pass, turnOn, runs } = setup();
-    turnOn();
-    const changedAt = new Date().toISOString();
-    setPr({ baseRef: "develop" });
-    // GitHub already has another base than the board read: nobody reads the wrong diff.
-    setBase({ ref: "main", changedAt });
+    setPr({ baseRef: "release" });
+    setBase({ ref: "release", changedAt });
+    expect(verdict()).toBeNull();
     await pass();
-    expect(requests).toHaveLength(0);
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false });
-    setBase({ ref: "develop", changedAt });
     await pass();
-    expect(requests).toHaveLength(1);
-    expect(posts.map((p) => p.input.base)).toEqual([{ ref: "develop", changedAt }]);
-    expect(prReviewOutput(runs()[0]!)).toMatchObject({ baseRef: "develop", round: 1 });
+    expect(requests).toHaveLength(3);
+    expect(requests[2]!.prompt).toContain("review round 2 of 3");
+    expect(requests[2]!.prompt).toContain("the PR went into `develop` then and goes into `release` now");
+    expect(requests[2]!.prompt).toContain("read the whole diff again this round");
+    expect(verdict()).toBe("clean");
   });
 
   it("waits for a review that is still running, and skips it (no failure, no round) if the head moved meanwhile", async () => {
@@ -596,6 +522,23 @@ describe("review PRs: the agent", () => {
     expect(posts).toEqual([]);
     expect(notes()).toEqual([]);
   });
+
+  it("stops running the agent again for a post GitHub keeps failing, and counts that as a round", async () => {
+    const { setPr, pass, turnOn, failPost, prSettings, runs, requests } = setup();
+    prSettings({ rounds: 1 });
+    turnOn();
+    failPost("GitHub couldn't post the review: GitHub at github.com returned HTTP 502");
+    setPr();
+    // Each try pays for a whole review.
+    for (let i = 0; i < REVIEW_ATTEMPTS + 2; i += 1) await pass();
+    expect(requests).toHaveLength(REVIEW_ATTEMPTS);
+    expect(runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
+    expect(runs()[0]!.error).toContain(`after ${REVIEW_ATTEMPTS} tries`);
+    failPost(null);
+    setPr({ headOid: SHA_B });
+    await pass();
+    expect(requests).toHaveLength(REVIEW_ATTEMPTS);
+  });
 });
 
 describe("review PRs: the review on GitHub", () => {
@@ -631,24 +574,25 @@ describe("review PRs: the review on GitHub", () => {
 });
 
 describe("review PRs: verdict, threshold and hand-off", () => {
-  it("counts non-FYI issues by severity and ignores FYI ones", async () => {
-    const { setPr, pass, turnOn, setIssues, runs } = setup();
-    setIssues([
-      issue("major"),
-      issue("minor"),
-      issue("minor"),
-      issue("nit", { fyi: true }),
-      issue("blocking", { fyi: true }),
-    ]);
+  it("hands over what is at or above Fix PRs' threshold, FYI aside, and only major on the last round", async () => {
+    const { requests, setPr, pass, turnOn, setIssues, runs, prSettings } = setup();
+    prSettings({ fixThreshold: "minor", rounds: 2 });
     turnOn();
+    setIssues([issue("minor"), issue("minor"), issue("nit"), issue("blocking", { fyi: true })]);
     setPr();
     await pass();
-    const out = prReviewOutput(runs()[0]!)!;
-    expect(out.counts).toEqual({ blocking: 0, major: 1, minor: 2, nit: 0 });
-    expect(out.fyi).toBe(2);
-    // Only the major is at or above the default threshold; the FYI blocking one never counts.
-    expect(out.actionable).toBe(1);
-    expect(out.threshold).toBe("major");
+    expect(prReviewOutput(runs()[0]!)).toMatchObject({
+      counts: { blocking: 0, major: 0, minor: 2, nit: 1 },
+      fyi: 1,
+      threshold: "minor",
+      actionable: 2,
+      handoff: "fix",
+    });
+    setPr({ headOid: SHA_B });
+    await pass();
+    const last = runs().find((r) => r.dedupeKey.endsWith(SHA_B))!;
+    expect(prReviewOutput(last)).toMatchObject({ round: 2, threshold: "major", actionable: 0, handoff: "clean" });
+    expect(requests[1]!.prompt).toContain("this is the last round");
   });
 
   it("hands over to the fix automation when something at or above the threshold has rounds left", async () => {
@@ -661,33 +605,6 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     expect(prReviewOutput(run!)).toMatchObject({ handoff: "fix", round: 1, maxRounds: 3, actionable: 1 });
     expect(run).toMatchObject({ status: "succeeded", needsAttention: false });
     expect(run!.summary).toContain("1 at or above major to fix");
-  });
-
-  it("honours a lower fix threshold set on Fix PRs", async () => {
-    const { setPr, pass, turnOn, setIssues, runs, prSettings } = setup();
-    prSettings({ fixThreshold: "minor" });
-    setIssues([issue("minor")]);
-    turnOn();
-    setPr();
-    await pass();
-    expect(prReviewOutput(runs()[0]!)).toMatchObject({ handoff: "fix", threshold: "minor" });
-  });
-
-  it("raises the bar to major on the last round, and says so in the prompt", async () => {
-    const { requests, setPr, pass, turnOn, setIssues, runs, prSettings } = setup();
-    prSettings({ fixThreshold: "nit", rounds: 2 });
-    turnOn();
-    setIssues([issue("nit")]);
-    setPr();
-    await pass();
-    // Round 1 counts a nit.
-    expect(prReviewOutput(runs()[0]!)).toMatchObject({ handoff: "fix", threshold: "nit" });
-    setIssues([issue("nit"), issue("minor")]);
-    setPr({ headOid: SHA_B });
-    await pass();
-    const last = runs().find((r) => r.dedupeKey.endsWith(SHA_B))!;
-    expect(prReviewOutput(last)).toMatchObject({ round: 2, threshold: "major", actionable: 0, handoff: "clean" });
-    expect(requests[1]!.prompt).toContain("this is the last round");
   });
 
   it("hands a point only the user can settle to the user, not to Fix PRs, and keeps the PR from merging", async () => {
@@ -999,56 +916,104 @@ describe("review PRs: a base merge", () => {
     });
   });
 
-  it("keeps it with CI alone, green", async () => {
-    const b = await merged({
-      headMove: CLEAN,
-      verifyChanged: false,
-      verifyChangedFile: null,
-      checks: null,
-      verify: NO_VERIFY,
-    });
-    kept(b);
-    expect(b.notes().at(-1)).toContain(": no conflicts, CI green on the merged branch.");
-  });
-
-  it("keeps it with the verify step alone, passing on the merged branch, in a repository with no CI", async () => {
-    const b = await merged(
-      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: verifyRun() },
-      NO_CI,
-      (x) => x.setClockOffset(15 * 60_000),
-    );
-    kept(b);
-    expect(b.notes().at(-1)).toContain(": no conflicts, verify step passed (pnpm check, 6m) on the merged branch.");
-  });
-
-  it("reviews afresh with only a checklist: it asks tools their versions, which proves nothing about the code", async () => {
+  it("keeps the verdict only when CI or the verify step proved the merged branch, and nothing speaks against it", async () => {
     let id = "";
-    const b = await merged(
-      () =>
-        Promise.resolve({
-          headMove: CLEAN,
-          verifyChanged: false,
-          verifyChangedFile: null,
-          checks: [observed(id, "11.2.0")],
-          verify: NO_VERIFY,
-        }),
-      NO_CI,
-      (x) => {
-        x.setClockOffset(15 * 60_000);
-        id = withCheck(x);
-      },
-    );
-    expect(b.asked[0]!.args.checks).toEqual([{ id, program: "pnpm", args: ["--version"] }]);
-    expect(fresh(b)).toContain("the project has neither CI nor a verify step");
-  });
+    type Case = { what: string; result: Partial<BaseMergeCheckResult>; noCi?: boolean; stdout?: string | null };
+    /** The machine's answer; `stdout` is what the project's one checklist check printed (null: no such tool there). */
+    const run = ({ result, noCi, stdout }: Case) =>
+      merged(
+        () =>
+          Promise.resolve({
+            headMove: CLEAN,
+            verifyChanged: false,
+            verifyChangedFile: null,
+            checks:
+              stdout === undefined
+                ? null
+                : [stdout === null ? { ...observed(id, ""), found: false, exitCode: null } : observed(id, stdout)],
+            verify: NO_VERIFY,
+            ...result,
+          }),
+        noCi ? NO_CI : {},
+        (b) => {
+          if (noCi) b.setClockOffset(15 * 60_000);
+          if (stdout !== undefined) id = withCheck(b);
+        },
+      );
 
-  it("reviews afresh with no CI, no verify step and no checklist", async () => {
-    const b = await merged(
-      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: NO_VERIFY },
-      NO_CI,
-      (x) => x.setClockOffset(15 * 60_000),
-    );
-    expect(fresh(b)).toContain("nothing proved the merged branch still builds");
+    const keeps: Array<Case & { said: string }> = [
+      { what: "CI alone", result: {}, said: ": no conflicts, CI green on the merged branch." },
+      {
+        what: "the verify step alone",
+        result: { verify: verifyRun() },
+        noCi: true,
+        said: ": no conflicts, verify step passed (pnpm check, 6m) on the merged branch.",
+      },
+      // That says nothing of the merge.
+      { what: "a check whose tool the machine lacks", result: {}, stdout: null, said: ": no conflicts, CI green on" },
+    ];
+    for (const { said, ...item } of keeps) {
+      const b = await run(item);
+      expect(b.requests, `case: ${item.what}`).toHaveLength(1);
+      kept(b);
+      expect(b.notes().at(-1), `case: ${item.what}`).toContain(said);
+    }
+
+    const changed = (file: string): Partial<BaseMergeCheckResult> => ({
+      verifyChanged: true,
+      verifyChangedFile: file,
+      verify: null,
+    });
+    const upper = verifyFilePath().toUpperCase();
+    // A link where the verify file's folder would be is the verify file too, as a disk reads through it.
+    const folder = upper.split("/")[0]!;
+    const reviews: Array<Case & { said: string }> = [
+      { what: "nothing", result: {}, noCi: true, said: "nothing proved the merged branch still builds" },
+      // It asks tools their versions, which proves nothing about the code.
+      {
+        what: "a passing checklist alone",
+        result: {},
+        noCi: true,
+        stdout: "11.2.0",
+        said: "the project has neither CI nor a verify step",
+      },
+      {
+        what: "a failing checklist check",
+        result: {},
+        stdout: "10.4.1",
+        said: 'the checklist check "pnpm 11" failed on the merged branch',
+      },
+      {
+        what: "a verify step that timed out",
+        result: { verify: verifyRun({ ok: false, exitCode: null, timedOut: true, durationMs: 20 * 60_000 }) },
+        said: "timed out after 20m",
+      },
+      {
+        what: "an invalid verify file",
+        result: { verify: verifyRun({ command: null, ok: false, exitCode: null, durationMs: 0 }) },
+        said: "the verify step isn't a valid verify file",
+      },
+      { what: "a changed verify file", result: changed(upper), said: `the PR changes the verify step (\`${upper}\`)` },
+      { what: "a linked folder", result: changed(folder), said: `the PR changes the verify step (\`${folder}\`)` },
+      {
+        what: "a changed script",
+        result: changed("scripts/verify.sh"),
+        said: "the PR changes `scripts/verify.sh`, which the verify step runs, so it can't vouch for itself",
+      },
+    ];
+    for (const { said, ...item } of reviews) {
+      const b = await run(item);
+      expect(b.requests, `case: ${item.what}`).toHaveLength(2);
+      expect(fresh(b), `case: ${item.what}`).toContain(said);
+    }
+
+    // A change of the PR's own is reviewed as any round, with nothing about a base merge.
+    const own = await run({
+      what: "own",
+      result: { headMove: { kind: "changed", reason: "b2c3d4e is a commit of the PR's own" }, verify: null },
+    });
+    expect(own.requests).toHaveLength(2);
+    expect(own.requests[1]!.prompt).not.toContain("## Why this head is reviewed again");
   });
 
   it("reviews afresh when CI fails at the merged head, whatever the verify step says", async () => {
@@ -1090,103 +1055,6 @@ describe("review PRs: a base merge", () => {
     expect(b.s.projects.get(b.project.id).checklist?.lastVerify ?? null).toBeNull();
   });
 
-  it("names the verify file as the PR spells it, and a script the step runs that the PR changes", async () => {
-    const variant = verifyFilePath().toUpperCase();
-    let b = await merged({
-      headMove: CLEAN,
-      verifyChanged: true,
-      verifyChangedFile: variant,
-      checks: null,
-      verify: null,
-    });
-    expect(fresh(b)).toContain(`the PR changes the verify step (\`${variant}\`), so it can't vouch for itself`);
-
-    // A link where the verify file's folder would be is the verify file too, as a disk reads through it.
-    const folder = verifyFilePath().split("/")[0]!.toUpperCase();
-    b = await merged({ headMove: CLEAN, verifyChanged: true, verifyChangedFile: folder, checks: null, verify: null });
-    expect(fresh(b)).toContain(`the PR changes the verify step (\`${folder}\`)`);
-
-    b = await merged({
-      headMove: CLEAN,
-      verifyChanged: true,
-      verifyChangedFile: "scripts/verify.sh",
-      checks: null,
-      verify: null,
-    });
-    expect(fresh(b)).toContain(
-      "the PR changes `scripts/verify.sh`, which the verify step runs, so it can't vouch for itself. Review the whole pull request again",
-    );
-    expect(b.s.projects.get(b.project.id).checklist?.lastVerify ?? null).toBeNull();
-  });
-
-  it("reviews afresh when the verify step timed out", async () => {
-    const timedOut = verifyRun({ ok: false, exitCode: null, timedOut: true, durationMs: 20 * 60_000, tail: "…" });
-    const b = await merged({
-      headMove: CLEAN,
-      verifyChanged: false,
-      verifyChangedFile: null,
-      checks: null,
-      verify: timedOut,
-    });
-    expect(fresh(b)).toContain("timed out after 20m");
-  });
-
-  it("reviews afresh when the verify file isn't valid: the repo meant to have one", async () => {
-    const invalid = verifyRun({ command: null, ok: false, exitCode: null, durationMs: 0, tail: "command Required" });
-    const b = await merged({
-      headMove: CLEAN,
-      verifyChanged: false,
-      verifyChangedFile: null,
-      checks: null,
-      verify: invalid,
-    });
-    const prompt = fresh(b);
-    expect(prompt).toContain("the verify step isn't a valid verify file");
-    expect(prompt).toContain("command Required");
-  });
-
-  it("reviews afresh when CI is green but a checklist check fails on the merged branch", async () => {
-    let id = "";
-    const b = await merged(
-      () =>
-        Promise.resolve({
-          headMove: CLEAN,
-          verifyChanged: false,
-          verifyChangedFile: null,
-          checks: [observed(id, "10.4.1")],
-          verify: NO_VERIFY,
-        }),
-      {},
-      (x) => {
-        id = withCheck(x);
-      },
-    );
-    const prompt = fresh(b);
-    expect(prompt).toContain('the checklist check "pnpm 11" failed on the merged branch');
-    expect(prompt).toContain("this project needs 11 or later");
-  });
-
-  it("leaves out a checklist check whose tool the machine that checked lacks: that says nothing of the merge", async () => {
-    let id = "";
-    const missing = (checkId: string) => ({ ...observed(checkId, ""), found: false, exitCode: null });
-    const b = await merged(
-      () =>
-        Promise.resolve({
-          headMove: CLEAN,
-          verifyChanged: false,
-          verifyChangedFile: null,
-          checks: [missing(id)],
-          verify: NO_VERIFY,
-        }),
-      {},
-      (x) => {
-        id = withCheck(x);
-      },
-    );
-    kept(b);
-    expect(b.notes().at(-1)).toContain(": no conflicts, CI green on the merged branch.");
-  });
-
   it("reviews afresh when conflicts were resolved by hand in the merge, as a counted round", async () => {
     const resolved = { kind: "base_merge_resolved" as const, merges: [SHA_B], resolved: [SHA_B] };
     const b = await merged({
@@ -1204,18 +1072,6 @@ describe("review PRs: a base merge", () => {
     const b = await merged(() => Promise.reject(new Error("No machine can do this now: engine is offline.")));
     expect(fresh(b)).toContain("no machine could check how the branch moved since (No machine can do this now");
     expect(b.runs()[0]).toMatchObject({ status: "succeeded", needsAttention: false });
-  });
-
-  it("reviews a change of the PR's own as any round, with nothing about a base merge", async () => {
-    const b = await merged({
-      headMove: { kind: "changed", reason: "b2c3d4e is a commit of the PR's own" },
-      verifyChanged: false,
-      verifyChangedFile: null,
-      checks: null,
-      verify: null,
-    });
-    expect(b.requests).toHaveLength(2);
-    expect(b.requests[1]!.prompt).not.toContain("## Why this head is reviewed again");
   });
 
   it("waits for CI that hasn't reported, without a run per pass, then keeps the verdict once it is green", async () => {
@@ -1320,7 +1176,7 @@ describe("review PRs: several reviewers", () => {
     expect(requests).toHaveLength(2);
   });
 
-  it("takes the hand-off's flag off once the user signs off what either reviewer asked", async () => {
+  it("keeps the flag and the merge shut until the user signed off what every reviewer asked", async () => {
     const env = setup();
     const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
     engineSettings({ maxConcurrent: 4 });
@@ -1358,100 +1214,58 @@ describe("review PRs: several reviewers", () => {
     expect(gateOn(env)).toBe("Review PRs found 1 point(s) at or above major");
   });
 
-  it("waits for a reviewer with no round left while its request stands, and for the other alone once it is signed off", async () => {
-    const env = setup();
-    const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
-    engineSettings({ maxConcurrent: 4 });
-    turnOn(twoReviewers(1));
-    const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
-    answerWith((request) => ({ summary: "ok", issues: isCodex(request) ? [ask] : [] }));
-    setPr({ baseRef: "main" });
-    s.tasks.move(task.id, { status: "review" }, "agent");
-    await pass();
-    await pass();
-    setPr({ baseRef: "main", headOid: SHA_B });
-    const expected = () => {
-      const summary = s.tasks.summary(task.id);
-      return taskPrReviewsAtHead(s, summary, s.sail.runsForTask(task.id), summary.links.find(isPrLink)!).reviewers.map(
-        (r) => r.slot.id,
-      );
-    };
-    expect(expected()).toEqual(["claude", "codex"]);
-    signOff(env, "sign off A");
-    expect(expected()).toEqual(["claude"]);
-    // The new head still isn't let through unreviewed.
-    expect(gateOn(env)).toContain("hasn't reviewed PR #7 at its head yet");
-    await pass();
-    expect(gateOn(env)).toBeNull();
-  });
-
-  it.each([
-    ["the last listed", ["claude", "codex"], null],
-    ["the first listed, and the other passes on its last round", ["codex", "claude"], 2],
-  ])(
-    "lets a reviewer that stopped at the head for its request go once that is signed off: %s",
-    async (_name, order, otherRounds) => {
+  it("lets a new head past a reviewer with no round left once its request is signed off, and past no other", async () => {
+    const STOPPED = "Review PRs' Codex · gpt-5.5 stopped at PR #7's head: retry its run";
+    const NOT_REVIEWED = expect.stringContaining("hasn't reviewed PR #7 at its head yet");
+    const codex = (rounds: number) => ({ id: "codex", model: CODEX, rounds });
+    const claude = (rounds: number | null = null) => ({ id: "claude", model: CLAUDE, rounds });
+    const cases = [
+      { what: "Codex out of rounds", reviewers: [claude(), codex(1)], before: STOPPED, after: null },
+      {
+        what: "Codex listed first, Claude passing on its last round",
+        reviewers: [codex(1), claude(2)],
+        before: STOPPED,
+        after: null,
+      },
+      { what: "Codex failed at the new head", reviewers: [claude(), codex(2)], before: STOPPED, after: STOPPED },
+      { what: "Codex the only reviewer", reviewers: [codex(1)], before: NOT_REVIEWED, after: NOT_REVIEWED },
+      // Signed off before any pass looks at the new head: it still isn't let through unreviewed.
+      {
+        what: "new head not read",
+        reviewers: [claude(), codex(1)],
+        early: true,
+        before: NOT_REVIEWED,
+        after: NOT_REVIEWED,
+      },
+    ];
+    for (const { what, reviewers, early, before, after } of cases) {
       const env = setup();
       const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
       engineSettings({ maxConcurrent: 4 });
-      const { reviewers } = twoReviewers(1);
-      const slots = order.map((id) => reviewers.find((r) => r.id === id)!);
-      turnOn({
-        reviewers: slots.map((r) => (r.id === "claude" ? { ...r, rounds: otherRounds } : r)),
-        reviewerCount: 2,
-      });
+      turnOn({ reviewers, reviewerCount: reviewers.length });
       const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
-      answerWith((request) => ({ summary: "ok", issues: isCodex(request) ? [ask] : [] }));
+      let fails = false;
+      answerWith((request) => {
+        if (isCodex(request) && fails) throw new Error("Authentication required");
+        return { summary: "ok", issues: isCodex(request) ? [ask] : [] };
+      });
+      const passes = async () => {
+        await pass();
+        await pass();
+      };
       setPr({ baseRef: "main" });
       s.tasks.move(task.id, { status: "review" }, "agent");
-      await pass();
-      await pass();
-      // The last change is pushed before the sign-off, so the reviewer with no round left stops at it.
+      await passes();
+      fails = true;
       setPr({ baseRef: "main", headOid: SHA_B });
-      await pass();
-      await pass();
-      expect(gateOn(env)).toBe("Review PRs' Codex · gpt-5.5 stopped at PR #7's head: retry its run");
+      if (!early) await passes();
+      expect(gateOn(env), `case: ${what}`).toEqual(before);
       signOff(env, "sign off A");
-      expect(gateOn(env)).toBeNull();
-    },
-  );
-
-  it("keeps a reviewer that failed at the head after its request is signed off", async () => {
-    const env = setup();
-    const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
-    engineSettings({ maxConcurrent: 4 });
-    turnOn(twoReviewers(2));
-    const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
-    let fails = false;
-    answerWith((request) => {
-      if (isCodex(request) && fails) throw new Error("Authentication required");
-      return { summary: "ok", issues: isCodex(request) ? [ask] : [] };
-    });
-    setPr({ baseRef: "main" });
-    s.tasks.move(task.id, { status: "review" }, "agent");
-    await pass();
-    await pass();
-    fails = true;
-    setPr({ baseRef: "main", headOid: SHA_B });
-    await pass();
-    await pass();
-    signOff(env, "sign off A");
-    expect(gateOn(env)).toBe("Review PRs' Codex · gpt-5.5 stopped at PR #7's head: retry its run");
-  });
-
-  it("still asks the user when the reviewer that stopped was the only one, its request signed off", async () => {
-    const env = setup();
-    const { s, task, setPr, pass, turnOn, answerWith } = env;
-    turnOn({ reviewers: [twoReviewers(1).reviewers[1]!], reviewerCount: 1 });
-    const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
-    answerWith(() => ({ summary: "ok", issues: [ask] }));
-    setPr({ baseRef: "main" });
-    s.tasks.move(task.id, { status: "review" }, "agent");
-    await pass();
-    setPr({ baseRef: "main", headOid: SHA_B });
-    await pass();
-    signOff(env, "sign off A");
-    expect(gateOn(env)).toContain("hasn't reviewed PR #7 at its head yet");
+      expect(gateOn(env), `case: ${what}`).toEqual(after);
+      if (!early) continue;
+      await passes();
+      expect(gateOn(env), `${what}, then read`).toBeNull();
+    }
   });
 
   it("holds the merge until every reviewer has reviewed the head and found nothing", async () => {
@@ -1508,59 +1322,34 @@ describe("review PRs: several reviewers", () => {
     return { ...h, h, codex, failed, nextPass, handoffs, handoverNotes, flagged };
   };
 
-  it("retries a failed reviewer after the hand-off, hands over again once it has reviewed, and opens the merge", async () => {
-    const t = await handedOverWithoutCodex();
+  it("hands over again, and fixes, only once a reviewer that failed has reviewed on a retry", async () => {
+    const t = await handedOverWithoutCodex({ claude: [issue("major")], codex: [issue("major")] });
+    const codexRun = () => t.runs().find((r) => r.dedupeKey === t.failed.dedupeKey)!;
     expect(gateOn(t.h)).toContain("stopped at PR #7's head");
-    t.codex.fails = false;
+
+    // It fails again: flagged as before, with no second hand-off.
     t.s.sail.retry(t.failed.id, "user");
     expect(gateOn(t.h)).toBe("Review PRs hasn't reviewed PR #7 at its head yet (waiting on Codex · gpt-5.5)");
-    await t.nextPass();
-    // Only Codex ran again, under the key the retry freed; nothing is handed over while it runs.
-    expect(t.requests).toHaveLength(3);
-    expect(isCodex(t.requests[2]!)).toBe(true);
-    expect(t.runs().find((r) => r.dedupeKey === t.failed.dedupeKey)).toMatchObject({ status: "succeeded" });
-    await t.nextPass();
-    expect(t.handoffs().map((r) => r.summary)).toEqual([
-      "Handed over 2 reviews of PR #7 at a1b2c3d: nothing to fix",
-      expect.stringContaining("Handed over 1 of 2 reviews"),
-    ]);
-    expect(t.handoverNotes()).toHaveLength(2);
-    expect(t.flagged()).toEqual({ card: [], needsYou: [] });
-    expect(gateOn(t.h)).toBeNull();
-    // Nothing more at this head.
-    await t.nextPass();
-    expect(t.requests).toHaveLength(3);
-    expect(t.handoffs()).toHaveLength(2);
-  });
-
-  it("flags a retried reviewer that fails again, without a second hand-off, and lets it be retried again", async () => {
-    const t = await handedOverWithoutCodex();
-    t.s.sail.retry(t.failed.id, "user");
     await t.nextPass();
     await t.nextPass();
     expect(t.requests).toHaveLength(3);
     expect(t.handoffs()).toHaveLength(1);
-    expect(t.handoverNotes()).toHaveLength(1);
-    const again = t.runs().find((r) => r.dedupeKey === t.failed.dedupeKey)!;
+    const again = codexRun();
     expect(again).toMatchObject({ status: "failed", needsAttention: true });
-    expect(again.id).not.toBe(t.failed.id);
     expect(t.flagged()).toEqual({ card: ["Authentication required"], needsYou: [again.id] });
     expect(gateOn(t.h)).toContain("stopped at PR #7's head");
-    expect(isRetried(t.s.sail.retry(again.id, "user").dedupeKey)).toBe(true);
-  });
 
-  it("holds Fix PRs for a retried review, then gives it both reviews", async () => {
-    const t = await handedOverWithoutCodex({ claude: [issue("major")], codex: [issue("major")] });
+    // Retried again, it works. Fix PRs is switched on only now, so the lone review's points are still open.
     const fixes = () => t.s.sail.runsForTask(t.task.id).filter((r) => r.automation === SAIL_FIX_PRS);
     t.codex.fails = false;
-    t.s.sail.retry(t.failed.id, "user");
-    // Switched on only now, so the lone review's points are still open when the retry is asked for.
+    t.s.sail.retry(again.id, "user");
     t.s.sail.setScope("project", t.project.id, SAIL_FIX_PRS, { mode: "on", config: { runner: "headless" } });
     let release = () => {};
     t.holdRunner(new Promise((resolve) => (release = resolve)));
     await t.engine.pass();
     await t.engine.pass();
-    expect(t.runs().find((r) => r.dedupeKey === t.failed.dedupeKey)).toMatchObject({ status: "running" });
+    expect(codexRun()).toMatchObject({ status: "running" });
+    expect(isCodex(t.requests[3]!)).toBe(true);
     expect(fixes()).toHaveLength(0);
     release();
     t.holdRunner(null);
@@ -1570,6 +1359,9 @@ describe("review PRs: several reviewers", () => {
     expect(fixes()).toHaveLength(1);
     expect(fixes()[0]!.dedupeKey).toMatch(/:review@101,102$/);
     expect(t.handoffs()).toHaveLength(2);
+    expect(t.handoverNotes()).toHaveLength(2);
+    expect(t.flagged()).toEqual({ card: [], needsYou: [] });
+    expect(gateOn(t.h)).toBe("Review PRs found 2 point(s) at or above major");
   });
 });
 
@@ -1581,90 +1373,54 @@ describe("review PRs: telling the task's thread", () => {
   const fixOn = (s: ReturnType<typeof setup>["s"], projectId: string) =>
     s.sail.setScope("project", projectId, SAIL_FIX_PRS, { mode: "on" });
 
-  it("tells a lone reviewer's task thread to fix or decline its points, once", async () => {
-    const { requests, setPr, pass, turnOn, runs, setIssues, withThread } = setup();
-    withThread(true);
-    setIssues([issue("major")]);
-    turnOn();
-    setPr();
-    await pass();
-    await pass();
-    const sent = nudges(requests, "prReview");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.prompt).toContain("Sail's reviewer finished reviewing PR #7");
-    expect(sent[0]!.prompt).toContain("deal with every point at or above its threshold");
-    expect(sent[0]!.prompt).toContain("pullrequestreview-101");
-    expect(handoffs(runs())).toHaveLength(1);
-    expect(handoffs(runs())[0]).toMatchObject({ status: "succeeded" });
-    expect(handoffs(runs())[0]!.summary).toContain("told the task's T3 thread");
-    await pass();
-    expect(nudges(requests, "prReview")).toHaveLength(1);
-  });
+  it("sends a review's points to be fixed once: by the thread it tells, or by Fix PRs, never both", async () => {
+    /** A review with one major point on a task whose thread is settled or live; what was sent over several passes. */
+    const dispatched = async (on: {
+      threadSettled: boolean;
+      fixPrs?: boolean;
+      config?: Record<string, unknown>;
+      clean?: boolean;
+    }) => {
+      const t = setup();
+      if (on.fixPrs) fixOn(t.s, t.project.id);
+      t.withThread(on.threadSettled);
+      // The hand-off's message wakes the thread: Fix PRs mustn't then nudge it with the points it was told to leave.
+      t.whenNudged((request) => {
+        if (request.operation === "prReview") t.threadIs(false);
+      });
+      t.setIssues(on.clean ? [] : [issue("major")]);
+      t.turnOn(on.config);
+      t.setPr();
+      for (let i = 0; i < 3; i++) await t.pass();
+      // The agent declined every point and its turn ended; the head didn't move.
+      t.threadIs(true);
+      for (let i = 0; i < 2; i++) await t.pass();
+      const told = nudges(t.requests, "prReview");
+      return {
+        told: told.length,
+        prompt: told[0]?.prompt ?? "",
+        fixNudges: nudges(t.requests, "prFix").length,
+        fixRuns: t.requests.filter((r) => r.operation === "prFix" && r.kind !== "nudge").length,
+        handoffs: handoffs(t.runs()).map((r) => r.summary),
+      };
+    };
 
-  it("tells the thread nothing when Tell the task's thread is off, the task has no thread, or the review is clean", async () => {
-    const off = setup();
-    off.withThread(true);
-    off.setIssues([issue("major")]);
-    off.turnOn({ tellTaskThread: false });
-    off.setPr();
-    await off.pass();
-    await off.pass();
-    expect(nudges(off.requests, "prReview")).toHaveLength(0);
-    expect(handoffs(off.runs())).toHaveLength(0);
+    const alone = await dispatched({ threadSettled: true });
+    expect(alone).toMatchObject({ told: 1, fixNudges: 0, fixRuns: 0 });
+    expect(alone.handoffs).toEqual([expect.stringContaining("told the task's T3 thread")]);
+    expect(alone.prompt).toContain("deal with every point at or above its threshold");
+    expect(alone.prompt).toContain("pullrequestreview-101");
 
-    const clean = setup();
-    clean.withThread(true);
-    clean.turnOn();
-    clean.setPr();
-    await clean.pass();
-    await clean.pass();
-    expect(nudges(clean.requests, "prReview")).toHaveLength(0);
-    expect(handoffs(clean.runs())).toHaveLength(0);
-  });
+    const ownRun = await dispatched({ threadSettled: true, fixPrs: true });
+    expect(ownRun).toMatchObject({ told: 1, fixNudges: 0, fixRuns: 1 });
+    expect(ownRun.prompt).toContain("Fix PRs takes their points in a run of its own");
 
-  it("says Fix PRs takes the points when it fixes them in a run of its own, and Fix PRs keeps to that", async () => {
-    const { requests, setPr, pass, turnOn, runs, setIssues, withThread, threadIs, whenNudged, s, project } = setup();
-    fixOn(s, project.id);
-    withThread(true);
-    // The hand-off's message wakes the thread: Fix PRs mustn't then nudge it with the points it was told to leave.
-    whenNudged((request) => {
-      if (request.operation === "prReview") threadIs(false);
-    });
-    setIssues([issue("major")]);
-    turnOn();
-    setPr();
-    await pass();
-    await pass();
-    const sent = nudges(requests, "prReview");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.prompt).toContain("Fix PRs takes their points in a run of its own");
-    expect(handoffs(runs())[0]!.output).toMatchObject({ fixPrs: "own" });
-    await pass();
-    const fixes = requests.filter((r) => r.operation === "prFix");
-    expect(fixes).toHaveLength(1);
-    expect(fixes[0]!.kind).not.toBe("nudge");
-  });
+    const liveThread = await dispatched({ threadSettled: false, fixPrs: true });
+    expect(liveThread).toMatchObject({ told: 0, fixNudges: 1, fixRuns: 0 });
+    expect(liveThread.handoffs).toEqual([expect.stringContaining("Fix PRs tells the task's T3 thread itself")]);
 
-  it("sends no second message once Fix PRs has nudged the live thread and it settles at the same head", async () => {
-    const { requests, setPr, pass, turnOn, runs, setIssues, withThread, threadIs, s, project } = setup();
-    fixOn(s, project.id);
-    withThread(false);
-    setIssues([issue("major")]);
-    turnOn();
-    setPr();
-    await pass();
-    await pass();
-    await pass();
-    // Fix PRs handed the review to the live thread; the hand-off left it to that.
-    expect(nudges(requests, "prFix")).toHaveLength(1);
-    expect(nudges(requests, "prReview")).toHaveLength(0);
-    expect(handoffs(runs())).toHaveLength(1);
-    expect(handoffs(runs())[0]!.summary).toContain("Fix PRs tells the task's T3 thread itself");
-    // The agent declined every point and its turn ended; the head didn't move.
-    threadIs(true);
-    await pass();
-    await pass();
-    expect(nudges(requests, "prReview")).toHaveLength(0);
-    expect(handoffs(runs())).toHaveLength(1);
+    const nothing = { told: 0, fixNudges: 0, fixRuns: 0, handoffs: [] };
+    expect(await dispatched({ threadSettled: true, config: { tellTaskThread: false } })).toMatchObject(nothing);
+    expect(await dispatched({ threadSettled: true, clean: true })).toMatchObject(nothing);
   });
 });

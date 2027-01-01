@@ -57,9 +57,31 @@ describe("Review PRs on a cloud server", () => {
 });
 
 describe("a task on a machine that Cortex's update holds back", () => {
-  it("gets no work without an agent either, where none is signed in", () => {
-    const s = createTestHarness().services;
+  it("gets no run that starts something there, with an agent or without one, until the machine is let go", () => {
+    const h = createTestHarness();
+    const s = h.services;
     const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = s.tasks.create({ projectId: project.id, title: "Ship it" });
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+    const placement = cloudPlacement(() => true, {
+      services: () => s,
+      workMachine: () => ({ machine: ENGINE, wait: null }),
+      taskWorkMachine: () => ({ machine: ENGINE, wait: null }),
+    });
+    const review: Candidate = { dedupeKey: "a", summary: "review", taskId: task.id };
+    const nothing: Candidate = { dedupeKey: "b", summary: "hand over", taskId: task.id, startsNoAgent: true };
+    const held = vi.spyOn(s.fleet, "heldForUpdate").mockImplementation((id) => id === machine.id);
+    expect(placement.owns(review, reviewPrs)).toBe(false);
+    expect(placement.owns(nothing, reviewPrs)).toBe(true);
+    held.mockReturnValue(false);
+    expect(placement.owns(review, reviewPrs)).toBe(true);
+
+    // Work that needs no agent, where none is signed in.
     const waitOf = (heldForUpdate: boolean) =>
       machineWorkWait(
         s,
@@ -87,31 +109,6 @@ describe("a task on a machine that Cortex's update holds back", () => {
       );
     expect(waitOf(false)).toBeNull();
     expect(waitOf(true)?.reason).toBe("updating");
-  });
-
-  it("gets no run that starts something there, until the machine is let go", () => {
-    const h = createTestHarness();
-    const s = h.services;
-    const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
-    const task = s.tasks.create({ projectId: project.id, title: "Ship it" });
-    const machine = s.fleet.add({
-      instanceId: "engine-1",
-      name: "engine",
-      routes: [{ kind: "socket", deviceId: "d" }],
-    });
-    createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
-    const placement = cloudPlacement(() => true, {
-      services: () => s,
-      workMachine: () => ({ machine: ENGINE, wait: null }),
-      taskWorkMachine: () => ({ machine: ENGINE, wait: null }),
-    });
-    const review: Candidate = { dedupeKey: "a", summary: "review", taskId: task.id };
-    const nothing: Candidate = { dedupeKey: "b", summary: "hand over", taskId: task.id, startsNoAgent: true };
-    const held = vi.spyOn(s.fleet, "heldForUpdate").mockImplementation((id) => id === machine.id);
-    expect(placement.owns(review, reviewPrs)).toBe(false);
-    expect(placement.owns(nothing, reviewPrs)).toBe(true);
-    held.mockReturnValue(false);
-    expect(placement.owns(review, reviewPrs)).toBe(true);
   });
 
   it("gets nothing that Cortex makes itself either, while that waits to stop", () => {

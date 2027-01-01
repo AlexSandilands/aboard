@@ -257,22 +257,41 @@ describe("importing a custom automation", () => {
     expect(s.services.customAutomations.list()).toHaveLength(0);
   });
 
-  it("keeps a skill only from the board's page", async () => {
+  it("keeps a skill, a shell command or a script only from the board's page, and a script only once confirmed", async () => {
     const bundle = await fileOf();
-    const s = setup();
-    expect((await post(s, { bundle, installSkill: true }, "no origin")).status).toBe(403);
-    expect(s.services.skills.find("triage")).toBeNull();
-    expect(s.services.customAutomations.list()).toHaveLength(0);
-  });
+    const script = { kind: "script", language: "python", body: "print('hi')\n  # as written\n" } as const;
+    const plain = { ...bundle, skill: undefined, inputs: [], slots: [] };
+    const files = {
+      "a skill": { bundle, installSkill: true },
+      "a shell command": { bundle: { ...plain, action: { kind: "shell", command: "make" } } },
+      "a script": { bundle: { ...plain, version: AUTOMATION_BUNDLE_VERSION, action: script }, confirmScript: true },
+    };
+    for (const [what, file] of Object.entries(files)) {
+      const s = setup();
+      // Cortex's guard refuses both before the route's own check: only the owner's page changes what Sail runs.
+      for (const from of ["no origin", "agent"] as const) {
+        expect((await post(s, file, from)).status, `${what} from ${from}`).toBe(403);
+      }
+      expect(s.services.skills.find("triage"), `${what}: a skill kept though refused`).toBeNull();
+      expect(s.services.customAutomations.list(), `${what}: kept though refused`).toHaveLength(0);
 
-  it("takes a shell command only from the board's page", async () => {
-    const bundle = { ...(await fileOf()), inputs: [], slots: [], action: { kind: "shell", command: "make" } };
+      const res = await post(s, file);
+      expect(res.status, `${what} from the page`).toBe(201);
+      const { automation } = await s.json<Imported>(res);
+      // In Preview until the user turns it on: it records what it would do.
+      const entry = s.services.sail
+        .scope("board", null)
+        .find((e) => e.automation === customAutomationKey(automation.id));
+      expect(entry, `${what} as imported`).toMatchObject({ mode: "preview", enabled: true, preview: true });
+    }
+
     const s = setup();
-    // Cortex's guard refuses both before the route's own check: only the owner's page changes what Sail runs.
-    expect((await post(s, { bundle }, "no origin")).status).toBe(403);
-    expect((await post(s, { bundle }, "agent")).status).toBe(403);
+    const unconfirmed = await post(s, { bundle: files["a script"].bundle });
+    expect(unconfirmed.status).toBe(400);
+    expect(JSON.stringify(await unconfirmed.json())).toMatch(/runs a script on your machine/);
     expect(s.services.customAutomations.list()).toHaveLength(0);
-    expect((await post(s, { bundle })).status).toBe(201);
+    const { automation } = await s.json<Imported>(await post(s, files["a script"]));
+    expect(automation.action).toMatchObject({ ...script, timeoutSeconds: 300 });
   });
 });
 
@@ -283,28 +302,6 @@ describe("sharing a script", () => {
     trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
     projectIds: [],
     action: CustomAction.parse(script),
-  });
-
-  it("imports only once the importer confirms, from the board's page, writing nothing otherwise", async () => {
-    const bundle = automationBundleOf(CreateCustomAutomationInput.parse(scriptAutomation()));
-    const s = setup();
-    const unconfirmed = await post(s, { bundle });
-    expect(unconfirmed.status).toBe(400);
-    expect(JSON.stringify(await unconfirmed.json())).toMatch(/runs a script on your machine/);
-    // Cortex's guard refuses a write with no Origin before the route's own check, and an agent's always.
-    const noOrigin = await post(s, { bundle, confirmScript: true }, "no origin");
-    expect(noOrigin.status).toBe(403);
-    expect(JSON.stringify(await noOrigin.json())).toMatch(/Forbidden origin/);
-    expect((await post(s, { bundle, confirmScript: true }, "agent")).status).toBe(403);
-    expect(s.services.customAutomations.list()).toHaveLength(0);
-
-    const res = await post(s, { bundle, confirmScript: true });
-    expect(res.status).toBe(201);
-    const { automation } = await s.json<{ automation: CustomAutomation }>(res);
-    expect(automation.action).toMatchObject({ ...script, timeoutSeconds: 300 });
-    // In Preview until the user turns it on: it records what it would do.
-    const entry = s.services.sail.scope("board", null).find((e) => e.automation === customAutomationKey(automation.id));
-    expect(entry).toMatchObject({ mode: "preview", enabled: true, preview: true });
   });
 
   it.each([
@@ -343,27 +340,24 @@ describe("a required tool slot", () => {
     slots: [{ ...jira, tools: ["mcp__issue-tracker__search_jira"] }],
   });
 
-  it("can't be switched on while empty, and says what is missing", async () => {
-    const s = setup();
-    const custom = s.services.customAutomations.create(triage());
-    const refused = await write(s, `/api/sail/board/${key(custom)}`, { method: "PUT", json: { mode: "on" } });
-    expect(refused.status).toBe(400);
-    expect(JSON.stringify(await refused.json())).toContain("Won't work until you fill in: Jira tools");
-    const catalogue = await s.json<{ automations: Array<{ key: string; blocked: string | null }> }>(
-      await s.request("/api/sail"),
-    );
-    expect(catalogue.automations.find((a) => a.key === customAutomationKey(custom.id))?.blocked).toMatch(/Jira tools/);
-
-    await write(s, `/api/sail/custom/${custom.id}`, { method: "PATCH", json: { action: filled } });
-    const on = await write(s, `/api/sail/board/${key(custom)}`, { method: "PUT", json: { mode: "on" } });
-    expect(on.status).toBe(200);
-  });
-
-  it("gives the run its tools and tells the prompt which they are, and starts nothing once emptied", async () => {
+  it("gives the run its tools once filled, and keeps the automation from starting while it is empty", async () => {
     const s = setup();
     const project = s.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
-    const custom = s.services.customAutomations.create(triage(filled));
-    s.services.sail.setScope("board", null, customAutomationKey(custom.id), { mode: "on" });
+    const custom = s.services.customAutomations.create(triage());
+    const turnOn = () => write(s, `/api/sail/board/${key(custom)}`, { method: "PUT", json: { mode: "on" } });
+    const blocked = async () => {
+      const { automations } = await s.json<{ automations: Array<{ key: string; blocked: string | null }> }>(
+        await s.request("/api/sail"),
+      );
+      return automations.find((a) => a.key === customAutomationKey(custom.id))?.blocked;
+    };
+    const refused = await turnOn();
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(await refused.json())).toContain("Won't work until you fill in: Jira tools");
+    expect(await blocked()).toMatch(/Jira tools/);
+
+    await write(s, `/api/sail/custom/${custom.id}`, { method: "PATCH", json: { action: filled } });
+    expect((await turnOn()).status).toBe(200);
     await s.engine.pass();
     await s.engine.idle();
     expect(s.agentRuns).toHaveLength(1);

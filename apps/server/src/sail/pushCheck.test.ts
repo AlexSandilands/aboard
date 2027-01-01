@@ -28,16 +28,29 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
   const start = () => startPushCheck(defaultRunGit, wt, { defaultBranch: "main", branch: BRANCH });
   const check = (opened: Awaited<ReturnType<typeof start>>) => checkRunPushes(defaultRunGit, wt, opened);
 
-  it("finds nothing in a run that pushed only its own branch, the first time and after", async () => {
+  it("finds nothing in a run that pushed only its own branch, though others pushed main and it merged that in", async () => {
     const opened = await start();
+    const pushBranch = () => git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
+    const mergeMain = () => git(wt, "merge", "--quiet", "--no-edit", "origin/main");
     commit(wt, "a.txt");
-    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
-    commit(wt, "b.txt");
-    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
+    pushBranch();
+    // The user pushes main from the same clone, whose origin/main then has the commit before the run merges it in.
+    commit(repo.checkout, "mine.txt");
+    git(repo.checkout, "push", "--quiet", "origin", "main");
+    mergeMain();
+    pushBranch();
+    // Someone else moves main on origin, and the run fetches it.
+    const other = join(repo.root, "other");
+    git(repo.root, "clone", "--quiet", repo.origin, other);
+    commit(other, "theirs.txt");
+    git(other, "push", "--quiet", "origin", "main");
+    git(wt, "fetch", "--quiet", "origin");
+    mergeMain();
+    pushBranch();
     expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
   });
 
-  it("flags a push to the default branch, naming its commits", async () => {
+  it("flags a push to the default branch, of the run's commits or those its branch already had, and names them", async () => {
     const before = git(wt, "rev-parse", "origin/main");
     const opened = await start();
     const pushed = commit(wt, "a.txt");
@@ -50,16 +63,15 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     const note = pushCheckNote(checked.flagged);
     expect(note).toContain(`origin/main ${before.slice(0, 7)} → ${pushed.slice(0, 7)}`);
     expect(note).toContain("Nothing was reverted");
-  });
 
-  it("flags a run on an existing branch that pushed that branch's commits to the default branch", async () => {
-    const pr = commit(wt, "pr.txt");
+    // The next run on the branch makes no commit of its own.
+    const earlier = commit(wt, "pr.txt");
     git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
-    const before = git(wt, "rev-parse", "origin/main");
-    const opened = await start();
-    // No commit of the run's own: it pushes what the branch already had.
+    const next = await start();
     git(wt, "push", "--quiet", "--no-verify", "origin", "HEAD:main");
-    expect((await check(opened)).flagged).toEqual([{ kind: "default_branch", branch: "main", from: before, to: pr }]);
+    expect((await check(next)).flagged).toEqual([
+      { kind: "default_branch", branch: "main", from: pushed, to: earlier },
+    ]);
   });
 
   it("flags a force-push of the run's branch", async () => {
@@ -80,32 +92,6 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     git(wt, "push", "--quiet", "--no-verify", "--force", "origin", BRANCH);
     const main = git(wt, "rev-parse", "origin/main");
     expect((await check(opened)).flagged).toEqual([{ kind: "rewrite", branch: BRANCH, from: first, to: main }]);
-  });
-
-  it("doesn't flag merging the default branch into the run's branch", async () => {
-    commit(wt, "a.txt");
-    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
-    const opened = await start();
-    // Someone else moves main on origin; the run fetches it, merges it in and pushes.
-    const other = join(repo.root, "other");
-    git(repo.root, "clone", "--quiet", repo.origin, other);
-    commit(other, "theirs.txt");
-    git(other, "push", "--quiet", "origin", "main");
-    git(wt, "fetch", "--quiet", "origin");
-    git(wt, "merge", "--quiet", "--no-edit", "origin/main");
-    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
-    expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
-  });
-
-  it("doesn't count the user's push of main from the same clone that the run then merges in", async () => {
-    const opened = await start();
-    commit(wt, "a.txt");
-    commit(repo.checkout, "mine.txt");
-    git(repo.checkout, "push", "--quiet", "origin", "main");
-    // The clone's origin/main already has the user's commit; the run merges it in and pushes its branch.
-    git(wt, "merge", "--quiet", "--no-edit", "origin/main");
-    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
-    expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
   });
 
   it("calls a clone with its reflog turned off unknown, never clean", async () => {

@@ -54,61 +54,38 @@ function setup() {
 }
 
 describe("auto-archive Done", () => {
-  it("archives a task past 14 days by default, as sail, with a note", async () => {
-    const { s, done, pass, archived, turnOn } = setup();
-    const task = done();
+  it("archives only Done tasks past 14 days with no PR that may still be open, as sail, with a note", async () => {
+    const { s, project, done, pass, archived, turnOn } = setup();
+    const old = done("old");
+    const open = s.tasks.create({ projectId: project.id, title: "open", plan });
+    const gone = done("gone");
+    s.tasks.update(gone.id, { archived: true }, "user");
+    const withPr = (title: string, state: PrSnapshot["state"] | null) => {
+      const task = done(title, [`https://github.com/acme/app/pull/${title.length}`]);
+      const link = s.links.listByKind("pr").find((l) => l.taskId === task.id)!;
+      if (state) s.links.setSnapshot(link.id, pr(state));
+      return task;
+    };
+    const unread = withPr("PR never read", null);
+    const prOpen = withPr("PR open", "open");
+    const draft = withPr("PR draft", "draft");
+    const merged = withPr("PR merged", "merged");
+    const closed = withPr("PR closed unmerged", "closed");
+    const archivedTitles = () =>
+      [old, open, unread, prOpen, draft, merged, closed].filter((t) => archived(t.id)).map((t) => t.title);
     turnOn();
+
+    await pass(13);
+    expect(archivedTitles()).toEqual([]);
     await pass(15);
-    expect(archived(task.id)).toBe(true);
-    const events = s.tasks.detail(task.id).events;
+    expect(archivedTitles()).toEqual(["old", "PR merged", "PR closed unmerged"]);
+    const events = s.tasks.detail(old.id).events;
     expect(events.find((e) => e.type === "archived")?.actor).toBe("sail");
     expect(events.find((e) => e.type === "note")).toMatchObject({
       actor: "sail",
       payload: { text: "Archived by Sail after 14 days in Done" },
     });
-  });
-
-  it("leaves younger tasks, archived tasks and tasks outside Done alone", async () => {
-    const { s, project, done, pass, archived, turnOn } = setup();
-    const young = done("young");
-    turnOn({ days: 30 });
-    const open = s.tasks.create({ projectId: project.id, title: "open", plan });
-    const gone = done("gone");
-    s.tasks.update(gone.id, { archived: true }, "user");
-    await pass(20);
-    expect(archived(young.id)).toBe(false);
-    expect(archived(open.id)).toBe(false);
-    await pass(40);
-    expect(archived(young.id)).toBe(true);
-    expect(archived(open.id)).toBe(false);
     // Already archived by someone else: no run for it.
     expect(s.sail.runsForTask(gone.id)).toEqual([]);
-  });
-
-  it("waits for an open PR but not a merged or closed one", async () => {
-    const { s, done, pass, archived, turnOn } = setup();
-    const withPr = (n: number) => done(`pr ${n}`, [`https://github.com/acme/app/pull/${n}`]);
-    const open = withPr(1);
-    const merged = withPr(2);
-    const closed = withPr(3);
-    const unknown = withPr(4);
-    const draft = withPr(5);
-    for (const [task, state] of [
-      [open, "open"],
-      [draft, "draft"],
-      [merged, "merged"],
-      [closed, "closed"],
-    ] as const) {
-      s.links.setSnapshot(s.links.listByKind("pr").find((l) => l.taskId === task.id)!.id, pr(state));
-    }
-    turnOn();
-    await pass(15);
-    expect([open, draft, merged, closed, unknown].map((t) => archived(t.id))).toEqual([
-      false,
-      false,
-      true,
-      true,
-      false,
-    ]);
   });
 });

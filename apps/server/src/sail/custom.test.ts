@@ -247,31 +247,33 @@ describe("custom automations: triggers", () => {
     expect(shellRuns).toHaveLength(2);
   });
 
-  it("only counts moves from the column it names", async () => {
-    const { s, task, define, pass, shellRuns, shell } = await setup();
-    define({ name: "Reopened", trigger: { kind: "status_change", from: "done", to: "in_progress" }, action: shell() });
-    const a = task("From planned");
-    const b = task("From done");
-    s.tasks.move(a.id, { status: "in_progress" }, "agent");
-    s.tasks.move(b.id, { status: "done" }, "agent");
-    s.tasks.move(b.id, { status: "in_progress" }, "agent");
+  it("only counts moves from the column it names, a closed task's too", async () => {
+    const { s, task, define, pass, runsOf, shell } = await setup();
+    const reopened = define({
+      name: "Reopened",
+      trigger: { kind: "status_change", from: "done", to: "in_progress" },
+      action: shell(),
+    });
+    const closed = define({
+      name: "Closed",
+      trigger: { kind: "status_change", from: "review", to: "done" },
+      action: shell(),
+    });
+    const through = (title: string, ...statuses: Array<"in_progress" | "review" | "done" | "planned">) => {
+      const t = task(title);
+      for (const status of statuses) s.tasks.move(t.id, { status }, "agent");
+      return t;
+    };
+    const fromDone = through("From done", "done", "in_progress");
+    through("From planned", "in_progress");
+    const fromReview = through("Closed from review", "in_progress", "review");
+    const fromPlanned = through("Closed from planned", "review", "planned");
+    for (const t of [fromReview, fromPlanned]) s.tasks.close(t.id, { resolution: "wont_do" }, "agent");
     await pass();
-    expect(shellRuns.map((r) => r.env[brandEnv("TASK_ID")])).toEqual([b.id]);
-  });
-
-  it("reads where a closed task came from", async () => {
-    const { s, task, define, pass, shellRuns, shell } = await setup();
-    define({ name: "Closed", trigger: { kind: "status_change", from: "review", to: "done" }, action: shell() });
-    const t = task("Closed from review");
-    s.tasks.move(t.id, { status: "in_progress" }, "agent");
-    s.tasks.move(t.id, { status: "review" }, "agent");
-    s.tasks.close(t.id, { resolution: "wont_do" }, "agent");
-    const other = task("Closed from planned");
-    s.tasks.move(other.id, { status: "review" }, "agent");
-    s.tasks.move(other.id, { status: "planned" }, "agent");
-    s.tasks.close(other.id, { resolution: "wont_do" }, "agent");
-    await pass();
-    expect(shellRuns.map((r) => r.env[brandEnv("TASK_ID")])).toEqual([t.id]);
+    const ran = (custom: { id: string }) =>
+      runsOf().flatMap((r) => (r.automation === customAutomationKey(custom.id) ? [r.taskId] : []));
+    expect(ran(reopened)).toEqual([fromDone.id]);
+    expect(ran(closed)).toEqual([fromReview.id]);
   });
 
   it("acts on PR events: linked, each time checks start failing, new commits and the merge", async () => {
@@ -304,38 +306,30 @@ describe("custom automations: triggers", () => {
     expect(by(merged.id)).toHaveLength(1);
   });
 
-  it("doesn't fire for states it finds in place on a PR's first snapshot, as after a restore", async () => {
+  it("acts on nothing a PR was already like: when the automation was made, or when its first snapshot came", async () => {
     const { s, task, define, pass, shellRuns, shell } = await setup();
-    define({ name: "Merged", trigger: { kind: "pr_event", event: "merged" }, action: shell() });
-    define({ name: "Checks", trigger: { kind: "pr_event", event: "checks_failing" }, action: shell() });
-    const t = task("Restored");
-    const link = s.links.add(t.id, { value: "https://github.com/o/r/pull/11" }, "agent");
-    s.links.setSnapshot(link.id, pr({ state: "merged", checks: "failing" }));
-    await pass();
-    expect(shellRuns).toHaveLength(0);
-  });
-
-  it("doesn't take a comment on an old merged PR for a new merge", async () => {
-    const { s, task, define, pass, shellRuns, shell } = await setup();
-    const t = task("Merged long ago");
-    const link = s.links.add(t.id, { value: "https://github.com/o/r/pull/9" }, "agent");
-    s.links.setSnapshot(link.id, pr({ state: "merged", updatedAt: "2026-01-01T00:00:00.000Z" }));
+    const old = "2026-01-01T00:00:00.000Z";
+    const linked = (title: string, number: number) =>
+      s.links.add(task(title).id, { value: `https://github.com/o/r/pull/${number}` }, "agent");
+    const merged = linked("Merged long ago", 9);
+    s.links.setSnapshot(merged.id, pr({ state: "merged", updatedAt: old }));
+    const failing = linked("Failing for long", 8);
+    s.links.setSnapshot(failing.id, pr({ checks: "failing", updatedAt: old }));
     await tick();
     define({ name: "Deploy", trigger: { kind: "pr_event", event: "merged" }, action: shell() });
-    s.links.setSnapshot(link.id, pr({ state: "merged", updatedAt: new Date().toISOString() }));
-    await pass();
-    expect(shellRuns).toHaveLength(0);
-  });
-
-  it("ignores a PR whose state is older than the automation", async () => {
-    const { s, task, define, pass, shellRuns, shell } = await setup();
-    const t = task("Old PR");
-    const link = s.links.add(t.id, { value: "https://github.com/o/r/pull/8" }, "agent");
-    s.links.setSnapshot(link.id, pr({ checks: "failing", updatedAt: "2026-01-01T00:00:00.000Z" }));
-    await new Promise((r) => setTimeout(r, 5));
     define({ name: "Checks", trigger: { kind: "pr_event", event: "checks_failing" }, action: shell() });
     await pass();
-    expect(shellRuns).toHaveLength(0);
+    expect(shellRuns, "the states it was made among").toHaveLength(0);
+    // A comment makes the PR newer, not its merge.
+    s.links.setSnapshot(merged.id, pr({ state: "merged" }));
+    await pass();
+    expect(shellRuns, "a comment on a merged PR").toHaveLength(0);
+    s.links.setSnapshot(linked("Restored", 11).id, pr({ state: "merged", checks: "failing" }));
+    await pass();
+    expect(shellRuns, "a first snapshot, as after a restore").toHaveLength(0);
+    s.links.setSnapshot(failing.id, pr({ state: "merged", checks: "failing" }));
+    await pass();
+    expect(shellRuns.map((r) => r.env[brandEnv("AUTOMATION")])).toEqual(["Deploy"]);
   });
 
   it("runs a schedule once per slot in each project in scope", async () => {
@@ -434,46 +428,33 @@ describe("custom automations: triggers", () => {
       expect(runsOf(other.id)).toHaveLength(0);
     });
 
-    it("doesn't start another run while the last one is going, and runs the latest slot once it ends", async () => {
-      let finish = () => {};
-      const { define, pass, agentRuns, project, engine } = await setup({
-        agent: () =>
+    it("holds back only the project and automation whose run is going, then runs the latest slot", async () => {
+      const going = new Map<string, () => void>();
+      const { s, define, pass, agentRuns, project, other, engine } = await setup({
+        agent: (request) =>
           new Promise((resolve) => {
-            finish = () => resolve({ runner: "headless", result: null });
+            going.set(request.label!, () => resolve({ runner: "headless", result: null }));
           }),
       });
-      define({ name: "Watch", trigger: minutes(5), projectIds: [project.id], action: agent });
-      await pass(5 * 60_000, { wait: false });
-      expect(agentRuns).toHaveLength(1);
-      await pass(10 * 60_000, { wait: false });
-      await pass(15 * 60_000, { wait: false });
-      expect(agentRuns).toHaveLength(1);
-      finish();
-      await engine.idle();
-      await pass(15 * 60_000, { wait: false });
-      expect(agentRuns).toHaveLength(2);
-      finish();
-    });
-
-    it("holds back only the project and the automation that has a run going", async () => {
-      const { s, define, pass, agentRuns, project, other } = await setup({ agent: () => new Promise(() => {}) });
       s.sail.updateEngine({ maxConcurrent: 5 });
-      const watch = define({
-        name: "Watch",
-        trigger: minutes(5),
-        projectIds: [project.id],
-        action: agent,
-      });
-      await pass(5 * 60_000, { wait: false });
-      expect(agentRuns.map((r) => r.label)).toEqual(["Watch · Alpha"]);
-      // Another automation on the same project isn't held by Watch's run.
+      const slot = (n: number) => pass(n * 5 * 60_000, { wait: false });
+      const started = () => agentRuns.map((r) => r.label);
+      const watch = define({ name: "Watch", trigger: minutes(5), projectIds: [project.id], action: agent });
+      await slot(1);
+      expect(started()).toEqual(["Watch · Alpha"]);
       define({ name: "Other", trigger: minutes(5), projectIds: [project.id], action: agent });
-      await pass(10 * 60_000, { wait: false });
-      expect(agentRuns.map((r) => r.label)).toEqual(["Watch · Alpha", "Other · Alpha"]);
-      // Watch's run in Alpha doesn't hold it back in Beta (and holds it back in Alpha still).
+      await slot(2);
+      expect(started()).toEqual(["Watch · Alpha", "Other · Alpha"]);
       s.sail.setScope("project", other.id, customAutomationKey(watch.id), { mode: "on" });
-      await pass(15 * 60_000, { wait: false });
-      expect(agentRuns.map((r) => r.label)).toEqual(["Watch · Alpha", "Other · Alpha", "Watch · Beta"]);
+      await slot(3);
+      expect(started()).toEqual(["Watch · Alpha", "Other · Alpha", "Watch · Beta"]);
+      // Once all three have ended, each runs for the slot it is, not for those that passed meanwhile.
+      for (const finish of going.values()) finish();
+      await engine.idle();
+      await slot(3);
+      await slot(3);
+      expect(started().slice(3)).toEqual(["Watch · Alpha", "Other · Alpha"]);
+      for (const finish of going.values()) finish();
     });
 
     it("catches up once after downtime, not once per missed slot", async () => {
@@ -551,26 +532,34 @@ describe("custom automations: filters and scopes", () => {
     expect(shellRuns.map((r) => r.env[brandEnv("TASK_ID")])).toEqual([hit.id]);
   });
 
-  it("skips tasks in epics with Tasks in epics off, except in an epic switched on for itself", async () => {
-    const { s, task, define, pass, shellRuns, project, shell } = await setup();
+  it("goes by an epic's own switch over its project's, and leaves out the other epics with Tasks in epics off", async () => {
+    const { s, task, define, pass, shellRuns, project, shell, runsOf } = await setup();
     const custom = define({
       name: "Loose tasks",
       trigger: { kind: "status_change", to: "in_progress" },
       filters: { epicTasks: false },
       action: shell(),
     });
-    const skipped = s.tasks.create({ projectId: project.id, title: "Skipped epic", kind: "epic" });
-    const chosen = s.tasks.create({ projectId: project.id, title: "Chosen epic", kind: "epic" });
-    s.sail.setScope("epic", chosen.id, customAutomationKey(custom.id), { mode: "on" }, project.id);
+    const epic = (title: string, mode?: "on" | "preview") => {
+      const made = s.tasks.create({ projectId: project.id, title, kind: "epic" });
+      if (mode) s.sail.setScope("epic", made.id, customAutomationKey(custom.id), { mode }, project.id);
+      return made;
+    };
+    const epics = [epic("Without a switch"), epic("On", "on"), epic("In Preview", "preview")];
     await tick();
     const loose = task("Loose");
-    const inSkipped = task("In the skipped epic");
-    s.tasks.update(inSkipped.id, { epicId: skipped.id }, "agent");
-    const inChosen = task("In the chosen epic");
-    s.tasks.update(inChosen.id, { epicId: chosen.id }, "agent");
-    for (const t of [loose, inSkipped, inChosen]) s.tasks.move(t.id, { status: "in_progress" }, "agent");
+    const [, inOn, inPreview] = epics.map((e) => {
+      const t = task(`In ${e.title}`);
+      s.tasks.update(t.id, { epicId: e.id }, "agent");
+      s.tasks.move(t.id, { status: "in_progress" }, "agent");
+      return t;
+    });
+    s.tasks.move(loose.id, { status: "in_progress" }, "agent");
     await pass();
-    expect(new Set(shellRuns.map((r) => r.env[brandEnv("TASK_ID")]))).toEqual(new Set([loose.id, inChosen.id]));
+    expect(new Set(shellRuns.map((r) => r.env[brandEnv("TASK_ID")]))).toEqual(new Set([loose.id, inOn!.id]));
+    const previewed = runsOf().filter((r) => r.dryRun);
+    expect(previewed).toMatchObject([{ taskId: inPreview!.id, status: "skipped" }]);
+    expect(previewed[0]!.detail).toContain("./notify.sh");
   });
 
   it("doesn't act on what happened while it was off once it is switched on", async () => {
@@ -585,240 +574,115 @@ describe("custom automations: filters and scopes", () => {
     expect(shellRuns).toHaveLength(0);
   });
 
-  it("previews a task in an epic in Preview with what it would run, while its project runs for real", async () => {
-    const { s, task, define, pass, shellRuns, shell, project, runsOf } = await setup();
-    const custom = define({ name: "Ping", trigger: { kind: "status_change", to: "review" }, action: shell() });
-    const key = customAutomationKey(custom.id);
-    const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
-    s.sail.setScope("epic", epic.id, key, { mode: "preview" }, project.id);
-    await tick();
-    const inEpic = task("In the epic");
-    s.tasks.update(inEpic.id, { epicId: epic.id }, "agent");
-    const outside = task("Outside");
-    s.tasks.move(inEpic.id, { status: "review" }, "agent");
-    s.tasks.move(outside.id, { status: "review" }, "agent");
-    await pass();
-    expect(shellRuns.map((r) => r.env[brandEnv("TASK_ID")])).toEqual([outside.id]);
-    const previewed = runsOf().find((r) => r.taskId === inEpic.id);
-    expect(previewed).toMatchObject({ dryRun: true, status: "skipped" });
-    expect(previewed!.detail).toContain("./notify.sh");
-  });
-
-  it("saves in Preview, records what it would run, and doesn't redo that once turned on", async () => {
-    const { s, task, define, pass, shellRuns, shell, runsOf } = await setup();
-    const custom = define({ name: "Ping", trigger: { kind: "status_change", to: "review" }, action: shell() }, null);
-    const key = customAutomationKey(custom.id);
-    expect(s.sail.scope("board", null).find((e) => e.automation === key)).toMatchObject({ mode: "preview" });
-    await tick();
-    const t = task("Moved in Preview");
-    s.tasks.move(t.id, { status: "review" }, "agent");
-    await pass();
-    expect(shellRuns).toHaveLength(0);
-    expect(runsOf()).toMatchObject([{ dryRun: true, status: "skipped", taskId: t.id }]);
-    await new Promise((r) => setTimeout(r, 5));
-    // On only acts on what happens from now: the move Preview saw stays a preview.
-    s.sail.setScope("board", null, key, { mode: "on" });
-    await pass();
-    expect(shellRuns).toHaveLength(0);
-    const later = task("Moved once on");
-    s.tasks.move(later.id, { status: "review" }, "agent");
-    await pass();
-    expect(shellRuns.map((r) => r.env[brandEnv("TASK_ID")])).toEqual([later.id]);
-  });
-
-  it("keeps a project's waiting events when it is switched on in another", async () => {
-    const { s, task, define, pass, shellRuns, other, shell } = await setup();
-    const custom = define({ name: "Ping", trigger: { kind: "status_change", to: "review" }, action: shell() });
-    const key = customAutomationKey(custom.id);
-    s.sail.setScope("project", other.id, key, { mode: "off" });
-    const here = task("Here");
-    s.tasks.move(here.id, { status: "review" }, "agent");
-    const there = task("There", { projectId: other.id });
-    s.tasks.move(there.id, { status: "review" }, "agent");
-    await tick();
-    // Before any pass: switching Beta on arms Beta, not Alpha.
-    s.sail.setScope("project", other.id, key, { mode: "on" });
-    await pass();
-    expect(shellRuns.map((r) => r.env[brandEnv("TASK_ID")])).toEqual([here.id]);
-  });
-
-  it("applies per epic, and doesn't act on an epic's old events when switched on for it", async () => {
-    const { s, task, define, pass, shellRuns, project, shell } = await setup();
-    const custom = define({ name: "Ping", trigger: { kind: "status_change", to: "review" }, action: shell() }, null);
-    const key = customAutomationKey(custom.id);
-    const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
-    const before = task("Moved before");
-    s.tasks.update(before.id, { epicId: epic.id }, "agent");
-    s.tasks.move(before.id, { status: "review" }, "agent");
-    await tick();
-    s.sail.setScope("epic", epic.id, key, { mode: "on" }, project.id);
-    const inEpic = task("In the epic");
-    s.tasks.update(inEpic.id, { epicId: epic.id }, "agent");
-    const outside = task("Outside it");
-    s.tasks.move(inEpic.id, { status: "review" }, "agent");
-    s.tasks.move(outside.id, { status: "review" }, "agent");
-    await pass();
-    expect(shellRuns.map((r) => r.env[brandEnv("TASK_ID")])).toEqual([inEpic.id]);
-  });
-
-  describe("epic arming", () => {
-    const epicSetup = async () => {
-      const ctx = await setup();
-      const { s, project, define, shell } = ctx;
-      const custom = define({ name: "Ping", trigger: { kind: "status_change", to: "review" }, action: shell() }, null);
-      const key = customAutomationKey(custom.id);
-      const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
-      const inEpic = (title: string) => {
-        const t = ctx.task(title);
-        s.tasks.update(t.id, { epicId: epic.id }, "agent");
-        return t;
-      };
-      const setEpic = (mode: "on" | "off" | "inherit") => s.sail.setScope("epic", epic.id, key, { mode }, project.id);
-      const setProject = (mode: "on" | "off" | "inherit") => s.sail.setScope("project", project.id, key, { mode });
-      const ran = () => ctx.shellRuns.map((r) => r.env[brandEnv("TASK_ID")]);
-      return { ...ctx, key, epic, inEpic, setEpic, setProject, ran };
-    };
-
-    it("arms an epic set back to Inherit in a project that is on, so its Off time doesn't run", async () => {
-      const { s, inEpic, setEpic, setProject, pass, ran } = await epicSetup();
-      setProject("on");
-      setEpic("off");
-      const t = inEpic("Moved while the epic was off");
-      s.tasks.move(t.id, { status: "review" }, "agent");
-      await pass();
-      await tick();
-      setEpic("inherit");
-      await pass();
-      expect(ran()).toEqual([]);
-      const later = inEpic("Moved after");
-      s.tasks.move(later.id, { status: "review" }, "agent");
-      await pass();
-      expect(ran()).toEqual([later.id]);
-    });
-
-    it("lets an epic set back to Inherit follow its project, though its row stays to remember the last on-mode", async () => {
-      const { s, key, epic, project, inEpic, setEpic, setProject, pass, ran } = await epicSetup();
-      setProject("off");
-      setEpic("on");
-      setEpic("inherit");
-      expect(s.sail.scope("epic", epic.id, project.id).find((e) => e.automation === key)).toMatchObject({
-        mode: "inherit",
-        lastOnMode: "on",
-      });
-      expect(s.sail.epicsWithOwnSetting({ key }).has(epic.id)).toBe(false);
-      const t = inEpic("Moved while the project was off");
-      s.tasks.move(t.id, { status: "review" }, "agent");
-      await tick();
-      setProject("on");
-      await pass();
-      expect(ran()).toEqual([]);
-    });
-
-    it("doesn't act on what a task did before it joined an epic that is on", async () => {
-      const { s, task, epic, setEpic, pass, ran } = await epicSetup();
-      setEpic("on");
-      const t = task("Outside, then in");
-      s.tasks.move(t.id, { status: "review" }, "agent");
-      await tick();
-      s.tasks.update(t.id, { epicId: epic.id }, "agent");
-      await pass();
-      expect(ran()).toEqual([]);
-    });
-
-    it("keeps an epic's waiting events when its project is switched on as well", async () => {
-      const { s, inEpic, setEpic, setProject, pass, ran } = await epicSetup();
-      setEpic("on");
-      const t = inEpic("Waiting");
-      s.tasks.move(t.id, { status: "review" }, "agent");
-      await tick();
-      setProject("on");
-      await pass();
-      expect(ran()).toEqual([t.id]);
-    });
-
-    it("arms epics that are on again when Sail resumes", async () => {
-      const { s, inEpic, setEpic, pass, ran } = await epicSetup();
-      setEpic("on");
-      s.sail.setPaused(true);
-      const t = inEpic("Moved while paused");
-      s.tasks.move(t.id, { status: "review" }, "agent");
-      await tick();
-      s.sail.setPaused(false);
-      await pass();
-      expect(ran()).toEqual([]);
-    });
-
-    it("keeps an epic's floor when it gets a setting of its own while already on through its project", async () => {
-      const { s, inEpic, setEpic, setProject, pass, ran } = await epicSetup();
-      const t = inEpic("Moved while the project was off");
-      s.tasks.move(t.id, { status: "review" }, "agent");
-      await tick();
-      setProject("on");
-      await tick();
-      setEpic("on");
-      await pass();
-      expect(ran()).toEqual([]);
-    });
-
-    it("keeps an epic's floor when it gets a config-only setting", async () => {
-      const ctx = await setup();
-      const { s, project, define, pass } = ctx;
-      const custom = define(
-        { name: "Agent", trigger: { kind: "status_change", to: "review" }, action: { kind: "agent", prompt: "Go" } },
-        null,
-      );
-      const key = customAutomationKey(custom.id);
-      const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
-      const t = ctx.task("Moved while the project was off");
-      s.tasks.update(t.id, { epicId: epic.id }, "agent");
-      s.tasks.move(t.id, { status: "review" }, "agent");
-      await tick();
-      s.sail.setScope("project", project.id, key, { mode: "on" });
-      // A row for the epic that only tunes config: its tasks now follow the epic, which inherits On.
-      s.sail.setScope("epic", epic.id, key, { mode: "inherit", config: { timeoutMinutes: 20 } }, project.id);
-      expect(s.sail.epicsWithOwnSetting({ key }).has(epic.id)).toBe(true);
-      await pass();
-      expect(ctx.agentRuns).toEqual([]);
-    });
-
-    it("doesn't bring back an Off epic's events when it is archived in a project that is on", async () => {
-      const ctx = await setup();
-      const { s, project, define, shell, pass } = ctx;
-      const custom = define({ name: "Done", trigger: { kind: "status_change", to: "done" }, action: shell() }, null);
-      const key = customAutomationKey(custom.id);
-      const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
-      s.sail.setScope("project", project.id, key, { mode: "on" });
-      s.sail.setScope("epic", epic.id, key, { mode: "off" }, project.id);
-      const t = ctx.task("Finished while the epic was off");
-      s.tasks.update(t.id, { epicId: epic.id }, "agent");
-      s.tasks.move(t.id, { status: "done" }, "agent");
-      await pass();
-      await tick();
-      s.tasks.update(epic.id, { archived: true }, "user");
-      await pass();
-      expect(ctx.shellRuns).toEqual([]);
-    });
-
-    it("drops the epic switches when the trigger becomes a schedule", async () => {
-      const { s, key, epic, setEpic } = await epicSetup();
-      setEpic("on");
-      const id = key.slice("custom:".length);
-      s.customAutomations.update(id, { trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } } });
-      s.customAutomations.update(id, { trigger: { kind: "status_change", to: "review" } });
-      expect(s.sail.scope("epic", epic.id, epic.projectId).find((e) => e.automation === key)?.mode).toBe("inherit");
-    });
-  });
-
-  it("leaves a schedule out of epic scope, since it has no task", async () => {
-    const { s, define, shell } = await setup();
-    const scheduled = define(
-      { name: "Hourly", trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } }, action: shell() },
+  it("acts only on what happened since a task's own scope was switched on, however that came about", async () => {
+    const { s, define, pass, project, other, agentRuns, runsOf, ...ctx } = await setup();
+    s.sail.updateEngine({ maxConcurrent: 9 });
+    const custom = define(
+      { name: "Ping", trigger: { kind: "status_change", to: "done" }, action: { kind: "agent", prompt: "Go" } },
       null,
     );
-    const onTasks = define({ name: "Ping", trigger: { kind: "stale", hours: 2 }, action: shell() }, null);
-    const listed = s.sail.overview().automations;
-    expect(listed.find((a) => a.key === customAutomationKey(scheduled.id))?.epicScope).toBe(false);
-    expect(listed.find((a) => a.key === customAutomationKey(onTasks.id))?.epicScope).toBe(true);
+    const key = customAutomationKey(custom.id);
+    const titles = new Map<string, string>();
+    /** A task moved to Done, as the trigger wants, in the epic if one is named. */
+    const moved = (title: string, epicId?: string, projectId = project.id) => {
+      const t = ctx.task(title, { projectId });
+      titles.set(t.id, title);
+      if (epicId) s.tasks.update(t.id, { epicId }, "agent");
+      s.tasks.move(t.id, { status: "done" }, "agent");
+      return t;
+    };
+    const ran = () => agentRuns.map((r) => titles.get(r.run.taskId!));
+    const epic = (title: string) => s.tasks.create({ projectId: project.id, title, kind: "epic" }).id;
+    type Mode = "on" | "off" | "inherit";
+    const setEpic = (id: string, mode: Mode, config?: Record<string, unknown>) =>
+      s.sail.setScope("epic", id, key, { mode, ...(config ? { config } : {}) }, project.id);
+    const setProject = (id: string, mode: Mode) => s.sail.setScope("project", id, key, { mode });
+
+    // Made in Preview: it says what it would run, and On doesn't redo that.
+    expect(s.sail.scope("board", null).find((e) => e.automation === key)).toMatchObject({ mode: "preview" });
+    setProject(project.id, "off");
+    await tick();
+    const previewed = moved("seen in Preview", undefined, other.id);
+    await pass();
+    expect(runsOf(other.id)).toMatchObject([{ dryRun: true, status: "skipped", taskId: previewed.id }]);
+    await tick();
+    setProject(other.id, "on");
+    await tick();
+    moved("RUNS: waiting in a project that was on already", undefined, other.id);
+
+    // The project is off. Each epic has a task that moved meanwhile, and gets its own way to On.
+    const [onLate, onInTime, joined, inherits, onThroughProject, configOnly] = [
+      epic("Switched on after the move"),
+      epic("On before the move"),
+      epic("On when a task joins"),
+      epic("Set back to Inherit"),
+      epic("Gets its own On after its project's"),
+      epic("Gets a config-only row after its project's On"),
+    ] as const;
+    setEpic(onInTime, "on");
+    setEpic(joined, "on");
+    setEpic(inherits, "on");
+    setEpic(inherits, "inherit");
+    // Its row stays, to remember the last mode it was on with, and isn't a setting of its own.
+    expect(s.sail.scope("epic", inherits, project.id).find((e) => e.automation === key)).toMatchObject({
+      mode: "inherit",
+      lastOnMode: "on",
+    });
+    expect(s.sail.epicsWithOwnSetting({ key }).has(inherits)).toBe(false);
+    await tick();
+    moved("moved before its epic was on", onLate);
+    moved("RUNS: waiting in an epic that was on already", onInTime);
+    const joins = moved("moved before it joined an epic that is on");
+    moved("moved while the project its epic follows was off", inherits);
+    moved("moved before its project was on, its epic's own On later", onThroughProject);
+    moved("moved before its project was on, its epic's config later", configOnly);
+    await tick();
+    setEpic(onLate, "on");
+    s.tasks.update(joins.id, { epicId: joined }, "agent");
+    setProject(project.id, "on");
+    await tick();
+    setEpic(onThroughProject, "on");
+    setEpic(configOnly, "inherit", { timeoutMinutes: 20 });
+    expect(s.sail.epicsWithOwnSetting({ key }).has(configOnly)).toBe(true);
+    await pass();
+    const waiting = ["RUNS: waiting in a project that was on already", "RUNS: waiting in an epic that was on already"];
+    expect(new Set(ran())).toEqual(new Set(waiting));
+    expect(ran()).toHaveLength(2);
+
+    // The project is on. An epic that is Off comes back under it, and Sail is paused and resumed.
+    const [backToInherit, archived] = [epic("Off, then Inherit"), epic("Off, then archived")] as const;
+    for (const id of [backToInherit, archived]) setEpic(id, "off");
+    await tick();
+    moved("moved while its epic was off", backToInherit);
+    moved("moved while its epic was off, now archived", archived);
+    await pass();
+    await tick();
+    setEpic(backToInherit, "inherit");
+    s.tasks.update(archived, { archived: true }, "user");
+    await pass();
+    s.sail.setPaused(true);
+    moved("moved while Sail was paused", onInTime);
+    await tick();
+    s.sail.setPaused(false);
+    await pass();
+    expect(ran().slice(2)).toEqual([]);
+    moved("RUNS: moved once its epic follows its project", backToInherit);
+    await pass();
+    expect(ran().slice(2)).toEqual(["RUNS: moved once its epic follows its project"]);
+  });
+
+  it("gives a schedule no epic scope, since it has no task, and drops the epic switches of one made into a schedule", async () => {
+    const { s, project, define, shell } = await setup();
+    const { id } = define({ name: "Ping", trigger: { kind: "stale", hours: 2 }, action: shell() }, null);
+    const key = customAutomationKey(id);
+    const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
+    const epicScope = () => s.sail.overview().automations.find((a) => a.key === key)?.epicScope;
+    s.sail.setScope("epic", epic.id, key, { mode: "on" }, project.id);
+    expect(epicScope()).toBe(true);
+    s.customAutomations.update(id, { trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } } });
+    expect(epicScope()).toBe(false);
+    s.customAutomations.update(id, { trigger: { kind: "stale", hours: 2 } });
+    expect(s.sail.scope("epic", epic.id, project.id).find((e) => e.automation === key)?.mode).toBe("inherit");
   });
 
   it("does nothing while paused, and doesn't catch up on resume", async () => {
@@ -1113,40 +977,30 @@ describe("custom automations: definitions", () => {
     ).toThrow(/already a custom automation/);
   });
 
-  it("keeps the filters when an edit leaves them out", async () => {
-    const { s, project } = await setup();
-    const custom = s.customAutomations.create({
-      name: "Ping",
-      trigger: { kind: "status_change", to: "review" },
-      projectIds: [project.id],
-      filters: { labels: ["ui"] },
-      action: { kind: "agent", prompt: "Go" },
-    });
-    const renamed = s.customAutomations.update(custom.id, { name: "Pong" });
-    expect(renamed.filters).toEqual({ labels: ["ui"], epicTasks: true });
-    expect(renamed.armedAt).toBe(custom.armedAt);
-  });
-
-  it("keeps Tasks in epics through an edit of the labels alone and through an agent's change", async () => {
+  it("keeps the filters an edit leaves out, and arms again only when they or the trigger change", async () => {
     const { s } = await setup();
+    const trigger = { kind: "status_change" as const, to: "review" as const };
     const custom = s.customAutomations.create({
       name: "Loose tasks",
-      trigger: { kind: "status_change", to: "review" },
+      trigger,
       filters: { labels: ["ui"], epicTasks: false },
       action: { kind: "agent", prompt: "Go" },
     });
-    expect(s.customAutomations.update(custom.id, { filters: { labels: ["api"] } }).filters).toEqual({
-      labels: ["api"],
-      epicTasks: false,
-    });
-    // A change that leaves epicTasks out (it reads as true) mustn't turn it back on: it is where it runs, the user's.
+    await tick();
+    const renamed = s.customAutomations.update(custom.id, { name: "Loose ones" });
+    expect(renamed).toMatchObject({ filters: { labels: ["ui"], epicTasks: false }, armedAt: custom.armedAt });
+    const relabelled = s.customAutomations.update(custom.id, { filters: { labels: ["api"] } });
+    expect(relabelled.filters).toEqual({ labels: ["api"], epicTasks: false });
+    expect(relabelled.armedAt > custom.armedAt, "armed again for its new labels").toBe(true);
+    await tick();
+    const retriggered = s.customAutomations.update(custom.id, { trigger: { kind: "status_change", to: "done" } });
+    expect(retriggered.filters).toEqual(relabelled.filters);
+    expect(retriggered.armedAt > relabelled.armedAt, "armed again for its new trigger").toBe(true);
+    // An agent's change that leaves epicTasks out (it reads as true) mustn't turn it back on: it is where it runs, the
+    // user's.
     const { proposal } = s.customAutomations.propose(
       {
-        automation: {
-          name: "Loose tasks",
-          trigger: { kind: "status_change", to: "review" },
-          action: { kind: "agent", prompt: "Go, carefully" },
-        },
+        automation: { name: "Loose ones", trigger, action: { kind: "agent", prompt: "Go, carefully" } },
         replaces: custom.id,
       },
       { inputs: {}, slots: {} },
@@ -1154,24 +1008,6 @@ describe("custom automations: definitions", () => {
     );
     expect(proposal?.definition?.action).toMatchObject({ prompt: "Go, carefully" });
     expect(proposal?.definition?.filters).toEqual({ labels: [], epicTasks: false });
-  });
-
-  it("arms again when the filters or the trigger change, not when only the name does", async () => {
-    const { s } = await setup();
-    const custom = s.customAutomations.create({
-      name: "Ping",
-      trigger: { kind: "status_change", to: "review" },
-      action: { kind: "shell", command: "x" },
-    });
-    await new Promise((r) => setTimeout(r, 5));
-    expect(s.customAutomations.update(custom.id, { name: "Pong" }).armedAt).toBe(custom.armedAt);
-    const widened = s.customAutomations.update(custom.id, { filters: { labels: ["ui"] } });
-    expect(widened.armedAt > custom.armedAt).toBe(true);
-    await new Promise((r) => setTimeout(r, 5));
-    expect(
-      s.customAutomations.update(custom.id, { trigger: { kind: "status_change", to: "done" } }).armedAt >
-        widened.armedAt,
-    ).toBe(true);
   });
 });
 
@@ -1211,38 +1047,39 @@ describe("custom automations: REST", () => {
     expect(await (await read("/api/sail/custom")).json()).toHaveLength(0);
   });
 
-  it("only takes a script from the board's page, like a shell command", async () => {
+  it("takes what runs code, made or edited in, only from the board's page", async () => {
     const { read, page, noOrigin, agent } = await restCallers();
-    const script = { kind: "script", language: "sh", body: "echo hi" };
-    for (const refused of [
-      await noOrigin("/api/sail/custom", { method: "POST", json: { ...body, action: script } }),
-      await agent("/api/sail/custom", { method: "POST", json: { ...body, action: script } }),
-    ]) {
-      expect(refused.status).toBe(403);
+    const check = { language: "node", body: "print items" };
+    const actions = {
+      "a shell command": { kind: "shell", command: "make" },
+      "a script": { kind: "script", language: "sh", body: "echo hi" },
+      "a check script": { kind: "agent", prompt: "Look at {{item.title}}", check },
+    };
+    const trigger = { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } };
+    const idOf = async (response: Response) => ((await response.json()) as { id: string }).id;
+    const plain = await idOf(
+      await page("/api/sail/custom", {
+        method: "POST",
+        json: { name: "Plain", trigger, action: { kind: "agent", prompt: "Go" } },
+      }),
+    );
+    for (const [what, action] of Object.entries(actions)) {
+      const made = { method: "POST", json: { name: what, trigger, action } };
+      const into = { method: "PATCH", json: { action } };
+      for (const [who, ask] of Object.entries({ "no origin": noOrigin, "an agent": agent })) {
+        expect((await ask("/api/sail/custom", made)).status, `${what} made with ${who}`).toBe(403);
+        expect((await ask(`/api/sail/custom/${plain}`, into)).status, `turned into ${what} with ${who}`).toBe(403);
+      }
+      const created = await page("/api/sail/custom", made);
+      expect(created.status, `${what} from the page`).toBe(201);
+      // Any change to one changes what runs or when, so a bare edit is refused as well.
+      const path = `/api/sail/custom/${await idOf(created)}`;
+      const rename = { method: "PATCH", json: { name: `${what} again` } };
+      expect((await noOrigin(path, rename)).status, `${what} renamed with no origin`).toBe(403);
+      expect((await page(path, rename)).status, `${what} renamed from the page`).toBe(200);
     }
-    expect(await (await read("/api/sail/custom")).json()).toHaveLength(0);
-    const made = await page("/api/sail/custom", { method: "POST", json: { ...body, action: script } });
-    expect(made.status).toBe(201);
-    const { id } = (await made.json()) as { id: string };
-    // Any change to a script automation changes what runs or when, so a bare edit is refused as well.
-    const renamed = await noOrigin(`/api/sail/custom/${id}`, { method: "PATCH", json: { name: "Renamed" } });
-    expect(renamed.status).toBe(403);
-    const fromPage = await page(`/api/sail/custom/${id}`, { method: "PATCH", json: { name: "Renamed" } });
-    expect(fromPage.status).toBe(200);
-  });
-
-  it("only takes a shell command from the board's page", async () => {
-    const { page, noOrigin, agent } = await restCallers();
-    expect((await noOrigin("/api/sail/custom", { method: "POST", json: body })).status).toBe(403);
-    expect((await agent("/api/sail/custom", { method: "POST", json: body })).status).toBe(403);
-    const made = await page("/api/sail/custom", {
-      method: "POST",
-      json: { ...body, name: "Agent", action: { kind: "agent", prompt: "Go" } },
-    });
-    expect(made.status).toBe(201);
-    const { id } = (await made.json()) as { id: string };
-    const toShell = await noOrigin(`/api/sail/custom/${id}`, { method: "PATCH", json: { action: body.action } });
-    expect(toShell.status).toBe(403);
+    const names = ((await (await read("/api/sail/custom")).json()) as Array<{ name: string }>).map((c) => c.name);
+    expect(new Set(names)).toEqual(new Set(["Plain", ...Object.keys(actions).map((what) => `${what} again`)]));
   });
 });
 
@@ -1330,61 +1167,36 @@ describe("custom automations: an agent with a check script", () => {
     expect(agentRuns.map((r) => r.label)).toEqual(["Triage · pr-1", "Triage · pr-2", "Triage · pr-3"]);
   });
 
-  it("acts on a check that runs for several intervals, by the slot it ended in", async () => {
+  it("runs one check at a time, acts on it by the slot it ended in, and drops output a pause kept from being read", async () => {
     const releases: Array<() => void> = [];
-    const { settle, pass, scriptRuns, agentRuns } = await checkSetup(
+    const { settle, s, pass, scriptRuns, agentRuns } = await checkSetup(
       () =>
         new Promise<ScriptResult>((resolve) => {
-          releases.push(() => resolve(printed({ key: "long" })));
+          const key = `check${releases.length + 1}`;
+          releases.push(() => resolve(printed({ key })));
         }),
     );
-    await pass(SLOT);
-    await pass(2 * SLOT);
-    await pass(3 * SLOT);
-    expect(scriptRuns).toHaveLength(1);
-    // It ends during slot 3, two slots after the one it started in.
+    for (const slot of [1, 2, 3]) await pass(slot * SLOT);
+    expect(scriptRuns, "checks beside the one that is still running").toHaveLength(1);
     releases[0]!();
     await settle();
     await pass(3 * SLOT);
-    expect(agentRuns.map((r) => r.label)).toEqual(["Triage · long"]);
-  });
-
-  it("drops output nobody read before the slot after its own, as after a pause", async () => {
-    let n = 0;
-    const { settle, s, pass, scriptRuns, agentRuns } = await checkSetup(() => printed({ key: `old${++n}` }));
-    await pass(SLOT);
+    expect(agentRuns.map((r) => r.label)).toEqual(["Triage · check1"]);
+    // Its items had their pass, so the slot that is due now gets a check of its own.
+    await pass(3 * SLOT);
+    expect(scriptRuns).toHaveLength(2);
+    // That one ends in a pause, and Sail is resumed several slots later.
+    releases[1]!();
     await settle();
-    // Paused before any pass read what it printed, and resumed several slots later.
     s.sail.setPaused(true);
-    await pass(2 * SLOT);
+    await pass(4 * SLOT);
     s.sail.setPaused(false);
-    await pass(4 * SLOT);
-    expect(agentRuns).toHaveLength(0);
-    expect(scriptRuns).toHaveLength(2);
+    await pass(6 * SLOT);
+    expect(scriptRuns).toHaveLength(3);
+    releases[2]!();
     await settle();
-    await pass(4 * SLOT);
-    expect(agentRuns.map((r) => r.label)).toEqual(["Triage · old2"]);
-  });
-
-  it("waits for a check that outlasts its slot, acts on what it printed, then runs it for the new slot", async () => {
-    const releases: Array<() => void> = [];
-    const { settle, pass, scriptRuns, agentRuns } = await checkSetup(
-      () =>
-        new Promise<ScriptResult>((resolve) => {
-          releases.push(() => resolve(printed({ key: `a${releases.length}` })));
-        }),
-    );
-    await pass(SLOT);
-    // The next slot comes while it runs: no second copy beside it.
-    await pass(2 * SLOT);
-    expect(scriptRuns).toHaveLength(1);
-    releases[0]!();
-    await settle();
-    await pass(2 * SLOT);
-    expect(agentRuns.map((r) => r.label)).toEqual(["Triage · a1"]);
-    // Its items had their pass, so the slot that is due now gets a run of its own.
-    await pass(2 * SLOT);
-    expect(scriptRuns).toHaveLength(2);
+    await pass(6 * SLOT);
+    expect(agentRuns.map((r) => r.label)).toEqual(["Triage · check1", "Triage · check3"]);
   });
 
   it("holds items at the concurrency cap and starts them later from the same check", async () => {
@@ -1446,14 +1258,6 @@ describe("custom automations: an agent with a check script", () => {
     expect(agentRuns[0]!.tools).toEqual(["mcp__jira"]);
     expect(agentRuns[0]!.untrustedInput).toBeUndefined();
     expect(agentRuns[0]!.access).toBeUndefined();
-  });
-
-  it("only takes a check script from the board's page", async () => {
-    const { page, noOrigin, agent: asAgent } = await restCallers();
-    const body = { name: "Triage", trigger: minutes, action: agent() };
-    expect((await noOrigin("/api/sail/custom", { method: "POST", json: body })).status).toBe(403);
-    expect((await asAgent("/api/sail/custom", { method: "POST", json: body })).status).toBe(403);
-    expect((await page("/api/sail/custom", { method: "POST", json: body })).status).toBe(201);
   });
 });
 

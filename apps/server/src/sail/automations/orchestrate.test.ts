@@ -149,6 +149,33 @@ describe("Orchestrate", () => {
     expect(request.prompt).not.toContain("merge_task_pr");
     expect(request.prompt).toContain("Hold anything touching the editor.");
   });
+
+  it("looks at a quiet task ever less often, whatever it notes itself, and after a day asks the user and stops", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 30 });
+    const looksBy = async (minutes: number) => {
+      await pass(minutes * MINUTE);
+      return agentRuns.length;
+    };
+    expect(await looksBy(0)).toBe(1);
+    expect(await looksBy(30)).toBe(2);
+    // Its own note is no news: an agent a slot would otherwise run for as long as the task is stuck.
+    // (The board's clock doesn't follow the engine's offset, so it is moved to when the note is written.)
+    const start = Date.now();
+    vi.setSystemTime(start + 31 * MINUTE);
+    s.tasks.addNote(task.id, "Nudged its thread", ORCHESTRATE_ACTOR);
+    vi.setSystemTime(start);
+    expect(await looksBy(60)).toBe(2);
+    expect(await looksBy(90)).toBe(2);
+    expect(await looksBy(120)).toBe(3);
+    expect(await looksBy(150)).toBe(3);
+    expect(await looksBy(8 * 60)).toBe(4);
+    expect(await looksBy(24 * 60)).toBe(4);
+    expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
+    expect(await looksBy(25 * 60)).toBe(4);
+    expect(await looksBy(48 * 60)).toBe(4);
+  });
 });
 
 describe("Orchestrate's Run now and state", () => {
@@ -203,42 +230,47 @@ describe("Orchestrate's Run now and state", () => {
     expect(s.sail.runRequest(SAIL_ORCHESTRATE, project.id)).toBeNull();
   });
 
-  it("waits for a free slot at the concurrency cap rather than refusing", async () => {
-    const { s, project, other, busyTask, pass, on, agentRuns } = setup({ agent: () => new Promise(() => {}) });
+  it("holds a request at the concurrency cap, drops it when switched off or an hour old, and else starts it once", async () => {
+    let finish!: () => void;
+    const first = new Promise<void>((resolve) => (finish = resolve));
+    const { s, project, other, engine, busyTask, pass, on, agentRuns } = setup({
+      agent: async () => {
+        await first;
+        return { runner: "headless", result: null, output: { summary: "ok", handover: "" } };
+      },
+    });
     s.sail.updateEngine({ maxConcurrent: 1 });
     on();
     busyTask(other.id);
     await pass(0, { wait: false });
-    expect(agentRuns).toHaveLength(1);
-    const state = requestOrchestrateRun(s, project.id, new Date());
-    expect(state.requestedAt).not.toBeNull();
+    const started = () => agentRuns.map((r) => r.label);
+    expect(started()).toEqual(["Orchestrate · Beta"]);
+    const ask = () => requestOrchestrateRun(s, project.id, new Date()).requestedAt;
+    const waiting = () => s.sail.runRequest(SAIL_ORCHESTRATE, project.id);
+
+    const asked = ask();
+    expect(asked).not.toBeNull();
     await pass(0, { wait: false });
-    expect(agentRuns).toHaveLength(1);
-    expect(orchestrateState(s, project.id, new Date()).requestedAt).toBe(state.requestedAt);
-  });
+    expect(started()).toHaveLength(1);
+    expect(orchestrateState(s, project.id, new Date()).requestedAt).toBe(asked);
 
-  it("drops a request when switched off", async () => {
-    const { s, project, on } = setup();
-    on();
-    requestOrchestrateRun(s, project.id, new Date());
     s.sail.setScope("project", project.id, SAIL_ORCHESTRATE, { mode: "off" });
-    expect(s.sail.runRequest(SAIL_ORCHESTRATE, project.id)).toBeNull();
     s.sail.setScope("project", project.id, SAIL_ORCHESTRATE, { mode: "inherit" });
-    expect(orchestrateState(s, project.id, new Date()).requestedAt).toBeNull();
-  });
+    expect(waiting()).toBeNull();
 
-  it("drops a request the engine hasn't acted on within an hour", () => {
-    const { s, project, on } = setup();
-    on();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      requestOrchestrateRun(s, project.id, new Date());
-      vi.setSystemTime(Date.now() + 59 * MINUTE);
-      expect(s.sail.runRequest(SAIL_ORCHESTRATE, project.id)).not.toBeNull();
-      vi.setSystemTime(Date.now() + 2 * MINUTE);
-      expect(s.sail.runRequest(SAIL_ORCHESTRATE, project.id)).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    const now = Date.now();
+    ask();
+    vi.setSystemTime(now + 59 * MINUTE);
+    expect(waiting()).not.toBeNull();
+    vi.setSystemTime(now + 61 * MINUTE);
+    expect(waiting()).toBeNull();
+    vi.setSystemTime(now);
+
+    ask();
+    finish();
+    await engine.idle();
+    await pass();
+    await pass();
+    expect(started()).toEqual(["Orchestrate · Beta", "Orchestrate · Alpha"]);
   });
 });
