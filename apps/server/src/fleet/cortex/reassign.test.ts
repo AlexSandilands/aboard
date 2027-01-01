@@ -284,6 +284,14 @@ describe("reassigning a task", { timeout: 30_000 }, () => {
     expect(t.originHead(t.worktree.branch)).toBe(last);
     expect(t.ran.filter((args) => args[0] === "push")).toHaveLength(1);
     expect(t.board.services.holds.toGiveUp(t.machine.id)).toEqual([]);
+    // The answer that arrived says what the lost one did.
+    expect(t.gaveUp()).toMatchObject([
+      {
+        machine: "engine",
+        stopped: ["a command"],
+        pushed: [{ branch: t.worktree.branch, count: 1, commits: [{ sha: last }] }],
+      },
+    ]);
   });
 });
 

@@ -34,7 +34,7 @@ import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { FolderGate } from "./folderReads.ts";
 import { folderLooks, ownFolder, type FolderLooks } from "./folderLooks.ts";
 import type { MachineJobs } from "./jobs.ts";
-import { pushLeftovers } from "./leftovers.ts";
+import { COMMITS_SHOWN, pushLeftovers } from "./leftovers.ts";
 import { FolderSilentError, openProjectFolder } from "./projectFolders.ts";
 import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
 
@@ -46,6 +46,32 @@ import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
 /** How many of a task's runs are looked at for a worktree: far more than one task ever has. */
 const RUNS_LOOKED_AT = 500;
 
+/** What the give-ups of one loss did, kept so that the answer that arrives says all of it. */
+interface LossReport {
+  /** The answer's id, the same each time the loss is asked about. */
+  id: string;
+  /** The task's fence count at the loss; undefined when the board sent none. */
+  fence: number | undefined;
+  /** False while every try so far failed: the next give-up says it then, whichever loss that is for. */
+  answered: boolean;
+  stopped: string[];
+  pushed: GaveUp["pushed"];
+}
+
+/** Two tries' pushes, by branch, the later try's commits first. */
+const mergePushed = (earlier: GaveUp["pushed"], later: GaveUp["pushed"]): GaveUp["pushed"] => {
+  const merged = new Map(earlier.map((push) => [push.branch, push]));
+  for (const push of later) {
+    const before = merged.get(push.branch);
+    merged.set(push.branch, {
+      branch: push.branch,
+      commits: [...push.commits, ...(before?.commits ?? [])].slice(0, COMMITS_SHOWN),
+      count: push.count + (before?.count ?? 0),
+    });
+  }
+  return [...merged.values()];
+};
+
 export interface RunnerRelease {
   /**
    * What a task Cortex sent with the request (ADR 0042) has of its code here: what origin doesn't have, and the newest
@@ -55,8 +81,9 @@ export interface RunnerRelease {
   /**
    * The board has taken the task away (fleet.md#the-old-machine-gives-up): stops what works on it here, then pushes
    * what wasn't, each to the branch it was on. `fence`: the task's fence count at the loss, below which nothing sent for
-   * it starts here any more; asked again for the same loss while that goes on, it answers the same, and a later loss
-   * waits for it, then stops again. `links`: what to stop beside the task's own.
+   * it starts here any more; asked again for the same loss while that goes on, it answers the same. Asked again once it
+   * has answered, it stops and pushes again and answers with what both tries did. A later loss waits for one still going,
+   * then stops again, and repeats nothing already answered. `links`: what to stop beside the task's own.
    */
   giveUp(
     taskId: string,
@@ -101,8 +128,11 @@ export function createRunnerRelease(deps: {
    */
   const givingUp = new Map<string, Promise<GaveUp>>();
   const latest = new Map<string, Promise<unknown>>();
-  /** What a give-up stopped before a folder of the task's didn't open, by task: said by the one that gets through. */
-  const unsaid = new Map<string, string[]>();
+  /**
+   * The last loss of each task that had something to say, by task. Kept after the answer, which may be lost on its way:
+   * the board then asks about the same loss again, with nothing left here to stop or push. In memory only.
+   */
+  const reports = new Map<string, LossReport>();
 
   /** The worktrees of the task's own runs, and of those Cortex sent for it, which name it only in their key (`adopt`). */
   const runWorktrees = (s: Services, task: TaskSummary): string[] =>
@@ -245,15 +275,34 @@ export function createRunnerRelease(deps: {
       [...lost.links, ...links],
       fence,
     );
-    const all = [...(unsaid.get(lost.id) ?? []), ...stopped.stopped];
-    const nothing: GaveUp = { id: randomUUID(), ...stopped, stopped: all, pushed: [], kept: [], branches: [] };
-    if (all.length > 0) unsaid.set(lost.id, all);
+    const before = reports.get(lost.id);
+    // One already answered is only repeated for its own loss, which takes a fence count to tell from a later one.
+    const carriesOn = before && (!before.answered || (fence !== undefined && before.fence === fence));
+    const report: LossReport = {
+      id: carriesOn ? before.id : randomUUID(),
+      fence,
+      answered: false,
+      stopped: [...(carriesOn ? before.stopped : []), ...stopped.stopped],
+      pushed: carriesOn ? before.pushed : [],
+    };
+    const keep = () => {
+      if (report.stopped.length + report.pushed.length > 0) reports.set(lost.id, report);
+    };
+    // Before a folder is opened, which may fail.
+    keep();
+    /** This try's answer, with what the loss's earlier ones did. */
+    const answer = (did: Pick<GaveUp, "pushed" | "kept" | "branches">): GaveUp => {
+      report.pushed = mergePushed(report.pushed, did.pushed);
+      report.answered = true;
+      keep();
+      // With no count, the same loss asked about again can't be told from a later one.
+      if (fence === undefined) reports.delete(lost.id);
+      const { id, stopped: all, pushed } = report;
+      return { ...did, id, stopped: all, left: stopped.left, pushed };
+    };
     const task = await carriedHere(s, carried);
     const root = task && s.projects.get(task.projectId).workspaceRoot;
-    if (!root) {
-      unsaid.delete(lost.id);
-      return nothing;
-    }
+    if (!root) return answer({ pushed: [], kept: [], branches: [] });
     // The worktrees of runs sent since the loss aren't pushed under it: by their jobs while known, and by the count each
     // run was kept with once its job is forgotten. Asked again before each step that would take a worktree, as a run
     // sent since can be kept while git is read.
@@ -336,8 +385,7 @@ export function createRunnerRelease(deps: {
         detail: "it isn't a worktree made for the task",
       });
     }
-    unsaid.delete(lost.id);
-    return { ...nothing, ...pushed };
+    return answer(pushed);
   };
 
   return {
