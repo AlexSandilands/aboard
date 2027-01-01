@@ -198,6 +198,10 @@ function ProjectRow({
   const { row, handle, pointerHandle, isDragging } = useSortableProject(project.id);
   const openSettingsPage = useOpenSettings();
   const openSettings = () => openSettingsPage("projects", { project: project.id });
+  const onContextMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    openSettings();
+  };
   const dimmed = filtered && !shown;
   const label = toggleLabel(project.title, shown, filtered);
   return (
@@ -213,10 +217,7 @@ function ProjectRow({
           !isDragging && joined.button,
         )}
         onClick={onSelect}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          openSettings();
-        }}
+        onContextMenu={onContextMenu}
       >
         <ProjectFavicon
           title={project.title}
@@ -245,7 +246,9 @@ function ProjectRow({
         aria-label={label}
         title={label}
         {...pointerHandle}
-        onClick={onToggle}
+        // The rest of the row's clicks mean the same here.
+        onClick={(event) => (event.altKey && onJump ? onJump() : onToggle())}
+        onContextMenu={onContextMenu}
         className="group/toggle absolute inset-y-0 start-0 flex w-8.5 cursor-pointer items-center justify-center rounded-[var(--control-radius)] opacity-0 outline-hidden group-has-focus-visible/menu-item:opacity-100 group-hover/menu-item:opacity-100"
       >
         <span className="flex size-5 items-center justify-center rounded-md bg-sidebar-foreground/12 text-sidebar-foreground ring-ring group-hover/toggle:bg-sidebar-foreground group-hover/toggle:text-sidebar group-focus-visible/toggle:ring-2">
