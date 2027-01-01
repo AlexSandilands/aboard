@@ -25,8 +25,8 @@ export interface Picked {
 const PER_FUNCTION = 6;
 /** Tests run for a changed constant or schema, which is used in many places, and for a file read at runtime. */
 const PER_NAME = 12;
-/** Places a slow test loses among those that use a changed name. */
-const SLOW_COMES_LATER = 3;
+/** Of those, how many may be slow: a wide test runs half the server, and says little about one function. */
+const SLOW_ONES = 2;
 
 export const isTest = (path: string) => /\.test\.tsx?$/.test(path);
 const isCode = (path: string) => /\.(?:ts|tsx|mts|js|mjs)$/.test(path) && !path.endsWith(".d.ts");
@@ -55,8 +55,9 @@ export function pick({ map, changes, mapToBase, mapToNow, files, read }: PickInp
   };
   /** The best `count` of a list of the map's tests that are still there. */
   const addBest = (ids: number[], count: number, why: string) => {
-    const there = ids.map((id) => map.tests[id]!.file).filter((file) => present.has(file));
-    for (const file of there.slice(0, count)) add(file, why);
+    const there = ids.map((id) => map.tests[id]!).filter(({ file }) => present.has(file));
+    const slow = new Set(there.filter(({ seconds }) => seconds >= SLOW_SECONDS).slice(SLOW_ONES));
+    for (const { file } of there.filter((test) => !slow.has(test)).slice(0, count)) add(file, why);
   };
 
   const known = new Set(map.tests.map(({ file }) => file));
@@ -100,10 +101,8 @@ export function pick({ map, changes, mapToBase, mapToNow, files, read }: PickInp
     }
     const seconds = (file: string) => map.tests.find((t) => t.file === file)?.seconds ?? 0;
     for (const file of direct.sort((a, b) => seconds(a) - seconds(b)).slice(0, PER_NAME)) add(file, why);
-    // The slow ones are wide tests, and come after the quick ones' best.
-    const late = (id: number) => (map.tests[id]!.seconds >= SLOW_SECONDS ? SLOW_COMES_LATER : 0);
     const ranked = [...ids]
-      .map(([id, rank]) => ({ id, rank: rank + late(id), took: map.tests[id]!.seconds }))
+      .map(([id, rank]) => ({ id, rank, took: map.tests[id]!.seconds }))
       .sort((a, b) => a.rank - b.rank || a.took - b.took);
     addBest(
       ranked.map(({ id }) => id),
@@ -121,7 +120,7 @@ export function pick({ map, changes, mapToBase, mapToNow, files, read }: PickInp
     }
 
     for (const rule of ALSO_RUN) {
-      if (!places.some((place) => under(place, rule.changed))) continue;
+      if (!places.some((place) => rule.changed.some((own) => under(place, own)))) continue;
       for (const test of testFiles) if (rule.tests.some((place) => under(test, place))) add(test, `${path} changed`);
     }
     const readers = places.flatMap((place) => map.reads[place] ?? []);

@@ -19,6 +19,7 @@ interface Report {
   testResults: {
     name: string;
     status: string;
+    message?: string;
     startTime: number;
     endTime: number;
     assertionResults: { fullName: string; status: string }[];
@@ -34,7 +35,15 @@ export async function runTests(files: string[], env: Record<string, string> = {}
   const folder = mkdtempSync(join(tmpdir(), "check-"));
   const output = join(folder, "report.json");
   try {
-    const args = ["run", ...files, "--reporter=default", "--reporter=json", `--outputFile.json=${output}`];
+    // As in CI, where a snapshot that nothing reads any more fails.
+    const args = [
+      "run",
+      ...files,
+      "--update=none",
+      "--reporter=default",
+      "--reporter=json",
+      `--outputFile.json=${output}`,
+    ];
     const code = await new Promise<number>((resolve, reject) => {
       const child = spawn(process.execPath, [vitest(), ...args], {
         cwd: ROOT,
@@ -63,10 +72,12 @@ export function judge(files: string[], report: Report, code: number): Ran {
   }));
   const failed = results
     .filter(({ status }) => status !== "passed")
-    .map(({ file, assertionResults }) => ({
-      file,
-      names: assertionResults.filter(({ status }) => status === "failed").map(({ fullName }) => fullName),
-    }));
+    .map(({ file, message, assertionResults }) => {
+      const names = assertionResults.filter(({ status }) => status === "failed").map(({ fullName }) => fullName);
+      // A file can fail with none of its tests: it didn't load, or has snapshots that nothing reads.
+      const why = message?.split("\n")[0];
+      return { file, names: names.length === 0 && why ? [why] : names };
+    });
   const ran = new Set(results.map(({ file }) => file));
   const missing = files.filter((file) => !ran.has(file));
   const problem =

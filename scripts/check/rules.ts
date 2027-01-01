@@ -2,7 +2,6 @@
 
 /** A change here can change any test's result, so every test runs. A path ending in `/` is a folder. */
 export const RUN_ALL = [
-  "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "tsconfig.base.json",
@@ -10,31 +9,41 @@ export const RUN_ALL = [
   "scripts/check.ts",
   "scripts/check/",
   "scripts/test-workers.ts",
-  "apps/cli/package.json",
-  "apps/cli/vitest.config.ts",
-  "apps/cortex/package.json",
-  "apps/cortex/vitest.config.ts",
-  "apps/desktop/package.json",
-  "apps/desktop/vitest.config.ts",
-  "apps/server/package.json",
-  "apps/server/vitest.config.ts",
-  "apps/server/src/test/afterFile.ts",
-  "apps/server/src/test/fastCommits.ts",
-  "apps/server/src/test/inheritedEnv.ts",
-  "apps/server/src/test/noRealClis.ts",
-  "apps/server/src/test/tempRoot.ts",
-  "apps/web/package.json",
-  "apps/web/src/test/afterFile.ts",
-  "apps/web/src/test/resetStores.ts",
-  "apps/web/vite.config.ts",
   "packages/contracts/package.json",
-  "packages/contracts/vitest.config.ts",
 ];
 
-/** Every test that opens a database reads the migrations, so a change to them runs the tests that are about them. */
-export const ALSO_RUN: { changed: string; tests: string[] }[] = [
+/** A change here runs every test in those places. */
+export const ALSO_RUN: { changed: string[]; tests: string[] }[] = [
+  // How one app's tests are set up and started. What an app depends on is in the lockfile, above.
+  ...["cli", "cortex", "desktop"].map((app) => ({
+    changed: [`apps/${app}/package.json`, `apps/${app}/vitest.config.ts`],
+    tests: [`apps/${app}/`],
+  })),
+  { changed: ["packages/contracts/vitest.config.ts"], tests: ["packages/contracts/"] },
   {
-    changed: "apps/server/src/db/migrations/",
+    changed: [
+      "apps/server/package.json",
+      "apps/server/vitest.config.ts",
+      "apps/server/src/test/afterFile.ts",
+      "apps/server/src/test/fastCommits.ts",
+      "apps/server/src/test/inheritedEnv.ts",
+      "apps/server/src/test/noRealClis.ts",
+      "apps/server/src/test/tempRoot.ts",
+    ],
+    tests: ["apps/server/"],
+  },
+  {
+    changed: [
+      "apps/web/package.json",
+      "apps/web/vite.config.ts",
+      "apps/web/src/test/afterFile.ts",
+      "apps/web/src/test/resetStores.ts",
+    ],
+    tests: ["apps/web/"],
+  },
+  // Every test that opens a database reads the migrations, so a change to them runs the tests that are about them.
+  {
+    changed: ["apps/server/src/db/migrations/"],
     tests: [
       "apps/server/src/db/",
       "apps/server/src/services/backup/",

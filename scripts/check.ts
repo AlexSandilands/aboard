@@ -61,7 +61,7 @@ function choose(files: string[], changes: FileChange[], base: string): Picked & 
 
 /** A rule for a path that is gone guards nothing, and nobody would notice. */
 function staleRules(files: string[]): string[] {
-  const places = [...RUN_ALL, ...KEY_TESTS_FOR, ...ALSO_RUN.flatMap(({ changed, tests }) => [changed, ...tests])];
+  const places = [...RUN_ALL, ...KEY_TESTS_FOR, ...ALSO_RUN.flatMap(({ changed, tests }) => [...changed, ...tests])];
   return places.filter(
     (place) => !files.some((file) => (place.endsWith("/") ? file.startsWith(place) : file === place)),
   );
