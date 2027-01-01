@@ -36,6 +36,7 @@ import { isWaiting } from "./waitingDevice";
 import { ManageAskRow } from "./ManageAskRow";
 import { RenameDialog } from "./RenameDialog";
 import { PasskeysPart, SignInPart } from "./SignInPart";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 // Settings › Sign-in & devices: how the owner signs in, where they are signed in, and what they let in besides. The
 // machines are on the Cortex page.
@@ -138,7 +139,7 @@ function SignedInPart({ browsers, asking, ...row }: { browsers: ListedDevice[]; 
       headerAction={
         others > 0 ? (
           <Button
-            id="server.devices.sign-out-others"
+            id={"server.devices.sign-out-others" satisfies SettingId}
             size="xs"
             variant="outline"
             onClick={() => row.windows.ask(signOutOthersQuestion(others), () => signOut.mutateAsync())}
@@ -185,7 +186,7 @@ function AppsPart({ apps, onAdd, ...row }: { apps: ListedDevice[]; onAdd: () => 
     <SettingsSection
       title="Connected apps"
       headerAction={
-        <Button id="server.devices.add" size="xs" variant="outline" onClick={onAdd}>
+        <Button id={"server.devices.add" satisfies SettingId} size="xs" variant="outline" onClick={onAdd}>
           <PlusIcon /> Add…
         </Button>
       }

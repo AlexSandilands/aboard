@@ -2538,8 +2538,8 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   and `runTools` (the board serves them their tools, so they need no tool rules); a GitHub issue import needs
   `noTools`, `outputSchema` and `untrusted` (its text is in the prompt), and a ticket import `userMcp` instead of
   `noTools` (it reads through the user's own MCP servers). A run asks `userMcp` when its `tools` name an MCP server
-  other than the board's, or it has deny rules; a built-in tool's rule (`WebFetch`) asks nothing more of an edit run. An operation's own needs in `OPERATIONS` are what every one
-  of its requests needs, which the [proof test](#the-proof-that-each-provider-runs-everything) checks.
+  other than the board's, or it has deny rules; a built-in tool's rule (`WebFetch`) asks nothing more of an edit run. An operation's own needs (`operationNeeds`) are what every one
+  of its requests needs ([the proof](#the-proof-that-each-provider-runs-everything)).
   `checkNeeds(harness, needs)` sorts what a CLI lacks into _missing_ (it can't run it) and _relaxed_ (it runs it, with
   the grade's note).
 - <a id="no-tools-runs"></a>**No-tools runs.** Ask and a GitHub issue or milestone import ask for
@@ -3268,7 +3268,7 @@ matched by name alone. Each deleted leftover branch is logged once.
 Every operation that runs a model has one model choice, `ModelChoice` (`packages/contracts/src/providers/modelProfiles.ts`):
 `"inherit"`, a tier (`{tier}`), a custom model (`{profile}`), or a model typed for one provider
 (`{provider, model, effort?}`). The operations are the `OPERATIONS` registry (`packages/contracts/src/operations.ts`),
-each with what it needs from the provider and a default that is a tier or inherit, never a provider's model:
+each with a default that is a tier or inherit, never a provider's model. What it needs from the provider comes from its requests (`operationNeeds`):
 
 | Operation (`OperationId`)                       | Default  | Needs                                                                                                            |
 | ----------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -3410,7 +3410,7 @@ light fallback has no T3 model: the launch gets `defaultModel` and T3's default 
 
 Each provider the board offers, alone, must run every request the board makes
 ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md), AGENTS.md "No provider gaps"). The
-proof is built from what the board really asks, not from `OPERATIONS` alone:
+proof is built from what the board really asks:
 
 - **Request shapes.** `REQUEST_SHAPES` (`packages/contracts/src/requestShapes.ts`) lists every request, by id, with its
   operation and shape (`RunShape`: access, isolated, untrusted text, output schema, run tools, tools of its own). A
@@ -3421,14 +3421,9 @@ proof is built from what the board really asks, not from `OPERATIONS` alone:
   `requestNeeds(id)` and build their input from `requestLockdown(id)`. The lint rule `repo/request-shape`
   (`scripts/lint/plugin.ts`) fails for a call that doesn't, naming the rule.
 - **The test.** `packages/contracts/src/requestShapes.test.ts` resolves every shape on each offered provider alone
-  (`resolveOperationModel` with only that provider added). A pair that can't run fails with the reason and the rule,
-  unless it is on `NOT_YET` with the task that removes it; a pair on `NOT_YET` that now runs fails too, so the entry
-  goes with the gap. It also fails for an operation with no shape that isn't in `NOT_HEADLESS`, for `OPERATIONS` needs
-  that aren't exactly what every one of the operation's requests needs, and for a need no request asks.
-- **The not-yet list.** A developer's list, not something a user accepts. #285 emptied it (the requests with the
-  user's own MCP servers were its last entries), and the test keeps it empty. Those requests are also run with every
-  offered provider on and each picked in turn for the user's own MCP servers: each runs on the picked one, and a model
-  typed for another refuses.
+  (`resolveOperationModel` with only that provider added). A pair that can't run fails with the reason and the rule.
+  It also fails for an operation with no shape that isn't in `NOT_HEADLESS`.
+- **An operation's own needs** aren't written down: `operationNeeds(op)` is what every one of its requests needs.
 
 ### Writing an automation
 
@@ -3695,7 +3690,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/integrations/agents/runPolicy.ts`                                                                                             | The permission policy a conversation driver answers each tool call by                                                                                                                                    |
 | `apps/server/src/mcp/workspaceTools.ts`, `mcp/resultTool.ts`                                                                            | The workspace slice (folder tools) and the result slice (`submit_result`)                                                                                                                                |
 | `apps/server/src/integrations/agents/headlessExecutor.ts`                                                                                      | The single headless executor seam: runs argv or `run()` drivers, mints and revokes run tools, carries `readDirs`, runs a no-tools request read-only in an empty folder on a CLI that can't run with none |
-| `packages/contracts/src/requestShapes.ts`                                                                                               | Every request the board makes (`REQUEST_SHAPES`), the not-yet list, and the proof test beside it                                                                                                         |
+| `packages/contracts/src/requestShapes.ts`                                                                                               | Every request the board makes (`REQUEST_SHAPES`), what each operation needs, and the proof test beside it                                                                                                         |
 | `apps/server/src/integrations/agents/headlessDrivers.conformance.test.ts`                                                                      | Parameterised outcome-level conformance suite run against fake CLIs for every registered driver                                                                                                          |
 | `apps/server/src/mcp/runTokens.ts`, `mcp/runTools.ts`                                                                                   | Run tools: the tokens, `/mcp/run` and the tool sets                                                                                                                                                      |
 | `apps/server/src/integrations/git/gitHost.ts`, `githubReads.ts`, `githubCompare.ts`                                                                             | `GitHost`, the paging helpers, and GitHub's reads                                                                                                                                                        |
@@ -3747,7 +3742,6 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/web/src/components/sail/ScriptField.tsx`, `ScriptEditor*.tsx`, `scripts.logic.ts`                                                 | The script editor (CodeMirror, lazy), language notes, starters, the test run panel                                                                                                                       |
 | `apps/server/src/services/testScript.ts`                                                                                                | Running a draft script once for the editor's test run                                                                                                                                                    |
 | `packages/contracts/src/sail/automationBundle.ts`, `automationExamples.ts`                                                                   | The shareable file (version 2 with a script), and the recipes                                                                                                                                            |
-| `packages/contracts/src/sail/automationExamples.test.ts`                                                                                     | Every recipe is a valid bundle                                                                                                                                                                           |
 | `packages/contracts/src/sail/automationDrafts.ts`, `apps/server/src/services/automationRequests.ts`                                          | Agents' drafts: the input, the check, the caps, and saving them switched off until the owner's yes                                                                                                       |
 | `apps/web/src/components/recurring/`                                                                                                    | The rule rows in Settings → Automations (with their project picker), editor and examples                                                                                                                        |
 | `apps/server/src/http/routes/sail.ts`                                                                                                   | The REST routes                                                                                                                                                                                          |

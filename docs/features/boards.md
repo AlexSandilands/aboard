@@ -215,7 +215,7 @@ board that was archived meanwhile catches up when it is restored.
 - Module-level state is shared by every board: key it by `Services` or by board.
 - Anything that leaves a board names it once there are several: `boardLabel` in `boards/label.ts`.
 - A new setting says whose it is in `settingOwners.ts`, or it doesn't compile. It is shared unless it names a board's own
-  projects or tasks. Another key of `settings` is listed there too, which a test checks.
+  projects or tasks. Another key of `settings` is listed there too: `SettingsRepo` takes no other (`SettingKey`).
 - A column added to `sail_settings`, `sail_custom` or `skills` is added to the server's table as well, in
   `db/serverDatabase.ts`: a test compares the two.
 - Write what is shared through `ctx.services`, never by a repo of `server.sqlite`: only then do the other boards hear of it.

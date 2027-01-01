@@ -470,7 +470,7 @@ export function createSettingsService(
       const before = load();
       const providers = offeredProviderList(input.providers, before.providers).map(normalizeProvider);
       repos.settings.set("providers", providers);
-      const auto = repos.settings.all().get(BOARD_ACCESS_AUTO_KEY);
+      const auto = repos.settings.get(BOARD_ACCESS_AUTO_KEY);
       repos.settings.set(BOARD_ACCESS_AUTO_KEY, autoAfter(auto, before, { providers }));
       fx.providers();
     }
@@ -515,7 +515,7 @@ export function createSettingsService(
     if (input.notifications !== undefined) {
       // Only the switches the user set are stored, not the merged record: one that isn't there follows the
       // default, so changing a default later reaches everyone who never touched that switch.
-      const stored = repos.settings.all().get("notifications") as StoredNotificationSettings | undefined;
+      const stored = repos.settings.get("notifications") as StoredNotificationSettings | undefined;
       repos.settings.set("notifications", {
         switches: { ...stored?.switches, ...input.notifications.switches },
       } satisfies StoredNotificationSettings);
@@ -565,7 +565,7 @@ export function createSettingsService(
         if (access === null) repos.settings.delete(T3_ACCESS_KEY);
         else repos.settings.set(T3_ACCESS_KEY, access);
       }),
-    providersSeedPending: () => repos.settings.all().get(PROVIDERS_DETECT_SEED_KEY) === true,
+    providersSeedPending: () => repos.settings.get(PROVIDERS_DETECT_SEED_KEY) === true,
     clearProvidersSeed: () => core.write(() => repos.settings.delete(PROVIDERS_DETECT_SEED_KEY)),
   };
 }

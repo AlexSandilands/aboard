@@ -15,6 +15,7 @@ import {
   missingNeeds,
   NEED_WORDS,
   needsNote,
+  operationNeeds,
   OPERATIONS,
   resolveOperationModel,
   type AgentModel,
@@ -155,7 +156,7 @@ export function providerDisabledReason(
   if (!setting.enabled) return `${label} is switched off in Settings → Providers.`;
   if (!input.op) return null;
   if (!HEADLESS_HARNESSES.includes(harness)) return `${label} can't run the board's operations yet.`;
-  const needs = [...new Set([...OPERATIONS[input.op].needs, ...(input.needs ?? [])])];
+  const needs = [...new Set([...operationNeeds(input.op), ...(input.needs ?? [])])];
   // A run that uses the user's own MCP servers runs only on the provider picked for them, or one that has them (ADR 0022).
   if (needs.includes("userMcp")) {
     const { mcpProvider, userMcp } = mcpContext(input);
@@ -182,7 +183,7 @@ export function providerWarning(
   input: Pick<ChoicePickerInput, "settings" | "op" | "needs" | "lockedProvider" | "mcpProvider" | "userMcp">,
 ): string | null {
   if (!input.op || providerDisabledReason(harness, input)) return null;
-  const needs = [...new Set([...OPERATIONS[input.op].needs, ...(input.needs ?? [])])];
+  const needs = [...new Set([...operationNeeds(input.op), ...(input.needs ?? [])])];
   const note = needsNote(harness, needs);
   if (!note) return null;
   // It summarises GitHub issues; a ticket is read through the user's own MCP servers.
@@ -380,7 +381,7 @@ export function choicePickerModel(input: ChoicePickerInput): PickerModel {
             disabledReason: null,
             notice: null,
             warning: null,
-            settingsTarget: "agents.models.tiers.list",
+            settingsTarget: "agents.models.tiers.list" as const,
             typed: false,
           },
         ]

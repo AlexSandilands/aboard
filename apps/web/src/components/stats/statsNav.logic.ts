@@ -3,108 +3,79 @@ import { isQuiet, runsByAutomation } from "./stats.logic";
 
 /**
  * The Stats page's sections and chart cards, in page order: the page draws its sections in this order, and the rail
- * lists them (docs/features/stats.md). A card's id is its section's id plus its own segment; both are element ids on
- * the page and the URL hash a rail jump sets. Rail labels don't name the period, so they read the same at any width.
+ * lists them (docs/features/stats.md). Rail labels don't name the period, so they read the same at any width.
  */
-export const STATS_SECTIONS = [
+const SECTIONS = {
   // Not a chart of the period: each enabled provider's quota now, shown only when a provider is enabled.
-  { id: "stats.limits", label: "Plan limits", cards: [] },
-  {
-    id: "stats.throughput",
+  limits: { label: "Plan limits", cards: {} },
+  throughput: {
     label: "Throughput",
-    cards: [
-      { id: "stats.throughput.created-finished", label: "Created and finished" },
-      { id: "stats.throughput.by-label", label: "Finished by label" },
-      { id: "stats.throughput.by-tier", label: "Finished by model tier" },
-    ],
+    cards: {
+      "created-finished": "Created and finished",
+      "by-label": "Finished by label",
+      "by-tier": "Finished by model tier",
+    },
   },
-  {
-    id: "stats.tokens",
+  tokens: {
     label: "Tokens & cost",
-    cards: [
-      { id: "stats.tokens.cost", label: "Estimated cost" },
-      { id: "stats.tokens.by-kind", label: "Tokens by kind" },
-      { id: "stats.tokens.cost-by-model", label: "Cost by model" },
-      { id: "stats.tokens.cost-by-harness", label: "Cost by harness" },
-      { id: "stats.tokens.board-runs", label: "Cost of the board's runs" },
-      { id: "stats.tokens.top-tasks", label: "Top tasks by cost" },
-    ],
+    cards: {
+      cost: "Estimated cost",
+      "by-kind": "Tokens by kind",
+      "cost-by-model": "Cost by model",
+      "cost-by-harness": "Cost by harness",
+      "board-runs": "Cost of the board's runs",
+      "top-tasks": "Top tasks by cost",
+    },
   },
-  {
-    id: "stats.models",
-    label: "Models",
-    cards: [{ id: "stats.models.compared", label: "Models compared" }],
-  },
-  {
-    id: "stats.cycle-time",
-    label: "Cycle time",
-    cards: [{ id: "stats.cycle-time.median", label: "Median cycle time" }],
-  },
-  {
-    id: "stats.flow",
+  models: { label: "Models", cards: { compared: "Models compared" } },
+  "cycle-time": { label: "Cycle time", cards: { median: "Median cycle time" } },
+  flow: {
     label: "Flow",
-    cards: [
-      { id: "stats.flow.median-time", label: "Median time in status" },
-      { id: "stats.flow.average-time", label: "Average time in status" },
-      { id: "stats.flow.open-tasks", label: "Open tasks" },
-    ],
+    cards: {
+      "median-time": "Median time in status",
+      "average-time": "Average time in status",
+      "open-tasks": "Open tasks",
+    },
   },
-  {
-    id: "stats.prs",
+  prs: {
     label: "PRs, commits and reviews",
-    cards: [
-      { id: "stats.prs.merged", label: "PRs merged" },
-      { id: "stats.prs.commits", label: "Commits" },
-      { id: "stats.prs.review-rounds", label: "Review rounds" },
-      { id: "stats.prs.findings", label: "Review findings" },
-    ],
+    cards: { merged: "PRs merged", commits: "Commits", "review-rounds": "Review rounds", findings: "Review findings" },
   },
-  {
-    id: "stats.pr-flow",
+  "pr-flow": {
     label: "PR flow",
-    cards: [
-      { id: "stats.pr-flow.open-to-merged", label: "Open to merged" },
-      { id: "stats.pr-flow.sail-rounds", label: "Sail rounds" },
-      { id: "stats.pr-flow.gave-up", label: "Sail gave up" },
-    ],
+    cards: { "open-to-merged": "Open to merged", "sail-rounds": "Sail rounds", "gave-up": "Sail gave up" },
   },
-  {
-    id: "stats.sessions",
-    label: "Sessions",
-    cards: [
-      { id: "stats.sessions.started", label: "Sessions started" },
-      { id: "stats.sessions.by-harness", label: "Sessions by harness" },
-    ],
-  },
-  {
-    id: "stats.sail",
-    label: "Sail",
-    cards: [
-      { id: "stats.sail.outcomes", label: "Runs by outcome" },
-      { id: "stats.sail.by-automation", label: "Runs by automation" },
-      { id: "stats.sail.cost", label: "Cost" },
-    ],
-  },
-  {
-    id: "stats.fleet",
-    label: "Fleet",
-    cards: [{ id: "stats.fleet.where", label: "Where work ran" }],
-  },
-  {
-    id: "stats.friction",
+  sessions: { label: "Sessions", cards: { started: "Sessions started", "by-harness": "Sessions by harness" } },
+  sail: { label: "Sail", cards: { outcomes: "Runs by outcome", "by-automation": "Runs by automation", cost: "Cost" } },
+  fleet: { label: "Fleet", cards: { where: "Where work ran" } },
+  friction: {
     label: "Friction",
-    cards: [
-      { id: "stats.friction.steps", label: "Blocked and skipped steps" },
-      { id: "stats.friction.attention", label: "Asks for attention" },
-      { id: "stats.friction.stalls", label: "Stalls and restarts" },
-    ],
+    cards: { steps: "Blocked and skipped steps", attention: "Asks for attention", stalls: "Stalls and restarts" },
   },
-] as const;
+} as const satisfies Record<string, { label: string; cards: Record<string, string> }>;
 
-export type StatsSection = (typeof STATS_SECTIONS)[number];
-export type StatsSectionId = StatsSection["id"];
-export type StatsCard = StatsSection["cards"][number];
-export type StatsCardId = StatsCard["id"];
+type SectionKey = keyof typeof SECTIONS;
+/** The element ids on the page, and the URL hash a rail jump sets. A card's is its section's and its own segment. */
+export type StatsSectionId = `stats.${SectionKey}`;
+export type StatsCardId = {
+  [Key in SectionKey]: `stats.${Key}.${keyof (typeof SECTIONS)[Key]["cards"] & string}`;
+}[SectionKey];
+
+export interface StatsCard {
+  id: StatsCardId;
+  label: string;
+}
+export interface StatsSection {
+  id: StatsSectionId;
+  label: string;
+  cards: ReadonlyArray<StatsCard>;
+}
+
+export const STATS_SECTIONS: ReadonlyArray<StatsSection> = Object.entries(SECTIONS).map(([key, section]) => ({
+  id: `stats.${key as SectionKey}`,
+  label: section.label,
+  cards: Object.entries(section.cards).map(([card, label]) => ({ id: `stats.${key}.${card}` as StatsCardId, label })),
+}));
 
 /** The section with this id. */
 export function statsSection(id: StatsSectionId): StatsSection {
@@ -113,11 +84,7 @@ export function statsSection(id: StatsSectionId): StatsSection {
 
 /** The section a section or card id belongs to, or null for an id that isn't one of the page's. */
 export function statsSectionOf(id: string): StatsSection | null {
-  return (
-    STATS_SECTIONS.find(
-      (section) => section.id === id || section.cards.some((card: { id: string }) => card.id === id),
-    ) ?? null
-  );
+  return STATS_SECTIONS.find((section) => section.id === id || section.cards.some((card) => card.id === id)) ?? null;
 }
 
 /** What the page shows beyond the stats response: Plan limits when a provider is enabled. */

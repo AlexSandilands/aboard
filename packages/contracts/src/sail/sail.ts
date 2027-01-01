@@ -1,6 +1,7 @@
 import { taskLabel } from "../taskNumbers.ts";
 import { z } from "zod";
-import { OperationId, OperationNeed, RunModelRecord } from "../operations.ts";
+import { OperationId, RunModelRecord } from "../operations.ts";
+import { OperationNeed } from "../requestShapes.ts";
 import { T3RuntimeMode } from "../providers/t3Launch.ts";
 import { SAIL_FIX_PRS, SAIL_REVIEW_PRS, FIX_GAVE_UP_KEY_PREFIX, parseTaskPrRunKey } from "../reviews/prReview.ts";
 import { repoPrKeyPrefixOf } from "../reviews/repoPrReview.ts";

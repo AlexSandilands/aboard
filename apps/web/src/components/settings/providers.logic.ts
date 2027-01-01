@@ -16,6 +16,7 @@ import {
   resolveOperationModel,
 } from "@repo/contracts";
 import type { PlacedUserMcp } from "./agents/machineProviders.logic";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 /** "2.1.30 (Claude Code)" → "v2.1.30": the number, when the CLI prints one. */
 export function versionOf(raw: string): string {
@@ -80,11 +81,11 @@ export interface AskStatus {
   /** The lockdown note the provider carries for Ask (needsNote), else null. */
   warning: string | null;
   /** Where the setup button goes, or null when nothing here sets it up. */
-  setUp: { entryId: string; label: string } | null;
+  setUp: { entryId: SettingsTarget; label: string } | null;
 }
 
-const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
-const OPEN_FLEET = { entryId: "server.fleet", label: "Open Cortex" };
+const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" } as const;
+const OPEN_FLEET = { entryId: "server.fleet", label: "Open Cortex" } as const;
 
 /** The machines the settings Ask can run on: connected and new enough to say what they have, in the order given. */
 export function askMachines(machines: readonly MachineProviders[]): MachineProviders[] {
@@ -104,10 +105,10 @@ export function askMachine(machines: readonly MachineProviders[], chosen?: strin
  * The id of the row with a provider's command on a machine. The first machine's is the provider's own
  * (`agents.providers.codex.cli-path`), which links and search open; every other's names its machine.
  */
-export function cliPathRowId(provider: ProviderId, machineId: string, primary: boolean): string {
+export function cliPathRowId(provider: ProviderId, machineId: string, primary: boolean) {
   return primary
-    ? `agents.providers.${provider}.cli-path`
-    : `agents.providers.machine-${machineId}.${provider}.cli-path`;
+    ? (`agents.providers.${provider}.cli-path` as const)
+    : (`agents.providers.machine-${machineId}.${provider}.cli-path` as const);
 }
 
 /** The id of a machine's row in a provider's Board access. The section's own is `agents.providers.codex.mcp`. */

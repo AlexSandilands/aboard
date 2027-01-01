@@ -18,6 +18,7 @@ import { AddFromFile } from "./AddFromFile";
 import { EditBoardDialog, NewBoardDialog } from "./BoardNameDialog";
 import { ArchiveBoardWindow, DeleteBoardWindow, TurnBackOnWindow } from "./BoardWindows";
 import { OldBoards } from "./OldBoards";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 type Ask = "edit" | "archive" | "delete" | "turn-on";
 
@@ -184,7 +185,12 @@ export function BoardsSection() {
           manages ? (
             <span className="flex flex-wrap justify-end gap-2">
               <AddFromFile />
-              <Button id="server.boards.new" size="xs" variant="outline" onClick={() => setMaking(true)}>
+              <Button
+                id={"server.boards.new" satisfies SettingId}
+                size="xs"
+                variant="outline"
+                onClick={() => setMaking(true)}
+              >
                 <PlusIcon /> New board…
               </Button>
             </span>

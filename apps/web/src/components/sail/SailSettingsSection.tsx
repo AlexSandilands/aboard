@@ -30,7 +30,7 @@ const T3_ACCESS_OPTIONS: ReadonlyArray<{ value: SailAgentDefaults["t3Access"]; l
   ...T3_RUNTIME_MODES.map((m) => ({ value: m.value, label: m.label })),
 ];
 
-const FOLDED = ["sail.limits.timeout", "sail.limits.t3-access"];
+const FOLDED = ["sail.limits.timeout", "sail.limits.t3-access"] as const;
 
 /** Settings → Agent controls: how many agents run at once, where, and what few people change folded away. */
 export function SailLimits() {

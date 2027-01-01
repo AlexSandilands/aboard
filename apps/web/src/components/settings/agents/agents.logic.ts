@@ -24,6 +24,7 @@ import {
 import { operationTarget } from "~/components/models/operations.logic";
 import { FAVORITES_TAB, type PickerModel, type PickerRow } from "~/components/models/modelPicker.logic";
 import type { TierProvider } from "../modelTiers.logic";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 /** One item of the Models list: a tier, or a custom model by id. */
 export type ModelItem = { kind: "tier"; tier: ModelTier } | { kind: "custom"; id: string };
@@ -82,7 +83,7 @@ const USED_BY_NAMES: Partial<Record<OperationId, string>> = {
 };
 
 /** Where in Settings what has no model of its own to pick is switched on. */
-const USED_BY_PAGES: Partial<Record<OperationId, string>> = {
+const USED_BY_PAGES: Partial<Record<OperationId, SettingsTarget>> = {
   customDetached: "sail.automations",
   projectChecklist: "projects",
 };
@@ -91,7 +92,7 @@ const USED_BY_PAGES: Partial<Record<OperationId, string>> = {
 export interface TierUse {
   key: string;
   name: string;
-  to: string | null;
+  to: SettingsTarget | null;
   /** The project it is a setting of. */
   project?: string;
 }

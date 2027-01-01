@@ -1,17 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { APP_RESULTS, AppRequest } from "./appControl.ts";
-import { COMMANDS } from "./commands/index.ts";
+import { AppRequest } from "./appControl.ts";
 
 const accepts = (value: unknown) => AppRequest.safeParse(value).success;
 
 describe("what the desktop app takes", () => {
-  it("is every app command but the one that starts it", () => {
-    const listed = COMMANDS.filter((c) => c.group === "app").map((c) => c.name);
-    const taken = AppRequest.options.map((o) => o.shape.command.value);
-    expect(["app open", ...taken].toSorted()).toEqual(listed.toSorted());
-    expect(Object.keys(APP_RESULTS).toSorted()).toEqual(taken.toSorted());
-  });
-
   it("refuses anything else", () => {
     const others = [
       null,

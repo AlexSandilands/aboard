@@ -500,7 +500,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       restoreBoard(dbPath, from);
       const db = openDatabase(dbPath);
       try {
-        expect(createRepos(db).settings.get("sailLastPlaces")).toBeUndefined();
+        expect(createRepos(db).settings.all().has("sailLastPlaces")).toBe(false);
         const rowsOf = (table: string) => (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
         return Object.fromEntries(["tasks", ...kinds].map((table) => [table, rowsOf(table)]));
       } finally {

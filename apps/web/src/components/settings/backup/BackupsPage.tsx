@@ -21,6 +21,7 @@ import { backupNow, bucketLeft, bucketProblem, onlyPlace } from "./backups.logic
 import { ConnectBackupDialog } from "./ConnectBackupDialog";
 import { FoundBoardsDialog } from "./FoundBoardsDialog";
 import { RestoreDialog } from "./RestoreDialog";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 type Open = "connect" | "replace" | "restore" | "found" | "found-connecting" | "disconnect";
 
@@ -170,7 +171,7 @@ function WhereItGoes({ backups: { bucket, repository }, onOpen }: { backups: Bac
         />
       ) : null}
       {repository ? (
-        <div id="board.data.backup-github" className="scroll-mt-4">
+        <div id={"board.data.backup-github" satisfies SettingId} className="scroll-mt-4">
           <ListRows label="Repositories">
             <ListRow
               title="GitHub"

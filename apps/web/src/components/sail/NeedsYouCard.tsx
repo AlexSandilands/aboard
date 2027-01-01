@@ -5,8 +5,9 @@ import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { useNeedsYouFold, useSettingsNav } from "~/state/ui";
 import { needsYouLine, type NeedsYouCounts } from "./sail.logic";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
-const TARGET = "sail.automations.needs-you";
+const TARGET = "sail.automations.needs-you" satisfies SettingId;
 
 /** What only the user can sort out, folded to one line that says what is in it. It stays as it was left. */
 export function NeedsYouCard({ counts, children }: { counts: NeedsYouCounts; children: ReactNode }) {

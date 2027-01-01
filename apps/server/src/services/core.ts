@@ -362,7 +362,7 @@ export function createCore(deps: {
     if (p.skills) events.push({ type: "skills.changed" });
     if (p.settings) events.push({ type: "settings.changed" });
     if (p.providers) {
-      events.push({ type: "providers.changed", providers: storedProviderList(repos.settings.all().get("providers")) });
+      events.push({ type: "providers.changed", providers: storedProviderList(repos.settings.get("providers")) });
     }
     // A deleted task takes its notifications with it, which only matters when some of them were unread.
     if (p.notified.length > 0 || p.notificationsChanged || p.deletedTasks.size > 0) {

@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import {
   AutomationBundle,
   AUTOMATION_BUNDLE_FORMAT,
@@ -35,7 +36,10 @@ export interface AutomationRecipe {
   bundle: AutomationBundle;
 }
 
-const SUMMARISE_ON_REVIEW = AutomationBundle.parse({
+/** A recipe's bundle, typed as it is written; the schema still checks what a type can't (a length, a prompt). */
+const recipeBundle = (bundle: z.input<typeof AutomationBundle>): AutomationBundle => AutomationBundle.parse(bundle);
+
+const SUMMARISE_ON_REVIEW = recipeBundle({
   format: AUTOMATION_BUNDLE_FORMAT,
   version: PLAIN_BUNDLE_VERSION,
   name: "Summarise on Review",
@@ -48,7 +52,7 @@ const SUMMARISE_ON_REVIEW = AutomationBundle.parse({
   },
 });
 
-const NUDGE_STALE_WORK = AutomationBundle.parse({
+const NUDGE_STALE_WORK = recipeBundle({
   format: AUTOMATION_BUNDLE_FORMAT,
   version: PLAIN_BUNDLE_VERSION,
   name: "Nudge stale work",
@@ -61,7 +65,7 @@ const NUDGE_STALE_WORK = AutomationBundle.parse({
   },
 });
 
-const BRANCH_CLEANUP = AutomationBundle.parse({
+const BRANCH_CLEANUP = recipeBundle({
   format: AUTOMATION_BUNDLE_FORMAT,
   version: SCRIPT_BUNDLE_VERSION,
   name: "Friday branch cleanup",
@@ -85,26 +89,27 @@ echo "\${merged:-(none)}"
   },
 });
 
-export const AUTOMATION_RECIPES: readonly AutomationRecipe[] = [
-  {
-    id: "summarise-on-review",
-    title: "Summarise on Review",
+/** By id, so that no two share one. */
+const RECIPES = {
+  "summarise-on-review": {
     blurb: "When a task moves into Review, an agent adds a note for the reviewer.",
     kind: "Agent · when a task moves",
     bundle: SUMMARISE_ON_REVIEW,
   },
-  {
-    id: "nudge-stale-work",
-    title: "Nudge stale work",
+  "nudge-stale-work": {
     blurb: "A task idle in In Progress for 48 hours gets a note on what is left.",
     kind: "Agent · when a task goes quiet",
     bundle: NUDGE_STALE_WORK,
   },
-  {
-    id: "friday-branch-cleanup",
-    title: "Friday branch cleanup",
+  "friday-branch-cleanup": {
     blurb: "A script lists merged branches every Friday. It deletes nothing.",
     kind: "Script · on a schedule",
     bundle: BRANCH_CLEANUP,
   },
-];
+} satisfies Record<string, Omit<AutomationRecipe, "id" | "title">>;
+
+export const AUTOMATION_RECIPES: readonly AutomationRecipe[] = Object.entries(RECIPES).map(([id, recipe]) => ({
+  id,
+  title: recipe.bundle.name,
+  ...recipe,
+}));

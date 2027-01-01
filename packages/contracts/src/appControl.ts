@@ -30,25 +30,30 @@ export const APP_ANSWER_MAX = 4 * 1024 * 1024;
 type AppCommand = (typeof APP_COMMANDS)[number];
 type Inputs = { [C in AppCommand as C["name"]]: C["input"] };
 
-const taken = <N extends Exclude<keyof Inputs, "app open">>(name: N) =>
+/** Every app command but the one that starts it. */
+export type AppRequestName = Exclude<keyof Inputs, "app open">;
+
+const taken = <N extends AppRequestName>(name: N) =>
   z.strictObject({
     command: z.literal(name),
     args: z.strictObject(APP_COMMANDS.find((c) => c.name === name)!.input as Inputs[N]),
   });
 
+const TAKEN = {
+  "app status": taken("app status"),
+  "app show": taken("app show"),
+  "app theme": taken("app theme"),
+  "app look": taken("app look"),
+  "app tray": taken("app tray"),
+  "app release-notes": taken("app release-notes"),
+  "app insiders": taken("app insiders"),
+  "app update": taken("app update"),
+} satisfies Record<AppRequestName, z.ZodType>;
+type Taken = (typeof TAKEN)[AppRequestName];
+
 /** Everything the app takes. An unknown command or argument is refused, not dropped. */
-export const AppRequest = z.discriminatedUnion("command", [
-  taken("app status"),
-  taken("app show"),
-  taken("app theme"),
-  taken("app look"),
-  taken("app tray"),
-  taken("app release-notes"),
-  taken("app insiders"),
-  taken("app update"),
-]);
+export const AppRequest = z.discriminatedUnion("command", Object.values(TAKEN) as [Taken, ...Taken[]]);
 export type AppRequest = z.infer<typeof AppRequest>;
-export type AppRequestName = AppRequest["command"];
 export type AppRequestArgs<N extends AppRequestName> = Extract<AppRequest, { command: N }>["args"];
 
 /** Which of `--light`, `--dark` and `--system` were given. Only one makes sense. */

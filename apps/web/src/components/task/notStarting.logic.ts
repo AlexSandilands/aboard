@@ -1,4 +1,5 @@
 import { needsApproval, SAIL_START_PLANNED, type NotStarting, type TaskDetail } from "@repo/contracts";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 type FlaggedTask = Pick<TaskDetail, "kind" | "manual" | "archivedAt" | "status" | "sail" | "gate">;
 
@@ -12,7 +13,7 @@ export const asksWhyNotStarting = (task: FlaggedTask): boolean =>
   !needsApproval(task);
 
 export type NotStartingAction =
-  | { kind: "settings"; label: string; target: string }
+  | { kind: "settings"; label: string; target: SettingsTarget }
   | { kind: "unlink"; label: string; linkId: string }
   | { kind: "retry"; label: string; runId: string };
 

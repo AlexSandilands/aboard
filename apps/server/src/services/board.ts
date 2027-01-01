@@ -13,7 +13,7 @@ export function createBoardService(core: Core): BoardService {
       const visible = new Set(projects.map((p) => p.id));
       const records = listTasks(core.repos).filter((t) => visible.has(t.projectId));
       const tasks = [...assembleSummaries(core.repos, records).values()].map((t) => t.summary);
-      const generalId = core.repos.settings.all().get(GENERAL_PROJECT_KEY);
+      const generalId = core.repos.settings.get(GENERAL_PROJECT_KEY);
       return {
         projects,
         generalProjectId: typeof generalId === "string" ? generalId : null,

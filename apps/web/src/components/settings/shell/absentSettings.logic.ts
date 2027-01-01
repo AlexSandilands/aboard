@@ -9,7 +9,6 @@ import {
   OFFERED_PROVIDERS,
   type OldBoardsView,
   type Project,
-  PROVIDERS,
   type ProviderSetting,
   type SessionInfo,
 } from "@repo/contracts";
@@ -17,6 +16,7 @@ import { oldBoardsState } from "../boards/boardFiles.logic";
 import { deviceGroups, signedInCounts } from "../devices/devices.logic";
 import { ghInUse } from "../githubApp.logic";
 import { projectSettings } from "../projects/projectSettings.logic";
+import type { SettingId } from "./settingsIndex.logic";
 
 /** What is known of the server so far; undefined where it hasn't said. */
 export interface ServerFacts {
@@ -74,7 +74,7 @@ export function absentSettings({
         : null;
   // A build from source has no version to compare, and the desktop app checks for its own.
   const runBy = cortexUpdate?.runBy ?? "source";
-  const shown: Record<string, boolean> = {
+  const shown: Partial<Record<SettingId, boolean>> = {
     "board.setup": setupGuide !== null,
     "board.setup.guide": setupGuide !== null,
     "board.setup.path": setupGuide?.started ?? false,
@@ -102,17 +102,17 @@ export function absentSettings({
   // A switched-off provider's page has only its switch and its machines, which each have a row there.
   for (const id of OFFERED_PROVIDERS) {
     const on = providers?.some((p) => p.id === id && p.enabled) ?? false;
-    const row = `agents.providers.${id}`;
-    shown[PROVIDERS[id].cli ? `${row}.cli-path` : `${row}.connection`] = machines > 0;
-    shown[`${row}.handoff-menus`] = on;
+    shown[`agents.providers.${id}.handoff-menus`] = on;
     if (id === "t3-code") {
-      shown[`${row}.open-links-in`] = on;
-      shown[`${row}.agent-threads`] = on;
+      shown[`agents.providers.${id}.connection`] = machines > 0;
+      shown[`agents.providers.${id}.open-links-in`] = on;
+      shown[`agents.providers.${id}.agent-threads`] = on;
     } else {
+      shown[`agents.providers.${id}.cli-path`] = machines > 0;
       // Board access lists the machines that have it.
-      shown[`${row}.mcp`] =
+      shown[`agents.providers.${id}.mcp`] =
         on && (boardAccess ?? []).some((m) => m.providers.some((p) => p.provider === id && p.state !== "absent"));
     }
   }
-  return new Set(Object.keys(shown).filter((id) => !shown[id]));
+  return new Set(Object.entries(shown).flatMap(([id, is]) => (is ? [] : [id])));
 }

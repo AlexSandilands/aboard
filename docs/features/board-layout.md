@@ -1046,10 +1046,11 @@ redirect.
   (`settingsIndex.logic.ts`) is the index it searches, and the settings Ask sends: every page and section (from
   `SETTINGS_GROUPS`), card and row with its title, description, keywords, page, section and `foldedIn` (the
   folded section to open, for the built-in automations). Notification kinds and model tiers are generated from
-  their contracts; the rest is written by hand, since the rows are JSX. `settingsIndex.logic.test.ts` scans the
-  component sources for rendered ids and fails on a row without an entry, or an entry without a row. Only
-  per-GitHub-host rows (`DYNAMIC_ROW_PREFIXES`) go unlisted. A new setting therefore needs an entry in `WRITTEN`
-  there. `searchSettings` (`settingsSearch.logic.ts`) needs every word to match and ranks by the worst word's best
+  their contracts; the rest is written by hand, since the rows are JSX. The ids in it are
+  the type `SettingId`, which a row's `id`, a `SettingsLink` and `openSettings` take, so a row without an entry or a
+  link to a setting that isn't there doesn't compile; a plain element that carries one says `satisfies SettingId`.
+  Rows whose ids can't be listed (one per repository, machine or skill) are in `UnlistedSettingId`. A new setting
+  therefore needs an entry in `WRITTEN` there, and `settingsIndex.logic.test.ts` fails on an entry no component renders. `searchSettings` (`settingsSearch.logic.ts`) needs every word to match and ranks by the worst word's best
   field: title (exact, prefix, word start, contains), keyword, page or section name, description; a page comes before a setting on a
   tie. `/` and
   Ctrl/Cmd+F focus the box (`isSearchShortcut`). A pick calls `useOpenSettings` with `highlight`, which
@@ -1103,7 +1104,7 @@ over a virtualised list (`LegendList` inside a Base UI `Combobox`), and an effor
   Favorites first, legacy models folded under **Show more**, with the model's reasoning levels and fast mode in the
   column (a tier's T3 Code cell, the T3 launch dialog).
 - **Greyed providers.** A provider that isn't added, is switched off, or can't do what the operation needs
-  (`missingNeeds` over `OPERATIONS[op].needs`) is greyed out in the rail, its reason in a tooltip and on its rows
+  (`missingNeeds` over `operationNeeds(op)`) is greyed out in the rail, its reason in a tooltip and on its rows
   (`providerDisabledReason`). Each tab's footer links to that provider's settings and says when its scan failed.
 - **Typing.** A search that is a valid model name and isn't listed is offered as **Use `<model>`** on each CLI that can
   run it (only the open tab's when a CLI's tab is open), so a model the scan doesn't list and a failed scan still work.

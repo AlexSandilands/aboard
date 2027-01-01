@@ -5,17 +5,16 @@ import {
   HEADLESS_HARNESSES,
   OPERATIONS,
   OperationId,
-  OperationNeed,
   type OperationSettings,
   resolveOperationModel,
 } from "./operations.ts";
-import { NOT_HEADLESS, NOT_YET, REQUEST_SHAPES, requestNeeds, type RequestShapeId } from "./requestShapes.ts";
+import { NOT_HEADLESS, REQUEST_SHAPES, requestNeeds, type RequestShapeId } from "./requestShapes.ts";
 
 // The proof that each provider the board offers, alone, runs every request the board makes (AGENTS.md, "No provider
-// gaps"; ADR 0022). It is built from the request shapes the call sites name, not from OPERATIONS alone.
+// gaps"; ADR 0022). It is built from the request shapes the call sites name.
 
 const RULE =
-  'Every offered provider must run every request the board makes (AGENTS.md, "No provider gaps"; ADR 0022): make the provider run it, stop offering the provider, or, while a task is making it run, add the pair to NOT_YET in requestShapes.ts with that task.';
+  'Every offered provider must run every request the board makes (AGENTS.md, "No provider gaps"; ADR 0022): make the provider run it, or stop offering the provider.';
 
 const ids = Object.keys(REQUEST_SHAPES) as RequestShapeId[];
 
@@ -27,9 +26,6 @@ const alone = (harness: (typeof HEADLESS_HARNESSES)[number]): OperationSettings 
   providers: [{ id: harness, enabled: true }],
 });
 
-const notYet = (harness: string, shape: RequestShapeId) =>
-  NOT_YET.find((entry) => entry.harness === harness && entry.shape === shape);
-
 describe("each offered provider runs every request the board makes", () => {
   for (const harness of HEADLESS_HARNESSES) {
     const label = AGENT_HARNESSES[harness].label;
@@ -38,20 +34,12 @@ describe("each offered provider runs every request the board makes", () => {
         const { operation, where } = REQUEST_SHAPES[id];
         it(`runs ${id}`, () => {
           const resolved = resolveOperationModel(operation, { needs: requestNeeds(id) }, alone(harness));
-          const entry = notYet(harness, id);
-          // A pair on NOT_YET must still fail, so a gap closed takes its entry with it.
-          const why = entry
-            ? `${label} now runs ${id} (${where}): take its NOT_YET entry (${entry.task}) out.`
-            : `${label} can't run ${id} (${where}): ${resolved.ok ? "" : resolved.reason} ${RULE}`;
-          expect(resolved.ok ? "runs" : "refused", `${harness} and ${id}: ${why}`).toBe(entry ? "refused" : "runs");
+          const why = `${label} can't run ${id} (${where}): ${resolved.ok ? "" : resolved.reason} ${RULE}`;
+          expect(resolved.ok, `${harness} and ${id}: ${why}`).toBe(true);
         });
       }
     });
   }
-
-  it("is empty: every offered provider runs every request", () => {
-    expect(NOT_YET).toEqual([]);
-  });
 });
 
 describe("the request shapes", () => {
@@ -63,18 +51,6 @@ describe("the request shapes", () => {
         `${OPERATIONS[op].label} (${op}) has no request shape in REQUEST_SHAPES and isn't in NOT_HEADLESS. ${RULE}`,
       ).toBe(true);
       expect(shapes.length > 0 && NOT_HEADLESS[op] !== undefined, `${op} is both headless and not`).toBe(false);
-    }
-  });
-
-  it("give each operation the needs every one of its requests has, no more and no fewer", () => {
-    for (const op of OperationId.options) {
-      const shapes = ids.filter((id) => REQUEST_SHAPES[id].operation === op);
-      // With no headless request, an operation needs nothing of one.
-      const common =
-        shapes.length === 0
-          ? []
-          : OperationNeed.options.filter((need) => shapes.every((id) => requestNeeds(id).includes(need)));
-      expect([...OPERATIONS[op].needs].sort(), `OPERATIONS.${op}.needs`).toEqual(common.sort());
     }
   });
 });

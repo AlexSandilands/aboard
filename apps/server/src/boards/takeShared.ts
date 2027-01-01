@@ -122,7 +122,7 @@ export function openShared(dataDir: string, options: { readOnly: boolean }): Db 
   if (!existsSync(path)) return null;
   const db = new DatabaseSync(path, options);
   try {
-    if (createSettingsRepo(createSql(db)).get(SHARED_KEY) === true) return db;
+    if (createSettingsRepo<typeof SHARED_KEY>(createSql(db)).get(SHARED_KEY) === true) return db;
   } catch {
     // From before the server had settings.
   }

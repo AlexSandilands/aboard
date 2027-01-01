@@ -12,29 +12,29 @@ describe("the stamp that says whether the database changed", () => {
     const db = openDatabase(":memory:");
     const { changes, settings } = createRepos(db);
     const first = changes();
-    settings.get("x");
+    settings.get("autoReview");
     expect(changes()).toBe(first);
-    settings.set("x", 1);
+    settings.set("autoReview", 1);
     const second = changes();
     expect(second).not.toBe(first);
     // Another value, though the row is the one that was there.
-    settings.set("x", 2);
+    settings.set("autoReview", 2);
     expect(changes()).not.toBe(second);
   });
 
   it("says nothing inside a transaction, and a rolled-back one leaves no stamp that was given for what it wrote", () => {
     const db = openDatabase(":memory:");
     const { changes, settings } = createRepos(db);
-    settings.set("x", 1);
+    settings.set("autoReview", 1);
     const before = changes();
     expect(() =>
       transaction(db, () => {
-        settings.set("x", 2);
+        settings.set("autoReview", 2);
         expect(changes()).toBeNull();
         throw new Error("undone");
       }),
     ).toThrow("undone");
-    expect(settings.get("x")).toBe(1);
+    expect(settings.get("autoReview")).toBe(1);
     expect(changes()).not.toBeNull();
     // Either stamp is right for the value from before; none was given while it was 2.
     expect(before).not.toBeNull();
@@ -46,7 +46,7 @@ describe("the stamp that says whether the database changed", () => {
     try {
       const { changes } = createRepos(one);
       const before = changes();
-      createRepos(other).settings.set("x", 1);
+      createRepos(other).settings.set("autoReview", 1);
       expect(changes()).not.toBe(before);
     } finally {
       one.close();

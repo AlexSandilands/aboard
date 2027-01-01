@@ -7,6 +7,7 @@ import { cn } from "~/lib/utils";
 import { CardGroup } from "~/components/shared/CardGroup";
 import { InfoHover } from "~/components/shared/InfoHover";
 import { SETTINGS_PICKER_WIDTH } from "../shell/settingsLayout";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /**
  * The look of a model picker as a settings control: the field border every other control in a row has, but wider
@@ -98,7 +99,7 @@ export function SplitList({ label, children }: { label: string; children: ReactN
 }
 
 /** A run of items, with an optional muted heading; a settings target of its own when it has an id. */
-export function SplitListGroup({ id, label, children }: { id?: string; label?: string; children: ReactNode }) {
+export function SplitListGroup({ id, label, children }: { id?: SettingId; label?: string; children: ReactNode }) {
   return (
     <div id={id} className="scroll-mt-4 [&>*+*]:border-t [&>*+*]:border-border/50">
       {label ? (
@@ -123,7 +124,7 @@ export function SplitListItem({
   trailing,
   dimmed = false,
 }: {
-  id?: string;
+  id?: SettingId;
   icon: ReactNode;
   title: string;
   badge?: ReactNode;
@@ -171,7 +172,7 @@ export function SplitListAction({
   disabled,
   onClick,
 }: {
-  id?: string;
+  id?: SettingId;
   icon: ReactNode;
   label: string;
   disabled?: boolean;
@@ -230,7 +231,7 @@ export function DetailSection({
   children,
 }: {
   /** Where links and search lead to it. */
-  id?: string;
+  id?: SettingId;
   title: string;
   /** What the section is about, behind an info button beside its heading, so the heading needs no paragraph. */
   info?: ReactNode;

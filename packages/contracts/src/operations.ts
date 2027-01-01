@@ -25,10 +25,9 @@ import {
   modelTierLabel,
   type SuggestedModel,
 } from "./providers/modelTiers.ts";
-import { BRAND } from "./brand.ts";
 import { SAIL_IMPROVE_TITLE } from "./improveSkill.ts";
 import { OFFERED_HARNESSES, type ProviderId, providersOn, type ProviderSetting } from "./providers/providers.ts";
-import { userMcpServers } from "./toolRules.ts";
+import { type OperationNeed, operationNeeds } from "./requestShapes.ts";
 import { T3ModelBinding } from "./providers/t3Launch.ts";
 
 // Every operation that runs a model, what each needs from the provider that runs it, and the one resolver that picks
@@ -154,18 +153,6 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   },
 };
 
-/** What an operation can ask of the provider that runs it. */
-export const OperationNeed = z.enum([
-  "outputSchema",
-  "readOnly",
-  "untrusted",
-  "noTools",
-  "userMcp",
-  "runTools",
-  "edit",
-]);
-export type OperationNeed = z.infer<typeof OperationNeed>;
-
 /** The capability a need takes; `edit` is work in a folder, which every headless CLI does. */
 const NEED_CAPABILITY: Record<OperationNeed, DriverCapability | null> = {
   outputSchema: "outputSchema",
@@ -187,42 +174,6 @@ export const NEED_WORDS: Record<OperationNeed, string> = {
   runTools: "use the board's run tools",
   edit: "edit code",
 };
-
-/**
- * What a headless run asks of its provider, as the server builds it (sail/actions.ts) and an automation's form
- * shows it. The one place a run's shape becomes needs, so the resolver, the picker and a provider check can't drift.
- */
-export interface RunShape {
-  access: "edit" | "read-only" | "none";
-  outputSchema?: object | boolean | null | undefined;
-  /** A read-only run held apart from the user's setup (input the user trusts: a task's diff, a PR). Untrusted implies it. */
-  isolated?: boolean | undefined;
-  untrusted?: boolean | undefined;
-  /**
-   * Allow rules in Claude Code's syntax: a custom automation's own tools, a ticket import's. One that names an MCP server
-   * of the user's makes the run need it (userMcp); a built-in tool's (`WebFetch`) is Claude Code's alone, and an edit
-   * run elsewhere has its CLI's own tools anyway.
-   */
-  tools?: readonly string[] | undefined;
-  /** Deny rules in Claude Code's syntax for the user's MCP tools: a ticket import's. */
-  deniedTools?: readonly string[] | undefined;
-  /** It is served the board's run tools (`/mcp/run`). */
-  runTools?: boolean | undefined;
-}
-
-/** What a run of this shape needs of its provider. */
-export function runNeeds(shape: RunShape): OperationNeed[] {
-  const out: OperationNeed[] = [];
-  if (shape.access === "edit") out.push("edit");
-  if (shape.access === "none") out.push("noTools");
-  if (shape.outputSchema) out.push("outputSchema");
-  // The untrusted lockdown is an isolated read-only run and more.
-  if (shape.access === "read-only" && shape.isolated && !shape.untrusted) out.push("readOnly");
-  if (shape.untrusted) out.push("untrusted");
-  if (shape.runTools) out.push("runTools");
-  if (userMcpServers(shape.tools, BRAND.id).length > 0 || (shape.deniedTools?.length ?? 0) > 0) out.push("userMcp");
-  return out;
-}
 
 /** What a harness's headless CLI makes of an operation's needs. */
 export interface NeedsCheck {
@@ -312,8 +263,6 @@ export const isBoardOperation = (op: OperationId): op is BoardOperationId => Boa
 
 export interface OperationInfo {
   label: string;
-  /** What the provider must be able to do. A run may ask for more (a custom automation's tools). */
-  needs: readonly OperationNeed[];
   /** It works on one task, so `inherit` at the bottom is the task's own model. */
   taskScoped: boolean;
   /** Its default: a tier, or inherit. Never a provider's model. */
@@ -324,77 +273,57 @@ export interface OperationInfo {
   taskOverride?: boolean;
 }
 
-/** Every operation that runs a model, in the order a settings page lists them. */
+/** Every operation that runs a model, in the order a settings page lists them. What each needs: operationNeeds. */
 export const OPERATIONS: Record<OperationId, OperationInfo> = {
-  taskRun: { label: "Task runs", needs: ["edit"], taskScoped: true, default: INHERIT, taskOverride: true },
-  launch: { label: "New sessions", needs: [], taskScoped: true, default: INHERIT },
+  taskRun: { label: "Task runs", taskScoped: true, default: INHERIT, taskOverride: true },
+  launch: { label: "New sessions", taskScoped: true, default: INHERIT },
   reviewer: {
     label: "Reviewer subagent",
-    needs: [],
     taskScoped: true,
     default: INHERIT,
     reviewerOverrides: true,
   },
   boardReviewer: {
     label: "Board reviewer",
-    // runHeadlessReview: the user's own task, read-only and apart from their setup, with a findings schema.
-    needs: ["outputSchema", "readOnly"],
     taskScoped: true,
     default: { tier: "standard" },
     reviewerOverrides: true,
   },
   prReview: {
     label: "PR review",
-    // Read-only and apart from the user's setup, not locked down: only PRs of the board's own tasks or of people the
-    // user listed are reviewed, and the board hides comments by anyone else (ADR 0055).
-    needs: ["outputSchema", "readOnly", "runTools"],
     taskScoped: true,
     default: { tier: "standard" },
   },
-  prFix: { label: "PR fix", needs: ["edit"], taskScoped: true, default: INHERIT, taskOverride: true },
+  prFix: { label: "PR fix", taskScoped: true, default: INHERIT, taskOverride: true },
   orchestrate: {
     label: "Orchestrate",
-    // It reads PR and CI text anyone can write, through its run tools: board tools, start_task_session (ADR 0018), and
-    // its pull requests and CI. It answers in a schema (its handover).
-    needs: ["outputSchema", "untrusted", "runTools"],
     taskScoped: false,
     default: { tier: "standard" },
   },
   improve: {
     label: SAIL_IMPROVE_TITLE,
-    // Like Orchestrate: it reads text agents and people wrote, served only the board tools it uses, and answers in a
-    // schema.
-    needs: ["outputSchema", "untrusted", "runTools"],
     taskScoped: false,
     default: { tier: "deep" },
   },
   customTask: {
     label: "Custom automations on a task",
-    needs: ["edit"],
     taskScoped: true,
     default: INHERIT,
     taskOverride: true,
   },
   customDetached: {
     label: "Custom automations without a task",
-    needs: [],
     taskScoped: false,
     default: { tier: "light" },
   },
   issueImport: {
     label: "Issue import",
-    // runImport: a GitHub issue (text anyone can write) in the prompt, with a schema. A ticket also needs the user's
-    // own MCP servers (IMPORT_TICKET_NEEDS).
-    needs: ["outputSchema", "untrusted"],
     taskScoped: false,
     default: { tier: "light" },
   },
-  // The user's own question, answered with no tools from the settings list in its prompt.
-  ask: { label: "Ask", needs: ["outputSchema", "noTools"], taskScoped: false, default: { tier: "light" } },
+  ask: { label: "Ask", taskScoped: false, default: { tier: "light" } },
   projectChecklist: {
     label: "Project checklists",
-    // generateChecklist: reads the project's checkout, whose files anyone with commit access wrote, with a schema.
-    needs: ["outputSchema", "untrusted"],
     taskScoped: false,
     default: { tier: "light" },
   },
@@ -516,9 +445,6 @@ export function sameTaskOperationChoice(a: TaskOperationChoice | null, b: TaskOp
 /** Whether two tasks' operation picks are the same for every operation. */
 export const sameTaskOperationModels = (a: TaskOperationModels, b: TaskOperationModels): boolean =>
   TaskOperationId.options.every((op) => sameTaskOperationChoice(a[op] ?? null, b[op] ?? null));
-
-/** What a ticket import asks beyond the issue import's needs: the user's own MCP servers, held to its tools. */
-export const IMPORT_TICKET_NEEDS: readonly OperationNeed[] = ["userMcp"];
 
 /** The model picked in Settings per operation; one left out takes its default. */
 export const OperationModels = z.partialRecord(BoardOperationId, ModelChoiceSchema);
@@ -798,7 +724,7 @@ export function resolveOperationModel(
 ): OperationResolution {
   const info = OPERATIONS[op];
   const choice = resolveOperationChoice(op, ctx, settings);
-  const needs = [...new Set([...info.needs, ...(ctx.needs ?? [])])];
+  const needs = [...new Set([...operationNeeds(op), ...(ctx.needs ?? [])])];
   const active = activeHarnesses(settings);
   const able = active.filter((h) => missingNeeds(h, needs).length === 0);
   const usesMcp = needs.includes("userMcp");

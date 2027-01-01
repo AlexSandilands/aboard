@@ -37,7 +37,8 @@ export const MACHINES_SETTINGS: readonly string[] = ["machineName", ...THIS_COMP
 
 export function copySettings(from: Db, to: Db, keys: ReadonlySet<string> = COPIED_SETTINGS): void {
   const source = createSettingsRepo(createSql(from));
-  const target = createSettingsRepo(createSql(to));
+  // Whatever the first has of the keys to copy, one an older version wrote included.
+  const target = createSettingsRepo<string>(createSql(to));
   transaction(to, () => {
     for (const [key, value] of source.all()) {
       if (!keys.has(key)) continue;

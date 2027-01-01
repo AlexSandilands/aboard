@@ -14,46 +14,42 @@ import {
   ProviderId,
   type SessionInfo,
 } from "@repo/contracts";
-import { keybindingGroups } from "../keybindings.logic";
+import { keybindingGroups, type keybindingSectionId } from "../keybindings.logic";
+import type { ListedSettingId, SettingsTarget } from "./settingsIndex.logic";
 
-/** Every settings page: its address is `/settings/<id>`. */
-export const SETTINGS_PAGE_IDS = [
-  "general",
-  "appearance",
-  "keybindings",
-  "projects",
-  "tasks",
-  "source-control",
-  "providers",
-  "models",
-  "skills",
-  "handoffs",
-  "automations",
-  "agent-controls",
-  "cortex",
-  "devices",
-  "boards",
-  "backups",
+/** The sidebar: every page, in order, under its heading. A page's address is `/settings/<id>`. */
+const SIDEBAR = [
+  { label: "App", pages: ["general", "appearance", "keybindings"] },
+  { label: "Workflow", pages: ["projects", "tasks", "source-control"] },
+  { label: "Agents", pages: ["providers", "models", "skills", "handoffs"] },
+  { label: "Sail", pages: ["automations", "agent-controls"] },
+  // The server's, for every board on it: its machines, who holds a credential, its boards and their backups.
+  { label: "Server", pages: ["cortex", "devices", "boards", "backups"] },
 ] as const;
-export type SettingsPageId = (typeof SETTINGS_PAGE_IDS)[number];
+export type SettingsPageId = (typeof SIDEBAR)[number]["pages"][number];
 
 /** The page Settings opens on, and what an address or a target nothing knows reads as. */
 export const FIRST_SETTINGS_PAGE: SettingsPageId = "general";
 
-export interface SettingsSectionDef {
+export interface SettingsSectionDef<Id extends string = SettingsSectionId> {
   /** Stable id: the element id and URL hash, and the start of its rows' ids. */
-  id: string;
+  id: Id;
   label: string;
   /** Extra words the command palette matches on. */
   keywords: ReadonlyArray<string>;
   /** The rows it shows whose ids don't start with its own: they keep the id they had on the page they came from. */
-  rows: ReadonlyArray<string>;
+  rows: ReadonlyArray<ListedSettingId>;
+}
+
+interface PageContents {
+  label: string;
+  /** In the order the page shows them. A page's only section has the page's name. */
+  sections: readonly [SettingsSectionDef<string>, ...SettingsSectionDef<string>[]];
 }
 
 export interface SettingsPageDef {
   id: SettingsPageId;
   label: string;
-  /** In the order the page shows them. A page's only section has the page's name. */
   sections: ReadonlyArray<SettingsSectionDef>;
 }
 
@@ -62,393 +58,343 @@ export interface SettingsGroupDef {
   pages: ReadonlyArray<SettingsPageDef>;
 }
 
-const section = (
-  id: string,
+const section = <Id extends string>(
+  id: Id,
   label: string,
   keywords: ReadonlyArray<string> = [],
-  rows: ReadonlyArray<string> = [],
-): SettingsSectionDef => ({ id, label, keywords, rows });
+  rows: ReadonlyArray<ListedSettingId> = [],
+): SettingsSectionDef<Id> => ({ id, label, keywords, rows });
 
 /** The built-in automation whose page has each of these models. */
-const AUTOMATION_OF_MODEL: Readonly<Record<string, string>> = {
+const AUTOMATION_OF_MODEL = {
   "agents.operations.taskRun": SAIL_START_PLANNED,
   "agents.operations.prReview": SAIL_REVIEW_PRS,
   "agents.operations.prFix": SAIL_FIX_PRS,
   "agents.operations.orchestrate": SAIL_ORCHESTRATE,
   "agents.operations.improve": SAIL_IMPROVE,
-};
+} as const;
+type KeybindingsSection = SettingsSectionDef<ReturnType<typeof keybindingSectionId>>;
+type AutomationModelRow = keyof typeof AUTOMATION_OF_MODEL;
 
 /**
- * The sidebar: the pages under their headings, and the sections on each. This is the one place that says which page a
- * setting is on. Section ids are stable and say nothing about the page: search, links and bookmarks target them.
+ * What each page of the sidebar is called and the sections on it. This is the one place that says which page a setting
+ * is on. Section ids are stable and say nothing about the page: search, links and bookmarks target them.
  */
-export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
-  {
-    label: "App",
-    pages: [
-      {
-        id: "general",
-        label: "General",
-        sections: [
-          section("board.setup", "Setup", ["setup guide", "get started", "onboarding", "first steps", "wizard"]),
-          section(
-            "board.view",
-            "Board",
-            ["cards", "lanes"],
-            [
-              "board.appearance.scroll-to-task",
-              "board.appearance.merge-on-cards",
-              "board.appearance.pinned-lane-height",
-            ],
-          ),
-          section("board.notifications", "Notifications", ["pop-ups", "alerts"]),
-          section("board.desktop", "Desktop app", [
-            "cortex",
-            "updates",
-            "update",
-            "version",
-            "auto-update",
-            "check for updates",
-            "insiders",
-            "pre-release",
-            "restart to update",
-            "release notes",
-            "what's new",
-            "changelog",
-          ]),
-        ],
-      },
-      {
-        id: "appearance",
-        label: "Appearance",
-        sections: [section("board.appearance", "Appearance", ["theme", "dark", "light", "banner", "contrast", "font"])],
-      },
-      {
-        id: "keybindings",
-        label: "Keybindings",
-        // One section per group of the keybinding registry, so a command in a new group needs no wiring here.
-        sections: keybindingGroups().map(({ label, sectionId }) =>
-          section(sectionId, label, ["shortcuts", "hotkeys", "keys", "keyboard", "when"]),
-        ),
-      },
+const PAGES = {
+  general: {
+    label: "General",
+    sections: [
+      section("board.setup", "Setup", ["setup guide", "get started", "onboarding", "first steps", "wizard"]),
+      section(
+        "board.view",
+        "Board",
+        ["cards", "lanes"],
+        ["board.appearance.scroll-to-task", "board.appearance.merge-on-cards", "board.appearance.pinned-lane-height"],
+      ),
+      section("board.notifications", "Notifications", ["pop-ups", "alerts"]),
+      section("board.desktop", "Desktop app", [
+        "cortex",
+        "updates",
+        "update",
+        "version",
+        "auto-update",
+        "check for updates",
+        "insiders",
+        "pre-release",
+        "restart to update",
+        "release notes",
+        "what's new",
+        "changelog",
+      ]),
     ],
   },
-  {
-    label: "Workflow",
-    pages: [
-      {
-        id: "projects",
-        label: "Projects",
-        sections: [
-          // The project picked in the list: itself, and the few settings it sets over the board's.
-          section("project.general", "Project", ["name", "icon", "folder", "workspace", "runs on", "target branch"]),
-          section("project.checks", "Checks", [
-            "machine",
-            "checklist",
-            "prerequisites",
-            "pnpm",
-            "node version",
-            "tools",
-            "propose",
-            "verify",
-          ]),
-          section("project.overrides", "Planning and review per project", [
-            "per project",
-            "override",
-            "planning skill",
-            "review skill",
-            "reviewer model",
-          ]),
-          section("project.danger-zone", "Archive or delete", ["archive", "move", "board", "delete"]),
-          section("board.data.archived-projects", "Archived projects", ["restore", "unarchive"]),
-        ],
-      },
-      {
-        id: "tasks",
-        label: "Tasks",
-        sections: [
-          section(
-            "tasks.review",
-            "Planning and review",
-            ["local review", "rounds", "backup reviewer", "board reviewer", "skill", "plan tasks", "bulk planning"],
-            ["tasks.planning.skill", "agents.operations.reviewer", "agents.operations.boardReviewer"],
-          ),
-          section(
-            "board.data.recently-deleted",
-            "Recently deleted",
-            ["trash", "deleted tasks", "restore"],
-            ["board.data.trash-retention"],
-          ),
-        ],
-      },
-      {
-        id: "source-control",
-        label: "Source control & issues",
-        sections: [
-          section("integrations.github", "GitHub", [
-            "gh",
-            "pull requests",
-            "enterprise",
-            "github app",
-            "connect github",
-          ]),
-          section("integrations.tickets", "Issue trackers", [
-            "ticket systems",
-            "jira",
-            "linear",
-            "issue keys",
-            "presets",
-          ]),
-          section(
-            "tasks.new-tasks.issue-import",
-            "Importing issues",
-            ["issue import", "new tasks", "tickets", "github issues"],
-            ["tasks.new-tasks.import-enabled", "agents.operations.issueImport"],
-          ),
-        ],
-      },
+  appearance: {
+    label: "Appearance",
+    sections: [section("board.appearance", "Appearance", ["theme", "dark", "light", "banner", "contrast", "font"])],
+  },
+  keybindings: {
+    label: "Keybindings",
+    // One section per group of the keybinding registry, so a command in a new group needs no wiring here.
+    sections: keybindingGroups().map(({ label, sectionId }) =>
+      section(sectionId, label, ["shortcuts", "hotkeys", "keys", "keyboard", "when"]),
+    ) as [KeybindingsSection, ...KeybindingsSection[]],
+  },
+  projects: {
+    label: "Projects",
+    sections: [
+      // The project picked in the list: itself, and the few settings it sets over the board's.
+      section("project.general", "Project", ["name", "icon", "folder", "workspace", "runs on", "target branch"]),
+      section("project.checks", "Checks", [
+        "machine",
+        "checklist",
+        "prerequisites",
+        "pnpm",
+        "node version",
+        "tools",
+        "propose",
+        "verify",
+      ]),
+      section("project.overrides", "Planning and review per project", [
+        "per project",
+        "override",
+        "planning skill",
+        "review skill",
+        "reviewer model",
+      ]),
+      section("project.danger-zone", "Archive or delete", ["archive", "move", "board", "delete"]),
+      section("board.data.archived-projects", "Archived projects", ["restore", "unarchive"]),
     ],
   },
-  {
-    label: "Agents",
-    pages: [
-      {
-        id: "providers",
-        label: "Providers",
-        sections: [
-          section("agents.providers", "Providers", [
-            "t3 code",
-            "claude code",
-            "codex",
-            "antigravity",
-            "agy",
-            "mcp",
-            "cli",
-            "session",
-            "machine",
-            "rescan",
-            "version",
-            "installed",
-            "threads",
-            "openai",
-            "vs code",
-            "add provider",
-          ]),
-        ],
-      },
-      {
-        id: "models",
-        label: "Models",
-        sections: [
-          section("agents.models", "Models", [
-            "light",
-            "standard",
-            "deep",
-            "model",
-            "suggested model",
-            "session model",
-            "--model",
-            "t3 code",
-            "claude code",
-            "codex",
-            "antigravity",
-            "effort",
-            "preferred provider",
-            "model tiers",
-            "custom model",
-            "profile",
-            "label",
-            "model per label",
-          ]),
-        ],
-      },
-      {
-        id: "skills",
-        label: "Skills",
-        sections: [
-          section("agents.skills", "Skills", [
-            "skill",
-            "skills",
-            "skill.md",
-            "skill sync",
-            "sync now",
-            "use the server's",
-            "changed by hand",
-            "add skill",
-            "board skill",
-            "snippet",
-          ]),
-          section("tasks.suggestions", "Suggested changes", ["suggestions", "prompts", "skills", "improve", "accept"]),
-        ],
-      },
-      {
-        id: "handoffs",
-        label: "Custom hand-offs",
-        sections: [
-          section("agents.handoffs", "Custom hand-offs", [
-            "hand-off",
-            "handoff",
-            "custom prompt",
-            "saved prompt",
-            "preset",
-            "hand-off menu",
-            "skip dialog",
-            "start without the dialog",
-            "placeholder",
-            "sandbox",
-          ]),
-        ],
-      },
+  tasks: {
+    label: "Tasks",
+    sections: [
+      section(
+        "tasks.review",
+        "Planning and review",
+        ["local review", "rounds", "backup reviewer", "board reviewer", "skill", "plan tasks", "bulk planning"],
+        ["tasks.planning.skill", "agents.operations.reviewer", "agents.operations.boardReviewer"],
+      ),
+      section(
+        "board.data.recently-deleted",
+        "Recently deleted",
+        ["trash", "deleted tasks", "restore"],
+        ["board.data.trash-retention"],
+      ),
     ],
   },
-  {
-    label: "Sail",
-    pages: [
-      {
-        id: "automations",
-        label: "Automations",
-        // Two tabs of one page: the list of automations, and their run history.
-        sections: [
-          section(
-            "sail.automations",
-            "Automations",
-            [
-              "custom automations",
-              "recurring tasks",
-              "schedule",
-              "needs you",
-              "pause",
-              "orchestrate",
-              "triggers",
-              "commands",
-              "drafts",
-              "import",
-              "automation model",
-            ],
-            Object.keys(AUTOMATION_OF_MODEL),
-          ),
-          section("sail.runs", "Runs", ["run history", "history", "failed runs", "handover", "delete runs"]),
-        ],
-      },
-      {
-        id: "agent-controls",
-        label: "Agent controls",
-        sections: [
-          section("sail.limits", "Agent controls", [
-            "limits",
-            "limits & safety",
-            "caps",
-            "concurrency",
-            "timeout",
-            "defaults",
-          ]),
-        ],
-      },
+  "source-control": {
+    label: "Source control & issues",
+    sections: [
+      section("integrations.github", "GitHub", ["gh", "pull requests", "enterprise", "github app", "connect github"]),
+      section("integrations.tickets", "Issue trackers", ["ticket systems", "jira", "linear", "issue keys", "presets"]),
+      section(
+        "tasks.new-tasks.issue-import",
+        "Importing issues",
+        ["issue import", "new tasks", "tickets", "github issues"],
+        ["tasks.new-tasks.import-enabled", "agents.operations.issueImport"],
+      ),
     ],
   },
-  {
-    // The server's, for every board on it: its machines, who holds a credential, its boards and their backups.
-    label: "Server",
-    pages: [
-      {
-        id: "cortex",
-        label: "Cortex",
-        sections: [
-          section("server.fleet", "Machines", [
-            "fleet",
-            "map",
-            "remote",
-            "runner",
-            "tailscale",
-            "server",
-            "another computer",
-            "join code",
-            "session history",
-            "transcripts",
-          ]),
-          section("board.time-zone", "Time zone", ["timezone", "clock", "utc", "local time", "schedule", "travel"]),
-          section("server.updates", "Updates", ["version", "upgrade", "new version", "release", "docker", "railway"]),
-          section("server.moves", "Move server", [
-            "move server",
-            "migrate",
-            "another machine",
-            "always on",
-            "move back",
-            "rollback",
-            "roll back",
-            "new host",
-            "cortex",
-          ]),
-        ],
-      },
-      {
-        id: "devices",
-        label: "Sign-in & devices",
-        sections: [
-          section("server.devices", "Sign-in & devices", [
-            "browsers",
-            "agents",
-            "credential",
-            "token",
-            "sign out",
-            "signed in",
-            "revoke",
-            "connect an agent",
-            "mcp",
-          ]),
-        ],
-      },
-      {
-        id: "boards",
-        label: "Boards",
-        sections: [
-          section("server.boards", "Boards", [
-            "new board",
-            "another board",
-            "switch board",
-            "archive",
-            "restore",
-            "delete board",
-            "migrate into cortex",
-            "export",
-            "import",
-            "add from a file",
-            "download",
-            "board file",
-            "cortex",
-            "personal",
-            "work",
-            "where is it stored",
-            "folder",
-            "other machines",
-          ]),
-        ],
-      },
-      {
-        id: "backups",
-        label: "Backups",
-        sections: [
-          section(
-            "board.data.backup",
-            "Backups",
-            ["backup", "git", "github", "restore", "download"],
-            [
-              "board.data.backup-bucket",
-              "board.data.backup-github",
-              "board.data.backup-restore",
-              "board.data.download-all",
-            ],
-          ),
-        ],
-      },
+  providers: {
+    label: "Providers",
+    sections: [
+      section("agents.providers", "Providers", [
+        "t3 code",
+        "claude code",
+        "codex",
+        "antigravity",
+        "agy",
+        "mcp",
+        "cli",
+        "session",
+        "machine",
+        "rescan",
+        "version",
+        "installed",
+        "threads",
+        "openai",
+        "vs code",
+        "add provider",
+      ]),
     ],
   },
-];
+  models: {
+    label: "Models",
+    sections: [
+      section("agents.models", "Models", [
+        "light",
+        "standard",
+        "deep",
+        "model",
+        "suggested model",
+        "session model",
+        "--model",
+        "t3 code",
+        "claude code",
+        "codex",
+        "antigravity",
+        "effort",
+        "preferred provider",
+        "model tiers",
+        "custom model",
+        "profile",
+        "label",
+        "model per label",
+      ]),
+    ],
+  },
+  skills: {
+    label: "Skills",
+    sections: [
+      section("agents.skills", "Skills", [
+        "skill",
+        "skills",
+        "skill.md",
+        "skill sync",
+        "sync now",
+        "use the server's",
+        "changed by hand",
+        "add skill",
+        "board skill",
+        "snippet",
+      ]),
+      section("tasks.suggestions", "Suggested changes", ["suggestions", "prompts", "skills", "improve", "accept"]),
+    ],
+  },
+  handoffs: {
+    label: "Custom hand-offs",
+    sections: [
+      section("agents.handoffs", "Custom hand-offs", [
+        "hand-off",
+        "handoff",
+        "custom prompt",
+        "saved prompt",
+        "preset",
+        "hand-off menu",
+        "skip dialog",
+        "start without the dialog",
+        "placeholder",
+        "sandbox",
+      ]),
+    ],
+  },
+  automations: {
+    label: "Automations",
+    // Two tabs of one page: the list of automations, and their run history.
+    sections: [
+      section(
+        "sail.automations",
+        "Automations",
+        [
+          "custom automations",
+          "recurring tasks",
+          "schedule",
+          "needs you",
+          "pause",
+          "orchestrate",
+          "triggers",
+          "commands",
+          "drafts",
+          "import",
+          "automation model",
+        ],
+        Object.keys(AUTOMATION_OF_MODEL) as AutomationModelRow[],
+      ),
+      section("sail.runs", "Runs", ["run history", "history", "failed runs", "handover", "delete runs"]),
+    ],
+  },
+  "agent-controls": {
+    label: "Agent controls",
+    sections: [
+      section("sail.limits", "Agent controls", [
+        "limits",
+        "limits & safety",
+        "caps",
+        "concurrency",
+        "timeout",
+        "defaults",
+      ]),
+    ],
+  },
+  cortex: {
+    label: "Cortex",
+    sections: [
+      section("server.fleet", "Machines", [
+        "fleet",
+        "map",
+        "remote",
+        "runner",
+        "tailscale",
+        "server",
+        "another computer",
+        "join code",
+        "session history",
+        "transcripts",
+      ]),
+      section("board.time-zone", "Time zone", ["timezone", "clock", "utc", "local time", "schedule", "travel"]),
+      section("server.updates", "Updates", ["version", "upgrade", "new version", "release", "docker", "railway"]),
+      section("server.moves", "Move server", [
+        "move server",
+        "migrate",
+        "another machine",
+        "always on",
+        "move back",
+        "rollback",
+        "roll back",
+        "new host",
+        "cortex",
+      ]),
+    ],
+  },
+  devices: {
+    label: "Sign-in & devices",
+    sections: [
+      section("server.devices", "Sign-in & devices", [
+        "browsers",
+        "agents",
+        "credential",
+        "token",
+        "sign out",
+        "signed in",
+        "revoke",
+        "connect an agent",
+        "mcp",
+      ]),
+    ],
+  },
+  boards: {
+    label: "Boards",
+    sections: [
+      section("server.boards", "Boards", [
+        "new board",
+        "another board",
+        "switch board",
+        "archive",
+        "restore",
+        "delete board",
+        "migrate into cortex",
+        "export",
+        "import",
+        "add from a file",
+        "download",
+        "board file",
+        "cortex",
+        "personal",
+        "work",
+        "where is it stored",
+        "folder",
+        "other machines",
+      ]),
+    ],
+  },
+  backups: {
+    label: "Backups",
+    sections: [
+      section(
+        "board.data.backup",
+        "Backups",
+        ["backup", "git", "github", "restore", "download"],
+        [
+          "board.data.backup-bucket",
+          "board.data.backup-github",
+          "board.data.backup-restore",
+          "board.data.download-all",
+        ],
+      ),
+    ],
+  },
+} satisfies Record<SettingsPageId, PageContents>;
+export type SettingsSectionId = (typeof PAGES)[SettingsPageId]["sections"][number]["id"];
+
+export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = SIDEBAR.map(({ label, pages }) => ({
+  label,
+  pages: pages.map((id) => ({ id, ...PAGES[id] })),
+}));
 
 export const SETTINGS_PAGES: ReadonlyArray<SettingsPageDef> = SETTINGS_GROUPS.flatMap((group) => group.pages);
 
 export function isSettingsPage(value: unknown): value is SettingsPageId {
-  return typeof value === "string" && (SETTINGS_PAGE_IDS as ReadonlyArray<string>).includes(value);
+  return typeof value === "string" && SETTINGS_PAGES.some((page) => page.id === value);
 }
 
 export function settingsPage(id: SettingsPageId): SettingsPageDef {
@@ -485,12 +431,15 @@ function placeOf(target: string): Place | null {
 /** The section that holds a target (a section id, or a row id under one). */
 export const sectionOf = (target: string): SettingsSectionDef | null => placeOf(target)?.section ?? null;
 
+/** What the rows of an old id moved under. */
+type MovedUnder = SettingsSectionId | `agents.providers.${ProviderId}` | "agents.models.custom" | "agents.operations";
+
 /**
  * Where old targets and addresses go: `[from, to]`, the longest `from` that matches winning. `x.*` moves x and every
  * row under it, each keeping the rest of its id; plain `x` sends x, and what is under it unless `x.*` is listed too,
  * to one place. `to` is a page or a target of now.
  */
-const MOVED: ReadonlyArray<[from: string, to: string]> = [
+const MOVED: ReadonlyArray<[from: string, to: SettingsTarget | `${MovedUnder}.*`]> = [
   // The eight groups from before each page had its own address: `/settings/board`, `/settings/sail`…
   ["board", "general"],
   ["agents", "providers"],
@@ -618,7 +567,7 @@ const AUTOMATIONS_PAGE_ROWS: ReadonlySet<string> = new Set(["pause-sail", "needs
 
 /** The automation a target selects (`sail.automations.review_prs`, or its model's row → review_prs), or null. */
 export function automationOfTarget(target: string | null | undefined): string | null {
-  const byModel = target ? AUTOMATION_OF_MODEL[target] : undefined;
+  const byModel = (AUTOMATION_OF_MODEL as Partial<Record<string, string>>)[target ?? ""];
   if (byModel) return byModel;
   const prefix = "sail.automations.";
   if (!target?.startsWith(prefix)) return null;
@@ -630,7 +579,7 @@ export function automationOfTarget(target: string | null | undefined): string | 
  * The board rows a project overrides, by their id, and the project's own row on the Projects page. A link to one of
  * them in a project's scope (`?project=`, from when each page had the project picker) means that project's row.
  */
-const PROJECT_OVERRIDE_ROWS: ReadonlyArray<[string, string]> = [
+const PROJECT_OVERRIDE_ROWS: ReadonlyArray<[board: ListedSettingId, project: ListedSettingId]> = [
   ["tasks.planning.skill", "project.overrides.plan-skill"],
   ["tasks.review.skill", "project.overrides.review-skill"],
   ["agents.operations.reviewer", "project.overrides.reviewer"],
@@ -782,7 +731,7 @@ export function pageOfPath(pathname: string): SettingsPageId | null {
 }
 
 /** Where what an editor sub-page edits is listed, which leaving the editor returns to; null off one. */
-export function editorListSection(pathname: string): string | null {
+export function editorListSection(pathname: string): SettingsTarget | null {
   const [page, kind] = settingsPathParts(pathname);
   // A recurring rule is listed in the Recurring tasks automation.
   if (page === "automations" && kind === "recurring") return RECURRING_LIST;
@@ -790,7 +739,7 @@ export function editorListSection(pathname: string): string | null {
   if (page === "appearance" && kind === "card") return CARD_SETTING;
   return null;
 }
-export const RECURRING_LIST = `sail.automations.${SAIL_RECURRING}`;
+export const RECURRING_LIST = `sail.automations.${SAIL_RECURRING}` as const;
 
 /** Appearance's row for the task card, whose button opens its editor. */
 export const CARD_SETTING = "board.appearance.card";
@@ -804,8 +753,7 @@ export function settingsCrumbs(page: SettingsPageId, editor: string | null): str
 }
 
 export interface SettingsPaletteEntry {
-  /** The settings target: a page or a section id. */
-  target: string;
+  target: SettingsPageId | SettingsSectionId;
   page: SettingsPageId;
   title: string;
   searchTerms: string[];

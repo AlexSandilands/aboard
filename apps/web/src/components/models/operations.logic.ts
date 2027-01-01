@@ -25,7 +25,7 @@ export const OPERATION_DESCRIPTIONS: Record<BoardOperationId, string> = {
 };
 
 /** The settings target of an operation's row, on whichever page has it. */
-export const operationTarget = (op: BoardOperationId) => `agents.operations.${op}`;
+export const operationTarget = (op: BoardOperationId) => `agents.operations.${op}` as const;
 
 /** The board's models without one operation's, so its default shows through. */
 const withoutBoard = (settings: OperationSettings, op: BoardOperationId): OperationSettings => {
