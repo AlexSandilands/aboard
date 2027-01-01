@@ -16,8 +16,6 @@ const EFFORT_LABELS: Record<CliEffort, string> = {
 /** A level as the pickers show it. */
 export const effortLabel = (level: CliEffort): string => EFFORT_LABELS[level];
 
-export { initialEffort } from "@repo/contracts";
-
 /** The effort to keep after the model changed: kept while the model still takes it, else the default. */
 export function effortAfterModelChange(effort: CliEffort | null, levels: readonly CliEffort[]): CliEffort | null {
   return effort && levels.includes(effort) ? effort : null;

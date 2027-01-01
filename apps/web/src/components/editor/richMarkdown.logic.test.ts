@@ -49,6 +49,7 @@ describe("round trip", () => {
     ["attachments in lists and quotes", `- ![a](attachment:${ID})\n> ![b](attachment:${OTHER})`],
     ["an attachment in code", `\`![a](attachment:${ID})\`\n\`\`\`\n![b](attachment:${OTHER})\n\`\`\``],
     ["trailing spaces", "line with two spaces  \nnext"],
+    ["lists that can start straight after text", "Steps:\n- a\n\nThen:\n1. b"],
   ])("keeps %s", (_, markdown) => {
     expect(roundTrip(markdown)).toBe(markdown);
     expect(canRoundTrip(schema, markdown)).toBe(true);
@@ -80,98 +81,77 @@ describe("unsupported syntax", () => {
     expect(canRoundTrip(schema, "  - a\n - b")).toBe(false);
     // Out-of-order numbers that aren't one style are kept; increasing ones are renumbered.
     expect(canRoundTrip(schema, "1. a\n3. b\n7. c")).toBe(false);
+    // Read as a continuation of the line above, so written back with a blank line between.
+    expect(canRoundTrip(schema, "- a\nafter")).toBe(false);
+    expect(canRoundTrip(schema, "> q\nafter")).toBe(false);
+    expect(canRoundTrip(schema, "text\n2. b")).toBe(false);
+    expect(canRoundTrip(schema, "- a\n2. b")).toBe(false);
   });
 });
 
-describe("docToMarkdown after edits", () => {
-  const item = (text: string, attrs: Record<string, unknown> = {}) =>
-    schema.nodes.listItem!.create(attrs, schema.nodes.paragraph!.create(null, text ? schema.text(text) : null));
-  const doc = (...blocks: ProseMirrorNode[]) => schema.nodes.doc!.create(null, blocks);
+describe("a document edited in the editor", () => {
+  const { nodes, marks } = schema;
+  const text = (value: string) => nodes.paragraph!.create(null, value ? schema.text(value) : null);
+  const item = (value: string, attrs: Record<string, unknown> = {}, ...nested: ProseMirrorNode[]) =>
+    nodes.listItem!.create(attrs, [text(value), ...nested]);
+  const bullets = (...items: ProseMirrorNode[]) => nodes.bulletList!.create(null, items);
+  const ordered = (start: number, ...items: ProseMirrorNode[]) => nodes.orderedList!.create({ start }, items);
+  const quote = nodes.blockquote!.create(null, text("q"));
+  const rule = (source: string) => nodes.horizontalRule!.create({ source });
+  const code = (value: string, close: string) => nodes.codeBlock!.create({ fence: "```", close }, schema.text(value));
+  const a = bullets(item("a", { marker: "-" }));
+  const two = ordered(2, item("b", { marker: "2." }));
 
-  it("numbers a new ordered item after the one before", () => {
-    const list = schema.nodes.orderedList!.create({ start: 1 }, [
-      item("a", { marker: "1." }),
-      item("new"),
-      item("b", { marker: "2." }),
-    ]);
-    expect(docToMarkdown(doc(list))).toBe("1. a\n2. new\n3. b");
-  });
+  /** What a reader sees as blocks: each one's kind and words, without the blank lines between them. */
+  const blocks = (doc: ProseMirrorNode) =>
+    doc.children
+      .filter((node) => node.type !== nodes.paragraph || node.textContent !== "")
+      .map((node) => {
+        const inside: string[] = [];
+        node.descendants((child) => {
+          if (child.isTextblock) inside.push(child.textContent);
+        });
+        return [node.type.name, ...(node.isTextblock ? [node.textContent] : inside)];
+      });
 
-  it("keeps a list numbered with one number that way", () => {
-    const list = schema.nodes.orderedList!.create({ start: 1 }, [
-      item("a", { marker: "1." }),
-      item("b", { marker: "1." }),
-      item("new"),
-    ]);
-    expect(docToMarkdown(doc(list))).toBe("1. a\n1. b\n1. new");
-  });
-
-  it("indents a nested list under its parent's marker when its indent is stale", () => {
-    const nested = schema.nodes.bulletList!.create(null, [item("b", { indent: "", marker: "*" })]);
-    const parent = schema.nodes.listItem!.create({ marker: "-" }, [
-      schema.nodes.paragraph!.create(null, schema.text("a")),
-      nested,
-    ]);
-    expect(docToMarkdown(doc(schema.nodes.bulletList!.create(null, [parent])))).toBe("- a\n  * b");
-  });
-
-  it("moves whitespace at the edge of bold outside it", () => {
-    const bold = schema.marks.bold!.create();
-    const paragraph = schema.nodes.paragraph!.create(null, [schema.text("a ", [bold]), schema.text("b")]);
-    expect(docToMarkdown(doc(paragraph))).toBe("**a** b");
-  });
-
-  it("keeps a line typed after a list or quote out of it", () => {
-    const list = schema.nodes.bulletList!.create(null, [item("a", { marker: "-" })]);
-    const quote = schema.nodes.blockquote!.create(null, schema.nodes.paragraph!.create(null, schema.text("q")));
-    const after = () => schema.nodes.paragraph!.create(null, schema.text("after"));
-    expect(docToMarkdown(doc(list, after()))).toBe("- a\n\nafter");
-    expect(docToMarkdown(doc(quote, after()))).toBe("> q\n\nafter");
-    // Written without the blank line, the text reads as a continuation, so it opens as plain text.
-    expect(canRoundTrip(schema, "- a\nafter")).toBe(false);
-    expect(canRoundTrip(schema, "> q\nafter")).toBe(false);
-    expect(canRoundTrip(schema, "- a\n\nafter")).toBe(true);
-  });
-
-  it("keeps a list that can't start straight after text apart from it", () => {
-    const text = () => schema.nodes.paragraph!.create(null, schema.text("text"));
-    const ordered = schema.nodes.orderedList!.create({ start: 2 }, [item("b", { marker: "2." })]);
-    const empty = schema.nodes.bulletList!.create(null, [item("", { marker: "-" })]);
-    expect(docToMarkdown(doc(text(), ordered))).toBe("text\n\n2. b");
-    expect(docToMarkdown(doc(text(), empty))).toBe("text\n\n-");
-    // A bullet with text, or "1.", can.
-    expect(canRoundTrip(schema, "Steps:\n- a\n\nThen:\n1. b")).toBe(true);
-    expect(canRoundTrip(schema, "text\n2. b")).toBe(false);
-    // The same after a list or a quote, whose last line the list would continue.
-    const bullets = schema.nodes.bulletList!.create(null, [item("a", { marker: "-" })]);
-    const quote = schema.nodes.blockquote!.create(null, schema.nodes.paragraph!.create(null, schema.text("q")));
-    const two = () => schema.nodes.orderedList!.create({ start: 2 }, [item("b", { marker: "2." })]);
-    expect(docToMarkdown(doc(bullets, two()))).toBe("- a\n\n2. b");
-    expect(docToMarkdown(doc(quote, two()))).toBe("> q\n\n2. b");
-    expect(canRoundTrip(schema, "- a\n2. b")).toBe(false);
-  });
-
-  it("keeps a dashed rule under text from underlining it", () => {
-    const text = schema.nodes.paragraph!.create(null, schema.text("text"));
-    const rule = (source: string) => schema.nodes.horizontalRule!.create({ source });
-    expect(docToMarkdown(doc(text, rule("---")))).toBe("text\n\n---");
-    expect(docToMarkdown(doc(text, rule("***")))).toBe("text\n***");
-    // The same for a line of text that is only dashes or equals signs.
-    const line = (value: string) => schema.nodes.paragraph!.create(null, schema.text(value));
-    expect(docToMarkdown(doc(text, line("--")))).toBe("text\n\n--");
-    expect(docToMarkdown(doc(text, line("===")))).toBe("text\n\n===");
-  });
-
-  it("closes an unclosed fence followed by a block", () => {
-    const code = schema.nodes.codeBlock!.create({ fence: "```", close: "" }, schema.text("x"));
-    expect(docToMarkdown(doc(code, schema.nodes.paragraph!.create(null, schema.text("after"))))).toBe(
-      "```\nx\n```\nafter",
-    );
-  });
-
-  it("lengthens a fence around code that holds one", () => {
-    const code = schema.nodes.codeBlock!.create({ fence: "```", close: "\n```" }, schema.text("```\ninner"));
-    expect(docToMarkdown(doc(code))).toBe("````\n```\ninner\n````");
+  it.each<[string, ProseMirrorNode[], string]>([
+    [
+      "an item added to a numbered list",
+      [ordered(1, item("a", { marker: "1." }), item("new"), item("b", { marker: "2." }))],
+      "1. a\n2. new\n3. b",
+    ],
+    [
+      "an item added to a list numbered with one number",
+      [ordered(1, item("a", { marker: "1." }), item("b", { marker: "1." }), item("new"))],
+      "1. a\n1. b\n1. new",
+    ],
+    [
+      "a nested list whose indent is stale",
+      [bullets(item("a", { marker: "-" }, bullets(item("b", { indent: "", marker: "*" }))))],
+      "- a\n  * b",
+    ],
+    [
+      "bold that ends in a space",
+      [nodes.paragraph!.create(null, [schema.text("a ", [marks.bold!.create()]), schema.text("b")])],
+      "**a** b",
+    ],
+    ["a line typed after a list", [a, text("after")], "- a\n\nafter"],
+    ["a line typed after a quote", [quote, text("after")], "> q\n\nafter"],
+    ["a list from 2 after text", [text("text"), two], "text\n\n2. b"],
+    ["a list from 2 after a list", [a, two], "- a\n\n2. b"],
+    ["a list from 2 after a quote", [quote, two], "> q\n\n2. b"],
+    ["an empty item after text", [text("text"), bullets(item("", { marker: "-" }))], "text\n\n-"],
+    ["a dashed rule under text", [text("text"), rule("---")], "text\n\n---"],
+    ["a starred rule under text", [text("text"), rule("***")], "text\n***"],
+    ["a line of dashes under text", [text("text"), text("--")], "text\n\n--"],
+    ["a line of equals signs under text", [text("text"), text("===")], "text\n\n==="],
+    ["a block after an unclosed fence", [code("x", ""), text("after")], "```\nx\n```\nafter"],
+    ["code that holds a fence", [code("```\ninner", "\n```")], "````\n```\ninner\n````"],
+  ])("reads back as the same blocks: %s", (_, content, markdown) => {
+    const doc = nodes.doc!.create(null, content);
+    const written = docToMarkdown(doc);
+    expect(written).toBe(markdown);
+    expect(blocks(markdownToDoc(schema, written))).toEqual(blocks(doc));
   });
 });
 
