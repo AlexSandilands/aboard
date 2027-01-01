@@ -158,6 +158,13 @@ describe("the tests of a change", () => {
     expect(picked(change, now, [moved])).toEqual(["second", "source", "wide"]);
   });
 
+  it("sees code added below a comment that was reworded with it", () => {
+    const base = SOURCE.replace("= 5;", "= [\n  // The first.\n];");
+    const moved = changeOf(SOURCE, base, "apps/server/src/source.ts");
+    const [change, now] = edit("  // The first.", "  // The only one.\n  5,", base);
+    expect(picked(change, now, [moved])).toEqual(["second", "source", "user", "wide"]);
+  });
+
   it("finds those of a file that was deleted, renamed, or read at runtime", () => {
     const path = "apps/server/src/source.ts";
     const lines = SOURCE.trimEnd().split("\n");

@@ -208,18 +208,19 @@ function innermost(functions: TestMap["files"][string]["functions"], from: numbe
   return found;
 }
 
-/** The older side's lines a hunk touches. New lines alone touch the gap they went into. */
+/** The older side's lines a hunk touches. Lines it adds beyond the ones it takes out touch the gap they went into. */
 function changedLines(hunk: Hunk): { at: number; index: number; gap: boolean; quiet: boolean }[] {
-  if (hunk.oldCount === 0) {
-    const first = hunk.added.findIndex((line) => !isQuiet(line));
-    return [{ at: hunk.oldStart, index: Math.max(0, first), gap: true, quiet: first === -1 }];
-  }
-  return hunk.removed.map((line, index) => ({
+  const replaced = hunk.removed.map((line, index) => ({
     at: hunk.oldStart + index,
     index,
     gap: false,
     quiet: isQuiet(line) && isQuiet(hunk.added[index] ?? ""),
   }));
+  const gap = hunk.oldCount === 0 ? hunk.oldStart : hunk.oldStart + hunk.oldCount - 1;
+  const more = hunk.added.flatMap((line, index) =>
+    index < hunk.removed.length || isQuiet(line) ? [] : [{ at: gap, index, gap: true, quiet: false }],
+  );
+  return [...replaced, ...more];
 }
 
 function addName(names: Set<string>, line: string): void {
