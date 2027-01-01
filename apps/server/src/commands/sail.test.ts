@@ -9,12 +9,12 @@ afterEach(stopServers);
 const REVIEW = "review_prs";
 
 /** A run that failed on a task, flagged for its owner. */
-function failedRun(services: Services, title = "Broken") {
+function failedRun(services: Services) {
   const project = services.projects.resolveOrCreate({ repository: "github.com/acme/app" }).project;
-  const task = services.tasks.create({ projectId: project.id, title });
+  const task = services.tasks.create({ projectId: project.id, title: "Broken" });
   const run = services.sail.record({
     automation: REVIEW,
-    candidate: { taskId: task.id, projectId: project.id, dedupeKey: `review:${title}`, summary: `Review ${title}` },
+    candidate: { taskId: task.id, projectId: project.id, dedupeKey: "review:Broken", summary: "Review Broken" },
     dryRun: false,
   })!;
   services.sail.start(run.id);
@@ -23,10 +23,10 @@ function failedRun(services: Services, title = "Broken") {
 }
 
 /** An automation of the user's own, off, whose script would run on their machine. */
-const script = (name = "Nightly") => ({
+const script = () => ({
   format: AUTOMATION_BUNDLE_FORMAT,
   version: 2,
-  name,
+  name: "Nightly",
   trigger: { kind: "schedule", schedule: { kind: "weekly", days: [1], time: "09:00" } },
   action: { kind: "script", language: "python", body: "print('all of it')\n" },
 });

@@ -43,8 +43,8 @@ const cortex = () => createTestHarness({ role: "cortex", readClientMetadata: tes
 type Harness = ReturnType<typeof cortex>;
 
 /** A call to `/mcp` with `token`, as the app makes it. */
-const mcp = (h: Harness, token: string | null, path = "/mcp") =>
-  h.app.request(path, {
+const mcp = (h: Harness, token: string | null) =>
+  h.app.request("/mcp", {
     method: "POST",
     headers: {
       host: "127.0.0.1:4317",

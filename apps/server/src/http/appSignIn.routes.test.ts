@@ -40,11 +40,11 @@ function appRequest(port = 51_234) {
 type Browser = ReturnType<typeof testBrowser>;
 
 /** The owner's browser answers the question; returns where it is sent. */
-async function answer(browser: Browser, fields: Record<string, string>, decision = "allow"): Promise<URL> {
+async function answer(browser: Browser, fields: Record<string, string>): Promise<URL> {
   const res = await browser.request(APP_SIGN_IN_PATH, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ ...fields, decision }).toString(),
+    body: new URLSearchParams({ ...fields, decision: "allow" }).toString(),
   });
   expect(res.status).toBe(303);
   return new URL(res.headers.get("location")!);

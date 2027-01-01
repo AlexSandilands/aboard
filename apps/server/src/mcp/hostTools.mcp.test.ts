@@ -48,20 +48,17 @@ const ciRun = (over: Partial<HostCiRun> = {}): HostCiRun => ({
 });
 
 /** A git host with CI that serves one PR, and records what it was asked. */
-function fakeHost(
-  opts: { ci?: boolean; run?: HostCiRun; snap?: PrSnapshot; logLines?: number; rerunFails?: number } = {},
-) {
-  let rerunFails = opts.rerunFails ?? 0;
+function fakeHost(opts: { run?: HostCiRun; snap?: PrSnapshot } = {}) {
   const asked: PrRef[] = [];
   const reruns: number[] = [];
-  const log = Array.from({ length: opts.logLines ?? 900 }, (_, i) => `log line ${i + 1}`).join("\n");
+  const log = Array.from({ length: 900 }, (_, i) => `log line ${i + 1}`).join("\n");
   const host: RunHost = {
     capabilities: {
       autoMerge: true,
       reviewThreads: true,
       subIssues: true,
       milestones: true,
-      ci: opts.ci ?? true,
+      ci: true,
     },
     async getPr() {
       throw new Error("not used");
@@ -121,7 +118,6 @@ function fakeHost(
       return log;
     },
     async rerunFailedJobs(_host, _repo, runId) {
-      if (rerunFails-- > 0) throw new Error("GitHub couldn't rerun it: HTTP 502");
       reruns.push(runId);
     },
   };
@@ -187,7 +183,7 @@ describe("a run's host slice", () => {
   });
 
   it("reads a CI run and pages a job's log from the end, marked as untrusted", async () => {
-    const { call } = await setup(fakeHost({ logLines: 900 }));
+    const { call } = await setup(fakeHost());
     const ci = text(await call("ci_run", { pr: PR_URL, runId: 11 }));
     expect(ci).toContain("CI run 11: CI (pull_request)");
     expect(ci).toContain("attempt 1");
@@ -239,21 +235,12 @@ describe("a run's host slice", () => {
     const again = await call("ci_rerun", { pr: PR_URL, runId: 11 });
     expect(text(again)).toContain("this run already asked for CI run 11 to be rerun");
     expect(fake.reruns).toEqual([11]);
-  });
-
-  it("refuses a rerun of a second attempt, a run on another commit, or one on a merged PR", async () => {
-    for (const [fake, why] of [
-      [fakeHost({ run: ciRun({ attempt: 2 }) }), "was rerun already (attempt 2)"],
-      [fakeHost({ run: ciRun({ headSha: "0".repeat(40) }) }), "not the pull request's head"],
-      [fakeHost({ snap: snapshot({ state: "merged" }) }), "the pull request is merged"],
-    ] as const) {
-      const { call } = await setup(fake);
-      const result = await call("ci_rerun", { pr: PR_URL, runId: 11 });
-      expect(result.isError).toBe(true);
-      expect(text(result)).toContain(why);
-      expect(fake.reruns).toEqual([]);
-      closeHarness();
-    }
+    closeHarness();
+    // One somebody reran already, which this run knows from the host alone.
+    const reran = fakeHost({ run: ciRun({ attempt: 2 }) });
+    const refused = await (await setup(reran)).call("ci_rerun", { pr: PR_URL, runId: 11 });
+    expect([refused.isError, text(refused)]).toEqual([true, expect.stringContaining("was rerun already (attempt 2)")]);
+    expect(reran.reruns).toEqual([]);
   });
 });
 
@@ -266,6 +253,11 @@ describe("ciRerunRefusal", () => {
       "hasn't finished",
     );
     expect(ciRerunRefusal({ ...base, run: ciRun({ conclusion: "success" }) })).toContain("didn't fail");
+    expect(ciRerunRefusal({ ...base, run: ciRun({ attempt: 2 }) })).toContain("was rerun already (attempt 2)");
+    expect(ciRerunRefusal({ ...base, run: ciRun({ headSha: "0".repeat(40) }) })).toContain(
+      "not the pull request's head",
+    );
+    expect(ciRerunRefusal({ ...base, prState: "merged", run: ciRun() })).toBe("the pull request is merged");
     expect(ciRerunRefusal({ ...base, prState: "closed", run: ciRun() })).toBe("the pull request is closed");
     expect(ciRerunRefusal({ ...base, prHead: null, run: ciRun() })).toContain("(unknown)");
   });

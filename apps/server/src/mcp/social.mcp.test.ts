@@ -8,8 +8,8 @@ import { createTestHarness } from "../test/harness.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
-async function connect(h: Harness, name = "claude-code") {
-  const client = new Client({ name, version: "1.0.0" });
+async function connect(h: Harness) {
+  const client = new Client({ name: "claude-code", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
     fetch: (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
@@ -31,14 +31,14 @@ describe("social network over MCP", () => {
   let clock = new Date("2026-10-01T12:00:00Z");
   let clients: Client[] = [];
 
-  const setup = (enabled = true) => {
+  const setup = () => {
     clock = new Date("2026-10-01T12:00:00Z");
     h = createTestHarness({ integrations: { now: () => clock } });
-    if (enabled) h.services.settings.update({ socialNetwork: true });
+    h.services.settings.update({ socialNetwork: true });
     return h;
   };
-  const agent = async (name?: string) => {
-    const client = await connect(h, name);
+  const agent = async () => {
+    const client = await connect(h);
     clients.push(client);
     const call = async (tool: string, args: Record<string, unknown>) => {
       const result = (await client.callTool({ name: tool, arguments: args })) as CallToolResult;

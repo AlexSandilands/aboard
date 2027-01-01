@@ -1,4 +1,4 @@
-import { type SailOverview, type SailScopeEntry, type SailStatus, type BoardSnapshot } from "@repo/contracts";
+import { type SailScopeEntry, type SailStatus, type BoardSnapshot } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineAutomation } from "../sail/types.ts";
@@ -161,99 +161,54 @@ describe("Sail REST routes", () => {
     });
   });
 
-  it("serves an epic's switches, resolved through its project and the board", async () => {
-    const h = await setup();
+  it("resolves an epic's switches through its project and the board, and takes only those of its own", async () => {
+    const h = await setup({ withProjectWide: true });
     const epic = h.services.tasks.createEpic({ projectId: h.project.id, title: "E" }, [], "agent");
-    const path = `/api/sail/projects/${h.project.id}/epics/${epic.id}`;
-    await h.request("/api/sail/board/archive", {
-      method: "PUT",
-      json: { mode: "on", config: { days: 7 } },
-    });
-    await h.request(`/api/sail/projects/${h.project.id}/archive`, {
-      method: "PUT",
-      json: { config: { days: 3 } },
-    });
-
-    const inherited = (await (await h.request(path)).json()) as SailScopeEntry[];
-    expect(inherited).toEqual([
-      {
+    const entries = async (path: string) => (await (await h.request(path)).json()) as SailScopeEntry[];
+    const put = (path: string, json: unknown) => h.request(path, { method: "PUT", json });
+    const lane = `/api/sail/projects/${h.project.id}`;
+    const own = `${lane}/epics/${epic.id}`;
+    await put("/api/sail/board/archive", { mode: "on", config: { days: 7 } });
+    await put(`${lane}/archive`, { config: { days: 3 } });
+    // The automation that acts on no task in an epic isn't in its list, and a switch for it is refused.
+    expect(await entries(own)).toEqual([
+      expect.objectContaining({
         automation: "archive",
         mode: "inherit",
-        config: {},
-        lastOnMode: null,
         enabled: true,
-        preview: false,
         source: "board",
         effectiveConfig: { days: 3 },
-      },
+      }),
     ]);
+    const refused = await put(`${own}/project_wide`, { mode: "on" });
+    expect([refused.status, await refused.text()]).toEqual([400, expect.stringContaining("doesn't apply to epics")]);
 
-    const off = await h.request(`${path}/archive`, {
-      method: "PUT",
-      json: { mode: "off", config: { days: 1 } },
+    const off = (await (await put(`${own}/archive`, { mode: "off", config: { days: 1 } })).json()) as SailScopeEntry[];
+    expect(off).toMatchObject([{ mode: "off", enabled: false, source: "epic", effectiveConfig: { days: 1 } }]);
+    expect((await entries(lane)).find((e) => e.automation === "archive")).toMatchObject({
+      enabled: true,
+      source: "board",
+      effectiveConfig: { days: 3 },
     });
-    expect((await off.json()) as SailScopeEntry[]).toMatchObject([
-      {
-        mode: "off",
-        enabled: false,
-        source: "epic",
-        effectiveConfig: { days: 1 },
-      },
-    ]);
-    // The project's own entry is untouched.
-    const project = (await (await h.request(`/api/sail/projects/${h.project.id}`)).json()) as SailScopeEntry[];
-    expect(project).toMatchObject([{ enabled: true, source: "board", effectiveConfig: { days: 3 } }]);
 
-    await h.request(`${path}/archive`, {
-      method: "PUT",
-      json: { mode: "inherit", config: {} },
-    });
-    expect(h.db.prepare("SELECT count(*) AS n FROM sail_settings WHERE scope_kind = 'epic'").get()).toEqual({
-      n: 0,
-    });
+    // An epic of another project, a plain task, and an id that doesn't exist.
+    const other = h.services.projects.create({ title: "Q", repository: "github.com/acme/q" });
+    const theirs = h.services.tasks.createEpic({ projectId: other.id, title: "E" }, [], "agent");
+    const task = h.services.tasks.create({ projectId: h.project.id, title: "T" });
+    for (const id of [theirs.id, task.id, "missing"]) {
+      expect((await h.request(`${lane}/epics/${id}`)).status).toBe(404);
+      expect((await put(`${lane}/epics/${id}/archive`, { mode: "on" })).status).toBe(404);
+    }
+    const kept = "SELECT automation, scope_id FROM sail_settings WHERE scope_kind = 'epic'";
+    expect(h.db.prepare(kept).all()).toEqual([{ automation: "archive", scope_id: epic.id }]);
   });
 
-  it("describes which automations an epic can switch, leaves the others out of its scope and refuses to set them", async () => {
-    const h = await setup({ withProjectWide: true });
-    const overview = (await (await h.request("/api/sail")).json()) as SailOverview;
-    expect(overview.automations.map((a) => [a.key, a.epicScope])).toEqual([
-      ["archive", true],
-      ["project_wide", false],
-    ]);
-    expect(overview.automations.map((a) => [a.key, a.needsRepo])).toEqual([
-      ["archive", false],
-      ["project_wide", true],
-    ]);
-
-    const epic = h.services.tasks.createEpic({ projectId: h.project.id, title: "E" }, [], "agent");
-    const path = `/api/sail/projects/${h.project.id}/epics/${epic.id}`;
-    const entries = (await (await h.request(path)).json()) as SailScopeEntry[];
-    expect(entries.map((e) => e.automation)).toEqual(["archive"]);
-    // The board and the project still list both.
-    const project = (await (await h.request(`/api/sail/projects/${h.project.id}`)).json()) as SailScopeEntry[];
-    expect(project.map((e) => e.automation)).toEqual(["archive", "project_wide"]);
-
-    const refused = await h.request(`${path}/project_wide`, {
-      method: "PUT",
-      json: { mode: "on" },
-    });
-    expect(refused.status).toBe(400);
-    expect(((await refused.json()) as { error: { message: string } }).error.message).toMatch(/doesn't apply to epics/);
-    expect(
-      (
-        await h.request(`${path}/archive`, {
-          method: "PUT",
-          json: { mode: "on" },
-        })
-      ).status,
-    ).toBe(200);
-    expect(h.db.prepare("SELECT automation FROM sail_settings").all()).toEqual([{ automation: "archive" }]);
-  });
-
-  it("ignores an epic row for an automation that stops applying to epics", async () => {
+  it("keeps no switch of an epic or project that was deleted, nor minds one an epic can't have any more", async () => {
     const h = await setup({ withProjectWide: true });
     const epic = h.services.tasks.createEpic({ projectId: h.project.id, title: "E" }, [], "agent");
-    // A row left from before the flag was set.
+    h.services.sail.setScope("project", h.project.id, "archive", { mode: "on" });
+    h.services.sail.setScope("epic", epic.id, "archive", { mode: "on" }, h.project.id);
+    // A row left from before the automation stopped applying to epics.
     h.db
       .prepare(
         "INSERT INTO sail_settings VALUES ('epic', ?, 'project_wide', 'on', '{}', '2026-01-01T00:00:00.000Z', 'on')",
@@ -262,47 +217,12 @@ describe("Sail REST routes", () => {
     const automation = h.services.sail.automations().find((a) => a.key === "project_wide")!;
     expect(h.services.sail.resolve(automation, h.project.id, epic.id).enabled).toBe(false);
     expect(h.services.sail.projectsWithEpicOn(automation).size).toBe(0);
-  });
 
-  it("only accepts an epic that is in the project", async () => {
-    const h = await setup();
-    const other = h.services.projects.create({
-      title: "Q",
-      repository: "github.com/acme/q",
-    });
-    const epic = h.services.tasks.createEpic({ projectId: other.id, title: "E" }, [], "agent");
-    const task = h.services.tasks.create({
-      projectId: h.project.id,
-      title: "T",
-    });
-    const put = (path: string) => h.request(path, { method: "PUT", json: { mode: "on" } });
-    const base = `/api/sail/projects/${h.project.id}/epics`;
-    // An epic of another project, a plain task, and an id that doesn't exist.
-    for (const id of [epic.id, task.id, "missing"]) {
-      expect((await h.request(`${base}/${id}`)).status).toBe(404);
-      expect((await put(`${base}/${id}/archive`)).status).toBe(404);
-    }
-    expect((await put(`/api/sail/projects/missing/epics/${epic.id}/archive`)).status).toBe(404);
-    expect(() => h.services.sail.scope("epic", epic.id)).toThrow(/not found/);
-    expect(h.db.prepare("SELECT count(*) AS n FROM sail_settings").get()).toEqual({ n: 0 });
-  });
-
-  it("drops an epic's switches when the epic is deleted", async () => {
-    const h = await setup();
-    const epic = h.services.tasks.createEpic({ projectId: h.project.id, title: "E" }, [], "agent");
-    h.services.sail.setScope("epic", epic.id, "archive", { mode: "on" }, h.project.id);
-    h.services.tasks.update(epic.id, { archived: true }, "user");
+    const scopes = () => h.db.prepare("SELECT scope_kind AS kind FROM sail_settings").all();
     h.services.tasks.delete([epic.id], {}, "user");
     h.services.tasks.purge([epic.id], "user");
-    expect(h.db.prepare("SELECT count(*) AS n FROM sail_settings").get()).toEqual({ n: 0 });
-  });
-
-  it("drops a project's switches when the project is deleted", async () => {
-    const h = await setup();
-    h.services.sail.setScope("project", h.project.id, "archive", {
-      mode: "on",
-    });
+    expect(scopes()).toEqual([{ kind: "project" }]);
     h.services.projects.delete(h.project.id);
-    expect(h.db.prepare("SELECT count(*) AS n FROM sail_settings").get()).toEqual({ n: 0 });
+    expect(scopes()).toEqual([]);
   });
 });

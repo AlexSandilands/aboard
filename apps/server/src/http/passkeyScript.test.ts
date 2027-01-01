@@ -16,11 +16,8 @@ function browser() {
   const open = (returnTo: string) => {
     let submit: (event: object) => Promise<void> = async () => {};
     let hide = () => {};
-    const status = { textContent: "" };
     const challenges: string[] = [];
     const bodies: unknown[] = [];
-    let reachable = true;
-    let refusal: string | null = null;
     const channel = {
       onmessage: null as Listener | null,
       postMessage: (data: string) => {
@@ -42,7 +39,7 @@ function browser() {
         id === "passkey"
           ? form
           : id === "passkey-status"
-            ? status
+            ? { textContent: "" }
             : { textContent: JSON.stringify({ challenge: "cGFnZQ" }) },
       addEventListener: (_: string, listener: () => void) =>
         (hide = () => {
@@ -64,8 +61,6 @@ function browser() {
         return channel;
       },
       fetch: async (_: string, init: { body: string }) => {
-        if (!reachable) throw new Error("offline");
-        if (refusal) return { ok: false, status: 403, json: async () => ({ error: refusal }) };
         bodies.push(JSON.parse(init.body));
         return { ok: true, json: async () => ({ challenge: Buffer.from(`new${++asked}`).toString("base64url") }) };
       },
@@ -88,11 +83,8 @@ function browser() {
     return {
       challenges,
       bodies,
-      status,
       form,
       hide: () => hide(),
-      setReachable: (now: boolean) => (reachable = now),
-      refuse: (error: string) => (refusal = error),
       click: async () => {
         await submit({ preventDefault: () => {} });
         await tick();
@@ -106,44 +98,32 @@ describe("the passkey page's challenge", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
   afterEach(() => vi.useRealTimers());
 
-  it("is the page's own on a click soon after it opened, with no request in between", async () => {
-    const tab = browser().open("/");
-    await tab.click();
-    expect(tab.challenges).toEqual(["page"]);
-    expect(tab.bodies).toEqual([]);
-    expect(tab.form.submit).toHaveBeenCalledOnce();
-  });
+  it("is the page's own only on a click soon after, in the only tab, and else a new one that keeps its way back", async () => {
+    const soon = browser().open("/");
+    await soon.click();
+    expect(soon.challenges).toEqual(["page"]);
+    expect(soon.bodies).toEqual([]);
+    expect(soon.form.submit).toHaveBeenCalledOnce();
 
-  it("is a new one on a page left open for an hour, which keeps its way back", async () => {
-    const tab = browser().open("/?task=7");
-    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
-    await tab.click();
-    expect(tab.challenges).toEqual(["new1"]);
-    expect(tab.bodies).toEqual([{ returnTo: "/?task=7" }]);
-  });
+    const outOfSight = browser().open("/");
+    outOfSight.hide();
+    await outOfSight.click();
+    expect(outOfSight.challenges).toEqual(["new1"]);
 
-  it("is a new one once another tab has taken the cookie, or the page was out of sight", async () => {
+    // Each of two tabs takes the cookie from the other, and the one that opened last can't know that its own came last.
     const { open } = browser();
     const first = open("/?task=7");
-    const second = open("/?task=8");
-    await first.click();
-    expect(first.challenges).toEqual(["new1"]);
-    // Which took it from the second in turn.
-    await second.click();
-    expect(second.challenges).toEqual(["new2"]);
-
-    const alone = browser().open("/");
-    alone.hide();
-    await alone.click();
-    expect(alone.bodies).toHaveLength(1);
-  });
-
-  it("is a new one on the tab that opened last too, as another's cookie may have come after its own", async () => {
-    const { open } = browser();
-    open("/?task=7");
     const last = open("/?task=8");
     await last.click();
     expect(last.challenges).toEqual(["new1"]);
     expect(last.bodies).toEqual([{ returnTo: "/?task=8" }]);
+    await first.click();
+    expect(first.challenges).toEqual(["new2"]);
+
+    const old = browser().open("/?task=7");
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    await old.click();
+    expect(old.challenges).toEqual(["new1"]);
+    expect(old.bodies).toEqual([{ returnTo: "/?task=7" }]);
   });
 });

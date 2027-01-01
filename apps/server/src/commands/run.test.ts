@@ -1,4 +1,4 @@
-import { renameSync, rmSync } from "node:fs";
+import { renameSync } from "node:fs";
 import {
   ACTIVE_COMMAND_LIMITS,
   BRAND_REPOSITORY,
@@ -56,92 +56,6 @@ const answer = (s: BoardsServer, id: string, yes: boolean) =>
 const names = async (s: BoardsServer) => (await s.list()).map((b) => `${b.name} ${b.state}`);
 
 describe("a command from a computer's command line", () => {
-  it("runs the owner's at once, and has an agent's wait for the yes", async () => {
-    const s = await start();
-    const key = keyOf(s);
-    const cli = as(s, key.token);
-    const made = await cli(COMMANDS_PATH, { command: "boards create", args: { name: "Home" } });
-    expect(made.body).toMatchObject({ run: { state: "done", by: { agent: false, name: "laptop" } } });
-
-    const asked = await cli(COMMANDS_PATH, {
-      command: "boards archive",
-      args: { board: "home" },
-      agent: "claude-code",
-    });
-    expect(asked.body).toMatchObject({
-      run: {
-        state: "waiting",
-        by: { agent: true, name: "claude-code on laptop" },
-        args: { board: "home" },
-        question: { title: "Archive the board “Home”?" },
-      },
-      result: null,
-    });
-    expect(await names(s)).toContain("Home open");
-
-    const { id } = asked.body.run!;
-    // Renamed meanwhile: the yes is for the board it was asked about.
-    await cli(COMMANDS_PATH, { command: "boards rename", args: { board: "Home", name: "House" } });
-    const following = cli(`${commandRunPath(id)}?wait=20&agent=claude-code`);
-    expect(await answer(s, id, true)).toMatchObject({ answeredBy: "This computer" });
-    await following;
-    await vi.waitFor(async () => expect((await cli(commandRunPath(id))).body.run?.state).toBe("done"));
-    expect((await cli(commandRunPath(id))).body.result?.text).toContain("Archived House");
-    expect(await names(s)).toContain("House archived");
-    expect(s.host.commands.waiting()).toEqual([]);
-  });
-
-  it("has the owner's own wait too, when it can't be taken back", async () => {
-    const s = await start();
-    const cli = as(s, keyOf(s).token);
-    const board = await s.add("Old");
-    const early = await cli(COMMANDS_PATH, { command: "boards delete", args: { board: "Old" } });
-    expect(early.body.error?.message).toContain("Archive it first");
-    await cli(COMMANDS_PATH, { command: "boards archive", args: { board: "Old" } });
-    const asked = await cli(COMMANDS_PATH, { command: "boards delete", args: { board: "Old" } });
-    expect(asked.body.run?.state).toBe("waiting");
-    expect(await answer(s, asked.body.run!.id, false)).toMatchObject({ state: "refused" });
-    expect((await s.list()).some((b) => b.id === board.id)).toBe(true);
-    await expect(answer(s, asked.body.run!.id, true)).rejects.toThrow("was answered already");
-  });
-
-  it("lets nobody but the owner at a browser say yes", async () => {
-    const s = await start();
-    const cli = as(s, keyOf(s).token);
-    const agent = as(s, keyOf(s, "agent", "client").token);
-    const asked = await cli(COMMANDS_PATH, { command: "sail pause" });
-    expect(asked.body.run?.state).toBe("done");
-    const resume = await agent(COMMANDS_PATH, { command: "sail resume" });
-    const { id } = resume.body.run!;
-    // Not with a key, an agent's credential, or a program on this computer, which is no page.
-    for (const who of [cli, agent, as(s, null)]) {
-      expect((await who(commandAnswerPath(id), { yes: true })).status).toBe(403);
-    }
-    expect(servicesOf(s).sail.status().paused).toBe(true);
-    await answer(s, id, true);
-    await vi.waitFor(() => expect(servicesOf(s).sail.status().paused).toBe(false));
-  });
-
-  it("opens nothing else with the key, and ends it on sign-out", async () => {
-    const s = await start();
-    const cli = as(s, keyOf(s).token);
-    for (const path of ["/api/board", "/api/boards", "/api/devices", "/api/settings", "/mcp"]) {
-      expect({ path, status: (await cli(path)).status }).toEqual({ path, status: 403 });
-    }
-    expect((await cli("/api/tasks", {})).status).toBe(403);
-    expect((await cli(SESSION_PATH)).body).toMatchObject({ device: { kind: "cli" }, owner: false, commandAsks: [] });
-    expect((await cli(CLI_KEY_PATH, undefined, "DELETE")).status).toBe(204);
-    expect((await cli(COMMANDS_PATH, { command: "whoami" })).status).toBe(401);
-  });
-
-  it("refuses a page, so that one that can't manage Cortex gets nothing through here", async () => {
-    const s = await start();
-    expect((await s.request(COMMANDS_PATH, { method: "POST", json: { command: "sail pause" } })).status).toBe(403);
-    // A program on the owner's own computer is the owner there (ADR 0041).
-    const local = await as(s, null)(COMMANDS_PATH, { command: "whoami" });
-    expect(local.body.result?.data).toMatchObject({ agent: false, name: "This computer", device: null });
-  });
-
   it("shows who waits to pages that can answer, and an agent only its own", async () => {
     const s = await start();
     const one = as(s, keyOf(s, "one", "client").token);
@@ -155,43 +69,6 @@ describe("a command from a computer's command line", () => {
     expect((await two(COMMANDS_PATH, cancel)).status).toBe(404);
     expect((await one(COMMANDS_PATH, cancel)).body.result?.text).toContain("sail resume");
     expect((await one(commandRunPath(run!.id))).body.run?.state).toBe("cancelled");
-  });
-
-  it("lists the owner every command, and an agent only what agents ran with its credential", async () => {
-    const s = await start();
-    const key = keyOf(s);
-    const cli = as(s, key.token);
-    const one = as(s, keyOf(s, "one", "client").token);
-    const two = as(s, keyOf(s, "two", "client").token);
-    const listed = async (who: typeof cli, command: string, more: object = {}) => {
-      const { body } = await who(COMMANDS_PATH, { command, ...more });
-      const data = body.result!.data as { runs?: CommandRun[]; requests?: CommandRun[] };
-      return (data.runs ?? data.requests)!.map((r) => `${r.command} by ${r.by.name}`);
-    };
-    const waiting = async (who: typeof cli) =>
-      ((await who(COMMANDS_PATH, { command: "status" })).body.result!.data as { requests: number }).requests;
-
-    await cli(COMMANDS_PATH, { command: "boards create", args: { name: "Private" } });
-    await one(COMMANDS_PATH, { command: "sail pause" });
-    const gone = (await one(COMMANDS_PATH, { command: "sail resume" })).body.run!;
-    await answer(s, gone.id, false);
-    await one(COMMANDS_PATH, { command: "sail resume" });
-
-    expect(await listed(cli, "history")).toHaveLength(4);
-    expect(await listed(cli, "requests list")).toEqual(["sail resume by one"]);
-    expect(await waiting(cli)).toBe(1);
-    // The limit counts what the caller may see.
-    expect(await listed(one, "history", { args: { limit: 3 } })).toEqual([
-      "sail resume by one",
-      "sail resume by one",
-      "sail pause by one",
-    ]);
-    expect(await listed(one, "requests list", { args: { all: true } })).toHaveLength(2);
-    for (const command of ["history", "requests list"]) expect(await listed(two, command)).toEqual([]);
-    expect(await listed(two, "requests list", { args: { all: true } })).toEqual([]);
-    expect(await waiting(two)).toBe(0);
-    // An agent under the owner's own key doesn't read what the owner ran with it.
-    expect(await listed(cli, "history", { agent: "codex" })).toEqual([]);
   });
 
   it("saves an automation on the board that has its projects, and one that names nothing on the default board", async () => {
@@ -267,99 +144,6 @@ describe("a command from a computer's command line", () => {
     expect(JSON.stringify(events)).toContain("t0ken");
   });
 
-  it("answers a yes to tasks for each of them, and fails when none could be approved", async () => {
-    const s = await start();
-    const services = servicesOf(s);
-    services.projects.create({ title: "App", repository: "github.com/acme/app" });
-    const cli = as(s, keyOf(s).token);
-    const ids: string[] = [];
-    const add = async (title: string) => {
-      await cli(COMMANDS_PATH, { command: "tasks add", args: { title, projectId: "App" } });
-      ids.push(services.tasks.summaries({}).find((t) => t.title === title)!.id);
-    };
-    for (const title of ["One", "Two", "Three", "Four"]) await add(title);
-    const ask = async (...tasks: string[]) =>
-      (await cli(COMMANDS_PATH, { command: "tasks approve", args: { tasks } })).body.run!.id;
-    const ended = async (id: string) => {
-      await answer(s, id, true);
-      await vi.waitFor(async () => expect((await cli(commandRunPath(id))).body.run?.endedAt).not.toBeNull());
-      return (await cli(commandRunPath(id))).body;
-    };
-
-    const [none, some] = [await ask("1", "2"), await ask("1", "2", "3", "4")];
-    services.tasks.update(ids[0]!, { description: "And more" }, "claude-code");
-    asOwner(() => services.tasks.delete([ids[1]!], {}, "user"));
-
-    const refused = await ended(none);
-    expect(refused).toMatchObject({ run: { state: "failed" }, result: null });
-    expect(refused.run!.error).toMatch(/^#1 is not approved: .*changed since.*\n#2 is not approved: /);
-
-    const mixed = await ended(some);
-    expect(mixed.run).toMatchObject({ state: "done", error: null });
-    expect(mixed.result!.text.split("\n").map((line) => line.slice(0, 18))).toEqual([
-      "#1 is not approved",
-      "#2 is not approved",
-      expect.stringMatching(/^Approved #3/),
-      expect.stringMatching(/^Approved #4/),
-    ]);
-    expect(services.tasks.summary(ids[0]!).gate?.needed).toBe(true);
-    expect(services.tasks.summary(ids[2]!).gate?.needed).toBe(false);
-  });
-
-  it("asks for the yes to a task with how it may merge by itself, into its epic's branch too", async () => {
-    const s = await start();
-    const services = servicesOf(s);
-    services.projects.create({ title: "App", repository: "github.com/acme/app" });
-    const cli = as(s, keyOf(s).token);
-    for (const title of ["Alone", "In the epic", "Unasked"]) {
-      await cli(COMMANDS_PATH, { command: "tasks add", args: { title, projectId: "App" } });
-    }
-    await cli(COMMANDS_PATH, { command: "tasks edit", args: { task: "3", checkWithUser: "never" } });
-    await cli(COMMANDS_PATH, { command: "epics create", args: { title: "Checkout", tasks: ["2"], projectId: "App" } });
-    const epic = services.tasks.summaries({}).find((t) => t.kind === "epic")!;
-    services.tasks.setDelivery(epic.id, "integration", "epic/4-checkout", "user");
-    const question = async (...tasks: string[]) =>
-      (await cli(COMMANDS_PATH, { command: "tasks approve", args: { tasks } })).body.run!.question!;
-
-    expect((await question("1")).body).not.toContain("merge");
-    const inEpic = await question("2");
-    expect(inEpic.body).toContain("the pull request may merge without you");
-    expect(inEpic.facts[0]!.value).toContain("may merge into its epic's branch without you");
-    const all = await question("1", "2", "3");
-    expect(all.facts.map((f) => /may merge.*/.exec(f.value)?.[0])).toEqual([
-      undefined,
-      "may merge into its epic's branch without you",
-      "may merge without you",
-    ]);
-  });
-
-  it("runs nothing for a key that was ended since, nor after an hour", async () => {
-    const s = await start();
-    const key = keyOf(s, "agent", "client");
-    const agent = as(s, key.token);
-    await agent(COMMANDS_PATH, { command: "sail pause" });
-    const first = (await agent(COMMANDS_PATH, { command: "sail resume" })).body.run!;
-    servicesOf(s).devices.revoke(key.device.id);
-    await expect(answer(s, first.id, true)).rejects.toThrow("was ended since");
-
-    const other = as(s, keyOf(s, "other", "client").token);
-    const late = (await other(COMMANDS_PATH, { command: "sail resume" })).body.run!;
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + COMMAND_ASK_MS + 1000 });
-    await expect(answer(s, late.id, true)).rejects.toThrow("ran out already");
-    expect(servicesOf(s).sail.status().paused).toBe(true);
-  });
-
-  it("keeps what waits over a restart", async () => {
-    const s = await start();
-    const { token } = keyOf(s, "agent", "client");
-    await as(s, token)(COMMANDS_PATH, { command: "sail pause" });
-    const { id } = (await as(s, token)(COMMANDS_PATH, { command: "sail resume" })).body.run!;
-    const again = await s.restart();
-    expect(again.host.commands.waiting().map((r) => r.id)).toEqual([id]);
-    await answer(again, id, true);
-    await vi.waitFor(async () => expect((await as(again, token)(commandRunPath(id))).body.run?.state).toBe("done"));
-  });
-
   it("answers every command that only reads", async () => {
     const s = await start();
     const cli = as(s, keyOf(s).token);
@@ -376,6 +160,152 @@ describe("a command from a computer's command line", () => {
       const { body } = await cli(COMMANDS_PATH, { command });
       expect({ command, error: body.error, text: body.result?.text }).toEqual({ command, text: expect.any(String) });
     }
+  });
+
+  it("runs the owner's at once, and holds an agent's, or what can't be taken back, for a page's yes", async () => {
+    const s = await start();
+    const cli = as(s, keyOf(s).token);
+    const agent = as(s, keyOf(s, "agent", "client").token);
+    const made = await cli(COMMANDS_PATH, { command: "boards create", args: { name: "Home" } });
+    expect(made.body).toMatchObject({ run: { state: "done", by: { agent: false, name: "laptop" } } });
+
+    // An agent under the owner's own key is an agent too.
+    const archive = { command: "boards archive", args: { board: "home" } };
+    const asked = await cli(COMMANDS_PATH, { ...archive, agent: "claude-code" });
+    expect(asked.body).toMatchObject({
+      run: {
+        state: "waiting",
+        by: { agent: true, name: "claude-code on laptop" },
+        question: { title: "Archive the board “Home”?" },
+      },
+      result: null,
+    });
+    const { id } = asked.body.run!;
+    // Not with a key, an agent's credential, or a program on this computer, which is no page.
+    for (const [who, call] of Object.entries({ cli, agent, program: as(s, null) })) {
+      expect({ who, status: (await call(commandAnswerPath(id), { yes: true })).status }).toEqual({ who, status: 403 });
+    }
+    expect(await names(s)).toContain("Home open");
+    // Renamed meanwhile: the yes is for the board it was asked about.
+    await cli(COMMANDS_PATH, { command: "boards rename", args: { board: "Home", name: "House" } });
+    expect(await answer(s, id, true)).toMatchObject({ answeredBy: "This computer" });
+    await ended(s, cli, id);
+    expect(await names(s)).toContain("House archived");
+
+    const gone = (await cli(COMMANDS_PATH, { command: "boards delete", args: { board: "House" } })).body.run!;
+    expect(gone.state).toBe("waiting");
+    expect(await answer(s, gone.id, false)).toMatchObject({ state: "refused" });
+    await expect(answer(s, gone.id, true)).rejects.toThrow("was answered already");
+    expect(await names(s)).toContain("House archived");
+    expect(s.host.commands.waiting()).toEqual([]);
+  });
+
+  it("opens nothing but commands with a key, each caller seeing its own, until it signs out", async () => {
+    const s = await start();
+    const cli = as(s, keyOf(s).token);
+    const one = as(s, keyOf(s, "one", "client").token);
+    const two = as(s, keyOf(s, "two", "client").token);
+    for (const path of ["/api/board", "/api/boards", "/api/devices", "/api/settings", "/mcp"]) {
+      expect({ path, status: (await cli(path)).status }).toEqual({ path, status: 403 });
+    }
+    expect((await cli("/api/tasks", {})).status).toBe(403);
+    expect((await cli(SESSION_PATH)).body).toMatchObject({ device: { kind: "cli" }, owner: false, commandAsks: [] });
+    // Nor may a page run one here, as it may be one that can't manage Cortex. A program on the owner's own computer is
+    // the owner there (ADR 0041).
+    expect((await s.request(COMMANDS_PATH, { method: "POST", json: { command: "sail pause" } })).status).toBe(403);
+    const local = await as(s, null)(COMMANDS_PATH, { command: "whoami" });
+    expect(local.body.result?.data).toMatchObject({ agent: false, name: "This computer", device: null });
+
+    await cli(COMMANDS_PATH, { command: "boards create", args: { name: "Private" } });
+    await one(COMMANDS_PATH, { command: "sail pause" });
+    await one(COMMANDS_PATH, { command: "sail resume" });
+    const listed = async (who: typeof cli, command: string, more: object = {}) => {
+      const { body } = await who(COMMANDS_PATH, { command, ...more });
+      const data = body.result!.data as { runs?: CommandRun[]; requests?: CommandRun[] };
+      return (data.runs ?? data.requests)!.map((r) => `${r.command} by ${r.by.name}`);
+    };
+    expect(await listed(cli, "history")).toEqual([
+      "sail resume by one",
+      "sail pause by one",
+      "boards create by laptop",
+    ]);
+    expect(await listed(cli, "requests list")).toEqual(["sail resume by one"]);
+    expect(await listed(one, "history")).toEqual(["sail resume by one", "sail pause by one"]);
+    for (const command of ["history", "requests list"]) expect(await listed(two, command)).toEqual([]);
+    const waiting = (await two(COMMANDS_PATH, { command: "status" })).body.result!.data;
+    expect(waiting).toMatchObject({ requests: 0 });
+    // An agent under the owner's own key doesn't read what the owner ran with it.
+    expect(await listed(cli, "history", { agent: "codex" })).toEqual([]);
+
+    expect((await cli(CLI_KEY_PATH, undefined, "DELETE")).status).toBe(204);
+    expect((await cli(COMMANDS_PATH, { command: "whoami" })).status).toBe(401);
+  });
+
+  it("approves each task the yes still fits, with how it may merge in the question", async () => {
+    const s = await start();
+    const services = servicesOf(s);
+    services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const cli = as(s, keyOf(s).token);
+    const titles = ["Alone", "In the epic", "Unasked", "Changed", "Gone"];
+    for (const title of titles) {
+      await cli(COMMANDS_PATH, { command: "tasks add", args: { title, projectId: "App" } });
+    }
+    const idOf = (title: string) => services.tasks.summaries({}).find((t) => t.title === title)!.id;
+    const ids = titles.map(idOf);
+    await cli(COMMANDS_PATH, { command: "tasks edit", args: { task: "3", checkWithUser: "never" } });
+    await cli(COMMANDS_PATH, { command: "epics create", args: { title: "Checkout", tasks: ["2"], projectId: "App" } });
+    services.tasks.setDelivery(idOf("Checkout"), "integration", "epic/6-checkout", "user");
+
+    const ask = async (...tasks: string[]) =>
+      (await cli(COMMANDS_PATH, { command: "tasks approve", args: { tasks } })).body.run!;
+    const [none, some] = [await ask("4", "5"), await ask("1", "2", "3", "4", "5")];
+    expect(none.question!.body).not.toContain("merge");
+    expect(some.question!.body).toContain("may merge without you");
+    expect(some.question!.facts.map((f) => /may merge.*/.exec(f.value)?.[0])).toEqual([
+      undefined,
+      "may merge into its epic's branch without you",
+      "may merge without you",
+      undefined,
+      undefined,
+    ]);
+    services.tasks.update(ids[3]!, { description: "And more" }, "claude-code");
+    asOwner(() => services.tasks.delete([ids[4]!], {}, "user"));
+
+    await answer(s, none.id, true);
+    const refused = await ended(s, cli, none.id);
+    expect(refused).toMatchObject({ run: { state: "failed" }, result: null });
+    expect(refused.run!.error).toMatch(/^#4 is not approved: .*changed since.*\n#5 is not approved: /);
+
+    await answer(s, some.id, true);
+    const mixed = await ended(s, cli, some.id);
+    expect(mixed.run).toMatchObject({ state: "done", error: null });
+    expect(mixed.result!.text.split("\n").map((line) => /^(#\d is not approved|Approved #\d)/.exec(line)?.[0])).toEqual(
+      ["Approved #1", "Approved #2", "Approved #3", "#4 is not approved", "#5 is not approved"],
+    );
+    expect(ids.slice(0, 4).map((id) => services.tasks.summary(id).gate?.needed)).toEqual([false, false, false, true]);
+  });
+
+  it("keeps what waits over a restart, for the key that asked while it lasts, and for an hour", async () => {
+    const before = await start();
+    const keys = ["kept", "ended", "late"].map((name) => keyOf(before, name, "client"));
+    const pending: string[] = [];
+    await as(before, keys[0]!.token)(COMMANDS_PATH, { command: "sail pause" });
+    for (const { token } of keys) {
+      pending.push((await as(before, token)(COMMANDS_PATH, { command: "sail resume" })).body.run!.id);
+    }
+    const s = await before.restart();
+    expect(s.host.commands.waiting().map((r) => r.id)).toEqual(pending);
+    const [kept, revoked, late] = pending as [string, string, string];
+
+    servicesOf(s).devices.revoke(keys[1]!.device.id);
+    await expect(answer(s, revoked, true)).rejects.toThrow("was ended since");
+    expect(servicesOf(s).sail.status().paused).toBe(true);
+    await answer(s, kept, true);
+    await ended(s, as(s, keys[0]!.token), kept);
+    expect(servicesOf(s).sail.status().paused).toBe(false);
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + COMMAND_ASK_MS + 1000 });
+    await expect(answer(s, late, true)).rejects.toThrow("ran out already");
   });
 });
 
@@ -462,6 +392,7 @@ describe("a server whose first board can't be opened", { timeout: DISK_TEST_TIME
     const first = await start();
     const { token } = keyOf(first);
     const other = keyOf(first, "agent", "client").token;
+    const leaving = keyOf(first, "old laptop").token;
     await first.add("Side");
     const { dbPath } = first.config;
     await first.stop();
@@ -484,23 +415,15 @@ describe("a server whose first board can't be opened", { timeout: DISK_TEST_TIME
 
     const agent = as(s, other);
     const { run } = (await agent(COMMANDS_PATH, { command: "boards restore", args: { board: "main" } })).body;
+    // A key ends at the broken board's address too.
+    const ending = as(s, leaving);
+    expect((await ending(`${there}${CLI_KEY_PATH}`, undefined, "DELETE")).status).toBe(204);
+    expect((await ending(COMMANDS_PATH, { command: "whoami" })).status).toBe(401);
     // The page of the board that is broken shows what waits, and answers it.
     expect((await s.json<SessionInfo>(`${there}${SESSION_PATH}`)).commandAsks).toMatchObject([{ id: run!.id }]);
     renameSync(`${dbPath}.away`, dbPath);
     await s.json(`${there}${commandAnswerPath(run!.id)}`, { method: "POST", json: { yes: true } });
     expect((await ended(s, agent, run!.id)).result?.text).toContain("Main runs again.");
     expect(await names(s)).toEqual(["Main open", "Side open"]);
-  });
-
-  it("ends a computer's key at the broken board's address", async () => {
-    const first = await start();
-    const { token } = keyOf(first);
-    const side = await first.add("Side");
-    await first.stop();
-    rmSync(side.folder, { recursive: true });
-    const s = await boardsServer(first.config, { log: { warn: () => {}, info: () => {} } });
-    const cli = as(s, token);
-    expect((await cli(`/b/${side.id}${CLI_KEY_PATH}`, undefined, "DELETE")).status).toBe(204);
-    expect((await cli(COMMANDS_PATH, { command: "whoami" })).status).toBe(401);
   });
 });

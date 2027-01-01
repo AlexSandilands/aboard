@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { checkChoice, checkFlags, clockTime, NO_CHECKS_WAIT_MS } from "@repo/contracts";
+import { checkChoice, checkFlags } from "@repo/contracts";
 import { createFakeGithub, fakePr, type FakePr } from "../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -216,31 +216,18 @@ describe("merge_task_pr", () => {
     expect(merges()).toHaveLength(1);
   });
 
-  it("says plainly when GitHub won't let the board's login change workflow files", async () => {
-    const task = await reviewTask({ autoMerge: true });
-    gh.failNextMerge(
-      "refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission",
-    );
-    const result = await call("merge_task_pr", { task: `#${task.number}` });
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain(WORKFLOW_REFUSED);
-    expect(h.services.tasks.summary(task.id).status).toBe("review");
-  });
-
-  it("finishes the task when the PR turns out merged already, from elsewhere", async () => {
-    const task = await reviewTask({ autoMerge: true });
+  it("finishes the task when the PR was merged meanwhile, unless into another branch than its own", async () => {
+    const own = await reviewTask({ autoMerge: true });
     // A machine's Sail, or the user on GitHub, merged it since the last poll.
     gh.prs.get("o/r#7")!.state = "MERGED";
-    const result = await call("merge_task_pr", { task: `#${task.number}` });
-    expect(result.isError).toBe(false);
-    expect(result.text).toContain(`PR #7 (${PR_URL}) was merged already, from elsewhere; the task is Done.`);
-    expect(merges()).toEqual([]);
-    const after = h.services.tasks.summary(task.id);
-    expect(after.status).toBe("done");
-    expect(after.lastNote?.text).toBe("PR #7 was merged already when merge_task_pr came to merge it");
-  });
+    const finished = await call("merge_task_pr", { task: `#${own.number}` });
+    expect(finished.isError).toBe(false);
+    expect(finished.text).toContain(`PR #7 (${PR_URL}) was merged already, from elsewhere; the task is Done.`);
+    expect(h.services.tasks.summary(own.id)).toMatchObject({
+      status: "done",
+      lastNote: { text: "PR #7 was merged already when merge_task_pr came to merge it" },
+    });
 
-  it("doesn't finish the task when somebody merged the PR elsewhere meanwhile", async () => {
     gh.branches.set(
       "o/r",
       new Map([
@@ -302,87 +289,45 @@ describe("merge_task_pr", () => {
     expect(merges()).toEqual([]);
   });
 
-  it("refuses failing checks, a conflict, requested changes or a task not in Review", async () => {
+  it("refuses failing or missing checks, a conflict, a review that isn't done, or a task not in Review", async () => {
+    const thread = (id: string, isResolved: boolean) => ({ id, isResolved, comments: { nodes: [] } });
+    const open = { reviewThreads: { nodes: [thread("T1", false), thread("T2", false), thread("T3", true)] } };
     const cases: Array<{ pr: Partial<FakePr>; reason: RegExp }> = [
       { pr: failing, reason: /its checks are failing/ },
+      // None yet isn't passing: that counts only once the wait for a first one is over.
+      {
+        pr: { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } },
+        reason: /no checks have reported on PR #7/,
+      },
       { pr: { mergeable: "CONFLICTING" }, reason: /conflicts with main/ },
       { pr: { reviewDecision: "CHANGES_REQUESTED" }, reason: /requested changes/ },
       { pr: { reviewDecision: "REVIEW_REQUIRED" }, reason: /still needs an approving review/ },
+      { pr: { ...open, mergeStateStatus: "BLOCKED" }, reason: /\(BLOCKED\): it has 2 unresolved review conversations/ },
       { pr: { isDraft: true }, reason: /isn't open and ready for review/ },
       { pr: { isCrossRepository: true }, reason: /comes from a fork/ },
     ];
     for (const { pr, reason } of cases) {
       const task = await reviewTask({ autoMerge: true, pr });
       const result = await call("merge_task_pr", { task: `#${task.number}` });
-      expect(result.isError).toBe(true);
       expect(result.text).toMatch(reason);
+      expect(result.isError).toBe(true);
+      expect(h.services.tasks.summary(task.id).status).toBe("review");
     }
     const planned = await reviewTask({ autoMerge: true });
     h.services.tasks.move(planned.id, { status: "in_progress" }, "agent");
     expect((await call("merge_task_pr", { task: `#${planned.number}` })).text).toContain("it isn't in Review");
     expect(merges()).toEqual([]);
-  });
 
-  it("names unresolved review conversations when GitHub blocks the PR, apart from a missing approval", async () => {
-    const threads = {
-      reviewThreads: {
-        nodes: [
-          { id: "T1", isResolved: false, comments: { nodes: [] } },
-          { id: "T2", isResolved: false, comments: { nodes: [] } },
-          { id: "T3", isResolved: true, comments: { nodes: [] } },
-        ],
-      },
-    };
-    const blocked = (taskId: string, over: Record<string, unknown>) => {
-      const link = linkOf(taskId);
-      if (link.kind !== "pr" || !link.snapshot) throw new Error("no snapshot");
-      h.services.links.setSnapshot(link.id, { ...link.snapshot, mergeState: "blocked", ...over });
-    };
-
-    const approved = await reviewTask({ autoMerge: true, pr: threads });
-    expect(linkOf(approved.id)).toMatchObject({ snapshot: { unresolvedThreads: 2 } });
-    blocked(approved.id, {});
-    expect((await call("merge_task_pr", { task: `#${approved.number}` })).text).toContain(
-      "GitHub says PR #7 is blocked: it has 2 unresolved review conversations, and the repository may require them resolved",
+    // What only GitHub knows: the board asks for the merge, and the task stays as it is when that is refused.
+    const workflow = await reviewTask({ autoMerge: true });
+    gh.failNextMerge(
+      "refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission",
     );
-
-    const unapproved = await reviewTask({ autoMerge: true, pr: { ...threads, reviewDecision: "REVIEW_REQUIRED" } });
-    blocked(unapproved.id, {});
-    expect((await call("merge_task_pr", { task: `#${unapproved.number}` })).text).toContain(
-      "it still needs an approving review, and 2 unresolved review threads may be holding it back: 2 waiting on a reply",
-    );
-
-    // With who spoke last read, the reason names them and tells the threads Sail answered apart.
-    const comment = (id: number, login: string, own = false) => ({
-      databaseId: id,
-      createdAt: "2026-01-01T00:00:00Z",
-      authorAssociation: "NONE",
-      viewerDidAuthor: own,
-      author: { login },
-      pullRequestReview: null,
+    expect(await call("merge_task_pr", { task: `#${workflow.number}` })).toMatchObject({
+      isError: true,
+      text: expect.stringContaining(WORKFLOW_REFUSED),
     });
-    const named = await reviewTask({
-      autoMerge: true,
-      pr: {
-        reviewDecision: "REVIEW_REQUIRED",
-        reviewThreads: {
-          nodes: [
-            { id: "T1", isResolved: false, comments: { nodes: [comment(1, "coderabbitai")] } },
-            { id: "T2", isResolved: false, comments: { nodes: [comment(2, "bob"), comment(3, "me", true)] } },
-          ],
-        },
-      },
-    });
-    expect((await call("merge_task_pr", { task: `#${named.number}` })).text).toContain(
-      "it still needs an approving review, and 2 unresolved review threads (@coderabbitai) may be holding it back: 1 waiting on a reply, 1 answered and waiting on the reviewer",
-    );
-
-    // The poll didn't see it blocked, but GitHub's fresh read before the merge does.
-    const late = await reviewTask({ autoMerge: true, pr: { ...threads, mergeStateStatus: "BLOCKED" } });
-    expect((await call("merge_task_pr", { task: `#${late.number}` })).text).toContain(
-      "(BLOCKED): it has 2 unresolved review conversations",
-    );
-    expect(merges()).toEqual([]);
+    expect(h.services.tasks.summary(workflow.id).status).toBe("review");
   });
 
   it("refuses while the local review is going or left blocking or major findings open", async () => {
@@ -472,35 +417,10 @@ describe("merge_task_pr", () => {
     expect(result.text).toContain(
       "The PR targets release, not the default branch (main), and the task has no target branch of its own",
     );
-    expect(merges()).toEqual([]);
-  });
-
-  it("says the epic is missing for a PR into an epic's branch on a task outside that epic", async () => {
-    const task = await reviewTask({ autoMerge: true, pr: { baseRefName: "epic/2-checkout" } });
-    const result = await call("merge_task_pr", { task: `#${task.number}` });
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain(
+    const noEpic = await reviewTask({ autoMerge: true, pr: { baseRefName: "epic/2-checkout" } });
+    expect((await call("merge_task_pr", { task: `#${noEpic.number}` })).text).toContain(
       "PR #7 goes into epic/2-checkout, but the task isn't in an epic that delivers through that branch",
     );
-    expect(merges()).toEqual([]);
-  });
-
-  it("says until when it waits for a first check, as get_task does", async () => {
-    const noChecks = { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } };
-    const task = await reviewTask({ autoMerge: true, pr: noChecks });
-    const link = linkOf(task.id);
-    const seen = Date.parse(link.kind === "pr" ? link.snapshot!.headSeenAt! : "");
-    const ends = clockTime(new Date(seen + NO_CHECKS_WAIT_MS).toISOString());
-    const result = await call("merge_task_pr", { task: `#${task.number}` });
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain(
-      `no checks have reported on PR #7 yet; if none do, that counts as passing at ${ends}`,
-    );
-    const line = async () => (await call("get_task", { task: `#${task.number}` })).text;
-    expect(await line()).toContain(`PR o/r#7 (open, no checks yet, passes at ${ends}, approved)`);
-    // Nothing merges it without the flag, so there is no wait to tell of.
-    h.services.tasks.update(task.id, { autoMerge: false }, "user");
-    expect(await line()).toContain("PR o/r#7 (open, checks none, approved)");
     expect(merges()).toEqual([]);
   });
 

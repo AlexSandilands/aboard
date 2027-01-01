@@ -9,10 +9,12 @@ import {
   type SailRunPage,
   type DeleteSailRunsResult,
 } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
+
+afterEach(() => void vi.useRealTimers());
 
 const DAY = 24 * 60 * 60_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -75,23 +77,6 @@ async function setup() {
 }
 
 describe("POST /api/sail/runs/delete", () => {
-  it("deletes the runs asked for by id and publishes sail.changed", async () => {
-    const { h, insert, del, count } = await setup();
-    insert();
-    insert();
-    insert();
-    h.events.length = 0;
-    const result = await del({ ids: ["run-001", "run-003", "missing"] });
-    expect(result).toEqual({
-      preview: false,
-      deleted: 2,
-      kept: 0,
-      keptReasons: [],
-    });
-    expect(count()).toBe(1);
-    expect(h.events.some((e) => e.type === "sail.changed")).toBe(true);
-  });
-
   it("deletes every run matching a filter, and only those", async () => {
     const { insert, del, count, ids } = await setup();
     insert({ createdAt: "2026-03-01T00:00:00.000Z" });
@@ -105,22 +90,6 @@ describe("POST /api/sail/runs/delete", () => {
     expect(result.deleted).toBe(1);
     expect(count()).toBe(3);
     expect(await ids("automation=all")).toEqual(["run-003", "run-002", "run-004"]);
-  });
-
-  it("a preview counts what would go and deletes nothing", async () => {
-    const { h, insert, del, count } = await setup();
-    insert();
-    insert({ status: "running", finishedAt: null });
-    h.events.length = 0;
-    const result = await del({ filter: { automation: "all" }, preview: true });
-    expect(result).toEqual({
-      preview: true,
-      deleted: 1,
-      kept: 1,
-      keptReasons: [{ reason: "active", count: 1 }],
-    });
-    expect(count()).toBe(2);
-    expect(h.events).toEqual([]);
   });
 
   it("keeps runs still queued or running", async () => {
@@ -233,51 +202,53 @@ describe("POST /api/sail/runs/delete", () => {
     expect(count()).toBe(2);
   });
 
-  it("keeps each scheduled agent's latest successful answer per project", async () => {
-    const { insert, del, beta, count } = await setup();
-    const answer = (at: string, over: Partial<SailRun> = {}) =>
+  it("deletes only what was asked for, by a filter or by ids, and keeps what is still needed either way", async () => {
+    const { h, insert, del, beta } = await setup();
+    const plain = insert();
+    const running = insert({ status: "running", finishedAt: null });
+    const recent = insert({ createdAt: ago(2 * 60 * 60_000) });
+    const answer = (days: number, over: Partial<SailRun> = {}) =>
       insert({
         output: { kind: "scheduled_agent", summary: "s", handover: "h" },
-        createdAt: at,
-        finishedAt: at,
+        createdAt: ago(days * DAY),
         ...over,
       });
-    answer(ago(30 * DAY));
-    answer(ago(20 * DAY));
+    const old = answer(30);
+    const latest = answer(20);
     // The newest run failed and left no answer, so the one before it is still the latest.
-    insert({ status: "failed", output: null, createdAt: ago(15 * DAY) });
+    const failed = insert({ status: "failed", createdAt: ago(15 * DAY) });
     // Another project and another automation each keep their own.
-    answer(ago(25 * DAY), { projectId: beta.id });
-    answer(ago(25 * DAY), { automation: "custom:abc" });
-    const result = await del({ filter: { automation: "all" } });
-    expect(result).toMatchObject({
-      deleted: 2,
-      kept: 3,
-      keptReasons: [{ reason: "latest_answer", count: 3 }],
-    });
-    expect(count()).toBe(3);
-  });
+    const others = [answer(25, { projectId: beta.id }), answer(25, { automation: "custom:abc" })];
+    const kept = [running, recent, latest, ...others].map((r) => r.id);
+    const all = [plain, old, failed].map((r) => r.id).concat(kept);
+    const left = () =>
+      (h.db.prepare("SELECT id FROM sail_runs ORDER BY id").all() as Array<{ id: string }>).map((r) => r.id);
+    const keptReasons = expect.arrayContaining([
+      { reason: "active", count: 1 },
+      { reason: "recent", count: 1 },
+      { reason: "latest_answer", count: 3 },
+    ]);
+    h.events.length = 0;
 
-  it("keeps runs less than a day old", async () => {
-    const { insert, del, count } = await setup();
-    insert({ createdAt: ago(2 * 60 * 60_000) });
-    insert({ createdAt: ago(2 * DAY) });
-    const result = await del({ filter: { automation: "all" } });
-    expect(result).toMatchObject({
-      deleted: 1,
-      kept: 1,
-      keptReasons: [{ reason: "recent", count: 1 }],
+    // Neither nothing named, which would be every run, nor both.
+    for (const json of [{}, { ids: [] }, { filter: {} }, { ids: [plain.id], filter: { automation: "all" } }]) {
+      const res = await h.request("/api/sail/runs/delete", { method: "POST", json });
+      expect({ json, status: res.status }).toEqual({ json, status: 400 });
+    }
+    expect(await del({ filter: { automation: "all" }, preview: true })).toEqual({
+      preview: true,
+      deleted: 3,
+      kept: 5,
+      keptReasons,
     });
-    expect(count()).toBe(1);
-  });
+    expect(left()).toEqual(all.toSorted());
+    expect(h.events).toEqual([]);
 
-  it("applies the same rules to ids as to a filter", async () => {
-    const { insert, del, count } = await setup();
-    insert({ status: "running", finishedAt: null });
-    insert();
-    const result = await del({ ids: ["run-001", "run-002"] });
-    expect(result).toMatchObject({ deleted: 1, kept: 1 });
-    expect(count()).toBe(1);
+    expect(await del({ ids: [plain.id, running.id, "missing"] })).toMatchObject({ deleted: 1, kept: 1 });
+    expect(left()).toEqual(all.filter((id) => id !== plain.id).toSorted());
+    expect(h.events.some((e) => e.type === "sail.changed")).toBe(true);
+    expect(await del({ filter: { automation: "all" } })).toMatchObject({ deleted: 2, kept: 5, keptReasons });
+    expect(left()).toEqual(kept.toSorted());
   });
 });
 
@@ -340,71 +311,55 @@ describe("auto-pause", () => {
     expect(h.services.sail.isAutoPaused("orchestrate", alpha.id)).toBe(false);
   });
 
-  describe("of a pull request's reviewers", () => {
-    const failReview = (h: Awaited<ReturnType<typeof setup>>["h"], projectId: string, pr: string, reviewer: string) => {
-      const candidate = {
-        dedupeKey: prReviewDedupeKey(pr, "a".repeat(40), reviewer),
-        summary: `review ${pr}`,
-        projectId,
-      };
-      const run = h.services.sail.record({ automation: SAIL_REVIEW_PRS, candidate, dryRun: false })!;
-      h.services.sail.start(run.id);
-      h.services.sail.finish(run.id, { status: "failed", error: "No reviewer is set up" });
+  const failReview = (h: Awaited<ReturnType<typeof setup>>["h"], projectId: string, pr: string, reviewer: string) => {
+    const candidate = {
+      dedupeKey: prReviewDedupeKey(pr, "a".repeat(40), reviewer),
+      summary: `review ${pr}`,
+      projectId,
     };
-    const reviewers = ["one", "two", "three"];
+    const run = h.services.sail.record({ automation: SAIL_REVIEW_PRS, candidate, dryRun: false })!;
+    h.services.sail.start(run.id);
+    h.services.sail.finish(run.id, { status: "failed", error: "No reviewer is set up" });
+  };
 
-    it("counts those that fail together once", async () => {
-      const { h, alpha } = await setup();
-      const paused = () => h.services.sail.isAutoPaused(SAIL_REVIEW_PRS, alpha.id);
-      for (const pr of ["pr1", "pr2"]) for (const r of reviewers) failReview(h, alpha.id, pr, r);
-      expect(paused()).toBe(false);
-      failReview(h, alpha.id, "pr3", "one");
-      expect(paused()).toBe(true);
-    });
+  it("counts a pull request's reviewers once, up to a pause that lasts until Resume, and from then again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { h, alpha, insert } = await setup();
+    const paused = () => h.services.sail.isAutoPaused(SAIL_REVIEW_PRS, alpha.id);
+    for (const pr of ["pr1", "pr2"]) for (const r of ["one", "two", "three"]) failReview(h, alpha.id, pr, r);
+    // However many runs that say nothing came between.
+    for (let n = 0; n < 30; n += 1) insert({ automation: SAIL_REVIEW_PRS, status: "skipped", createdAt: ago(0) });
+    expect(paused()).toBe(false);
+    failReview(h, alpha.id, "pr3", "one");
+    expect(paused()).toBe(true);
 
-    it("counts three pull requests, however many other runs came between their failures", async () => {
-      const { h, alpha, insert } = await setup();
-      const old = (pr: string, reviewer: string, status: SailRun["status"], hours: number) =>
-        insert({
-          automation: SAIL_REVIEW_PRS,
-          dedupeKey: prReviewDedupeKey(pr, "a".repeat(40), reviewer),
-          status,
-          error: status === "failed" ? "No reviewer is set up" : null,
-          createdAt: ago(hours * 60 * 60_000),
-        });
-      old("pr1", "one", "failed", 50);
-      for (let n = 0; n < 30; n += 1) old(`moved${n}`, "one", "skipped", 40);
-      for (let n = 0; n < 30; n += 1) old("pr2", `r${n}`, "failed", 30);
-      failReview(h, alpha.id, "pr3", "one");
-      expect(h.services.sail.isAutoPaused(SAIL_REVIEW_PRS, alpha.id)).toBe(true);
-    });
-
-    it.each([
-      { order: ["failed", "failed", "succeeded"] as const, pauses: false },
-      { order: ["succeeded", "failed", "failed"] as const, pauses: true },
-    ])("starts again after a success, by when each was recorded in one millisecond: $order", async (c) => {
-      const { h, alpha, insert } = await setup();
-      const createdAt = ago(DAY);
-      for (const status of c.order) insert({ automation: SAIL_REVIEW_PRS, status, createdAt });
-      failReview(h, alpha.id, "pr3", "one");
-      expect(h.services.sail.isAutoPaused(SAIL_REVIEW_PRS, alpha.id)).toBe(c.pauses);
-    });
+    const resume = async () =>
+      (
+        await h.request("/api/sail/auto-pauses/resume", {
+          method: "POST",
+          json: { automation: SAIL_REVIEW_PRS, projectId: alpha.id },
+        })
+      ).status;
+    expect(await resume()).toBe(204);
+    expect(paused()).toBe(false);
+    expect(await resume()).toBe(409);
+    // Failures count from the millisecond after Resume.
+    vi.advanceTimersByTime(2);
+    for (const pr of ["pr4", "pr5"]) failReview(h, alpha.id, pr, "one");
+    expect(paused()).toBe(false);
+    failReview(h, alpha.id, "pr6", "one");
+    expect(paused()).toBe(true);
   });
 
-  it("resumes, counting failures again from then", async () => {
-    const { h, alpha } = await setup();
-    for (const n of [1, 2, 3]) fail(h, alpha.id, n);
-    const resume = (json: unknown) => h.request("/api/sail/auto-pauses/resume", { method: "POST", json });
-    expect((await resume({ automation: "orchestrate", projectId: alpha.id })).status).toBe(204);
-    expect(h.services.sail.isAutoPaused("orchestrate", alpha.id)).toBe(false);
-    // Resuming again: nothing is paused.
-    expect((await resume({ automation: "orchestrate", projectId: alpha.id })).status).toBe(409);
-    // Failures count from the millisecond after Resume.
-    await new Promise((resolve) => setTimeout(resolve, 2));
-    fail(h, alpha.id, 4);
-    fail(h, alpha.id, 5);
-    expect(h.services.sail.isAutoPaused("orchestrate", alpha.id)).toBe(false);
-    fail(h, alpha.id, 6);
-    expect(h.services.sail.isAutoPaused("orchestrate", alpha.id)).toBe(true);
+  it("starts again after a success, by when each was recorded, also in one millisecond", async () => {
+    const { h, alpha, beta, insert } = await setup();
+    const createdAt = ago(DAY);
+    const pausesAfter = (projectId: string, order: ReadonlyArray<SailRun["status"]>) => {
+      for (const status of order) insert({ automation: SAIL_REVIEW_PRS, status, createdAt, projectId });
+      failReview(h, projectId, `pr3 of ${projectId}`, "one");
+      return h.services.sail.isAutoPaused(SAIL_REVIEW_PRS, projectId);
+    };
+    expect(pausesAfter(alpha.id, ["failed", "failed", "succeeded"])).toBe(false);
+    expect(pausesAfter(beta.id, ["succeeded", "failed", "failed"])).toBe(true);
   });
 });

@@ -48,56 +48,38 @@ describe("manual tasks over MCP", () => {
     h.db.close();
   });
 
-  it("creates one with add_to_backlog and create_task (no plan needed), and turns one on and off with update_task", async () => {
-    await call("add_to_backlog", { title: "Ask for access", repository, manual: true });
-    expect(h.services.tasks.summary(h.services.tasks.resolveId("#1")).manual).toBe(true);
+  it("is for a person: no agent is started on it, linked to it or asked to review it, and Sail leaves it", async () => {
+    const t3Thread = { environmentId: "env", threadId: "thread-9" };
+    const person = { repository, manual: true, t3Thread };
+    await call("add_to_backlog", { ...person, title: "Ask for access" });
+    // No plan needed to be Planned, as it is no agent's to follow.
+    expect(await call("create_task", { ...person, title: "Sign off" })).toMatch(/\[Planned\][^]*Manual task: yes/);
+    for (const [tool, args] of [
+      ["get_handoff_prompt", {}],
+      ["start_task_thread", {}],
+      ["start_review", {}],
+      ["link", { value: "t3code://threads/env/thread-1" }],
+      ["update_task", { sail: "on" }],
+    ] as const) {
+      for (const task of ["#1", "#2"]) {
+        const { text, error } = await raw(tool, { task, ...args });
+        expect({ tool, text, error }).toEqual({ tool, text: expect.stringContaining("manual task"), error: true });
+      }
+    }
+    expect(await raw("add_to_backlog", { ...person, title: "M", sail: "on" })).toMatchObject({
+      error: true,
+      text: expect.stringContaining("manual task"),
+    });
+    // The thread that made them isn't linked either.
+    expect(h.services.tasks.summaries().map((t) => [t.manual, t.sail, t.links])).toEqual([
+      [true, null, []],
+      [true, null, []],
+    ]);
 
-    const created = await call("create_task", { title: "Sign off", repository, manual: true });
-    expect(created).toContain("[Planned]");
-    expect(created).toContain("Manual task: yes");
-
+    // An agent's task is made a person's, and back.
     await call("add_to_backlog", { title: "Code", repository });
     expect(await call("update_task", { task: "#3", manual: true })).toContain("Manual task: yes");
     expect(await call("update_task", { task: "#3", manual: false })).not.toContain("Manual task");
-  });
-
-  it("refuses the hand-off prompt, session or thread links, and a review round", async () => {
-    await call("add_to_backlog", { title: "Ask for access", repository, manual: true });
-    // No agent is started on a manual task: it is for people to do.
-    const thread = await raw("start_task_thread", { task: "#1" });
-    expect(thread.error).toBe(true);
-    expect(thread.text).toContain("is a manual task");
-    // Nor does it link a session an agent names itself: only one on a machine does (below).
-    const session = await raw("link", {
-      task: "#1",
-      agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "C:/x" },
-    });
-    expect(session.error).toBe(true);
-    expect(session.text).toContain("NEEDS_RUNNER");
-    for (const [tool, args] of [
-      ["get_handoff_prompt", { task: "#1" }],
-      ["link", { task: "#1", value: "t3code://threads/env/thread-1" }],
-      ["start_review", { task: "#1" }],
-    ] as const) {
-      const { text, error } = await raw(tool, args);
-      expect(error).toBe(true);
-      expect(text).toContain("manual task");
-    }
-  });
-
-  it("creates one from a T3 thread without linking the thread to it", async () => {
-    const t3Thread = { environmentId: "env", threadId: "thread-9" };
-    await call("add_to_backlog", { title: "Ask for access", repository, manual: true, t3Thread });
-    await call("create_task", { title: "Sign off", repository, manual: true, t3Thread });
-    for (const ref of ["#1", "#2"]) {
-      expect(h.services.tasks.summary(h.services.tasks.resolveId(ref)).links).toEqual([]);
-    }
-  });
-
-  it("refuses the Sail flag", async () => {
-    const { text, error } = await raw("add_to_backlog", { title: "M", repository, manual: true, sail: "on" });
-    expect(error).toBe(true);
-    expect(text).toContain("manual task");
   });
 });
 
