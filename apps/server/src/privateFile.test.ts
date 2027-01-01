@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, type UserInfo } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join, win32 } from "node:path";
@@ -25,13 +25,16 @@ afterEach(() => {
 });
 
 describe("a private file", () => {
-  it.skipIf(process.platform === "win32")("is 0600 where there are mode bits", () => {
+  it.skipIf(process.platform === "win32")("is 0600 where there are mode bits, and again once it is read", () => {
     const dir = mkdtempSync(join(tmpdir(), "private-"));
     dirs.push(dir);
     const path = join(dir, "connection.json");
     writePrivateJson(path, { token: "a.b" });
     expect(statSync(path).mode & 0o777).toBe(0o600);
+    // A copy or a restore of the folder widened it.
+    chmodSync(path, 0o644);
     expect(readPrivateJson(path)).toEqual({ token: "a.b" });
+    expect(statSync(path).mode & 0o777).toBe(0o600);
   });
 
   /** A fake powershell.exe: records each call and its file, and answers as the script does when the DACL is right. */
