@@ -25,7 +25,12 @@ const codeOf = (fn: () => unknown): string | undefined => {
 const machineServer = () => createTestHarness({ role: "runner" });
 
 describe("projects", () => {
-  it("resolves exact, nested and case-insensitive Windows paths", () => {
+  it.each(["this", "a Windows"])("resolves exact, nested and case-insensitive Windows paths on %s server", (server) => {
+    if (server === "a Windows") {
+      const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+      Object.defineProperty(process, "platform", { value: "win32" });
+      onTestFinished(() => void Object.defineProperty(process, "platform", platform));
+    }
     const { services: s } = machineServer();
     const outer = s.projects.create({ workspaceRoot: "C:\\Code\\acme" });
     const inner = s.projects.create({ workspaceRoot: "C:\\Code\\acme\\apps\\web" });
@@ -43,56 +48,32 @@ describe("projects", () => {
     expect(codeOf(() => s.projects.resolve({}))).toBe("VALIDATION");
   });
 
-  it("reads a `/`-path by case on a Windows server too, as its key does", () => {
-    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-    Object.defineProperty(process, "platform", { value: "win32" });
-    onTestFinished(() => {
-      Object.defineProperty(process, "platform", platform);
-    });
-    const { services: s } = machineServer();
-    const unix = s.projects.create({ workspaceRoot: "/home/me/proj" });
-    const win = s.projects.create({ workspaceRoot: "C:\\Code\\acme" });
-    expect(s.projects.resolve({ workspacePath: "/home/me/proj/sub" }).id).toBe(unix.id);
-    expect(codeOf(() => s.projects.resolve({ workspacePath: "/home/me/PROJ" }))).toBe("NOT_FOUND");
-    expect(s.projects.resolve({ workspacePath: "c:/code/ACME/src" }).id).toBe(win.id);
-  });
-
-  it("auto-creates unknown workspaces and rejects duplicates", () => {
-    const { services: s, events } = machineServer();
-    const created = s.projects.resolve({ workspacePath: "D:\\Repos\\api" }, { autoCreate: true });
-    expect(created).toMatchObject({ title: "api", workspaceRoot: "D:\\Repos\\api" });
-    expect(events).toEqual([{ type: "project.upserted", project: created }]);
-    expect(s.projects.resolve({ workspacePath: "d:/repos/api" }, { autoCreate: true }).id).toBe(created.id);
-    expect(codeOf(() => s.projects.create({ workspaceRoot: "d:\\repos\\API\\" }))).toBe("CONFLICT");
-  });
-
   describe("by repository, on a machine", () => {
     const remote = "git@github.com:Acme/App.git";
 
-    it("finds the project by any form of the address, and the folder wins over it", () => {
-      const { services: s } = machineServer();
+    it("finds the one project a folder or an address means before it makes another, and never guesses between two", () => {
+      const { services: s, events } = machineServer();
+      const made = s.projects.resolve({ workspacePath: "D:\\Repos\\api" }, { autoCreate: true });
+      expect(made).toMatchObject({ title: "api", workspaceRoot: "D:\\Repos\\api" });
+      expect(events).toEqual([{ type: "project.upserted", project: made }]);
+      expect(s.projects.resolve({ workspacePath: "d:/repos/api" }, { autoCreate: true }).id).toBe(made.id);
+      expect(codeOf(() => s.projects.create({ workspaceRoot: "d:\\repos\\API\\" }))).toBe("CONFLICT");
+
       const app = s.projects.create({ workspaceRoot: "/code/app", repository: remote });
-      const other = s.projects.create({ workspaceRoot: "/code/other" });
       expect(app.repository).toBe("github.com/acme/app");
       expect(s.projects.resolve({ repository: "https://github.com/acme/app" }).id).toBe(app.id);
-      expect(s.projects.resolve({ workspacePath: "/code/other/src", repository: remote }).id).toBe(other.id);
-      // A second clone of a repository the board has isn't a new project.
-      expect(s.projects.resolveOrCreate({ workspacePath: "/tmp/clone", repository: remote })).toEqual({
-        project: app,
-        created: false,
-      });
+      // The folder says more than the address, and a second clone of a repository the board has isn't a new project.
+      expect(s.projects.resolve({ workspacePath: "d:/repos/api/src", repository: remote }).id).toBe(made.id);
+      const clone = { workspacePath: "/tmp/clone", repository: remote };
+      expect(s.projects.resolveOrCreate(clone)).toEqual({ project: app, created: false });
       expect(codeOf(() => s.projects.resolve({ repository: "github.com/acme/none" }))).toBe("NOT_FOUND");
       expect(codeOf(() => s.projects.resolve({ repository: "/code/app" }))).toBe("VALIDATION");
-    });
 
-    it("refuses to guess between two folders of one repository, unless one is archived", () => {
-      const { services: s } = machineServer();
-      const web = s.projects.create({ workspaceRoot: "/code/mono/web", repository: remote });
-      const api = s.projects.create({ workspaceRoot: "/code/mono/api", repository: remote });
-      expect(() => s.projects.resolve({ repository: remote })).toThrow(api.id);
+      const second = s.projects.create({ workspaceRoot: "/code/app/api", repository: remote });
+      expect(() => s.projects.resolve({ repository: remote })).toThrow(second.id);
       expect(codeOf(() => s.projects.resolveOrCreate({ repository: remote }))).toBe("VALIDATION");
-      s.projects.update(api.id, { archived: true });
-      expect(s.projects.resolve({ repository: remote }).id).toBe(web.id);
+      s.projects.update(second.id, { archived: true });
+      expect(s.projects.resolve({ repository: remote }).id).toBe(app.id);
     });
 
     it("keeps the address of a new project, and forgets it with a move to another folder", () => {
@@ -112,7 +93,7 @@ describe("projects", () => {
     const remote = "git@github.com:Acme/App.git";
     const cloud = () => createTestHarness({ role: "cortex" }).services;
 
-    it("makes one project for each repository and finds it again", () => {
+    it("makes one project for each repository and finds it again, archived or not", () => {
       const s = cloud();
       const made = s.projects.resolveOrCreate({ workspacePath: "/home/me/app", repository: remote });
       expect(made.created).toBe(true);
@@ -123,18 +104,14 @@ describe("projects", () => {
       expect(codeOf(() => s.projects.create({ repository: remote }))).toBe("CONFLICT");
       const other = s.projects.create({ repository: "github.com/acme/other" });
       expect(codeOf(() => s.projects.update(other.id, { repository: remote }))).toBe("CONFLICT");
-    });
-
-    it("brings an archived project back rather than making a second", () => {
-      const s = cloud();
-      const app = s.projects.create({ repository: remote });
-      s.projects.update(app.id, { archived: true });
-      expect(s.projects.create({ repository: remote })).toMatchObject({ id: app.id, archivedAt: null });
-      s.projects.update(app.id, { archived: true });
-      expect(s.projects.resolveOrCreate({ repository: remote }).project).toMatchObject({
-        id: app.id,
-        archivedAt: null,
-      });
+      // An archived one comes back rather than having a second beside it.
+      for (const bringBack of [
+        () => s.projects.create({ repository: remote }),
+        () => s.projects.resolveOrCreate({ repository: remote }).project,
+      ]) {
+        s.projects.update(made.project.id, { archived: true });
+        expect(bringBack()).toMatchObject({ id: made.project.id, archivedAt: null });
+      }
     });
   });
 
@@ -499,53 +476,60 @@ describe("repositoryRootOf", () => {
 });
 
 describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  /** A checkout with `apps/web` and a linked worktree of it, both by their real paths (git writes those). */
-  const withWorktree = async (
-    fn: (paths: { main: string; worktree: string }) => void,
-    opts: { insideMain?: boolean } = {},
-  ) => {
+  const key = (path: string | null | undefined) => (path ? normalizeWorkspaceKey(path) : null);
+
+  it("finds the main checkout's project for a worktree of it, deepest first, until the worktree has its own", async () => {
     const fx = createGitFixture();
     try {
-      const main = realpathSync.native(fx.checkout);
+      // By their real paths: git writes those.
+      const [main, root] = [realpathSync.native(fx.checkout), realpathSync.native(fx.root)];
       mkdirSync(join(main, "apps", "web"), { recursive: true });
       writeFileSync(join(main, "apps", "web", "keep"), "");
       git(main, "add", ".");
       git(main, "commit", "--quiet", "-m", "web");
-      // Claude Code puts its worktrees inside the repo, under .claude/worktrees.
-      const worktree = opts.insideMain
-        ? join(main, ".claude", "worktrees", "wt")
-        : join(realpathSync.native(fx.root), "wt");
-      git(main, "worktree", "add", "--quiet", "-b", "wt", worktree);
-      fn({ main, worktree });
+      // One beside the checkout, and one inside it, where Claude Code puts its worktrees.
+      const beside = join(root, "wt");
+      const inside = join(main, ".claude", "worktrees", "wt");
+      git(main, "worktree", "add", "--quiet", "-b", "beside", beside);
+      git(main, "worktree", "add", "--quiet", "-b", "inside", inside);
+      // A junction on Windows, which needs no rights there; a link elsewhere.
+      const link = join(root, "link");
+      symlinkSync(join(beside, "apps"), link, "junction");
+      const plain = join(root, "plain");
+      mkdirSync(plain);
+
+      for (const path of [join(beside, "apps", "web"), join(link, "web")]) {
+        const at = mainCheckoutOf(path);
+        expect([key(at?.path), key(at?.main)]).toEqual([key(join(main, "apps", "web")), key(main)]);
+      }
+      expect(key(mainCheckoutOf(join(beside, "apps"))?.worktree)).toBe(key(beside));
+      for (const path of [main, plain, "Z:/does/not/exist"]) expect([path, mainCheckoutOf(path)]).toEqual([path, null]);
+
+      const { services: s } = machineServer();
+      // Not known yet: made at the main checkout, also for a folder only the worktree's branch has.
+      const fresh = join(beside, "packages", "new");
+      mkdirSync(fresh, { recursive: true });
+      const { project: repo, created } = s.projects.resolveOrCreate({ workspacePath: fresh });
+      expect([created, key(repo.workspaceRoot), repo.title]).toEqual([true, key(main), "app"]);
+      const web = s.projects.create({ workspaceRoot: join(main, "apps", "web") });
+      for (const worktree of [beside, inside]) {
+        expect(s.projects.resolveOrCreate({ workspacePath: worktree })).toEqual({ project: repo, created: false });
+        // The one inside the checkout lies in the repository's own project too, which is less deep.
+        expect(s.projects.resolve({ workspacePath: join(worktree, "apps", "web") }).id).toBe(web.id);
+      }
+      expect(s.projects.list()).toHaveLength(2);
+      // Outside any repository, a folder is taken as given.
+      expect(s.projects.resolveOrCreate({ workspacePath: plain }).project.workspaceRoot).toBe(plain);
+
+      const own = s.projects.create({ workspaceRoot: beside });
+      s.projects.update(repo.id, { archived: true });
+      for (const path of [join(beside, "apps"), `${beside}/./apps`]) {
+        expect(s.projects.resolveOrCreate({ workspacePath: path }).project.id).toBe(own.id);
+      }
+      expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
     } finally {
       await fx.cleanup();
     }
-  };
-  const key = (path: string | null | undefined) => (path ? normalizeWorkspaceKey(path) : null);
-
-  it("maps a path reached through a link into the middle of a worktree to the same path in the main checkout", async () => {
-    await withWorktree(({ main, worktree }) => {
-      const alias = join(mkdtempSync(join(tmpdir(), "tb-alias-")), "apps");
-      // A junction on Windows, which needs no rights there; a link elsewhere.
-      symlinkSync(join(worktree, "apps"), alias, "junction");
-      const location = mainCheckoutOf(join(alias, "web"));
-      expect(key(location?.path)).toBe(key(join(main, "apps", "web")));
-      expect(key(location?.main)).toBe(key(main));
-    });
-  });
-
-  it("maps a path in a linked worktree to the same path in the main checkout", async () => {
-    await withWorktree(({ main, worktree }) => {
-      expect(key(mainCheckoutOf(worktree)?.path)).toBe(key(main));
-      const nested = mainCheckoutOf(join(worktree, "apps", "web"));
-      expect(key(nested?.path)).toBe(key(join(main, "apps", "web")));
-      expect(key(nested?.worktree)).toBe(key(worktree));
-      expect(key(nested?.main)).toBe(key(main));
-      // The main checkout itself, a non-repo folder and a missing path aren't worktrees.
-      expect(mainCheckoutOf(main)).toBeNull();
-      expect(mainCheckoutOf(mkdtempSync(join(tmpdir(), "tb-plain-")))).toBeNull();
-      expect(mainCheckoutOf("Z:/does/not/exist")).toBeNull();
-    });
   });
 
   it("doesn't map submodules or worktrees of a bare repository", async () => {
@@ -560,85 +544,6 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       const bareWorktree = join(fx.root, "bare-wt");
       git(fx.origin, "worktree", "add", "--quiet", bareWorktree, "main");
       expect(mainCheckoutOf(bareWorktree)).toBeNull();
-    } finally {
-      await fx.cleanup();
-    }
-  });
-
-  it("resolves a worktree path to the main checkout's project, deepest first", async () => {
-    await withWorktree(({ main, worktree }) => {
-      const { services: s } = machineServer();
-      const repo = s.projects.create({ workspaceRoot: main });
-      const web = s.projects.create({ workspaceRoot: join(main, "apps", "web") });
-      expect(s.projects.resolve({ workspacePath: worktree }).id).toBe(repo.id);
-      expect(s.projects.resolve({ workspacePath: join(worktree, "apps", "web") }).id).toBe(web.id);
-      expect(s.projects.resolveOrCreate({ workspacePath: worktree })).toEqual({ project: repo, created: false });
-      expect(s.projects.list()).toHaveLength(2);
-    });
-  });
-
-  it("finds the deepest main-checkout project for a worktree inside the main repo", async () => {
-    await withWorktree(
-      ({ main, worktree }) => {
-        const { services: s } = machineServer();
-        const repo = s.projects.create({ workspaceRoot: main });
-        const web = s.projects.create({ workspaceRoot: join(main, "apps", "web") });
-        // The worktree path lies inside the repo's own project, but the mapped path is deeper.
-        expect(s.projects.resolve({ workspacePath: join(worktree, "apps", "web") }).id).toBe(web.id);
-        expect(s.projects.resolve({ workspacePath: worktree }).id).toBe(repo.id);
-      },
-      { insideMain: true },
-    );
-  });
-
-  it("prefers a project bound to the worktree itself", async () => {
-    await withWorktree(({ main, worktree }) => {
-      const { services: s } = machineServer();
-      s.projects.create({ workspaceRoot: main });
-      const bound = s.projects.create({ workspaceRoot: worktree });
-      expect(s.projects.resolve({ workspacePath: join(worktree, "apps") }).id).toBe(bound.id);
-    });
-  });
-
-  it("keeps a worktree's own project for a path through it with `.` in it", async () => {
-    await withWorktree(({ main, worktree }) => {
-      const { services: s } = machineServer();
-      const ofMain = s.projects.create({ workspaceRoot: main });
-      const bound = s.projects.create({ workspaceRoot: worktree });
-      s.projects.update(ofMain.id, { archived: true });
-      expect(s.projects.resolveOrCreate({ workspacePath: `${worktree}/./apps` }).project.id).toBe(bound.id);
-      expect(s.projects.get(ofMain.id).archivedAt).not.toBeNull();
-    });
-  });
-
-  it("creates an unknown worktree's project at the main checkout", async () => {
-    await withWorktree(({ main, worktree }) => {
-      const { services: s } = machineServer();
-      const { project, created } = s.projects.resolveOrCreate({ workspacePath: join(worktree, "apps", "web") });
-      expect(created).toBe(true);
-      expect(key(project.workspaceRoot)).toBe(key(main));
-      expect(project.title).toBe("app");
-      expect(s.projects.list()).toHaveLength(1);
-      // A path outside any repo is still created as given.
-      const plain = mkdtempSync(join(tmpdir(), "tb-plain-"));
-      expect(s.projects.resolveOrCreate({ workspacePath: plain }).project.workspaceRoot).toBe(plain);
-    });
-  });
-});
-
-describe("git worktrees on another branch", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("creates the project at the main checkout's root for a folder only the worktree's branch has", async () => {
-    const fx = createGitFixture();
-    try {
-      const main = realpathSync.native(fx.checkout);
-      const worktree = join(realpathSync.native(fx.root), "wt");
-      git(main, "worktree", "add", "--quiet", "-b", "wt", worktree);
-      const fresh = join(worktree, "packages", "new");
-      mkdirSync(fresh, { recursive: true });
-      const { services: s } = machineServer();
-      const { project, created } = s.projects.resolveOrCreate({ workspacePath: fresh });
-      expect(created).toBe(true);
-      expect(normalizeWorkspaceKey(project.workspaceRoot!)).toBe(normalizeWorkspaceKey(main));
     } finally {
       await fx.cleanup();
     }

@@ -65,10 +65,6 @@ export function statusPhase(status: TaskStatus): ModelPhase {
 }
 
 /** Where a task was at `at`, from its stays (logbook.ts `statusStays`). A move at that very instant has happened. */
-export function statusAt(stays: readonly StatusStay[], at: string): TaskStatus {
-  return stayAt(stays, at).stay.status;
-}
-
 function stayAt(stays: readonly StatusStay[], at: string): { stay: StatusStay; next: StatusStay | null } {
   const when = Date.parse(at);
   const found = stays.findIndex((stay) => stay.until === null || when < Date.parse(stay.until));

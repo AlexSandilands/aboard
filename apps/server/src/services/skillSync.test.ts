@@ -117,14 +117,18 @@ describe("skills.sync on a machine", () => {
     expect((await sync([skill("triage", "New")])).harnesses[0]).toMatchObject({ kept: [], removed: [] });
   });
 
-  it("never deletes a folder of the user's it wrote over with Overwrite", async () => {
-    const { put, at, sync } = setup();
+  it("never deletes a folder that was the user's first: one it wrote over with Overwrite, or adopted as it was the same", async () => {
+    const { put, read, at, sync } = setup();
+    const both = [skill("triage"), skill("deploy")];
     put(at("triage"), "---\nname: triage\n---\nMine");
-    expect((await sync([skill("triage")])).harnesses[0]).toMatchObject({ differs: ["triage"] });
-    await sync([skill("triage")], { overwrite: ["triage"] });
-    expect(readFileSync(at("triage"), "utf8")).toContain("Do it.");
+    put(at("deploy"), skill("deploy").body);
+    expect((await sync(both)).harnesses[0]).toMatchObject({ installed: ["deploy"], differs: ["triage"] });
+    await sync(both, { overwrite: ["triage"] });
+    expect(read("triage")).toContain("Do it.");
+    // Kept up to date from now on, and only forgotten once the board no longer sends them.
+    await sync([skill("triage", "v2"), skill("deploy", "v2")]);
     expect((await sync([])).harnesses[0]).toMatchObject({ removed: [] });
-    expect(existsSync(at("triage"))).toBe(true);
+    for (const name of ["triage", "deploy"]) expect(read(name)).toContain("v2");
   });
 
   it("refuses a file that would climb out of the skill's folder or replace its SKILL.md", () => {

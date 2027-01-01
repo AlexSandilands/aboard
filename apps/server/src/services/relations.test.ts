@@ -9,9 +9,8 @@ function setup() {
   const h = createTestHarness();
   const s = h.services;
   const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
-  const other = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
   const task = (title: string, projectId = project.id) => s.tasks.create({ projectId, title, plan });
-  return { ...h, s, project, other, task };
+  return { ...h, s, project, task };
 }
 
 const expectCode = (fn: () => unknown, code: string, message?: RegExp) => {

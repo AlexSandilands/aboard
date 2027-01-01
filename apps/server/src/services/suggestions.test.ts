@@ -5,10 +5,9 @@ import { signInBrowser } from "../test/signIn.ts";
 import { promptHash } from "./suggestions.ts";
 
 /** A Cortex holding one skill of the user's, `review-loop`, chosen as the board's review skill. */
-function setup(opts: { crlf?: boolean } = {}) {
+function setup() {
   const h = createTestHarness();
-  const eol = opts.crlf ? "\r\n" : "\n";
-  h.services.skills.add({ body: ["---", "name: review-loop", "---", "", "Review it twice.", ""].join(eol) });
+  h.services.skills.add({ body: "---\nname: review-loop\n---\n\nReview it twice.\n" });
   h.services.settings.update({
     reviewSkill: { source: "global", name: "review-loop", path: "~/.claude/skills/review-loop/SKILL.md" },
   });
