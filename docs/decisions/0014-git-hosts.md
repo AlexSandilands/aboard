@@ -37,7 +37,7 @@ head), the merge gate and early-PR logic, which read only the `PrSnapshot`.
 - **A host's snapshot judges each check by its newest run**, as GitHub's merge box does, and only required checks
   decide `checks` when any is required. `readSnapshots`'s doc says so for the next host.
 - **Only `integrations/git/github*.ts` touch GitHub**: nothing else imports `gh.ts`, `githubApi.ts` or the GraphQL code.
-  `apps/server/src/integrations/git/gitHostBoundary.test.ts` fails otherwise.
+  A lint rule (`no-restricted-imports` in `.oxlintrc.json`) fails otherwise.
 
 ## Consequences
 

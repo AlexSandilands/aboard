@@ -3418,8 +3418,8 @@ proof is built from what the board really asks, not from `OPERATIONS` alone:
   `customAgentShape` picks one. The operations that never run headless (`launch`, `reviewer`) are in `NOT_HEADLESS`.
 - **Call sites name theirs.** Every `runner.start` passes `shape`, which the runner checks the request against
   (`requestShapeMismatch`); Ask, issue import, project checklists and the board reviewer resolve with
-  `requestNeeds(id)` and build their input from `requestLockdown(id)`. `apps/server/src/requestShapes.test.ts` reads
-  the server's source and fails for a call that doesn't, naming the rule.
+  `requestNeeds(id)` and build their input from `requestLockdown(id)`. The lint rule `repo/request-shape`
+  (`scripts/lint/plugin.ts`) fails for a call that doesn't, naming the rule.
 - **The test.** `packages/contracts/src/requestShapes.test.ts` resolves every shape on each offered provider alone
   (`resolveOperationModel` with only that provider added). A pair that can't run fails with the reason and the rule,
   unless it is on `NOT_YET` with the task that removes it; a pair on `NOT_YET` that now runs fails too, so the entry

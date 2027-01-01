@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
+    "tsBuildInfoFile": "../node_modules/.cache/scripts.tsbuildinfo",
     "types": ["node"]
   },
   "include": [".", "../.railway", "../vitest.config.ts"]

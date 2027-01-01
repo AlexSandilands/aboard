@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BUILT_IN_THEMES, getStandardThemeColors } from "./builtInThemes";
@@ -149,50 +149,5 @@ function shortfalls(colors: ThemeColors): string[] {
 describe("every light theme", () => {
   it.each(LIGHT_THEMES)("%s reads well and tells its surfaces apart", (_name, colors) => {
     expect(shortfalls(colors)).toEqual([]);
-  });
-});
-
-describe("the components", () => {
-  const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
-    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
-    .map((file) => [file, readFileSync(join(SRC, file), "utf8")] as const);
-
-  // A fixed opacity takes quiet text under 4.5:1 in light and lets the page through a card: the faint-* utilities
-  // (index.css) keep the whole colour there.
-  it("fade quiet text and cards with the faint-* utilities only", () => {
-    const faded = /(?<![\w-])(?:text-(?:sidebar-)?muted-foreground|text-secondary-label|bg-card)\/\d+/g;
-    const found = files.flatMap(([file, text]) => [...text.matchAll(faded)].map((m) => `${file}: ${m[0]}`));
-    expect(found).toEqual([]);
-  });
-
-  // Status text fades the same way, so a faded one needs its whole colour set for light in the same class list.
-  it("fade status text in dark only", () => {
-    const faded = /(?<!dark:\S*)text-(?:error|warning|success|info|destructive|important)(?:-foreground)?\/\d+([^"]*)/g;
-    const found = files.flatMap(([file, text]) =>
-      [...text.matchAll(faded)].filter((m) => !/ light:\S*text-/.test(m[1]!)).map((m) => `${file}: ${m[0]}`),
-    );
-    expect(found).toEqual([]);
-  });
-
-  // A whole element faded takes its text with it: the dim-* utilities (index.css) fade it in dark only.
-  it("set a whole element back with the dim-* utilities only", () => {
-    const faded =
-      /(?:archivedAt|inactive|heldBack|blocked|dimmed) (?:&&|\?) "[^"]*(?<![\w:-])opacity-\d+|tabular-nums opacity-\d+/g;
-    // Icons without a word in them.
-    const icons = ["SplitCard.tsx", "SidebarRailContent.tsx", "TaskSectionNav.tsx"];
-    const found = files
-      .filter(([file]) => !icons.some((icon) => file.endsWith(icon)))
-      .flatMap(([file, text]) => [...text.matchAll(faded)].map((m) => `${file}: ${m[0]}`));
-    expect(found).toEqual([]);
-  });
-
-  // The empty part of a progress bar (42% in light) is a track, and the count beside the bar says the same.
-  it("draw grey marks with bg-mark-faint-* only", () => {
-    const faded = /(?<![\w:-])bg-muted-foreground\/\d+(?![\d]| light:(?:bg-muted-foreground\/42|border ))/g;
-    const drawings = ["PanelAnimationsPreview.tsx", "skeleton.tsx"];
-    const found = files
-      .filter(([file]) => !drawings.some((drawing) => file.endsWith(drawing)))
-      .flatMap(([file, text]) => [...text.matchAll(faded)].map((m) => `${file}: ${m[0]}`));
-    expect(found).toEqual([]);
   });
 });

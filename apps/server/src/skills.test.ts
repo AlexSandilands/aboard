@@ -1,12 +1,6 @@
 import {
-  automationsSkillFile,
-  BOARD_AGENTS_SNIPPET,
-  boardSkillFile,
   BRAND,
-  builtinSkills,
   checkAutomationDraft,
-  BUILTIN_PLAN_SKILL_BODY,
-  BUILTIN_REVIEW_SKILL_BODY,
   SELF_LINK_ENV_RULE,
   SELF_LINK_FAILED,
   SELF_LINK_HOSTS,
@@ -19,35 +13,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("skills", () => {
-  // The server hands the built-in skill to agents from contracts; the repo ships it as a file too.
-  it("keeps skills/aboard-review/SKILL.md identical to the built-in body", () => {
-    const file = readFileSync(new URL("../../../skills/aboard-review/SKILL.md", import.meta.url), "utf8");
-    const body = file.replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n\n/, "");
-    expect(body).toBe(BUILTIN_REVIEW_SKILL_BODY);
-  });
-
-  // Cortex installs these on every machine from contracts, frontmatter and all.
-  it.each(["plan", "review"])("keeps skills/aboard-%s/SKILL.md identical to the built-in skill", (kind) => {
-    const file = readFileSync(new URL(`../../../skills/aboard-${kind}/SKILL.md`, import.meta.url), "utf8");
-    const builtin = builtinSkills().find((s) => s.name === `${BRAND.id}-${kind}`)!;
-    expect(file.replace(/\r\n/g, "\n")).toBe(builtin.file());
-  });
-
-  it("keeps skills/aboard-plan/SKILL.md identical to the built-in body", () => {
-    const file = readFileSync(new URL("../../../skills/aboard-plan/SKILL.md", import.meta.url), "utf8");
-    const body = file.replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n\n/, "");
-    expect(body).toBe(BUILTIN_PLAN_SKILL_BODY);
-  });
-
-  // The server installs and syncs the board's skills from contracts; the repo ships the same files. After editing
-  // skills/aboard or skills/aboard-automations, `pnpm skill:embed` regenerates contracts' copy.
+  // That the files are what contracts holds is a check of its own (scripts/check-copies.ts and embed-board-skill.ts).
   const shipped = (folder: string, name: string) =>
     readFileSync(new URL(`../../../skills/${folder}/${name}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
-
-  it("keeps skills/aboard/SKILL.md and AGENTS-snippet.md identical to the embedded text", () => {
-    expect(shipped("aboard", "SKILL.md")).toBe(boardSkillFile());
-    expect(shipped("aboard", "AGENTS-snippet.md")).toBe(BOARD_AGENTS_SNIPPET);
-  });
 
   it.each(["SKILL.md", "AGENTS-snippet.md"])("%s says what the self-link registry says", (name) => {
     const text = shipped("aboard", name).replace(/`/g, "").replace(/\s+/g, " ");
@@ -69,10 +37,6 @@ describe("skills", () => {
     );
     expect(files.length).toBeGreaterThan(50);
     expect(files.filter((file) => readFileSync(new URL(file, root), "utf8").includes(stale))).toEqual([]);
-  });
-
-  it("keeps skills/aboard-automations/SKILL.md identical to the embedded text", () => {
-    expect(shipped("aboard-automations", "SKILL.md")).toBe(automationsSkillFile());
   });
 
   it("ships a folder for each skill the board installs, named after its id", () => {

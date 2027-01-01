@@ -70,7 +70,7 @@ one looks wrong, change the rule for all of them.
 **In components:**
 
 - Fade quiet text and cards with `text-faint-70`, `text-sidebar-faint-70`, `text-label-faint-90` and `bg-card-faint-40`,
-  never `text-muted-foreground/70` or `bg-card/40`: they keep the whole colour in light. A test checks.
+  never `text-muted-foreground/70` or `bg-card/40`: they keep the whole colour in light. A lint rule checks (`repo/faded-classes`).
 - Set a whole element back (archived, off, not in use) with `dim-60`, never `opacity-60`: it fades in dark, and goes grey
   in light, where fading takes its text under 4.5:1. Plain opacity is for icons, disabled controls and dragging.
 - A grey dot or bar that says something (quiet, offline, skipped) is `bg-mark-faint-40`, which reaches 3:1 in light. The
