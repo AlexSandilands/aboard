@@ -32,7 +32,7 @@ export function useProjectClick() {
   return {
     scope,
     hasLanes,
-    onSelect: (projectId: string, event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean }) =>
+    onSelect: (projectId: string, event: Parameters<typeof clickProject>[2]) =>
       void run(clickProject(projectId, scope, event, hasLanes), projectId),
     onJump: (projectId: string) => void run(jumpToProject(projectId, scope), projectId),
     // The sheet of a phone stays open, as someone adding one project often adds another.

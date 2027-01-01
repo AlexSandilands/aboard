@@ -30,6 +30,13 @@ describe("clickProject", () => {
     expect(clickProject("a", [], ctrl, true)).toEqual({ scope: ["a"], jump: false });
   });
 
+  it("adds a second project to the first by touch, and takes it out again", () => {
+    const tap = { ...plain, touch: true };
+    expect(clickProject("a", [], tap, true).scope).toEqual(["a"]);
+    expect(clickProject("b", ["a"], tap, true).scope).toEqual(["a", "b"]);
+    expect(clickProject("b", ["a", "b"], tap, true).scope).toEqual(["a"]);
+  });
+
   it("jumps with Alt on the board, and only filters in the list", () => {
     expect(clickProject("a", [], alt, true)).toEqual({ scope: null, jump: true });
     expect(clickProject("a", [], alt, false)).toEqual({ scope: ["a"], jump: false });

@@ -22,16 +22,17 @@ export function toggleProject(projectId: string, scope: ReadonlyArray<string>): 
 
 /**
  * A click shows that project alone, and every project again when it already is. Ctrl/⌘+click adds or removes it.
- * Alt+click jumps to its lane, where there are lanes (`hasLanes`: the board, not the list).
+ * Alt+click jumps to its lane, where there are lanes (`hasLanes`: the board, not the list). `touch` is a tap on an icon
+ * of the rail, which adds or removes it too: a finger can't reach the plus in its label without tapping it first.
  */
 export function clickProject(
   projectId: string,
   scope: ReadonlyArray<string>,
-  event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean },
+  event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean; touch?: boolean },
   hasLanes: boolean,
 ): ProjectClick {
   if (event.altKey && hasLanes) return jumpToProject(projectId, scope);
-  if (event.ctrlKey || event.metaKey) return toggleProject(projectId, scope);
+  if (event.ctrlKey || event.metaKey || event.touch) return toggleProject(projectId, scope);
   const alone = scope.length === 1 && scope[0] === projectId;
   return { scope: alone ? [] : [projectId], jump: false };
 }

@@ -340,7 +340,8 @@ The button at the top left shrinks the sidebar to a narrow rail of icons, and wi
 between **Full**, **Icons only** and **Hidden**, or drag the sidebar's edge. The size is remembered on each device; on a phone
 the sidebar opens over the board instead.
 
-On the rail, point at a project for its name, how many tasks are open, the + or − that shows it beside others, and its settings. A red or amber dot means one of its
+On the rail, point at a project for its name, how many tasks are open, the + or − that shows it beside others, and its settings. On a touch screen,
+tap a project to add it or take it away. A red or amber dot means one of its
 tasks needs attention. An icon is faded when the project has nothing open, or when you are showing other projects only; the
 projects you picked are never faded. Needs attention and Views open beside the rail.
 

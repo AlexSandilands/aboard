@@ -177,7 +177,9 @@ function RailProjects({ board, click }: { board: BoardSnapshot; click: ReturnTyp
             joined={joinedRow(isShown(projects[index - 1]), isShown(project), isShown(projects[index + 1]))}
             openCount={counts.get(project.id) ?? 0}
             attention={attention.get(project.id) ?? null}
-            onSelect={(event) => onSelect(project.id, event)}
+            onSelect={({ ctrlKey, metaKey, altKey }, touch) =>
+              onSelect(project.id, { ctrlKey, metaKey, altKey, touch })
+            }
             onToggle={() => onToggle(project.id)}
             onJump={hasLanes ? () => onJump(project.id) : null}
           />
@@ -241,7 +243,7 @@ function RailProject({
   joined: ReturnType<typeof joinedRow>;
   openCount: number;
   attention: "warning" | "error" | null;
-  onSelect: (event: MouseEvent) => void;
+  onSelect: (event: MouseEvent, touch: boolean) => void;
   onToggle: () => void;
   onJump: (() => void) | null;
 }) {
@@ -281,8 +283,9 @@ function RailProject({
               aria-label={[project.title, count, attention ? "needs attention" : null].filter(Boolean).join(", ")}
               onClick={(event) => {
                 // A finger has no hover, so a tap shows the label as well.
-                if ((event.nativeEvent as PointerEvent).pointerType === "touch") setLabelled("tap");
-                onSelect(event);
+                const touch = (event.nativeEvent as PointerEvent).pointerType === "touch";
+                if (touch) setLabelled("tap");
+                onSelect(event, touch);
               }}
               onFocus={() => {
                 if (usedKeyboardLast()) setLabelled("hover");

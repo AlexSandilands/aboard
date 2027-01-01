@@ -233,7 +233,8 @@ moves a project among the listed ones, or among those under **more**, and the ot
 
 The choice is the board's `unlistedProjects` setting, on the server like the [saved views](saved-views.md#saved-views), so
 every device has the same list and a backup keeps it. It holds the ids left **out**, so a new project is listed by itself.
-Ids of projects that are gone are ignored, and dropped at the next change (`withListed`).
+Ids of projects that are gone are ignored, and dropped at the next change (`withListed`). A change writes the whole list, so the switches are off until the settings are
+read; when that fails the sidebar lists every project and the menu offers **Try again**.
 
 ### The sidebar's sizes
 
@@ -248,7 +249,8 @@ has a sheet, always with the full rows.
   size before the drag. A hidden sidebar is inert, and focus left in it goes to the button in the top bar.
 - **The rail** (`SidebarRailContent`). Needs attention (with its count) and Views each open a panel beside it with what the
   full sidebar has. **All projects** is above the projects, and **more**, the button for which are listed and **Add project** are below them. Pointing at a project, tapping it or reaching it with the
-  keyboard shows a label with its name, open count, plus or minus, target button and settings cog. A project with nothing open is dimmed, as are
+  keyboard shows a label with its name, open count, plus or minus, target button and settings cog. A tap
+  adds or removes the project, as on the full sidebar's icons, since the label's plus can't be reached without one. A project with nothing open is dimmed, as are
   the ones a scope leaves out; a red or amber dot (`projectAttention`) marks one with a task that needs attention.
 
 ### Collapsing columns
