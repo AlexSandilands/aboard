@@ -5,7 +5,7 @@ import { useSidebar } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { pagePath } from "~/lib/boardAddress";
 import { useBoard } from "~/state/queries";
-import { clickProject, jumpToProject, type ProjectClick } from "./projects.logic";
+import { clickProject, jumpToProject, toggleProject, type ProjectClick } from "./projects.logic";
 
 /** The projects of the sidebar, in full or as the rail: which are shown, and what a click or the target button does. */
 export function useProjectClick() {
@@ -15,8 +15,8 @@ export function useProjectClick() {
   const { isMobile, setOpenMobile } = useSidebar();
   const showBoard = useShowBoard();
   const titles = useBoard().data?.projects;
-  const run = async ({ scope: next, jump }: ProjectClick, projectId: string) => {
-    if (isMobile) setOpenMobile(false);
+  const run = async ({ scope: next, jump }: ProjectClick, projectId: string, stay = false) => {
+    if (isMobile && !stay) setOpenMobile(false);
     const offBoard = pagePath() !== "/";
     try {
       if (next) await setScope(next);
@@ -32,9 +32,11 @@ export function useProjectClick() {
   return {
     scope,
     hasLanes,
-    onSelect: (projectId: string, event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean }) =>
+    onSelect: (projectId: string, event: Parameters<typeof clickProject>[2]) =>
       void run(clickProject(projectId, scope, event, hasLanes), projectId),
     onJump: (projectId: string) => void run(jumpToProject(projectId, scope), projectId),
-    showAll: () => void run({ scope: [], jump: false }, ""),
+    // The sheet of a phone stays open, as someone adding one project often adds another.
+    onToggle: (projectId: string) => void run(toggleProject(projectId, scope), projectId, true),
+    showAll: () => void run({ scope: scope.length > 0 ? [] : null, jump: false }, ""),
   };
 }

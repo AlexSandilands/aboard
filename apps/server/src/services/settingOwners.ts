@@ -38,8 +38,9 @@ const USERS: Readonly<
   trashRetentionDays: "shared",
   checkForUpdates: "shared",
   setupGuide: "shared",
-  // They filter by the board's projects.
+  // They name the board's projects.
   savedViews: "board",
+  unlistedProjects: "board",
   machineName: "board",
   timeZone: "server",
 };

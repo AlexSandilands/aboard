@@ -125,24 +125,15 @@ The board and the list both show `NoMatches`: each filter that alone hides the t
 ### The project scope
 
 `?project=` is a list of project ids, like `?labels=`. One id is a list of one, so older URLs, bookmarks and saved
-views keep working. The sidebar's project menu (`ProjectScopeCombobox` in `components/project/`, which the Stats window's picker shares) ticks and unticks projects and stays open
-while you click; **All projects** clears the list, and so does unticking the last project or ticking every one, because
-nothing ticked and everything ticked are the same board. Ids of projects that don't exist are ignored (`parseProjectScope`
+views keep working. The sidebar's project rows set it. **All projects** clears the list, and so does removing the last
+project or adding every one, because none and all of them are the same board. Ids of projects that don't exist are ignored (`parseProjectScope`
 with the board's projects), and the board writes the ids in lane order (`formatProjectScope`) so a subset always makes the
 same URL. A saved view keeps whatever order it was saved in, and `sameFilters` compares the ids as a set, so a view
 still matches the board when the order differs.
 
-The sidebar's menu also reorders the projects: its project rows drag like the sidebar's Projects list
-([board-layout.md](board-layout.md#the-sidebars-projects-list)) and save the whole board's order through the same
-optimistic write (`useApplyProjectOrder`). The menu always lists every project, so a drop is a plain move
-(`reorderFromMenuDrop`); **All projects** stays on top and is never a drop target, and dragging is off while a search
-narrows the list. Only a pointer drags: the arrow keys and Space stay the combobox's, and the click that ends a drag
-is ignored so it doesn't tick the row. The drag listener runs in the capture phase, because the item prevents the
-default on pointerdown (to keep focus in the search box) and dnd-kit ignores a prevented pointerdown. The Stats window's picker doesn't pass `onReorder`, so it can't reorder.
-
 The scope survives a restart. The URL stays the source of truth while the app runs; whatever scope the board's URL shows
 is also kept in this browser (`useProjectScope`, localStorage key `project-scope`, written by `useRememberProjectScope`
-in `AppFrame`). It follows the URL rather than each place that sets the scope, so the project menu, the palette, a saved
+in `AppFrame`). It follows the URL rather than each place that sets the scope, so the sidebar, the palette, a saved
 view and Back all count, **All projects** forgets it, and ids of deleted projects are dropped once the board has loaded.
 The in-progress filter and other pages leave it alone. The desktop shell always loads the bare board URL, so the first
 time the board is shown in a page load, a bare `/` is replaced with the remembered `?project=` (`createBoardRestorer`):
@@ -152,11 +143,11 @@ project. After that the URL rules: moves inside the app keep their `?project=`, 
 a URL without one, forgets the scope. It is per browser, not a server setting, and the other filters still reset on
 restart.
 
-On a computer the scope is shown and changed in the sidebar: by clicking projects, which marks the shown ones
-(see [board-layout.md](board-layout.md#the-sidebars-projects-list)), and in the project menu beside the **Projects** heading, which
-also has search and is in colour while a project is ticked. The filter field has it too, as `project:web-shop`. The board
+On a computer the scope is shown and changed in the sidebar's project rows
+(see [board-layout.md](board-layout.md#the-sidebars-projects-list)). Which projects the sidebar lists is a choice of its own
+that leaves the scope alone ([board-layout.md](board-layout.md#which-projects-are-listed)). The filter field has it too, as `project:web-shop`. The board
 header keeps its "Board" title. A phone's top bar names the project and switches it. The new-task default and the palette's "Current
-filter" hint need one project, so they apply only when exactly one is ticked; with several, the palette lists the ticked
+filter" hint need one project, so they apply only when exactly one is shown; with several, the palette lists the shown
 projects first. The palette's go-to-project still means "show only this project".
 
 ### Saved views

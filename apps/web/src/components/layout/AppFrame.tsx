@@ -95,7 +95,7 @@ function CloseSheetOnWindow({ windowOpen }: { windowOpen: boolean }) {
 
 /**
  * Keeps the project scope the URL shows for the next start (see `restoredProjectScope`, applied in main.tsx). Reading
- * the URL rather than hooking each place that sets the scope covers the project menu, the palette, saved views and
+ * the URL rather than hooking each place that sets the scope covers the sidebar, the palette, saved views and
  * Back alike.
  */
 function useRememberProjectScope() {

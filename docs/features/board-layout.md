@@ -202,24 +202,39 @@ bands keep only their In Progress tasks, and the priority lane holds its In Prog
 
 ### The sidebar's Projects list
 
-The sidebar lists every project in lane order: drag to reorder. A click means the same on the board and in the
+The rows are the one place in the sidebar that says and sets what the board shows; the button beside the heading only chooses
+[which projects are listed](#which-projects-are-listed). Projects are in lane order: drag to reorder. A click means the same on the board and in the
 [list view](list-view.md) (`clickProject` in `sidebar/projects.logic.ts`, used through `useProjectClick`), and sets the
 [project scope](saved-views.md#the-project-scope):
 
+- **All projects**, always the first row, is marked while nothing is filtered and clears the scope.
 - **Click** shows that project alone; click it again to show every project.
-- **Ctrl/⌘+click** adds or removes one.
+- **The plus or minus** a project's icon turns into while you point at the row, or reach it with the keyboard, adds or
+  removes that one (`toggleProject`). On a phone it leaves the sheet open, for adding another. **Ctrl/⌘+click** does the same.
 - **Alt+click**, or the target button beside the settings cog, goes to the project's lane, on the board only, as the list
   has no lanes. A project the scope leaves out joins it first; `jumpToLane` waits for its lane to be there and puts it below
   the column header and the pinned priority lane (`laneScrollTop`). With other filters on, the project may have no lane, as
   nothing matches or all that does is in the priority lane: a message says it has none.
-- **Show all**, on the Projects line while a scope is on, clears it. In a narrow sidebar it is an icon.
 - **On a touch screen** the target button and the cog always show, as there is no hover. Elsewhere they take no taps until
-  they show.
+  they show. The plus or minus stays unseen there, and a tap on the icon still adds or removes the project.
 
-The shown projects are marked and none leaves the list, so the row under the pointer stays where it is. In progress, all
-projects suspends the scope: nothing is marked, and a click ends that filter. The project filter menu beside the heading sets
-the same scope and reorders the same order, and **Add project** is next to it. From the keyboard Enter clicks a project and Space picks it up to move it
+While a scope is on the shown projects are marked, and the others turn grey. Shown rows that touch are drawn as one block
+(`joinedRow`). None leaves the list, so the row under the pointer stays where it is. In progress, all
+projects suspends the scope: **All projects** is marked, and a click on a project ends that filter. **Add project** is
+beside the heading. From the keyboard Enter clicks a project and Space picks it up to move it
 (`SortableProjects`, which the rail shares). The scope is remembered across restarts.
+
+### Which projects are listed
+
+The sliders button beside **Projects** opens a switch per project (`ListedProjects`). One switched off leaves the sidebar's
+list for **N more** at its end, which opens the rest in place and says how many of them the board shows now. The board and
+its scope don't change. The menu lists every project in lane order, so dragging there orders them all; a drag in the sidebar
+moves a project among the listed ones, or among those under **more**, and the others keep their places (`reorderAmong`).
+
+The choice is the board's `unlistedProjects` setting, on the server like the [saved views](saved-views.md#saved-views), so
+every device has the same list and a backup keeps it. It holds the ids left **out**, so a new project is listed by itself.
+Ids of projects that are gone are ignored, and dropped at the next change (`withListed`). A change writes the whole list, so the switches are off until the settings are
+read; when that fails the sidebar lists every project and the menu offers **Try again**.
 
 ### The sidebar's sizes
 
@@ -233,10 +248,10 @@ has a sheet, always with the full rows.
 - **Hidden.** The button moves to the top bar and brings back the size that was there (`shown`). Dragged shut, that is the
   size before the drag. A hidden sidebar is inert, and focus left in it goes to the button in the top bar.
 - **The rail** (`SidebarRailContent`). Needs attention (with its count) and Views each open a panel beside it with what the
-  full sidebar has. It has no project filter menu: clicks set the scope, as does the top bar's filter field. Pointing at a project, tapping it or reaching it with the
-  keyboard shows a label with its name, open count, target button and settings cog. A project with nothing open is dimmed, as are
-  the ones a scope leaves out; a red or amber dot (`projectAttention`) marks one with a task that needs attention. **Show all**
-  is above the footer, its room kept while nothing is filtered, so filtering doesn't move the icons under the pointer.
+  full sidebar has. **All projects** is above the projects, and **more**, the button for which are listed and **Add project** are below them. Pointing at a project, tapping it or reaching it with the
+  keyboard shows a label with its name, open count, plus or minus, target button and settings cog. A tap
+  adds or removes the project, as on the full sidebar's icons, since the label's plus can't be reached without one. A project with nothing open is dimmed, as are
+  the ones a scope leaves out; a red or amber dot (`projectAttention`) marks one with a task that needs attention.
 
 ### Collapsing columns
 

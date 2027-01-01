@@ -10,8 +10,8 @@ import { createSql } from "../db/repos/sql.ts";
  * migration into the Cortex this computer runs tasks for carries.
  */
 export const THIS_COMPUTERS = ["t3Token", "t3Access", "terminal", "terminalOpenIn", "socialNetwork"];
-/** The other board's own: what names a project, and the views, which filter by them. */
-const ANOTHER_BOARDS = new Set([GENERAL_PROJECT_KEY, "savedViews"]);
+/** The other board's own: what names its projects. */
+const ANOTHER_BOARDS = new Set([GENERAL_PROJECT_KEY, "savedViews", "unlistedProjects"]);
 
 /**
  * What a runner's new store for a board takes from its first store, until the board sends its own (`PUT

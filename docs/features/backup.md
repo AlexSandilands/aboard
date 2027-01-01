@@ -68,7 +68,8 @@ settings that are gone (`RETIRED_EXPORTED_SETTINGS`) are dropped.
 - **Settings** are exported from an allow-list (`EXPORTED_SETTINGS` in `apps/server/src/services/settings.ts`).
   The T3 token and the machine's name (they describe this machine) stay out, and so does any key
   nobody has added to the list. A test fails when a new setting is in neither the allow-list nor the
-  machine-only list. Saved board views (`savedViews`, [saved-views](saved-views.md)) and Sail's engine
+  machine-only list. Saved board views (`savedViews`, [saved-views](saved-views.md)), the projects the sidebar leaves
+  out (`unlistedProjects`, [board-layout](board-layout.md#which-projects-are-listed)) and Sail's engine
   settings (`sailEngine`) are exported, and so is `generalProjectId` (which project is General), so a
   restore doesn't make a second one; a dump from before General existed gets a new one on the next start;
   its pause (`sailPaused`) isn't, so restoring a backup can't lift Pause Sail.

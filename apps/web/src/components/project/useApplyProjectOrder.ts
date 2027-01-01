@@ -2,7 +2,7 @@ import type { Project } from "@repo/contracts";
 import { useCallback, useMemo, useState } from "react";
 import { useReorderProjects } from "~/state/mutations";
 
-/** Saves a new order of every project; the lanes, the sidebar list and the project filter follow at once. */
+/** Saves a new order of every project; the lanes, the sidebar and its menu of listed projects follow at once. */
 export const useApplyProjectOrder = (): ((ids: string[]) => void) => useReorderProjects().mutate;
 
 /**

@@ -83,6 +83,7 @@ const DEFAULTS: StoredSettings = {
   terminalOpenIn: "tab",
   notifications: DEFAULT_NOTIFICATION_SETTINGS,
   savedViews: [],
+  unlistedProjects: [],
   keybindings: {},
   socialNetwork: false,
   trashRetentionDays: DEFAULT_TRASH_RETENTION_DAYS,
@@ -124,6 +125,7 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
     "modelProfiles",
     "notifications",
     "savedViews",
+    "unlistedProjects",
     "keybindings",
     "trashRetentionDays",
     "checkForUpdates",
@@ -496,6 +498,8 @@ export function createSettingsService(
       repos.settings.set("modelProfiles", storedProfiles(input.modelProfiles));
     }
     if (input.savedViews !== undefined) repos.settings.set("savedViews", uniqueViews(input.savedViews));
+    if (input.unlistedProjects !== undefined)
+      repos.settings.set("unlistedProjects", [...new Set(input.unlistedProjects)]);
     if (input.keybindings !== undefined) repos.settings.set("keybindings", input.keybindings);
     if (input.socialNetwork !== undefined) repos.settings.set("socialNetwork", input.socialNetwork);
     if (input.trashRetentionDays !== undefined) repos.settings.set("trashRetentionDays", input.trashRetentionDays);

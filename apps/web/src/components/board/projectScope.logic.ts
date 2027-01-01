@@ -20,7 +20,7 @@ export function restoredProjectScope(
 
 /**
  * The scope to remember for the board the URL shows, or null to leave what is remembered alone. The URL is the only
- * input, so every way of changing the scope (the project menu, the palette, a saved view, Back) is remembered, and
+ * input, so every way of changing the scope (the sidebar, the palette, a saved view, Back) is remembered, and
  * All projects forgets it. Other pages and the in-progress filter, which suspends the scope, change nothing.
  * `order` is the board's project ids once loaded: ids of projects that are gone are dropped then.
  */

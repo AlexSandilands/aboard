@@ -39,6 +39,10 @@ export const SETTINGS: Partial<Record<keyof AppSettings, SettingInfo>> = {
   terminalOpenIn: { about: "Windows Terminal: a tab or a window", right: "agentAsks" },
   notifications: { about: "What you are told about", right: "agentAsks" },
   savedViews: { about: "This board's saved filters, as a list in JSON", right: "agentAsks" },
+  unlistedProjects: {
+    about: "The projects this board's sidebar leaves out, as a list of ids in JSON",
+    right: "agentAsks",
+  },
   keybindings: { about: "The shortcuts you changed", right: "agentAsks" },
   socialNetwork: { about: "The agents' social network", right: "agentAsks" },
   trashRetentionDays: { about: "Days a deleted task can be brought back", right: "alwaysAsks" },
@@ -62,4 +66,8 @@ export const settingChanges = (name: SettingName): name is SettingName & keyof U
   Object.hasOwn(UpdateSettingsInput.shape, name);
 
 /** The settings each board has for itself; the others are one for all of them (ADR 0050). */
-export const BOARD_SETTINGS: ReadonlySet<SettingName> = new Set<SettingName>(["savedViews", "machineName"]);
+export const BOARD_SETTINGS: ReadonlySet<SettingName> = new Set<SettingName>([
+  "savedViews",
+  "unlistedProjects",
+  "machineName",
+]);
