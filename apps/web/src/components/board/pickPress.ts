@@ -29,12 +29,14 @@ export function shownAround(card: Element): { ids: string[]; openId: string | nu
   return { ids: shown.map((c) => c.id), openId: all.find((c) => c.open && shown.includes(c))?.id ?? null };
 }
 
-/** Once something is picked, a tap picks too: a finger has no keys to hold. */
-function isPickingTap(event: MouseEvent): boolean {
-  if (useBoardPick.getState().picked.length === 0) return false;
+/** Whether a click is a finger's, also in a browser whose clicks don't say so (`isTap`). */
+export function isTapClick(event: Pick<MouseEvent, "nativeEvent">): boolean {
   const { pointerType, detail } = event.nativeEvent as globalThis.PointerEvent;
   return isTap({ pointerType, detail }, isCoarsePointerNow());
 }
+
+/** Once something is picked, a tap picks too: a finger has no keys to hold. */
+const isPickingTap = (event: MouseEvent): boolean => useBoardPick.getState().picked.length > 0 && isTapClick(event);
 
 /** Picks the card when the click is one that picks; false leaves the click to open it. */
 export function pickOnClick(event: MouseEvent<HTMLElement>, taskId: string): boolean {

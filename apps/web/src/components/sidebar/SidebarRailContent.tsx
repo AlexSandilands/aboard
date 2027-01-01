@@ -5,6 +5,7 @@ import { AttentionIcon } from "~/components/board/attention";
 import { openTaskCounts } from "~/components/board/board.logic";
 import { useBoardFilterParams } from "~/components/board/boardNavigation";
 import { EditingControls } from "~/components/layout/OfflineBanner";
+import { isTapClick } from "~/components/board/pickPress";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { StatusDot } from "~/components/settings/shell/settingsLayout";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
@@ -283,7 +284,7 @@ function RailProject({
               aria-label={[project.title, count, attention ? "needs attention" : null].filter(Boolean).join(", ")}
               onClick={(event) => {
                 // A finger has no hover, so a tap shows the label as well.
-                const touch = (event.nativeEvent as PointerEvent).pointerType === "touch";
+                const touch = isTapClick(event);
                 if (touch) setLabelled("tap");
                 onSelect(event, touch);
               }}
