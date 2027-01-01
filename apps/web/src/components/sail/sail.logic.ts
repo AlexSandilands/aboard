@@ -120,6 +120,13 @@ export function modeDescription(
     : "Records what it would do, and does none of it";
 }
 
+/** One line from several. A line alone may go without its full stop; one that another follows can't. */
+export const joinLines = (lines: readonly (string | null)[]): string =>
+  lines
+    .filter((line) => line !== null)
+    .map((line, i, all) => (i < all.length - 1 && !/[.!?]$/.test(line) ? `${line}.` : line))
+    .join(" ");
+
 /** "Would have run 3 times this week." for the Preview hint. */
 export function previewHint(count: number): string {
   if (count === 0) return "Nothing for it to do yet this week. Its Preview runs show up here as they come.";

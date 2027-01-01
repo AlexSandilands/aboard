@@ -116,6 +116,7 @@ import {
   ON_MODES,
   boardModeToSave,
   boardSwitchValue,
+  joinLines,
   modeDescription,
   previewHint,
   withConfigValue,
@@ -629,13 +630,11 @@ function AutomationDetail({
                   ) : null}
                 </>
               ) : (
-                [
+                joinLines([
                   modeDescription(boardSwitchValue(entry.mode) as "off" | "preview" | "on", automation, checkScript),
                   preview && liveElsewhere ? `${liveElsewhere}, which set their own.` : null,
                   severalBoards && (preview ? checkScript : on) ? "This is for the projects of every board." : null,
-                ]
-                  .filter(Boolean)
-                  .join(" ")
+                ])
               )
             }
             infoLabel="More about Mode"

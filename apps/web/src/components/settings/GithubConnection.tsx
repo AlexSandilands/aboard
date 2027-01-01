@@ -82,7 +82,7 @@ export function GithubConnection({ settings }: { settings: AppSettings }) {
           description={
             gh ? "Reviews and merges then show as the app, not as you" : "One app for every board on this server."
           }
-          info="You make it on GitHub in one step and install it on the repositories it may use. It reads pull requests and issues, and merges as the app; each board reaches only its own projects' repositories."
+          info={`You make it on GitHub in one step and install it on the repositories it may use. It reads pull requests and issues${gh ? "" : ", and merges as the app"}; each board reaches only its own projects' repositories.`}
           control={connectButton(gh ? "Connect an app" : "Connect GitHub")}
         />
       ) : app.state === "unreadable" ? (

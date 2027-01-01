@@ -46,10 +46,10 @@ export function GithubStep() {
       }
       line={
         // Signed in with gh, the row below says what is done with it.
-        path === "sail"
-          ? `Sail opens, reviews and merges pull requests${as}${through}.`
-          : done && gh
-            ? null
+        done && gh
+          ? null
+          : path === "sail"
+            ? `Sail opens, reviews and merges pull requests${as}${through}.`
             : `So each task can show its pull request, with its checks and reviews. The board reads them${as}${through}.`
       }
       done={done}

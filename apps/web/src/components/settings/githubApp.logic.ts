@@ -68,7 +68,9 @@ export function ghRows(
       },
     ];
   }
-  const [first, ...others] = gh.accounts.map((account) => gitHostAccountRow(gh.kind, account, now));
+  const [first, ...others] = gh.accounts.map((account) =>
+    gitHostAccountRow(gh.kind, account, now, gh.accounts.length > 1),
+  );
   if (first) return [first, ...others];
   // Signed in with no host listed is a gh too old to list them.
   return gh.authenticated

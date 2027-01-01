@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   boardModeToSave,
   boardSwitchValue,
+  joinLines,
   modeDescription,
   needsYouCounts,
   needsYouLine,
@@ -163,6 +164,15 @@ describe("Preview wording", () => {
     expect(modeDescription("preview", { needsAgent: true }, true)).toMatch(/check script still runs for real/);
     expect(modeDescription("preview", { needsAgent: true }, false)).not.toMatch(/script/);
     expect(modeDescription("on", { needsAgent: false }, false)).toMatch(/starts no agent/);
+  });
+
+  it("ends a line with a full stop only when another follows it", () => {
+    const preview = modeDescription("preview", { needsAgent: true }, false);
+    expect(joinLines([preview, null, null])).toBe("Records what it would do, and does none of it");
+    expect(joinLines([preview, "On in projects of Personal, which set their own.", null])).toBe(
+      "Records what it would do, and does none of it. On in projects of Personal, which set their own.",
+    );
+    expect(joinLines(["Runs for real.", "This is for every board."])).toBe("Runs for real. This is for every board.");
   });
 });
 

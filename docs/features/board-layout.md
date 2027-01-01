@@ -500,7 +500,7 @@ needs attention or approval, or isn't starting yet.
 under it while Sail isn't starting a planned task that has it on, "Not starting yet: …", with what helps and a button
 for it (`notStarting.logic.ts`, [why](sail.md#why-a-task-isnt-starting)), and a drop-down, **Check with
 me** ([what each choice does](task-lifecycle.md#check-with-me); `CheckWithMeSelect` in `task/CheckWithMe.tsx`, which the new
-task window has too). Its small line says what the choice means, and a warning line under it why an open PR that may
+task window has too). Its small line says what a choice means, except the default's, whose name says it, and a warning line under it why an open PR that may
 merge without the user isn't merging, "Not merging yet: …", with a link to the setting when a switch is off
 ([why](sail.md#why-merge-it-isnt-merging)). The pull request's row in Now says the same, unless a flag on it
 already says that. The switch is on or off while the data keeps Default / On / Off:

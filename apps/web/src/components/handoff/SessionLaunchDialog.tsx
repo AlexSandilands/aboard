@@ -291,7 +291,6 @@ function Composer({
   const images = useLaunchImages();
   const [permissions, setPermissions] = usePickedPermissions(harness);
   const cli = options?.clis.find((c) => c.harness === harness);
-  // Codex can't be given a session id: the board can't link it, and its prompt asks it to link itself.
 
   // A fix works on the PR's own branch, in a worktree of its own: there is no checkout to run it in.
   const workspace = !ready

@@ -26,7 +26,7 @@ export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
         id="tasks.review.before-pr"
         title="Review before the PR"
         description="A fresh agent reviews the work locally, and what it finds is fixed first"
-        info="When an agent moves a task to Review, it runs a review loop with a fresh reviewer subagent and fixes what it finds first. Tasks can turn this off or on for themselves."
+        info="Runs when an agent moves a task to Review. Tasks can turn this off or on for themselves."
         control={
           <Switch
             aria-label="Review before the PR"
