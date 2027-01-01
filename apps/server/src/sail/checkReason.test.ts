@@ -51,6 +51,12 @@ describe("why a check script failed", () => {
       ),
       "error connecting to api.github.com\ncheck your internet connection",
     ],
+    [
+      "a message that starts with ssh's error and ends with git's advice",
+      uncaught(`Error: ${SSH_DOWN}\n${SSH_ADVICE}`),
+      SSH_DOWN,
+    ],
+    ["a message that ends with the network failure after another try's", uncaught(`Error: ${SSH_DOWN}\n${DOWN}`), DOWN],
     ["a lock a command in Node met", uncaught(`Error: Command failed: git add .\n${LOCKED_BEFORE}\n`), LOCK],
   ])("is %s, which passes by itself", (_what, stderr, said) => {
     expect(checkReason(stderr)).toContain(said);
@@ -110,6 +116,18 @@ describe("why a check script failed", () => {
       "another failure after a network warning in a message of the script's own",
       uncaught(`Error: The fetch failed\n${DOWN}\nNo release branch`),
       "Error: The fetch failed\nNo release branch",
+    ],
+    [
+      "another failure below a network failure that starts the message",
+      uncaught(
+        `Error: ${DOWN}\nfatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 403\n`,
+      ),
+      "fatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 403",
+    ],
+    [
+      "the same with no caret above it",
+      "Error: getaddrinfo ENOTFOUND github.com\nNo release branch\n    at run (/tmp/check.cjs:12:11)\n",
+      "No release branch",
     ],
     ["a last line after a network warning", `Error: ${DOWN}\nNo token is set\n`, "No token is set"],
     [

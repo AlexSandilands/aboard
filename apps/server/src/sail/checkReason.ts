@@ -90,11 +90,15 @@ function lastSaid(lines: readonly string[]): string[] {
   return lines.slice(Math.max(start, 0));
 }
 
-/** An error's message, cut to its first line and the last thing said when only what is between makes it look passing. */
+/**
+ * An error's message. Only the last thing it says tells whether it passes: when that doesn't and a line above looks like
+ * it does, what is left is that and the message's first line, unless the first line is the one that looks so.
+ */
 function settled(message: readonly string[]): string[] {
-  const first = message.findIndex((line) => line !== "");
-  const ends = [message[first] ?? "", ...lastSaid(message.slice(first + 1))];
-  return isPassingError(message.join("\n")) && !isPassingError(ends.join("\n")) ? ends : [...message];
+  const last = lastSaid(message);
+  if (!isPassingError(message.join("\n")) || isPassingError(last.join("\n"))) return [...message];
+  const first = message.find((line) => line !== "");
+  return first === undefined || isPassingError(first) ? last : [first, ...last];
 }
 
 const clip = (line: string): string => (line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)}…` : line);
