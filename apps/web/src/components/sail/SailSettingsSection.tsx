@@ -51,7 +51,7 @@ export function SailLimits() {
         <SettingsRow
           id="sail.limits.runner"
           title="Where agents run"
-          description="Auto uses a T3 Code thread when T3 Code is connected, and a background run when it isn't."
+          description="Auto uses T3 Code when it's connected, else a background run"
           info="Some runs are always in the background: Review PRs, runs with no task, runs whose model is a provider's, and your own automations that give their agent extra tools. An automation can set its own under Advanced."
           control={
             <OptionSelect
@@ -115,7 +115,7 @@ export function AgentsAtOnce({ engine, brief = false }: { engine: SailEngineSett
     <SettingsRow
       id="sail.limits.max-concurrent"
       title={several ? "Agents at once on each machine" : "Agents at once"}
-      description={brief ? undefined : "How many Sail may have going together. Agents you start yourself don't count."}
+      description={brief ? undefined : "Agents you start yourself don't count"}
       status={
         own ? (
           <span>

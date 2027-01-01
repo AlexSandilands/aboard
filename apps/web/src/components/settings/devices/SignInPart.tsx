@@ -97,7 +97,6 @@ export function PasskeysPart({ windows }: { windows: DeviceWindows }) {
           ))}
         </ListRows>
       )}
-      <SettingsNote>What you sign in to Cortex with: a computer, a phone or a security key.</SettingsNote>
     </SettingsSection>
   );
 }

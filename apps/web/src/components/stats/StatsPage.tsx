@@ -19,6 +19,7 @@ import { ChevronDownIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
+import { InfoHover } from "~/components/shared/InfoHover";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { ApiError } from "~/lib/api";
@@ -481,10 +482,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
 
   return (
     <>
-      <StatsSection
-        id="stats.throughput"
-        description={`Tasks created and finished each ${per}, and the period's finished tasks by label and suggested model tier, largest first. Epics aren't counted, and a task with several labels counts under each.`}
-      >
+      <StatsSection id="stats.throughput" info="Epics aren't counted. A task with several labels counts under each.">
         <Tiles>
           {kpi("Tasks finished", "tasks_completed", "up")}
           {kpi("Tasks created", "tasks_created")}
@@ -521,7 +519,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
         <>
           <StatsSection
             id="stats.tokens"
-            description={`What agents used on this board's tasks and runs, by the ${per} they used it. Cost is an API-equivalent estimate at ${priceSourceText(data.prices)}; a session shared by tasks counts once, under the one that linked it first.`}
+            info={`Cost is an API-equivalent estimate at ${priceSourceText(data.prices)}. A session shared by tasks counts once, under the one that linked it first.`}
           >
             <Tiles>
               {kpi("Estimated cost", "cost_usd.estimated")}
@@ -609,10 +607,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             </ChartCard>
           </StatsSection>
 
-          <StatsSection
-            id="stats.models"
-            description="The period's finished tasks by the model that built them, within each suggested tier, so a cheaper model is weighed with the review and fixes it needed."
-          >
+          <StatsSection id="stats.models">
             <div
               id="stats.models.compared"
               data-stats-nav="stats.models.compared"
@@ -622,10 +617,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             </div>
           </StatsSection>
 
-          <StatsSection
-            id="stats.cycle-time"
-            description={`Median time to finish the tasks that finished each ${per}. A gap is a ${per} where nothing finished.`}
-          >
+          <StatsSection id="stats.cycle-time">
             <Tiles>
               {kpi("In progress to done", "cycle_time.in_progress_to_done", "down")}
               {kpi("Created to done", "cycle_time.created_to_done", "down")}
@@ -644,10 +636,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             </ChartCard>
           </StatsSection>
 
-          <StatsSection
-            id="stats.flow"
-            description={`Where work waits: how long tasks sat in each status before moving on, by the ${per} the stay ended, and how many were open at each ${per}'s end.`}
-          >
+          <StatsSection id="stats.flow">
             <Tiles>
               {kpi("Time in Planned", "time_in_status.planned.median", "down")}
               {kpi("Time in progress", "time_in_status.in_progress.median", "down")}
@@ -698,10 +687,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             </ChartCard>
           </StatsSection>
 
-          <StatsSection
-            id="stats.prs"
-            description="Pull requests the board saw merge, commits that landed on each project's default branch, and how often local reviews looped."
-          >
+          <StatsSection id="stats.prs" info="Commits are those on the default branch.">
             <Tiles>
               {kpi("PRs merged", "prs_merged")}
               {kpi("Commits", "commits")}
@@ -755,10 +741,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             </ChartCard>
           </StatsSection>
 
-          <StatsSection
-            id="stats.pr-flow"
-            description={`How merged PRs got there, by the ${per} the board saw them merge: how long they were open, and how much Sail had to review and fix.`}
-          >
+          <StatsSection id="stats.pr-flow">
             <Tiles>
               {kpi("Open to merged", "pr_open_to_merged", "down")}
               {kpi("Sail reviews per PR", "sail.pr_review_rounds_per_pr", "down")}
@@ -799,10 +782,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             </ChartCard>
           </StatsSection>
 
-          <StatsSection
-            id="stats.sessions"
-            description={`Agent sessions, by the ${per} they were first linked to a task, and what ran them over the whole period.`}
-          >
+          <StatsSection id="stats.sessions">
             <Tiles>{kpi("Sessions started", "agent_sessions_started")}</Tiles>
             <ChartCard id="stats.sessions.started" title={`Sessions started per ${per}`}>
               <WeeklyBars
@@ -824,7 +804,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             </ChartCard>
           </StatsSection>
 
-          <StatsSection id="stats.sail" description={`Runs by the ${per} they finished, and what they cost.`}>
+          <StatsSection id="stats.sail">
             <Tiles>
               {kpi("Runs", "sail.runs")}
               {kpi("Retries after a failure", "sail.retries", "down")}
@@ -854,16 +834,13 @@ function StatsSections({ data }: { data: StatsResponse }) {
           {data.machines.length > 0 ? (
             <StatsSection
               id="stats.fleet"
-              description="Where the period's work ran. A task counts under the machine that held it when it finished; cost and runs count where they were spent."
+              info="A task counts under the machine that held it when it finished; cost and runs count where they were spent."
             >
               <FleetTable rows={data.machines} />
             </StatsSection>
           ) : null}
 
-          <StatsSection
-            id="stats.friction"
-            description={`Where agents got stuck or needed you, by the ${per} it happened. None of these is a failure on its own.`}
-          >
+          <StatsSection id="stats.friction">
             <Tiles>
               {kpi("Steps blocked", "friction.steps_blocked")}
               {kpi("Steps skipped", "friction.steps_skipped")}
@@ -944,15 +921,16 @@ function Breakdown({
   );
 }
 
-/** A section of the page, titled as the rail lists it. Its id is the anchor a rail jump or the URL hash scrolls to. */
-function StatsSection({ id, description, children }: { id: StatsSectionId; description: string; children: ReactNode }) {
+/** A section of the page, titled as the rail lists it, with how it counts behind an info button (`info`). Its id is the anchor a rail jump or the URL hash scrolls to. */
+function StatsSection({ id, info, children }: { id: StatsSectionId; info?: string; children: ReactNode }) {
+  const { label } = statsSection(id);
   return (
     <section id={id} data-stats-nav={id} aria-labelledby={`${id}-title`} className={cn("space-y-3", JUMP_TARGET_CLASS)}>
-      <div>
+      <div className="flex items-center gap-1">
         <h2 id={`${id}-title`} className="text-base font-semibold">
-          {statsSection(id).label}
+          {label}
         </h2>
-        <p className="text-xs text-muted-foreground">{description}</p>
+        {info ? <InfoHover label={`More about ${label}`}>{info}</InfoHover> : null}
       </div>
       {children}
     </section>

@@ -20,7 +20,7 @@ function PollRow({ settings }: { settings: AppSettings }) {
     <SettingsRow
       id="integrations.github.poll-prs"
       title="Keep pull requests up to date"
-      description="Checks their state, checks and reviews every 2 minutes."
+      description="Looks for changes every 2 minutes"
       control={
         <Switch
           aria-label="Keep pull requests up to date"
@@ -80,9 +80,7 @@ export function GithubConnection({ settings }: { settings: AppSettings }) {
           id="integrations.github.app"
           title="GitHub App"
           description={
-            gh
-              ? "Optional. Connect one and every board on this server uses it instead of gh, so reviews and merges show as the app rather than as you."
-              : "One app for every board on this server."
+            gh ? "Reviews and merges then show as the app, not as you" : "One app for every board on this server."
           }
           info="You make it on GitHub in one step and install it on the repositories it may use. It reads pull requests and issues, and merges as the app; each board reaches only its own projects' repositories."
           control={connectButton(gh ? "Connect an app" : "Connect GitHub")}

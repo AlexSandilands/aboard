@@ -49,12 +49,7 @@ export function TurnOnFirst({ items }: { items: readonly ListedAutomation[] }) {
   const [open, setOpen] = useState<TurnOnPick | null>(null);
   return (
     <CardGroup className="@container space-y-3 px-3 py-3 sm:px-4 [&>*+*]:border-t-0">
-      <div>
-        <h3 className="text-sm font-medium text-foreground">Turn on Sail</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Pick how much it does. You see the list before anything is switched on.
-        </p>
-      </div>
+      <h3 className="text-sm font-medium text-foreground">Turn on Sail</h3>
       <EditingControls needsManage className="grid gap-2 @min-[34rem]:grid-cols-2">
         {AUTOMATION_SET_IDS.map((id) => (
           <button

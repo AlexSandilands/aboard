@@ -160,7 +160,7 @@ export function lookState({ prefs, card }: Look): AppLook {
       amount("glass"),
       amount("animations"),
       switched("smoothMotion", "Smooth board motion", (p) => p.boardMotion === "snapshot"),
-      switched("zoom", "Zoom windows from their source", (p) => p.windowZoom),
+      switched("zoom", "Zoom the task window from its card", (p) => p.windowZoom),
       font("font", "a font"),
       amount("fontSize"),
       font("monoFont", "a monospace font"),

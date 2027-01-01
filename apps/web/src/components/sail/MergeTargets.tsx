@@ -32,7 +32,7 @@ export function MergeTargets({
       >
         <SettingsRow
           title="Epic branches"
-          description="Tasks in an epic with its own branch merge into it."
+          description="Tasks merge into their epic's own branch"
           info="For example: #12 Card vault is in epic #5 One-page checkout, which delivers through epic/5-one-page-checkout. When #12's pull request is ready it merges into that branch, not main. The epic's own pull request into main stays yours to merge."
           status={epicsStatus(info)}
           control={
@@ -43,7 +43,7 @@ export function MergeTargets({
         />
         <SettingsRow
           title="Target branches"
-          description="Only tasks with Check with me set to Never, into the branch set on the task or its project."
+          description="Only tasks with Check with me set to Never"
           info="For example: #12 has the target branch develop. Its pull request merges into develop when it's ready, and into nothing else: if it goes into another branch, Sail doesn't merge it and says why. When the target is main itself, Main below has to be on too."
           status={flaggedStatus(info.targeted)}
           control={
@@ -69,8 +69,8 @@ export function MergeTargets({
       <DetailSection title="Ready means">
         <SettingsRow
           title="Reviewed, green, mergeable"
-          description="Nothing major open, checks pass, no conflicts."
-          info="The task is in Review; its local review and Sail's review left nothing at or above major open at the latest commit; nobody requested changes; its checks pass; and it merges without conflicts. Anything else waits, and when only you can settle it, the task says why under Needs attention."
+          description="Anything less waits, and the task says why"
+          info="The task is in Review; its local review and Sail's review left nothing at or above major open at the latest commit; nobody requested changes; its checks pass; and it merges without conflicts."
         />
       </DetailSection>
     </>

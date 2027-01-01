@@ -24,7 +24,7 @@ answered, and then the charts update by themselves.
 ## Reading it
 
 Each section has a few headline numbers and charts. A headline shows the total over the period and how it
-compares with the period of the same length just before it ("+20% vs previous 12 weeks"). Green and red mean
+compares with the period of the same length just before it ("+20%"). Green and red mean
 better and worse only where that is clear: more tasks finished is better, a longer cycle time is worse. Counts
 such as PRs merged or runs are shown neutrally, since more or fewer isn't good or bad by itself.
 

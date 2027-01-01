@@ -77,7 +77,7 @@ export function CortexDetail({
             <SettingsRow
               id="board.time-zone.zone"
               title="Time zone"
-              description="The clock for schedules, recurring tasks and Stats, on every board."
+              description="Used for schedules, recurring tasks and Stats"
               status={
                 elsewhere ? (
                   <button

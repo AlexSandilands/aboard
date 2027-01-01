@@ -484,7 +484,6 @@ export function ProjectChecklistSection({ project }: { project: Project }) {
           <SettingsRow
             id="project.checks.enabled"
             title="No checks yet"
-            description="An agent can read the repository and suggest what a machine needs to work on it."
             control={
               <>
                 <Button size="sm" variant="ghost-muted" onClick={() => setWriting(true)}>

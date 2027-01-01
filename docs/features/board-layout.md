@@ -180,7 +180,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   and its cards are `compact` (`BoardCell` → `SortableTaskCard` → `TaskCardContent`): one line with the number, the
   project's icon, the title, the Sail badge, the first PR chip, and the blocked and attention icons. It then folds
   up one pixel per pixel scrolled (`stuckHeight` in `stuck.logic.ts`) down to its settled height: `pinnedLaneHeight`
-  (Small 20vh, Medium 30vh by default, Large 45vh; Settings → General → **Pinned lane height**), or its one-line cards if they take less. So its bottom stays on the first project's header
+  (Small 20vh, Medium 30vh by default, Large 45vh; Settings → General → **Pinned priority lane height**), or its one-line cards if they take less. So its bottom stays on the first project's header
   and nothing jumps as it sticks, folds, unfolds or unsticks. A spacer after the lane takes up the height it gave up,
   set together with the lane's own height with nothing measured in between: if the lanes under it moved even for one
   layout, the browser's scroll anchoring would scroll the board to follow them (the lane, its marker and the spacer
@@ -607,7 +607,7 @@ task drops it (`withClosedTask`).
   **Jump to card** dock and jump to the card; on a phone they close the window.
 - **Zoom.** The window grows out of the docked panel when that is open, otherwise out of the task's card, and shrinks
   back into the panel when it docks or onto the card when the task closes; with the card off screen it fades. It is
-  the **Zoom windows from their source** setting ([appearance.md](appearance.md#window-zoom)). A task opened straight
+  the **Zoom the task window from its card** setting ([appearance.md](appearance.md#window-zoom)). A task opened straight
   into the window starts no board transition: the board is at its new width at once, under the window.
   The two-column switch measures the window's layout width (`offsetWidth`), not its box on screen: the window mounts
   transformed onto its source, and a transform fires no resize, so the box would keep it one column.

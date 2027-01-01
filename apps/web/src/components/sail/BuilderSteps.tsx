@@ -281,7 +281,7 @@ const ACTIONS: ReadonlyArray<{
   {
     value: "agent",
     title: "Ask an agent",
-    description: "A prompt, run by a coding agent.",
+    description: "Follows a prompt you write",
     icon: BotIcon,
     tint: "bg-primary/12 text-primary",
   },

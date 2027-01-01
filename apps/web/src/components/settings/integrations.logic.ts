@@ -85,7 +85,7 @@ export function gitHostAccountRow(kind: GitHostStatus["kind"], account: GitHostA
   }
   return {
     ...row,
-    description: `${signedIn} Pull requests are read, reviewed and merged with this account.`,
+    description: "Pull requests are read, reviewed and merged as you",
     badge: { variant: "success", text: "Signed in" },
   };
 }

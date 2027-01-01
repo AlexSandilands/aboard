@@ -180,9 +180,9 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   draft(
     "board.appearance.window-zoom",
-    "Zoom windows from their source",
+    "Zoom the task window from its card",
     "Grow the task window out of the task's card or the side panel, and shrink it back when it closes. Off, it fades in place.",
-    ["motion", "animation", "zoom", "task window", "expand", "grow", "shrink", "fade"],
+    ["zoom windows from their source", "motion", "animation", "zoom", "expand", "grow", "shrink", "fade", "dock"],
   ),
   draft(
     "board.appearance.interface-font",
@@ -204,9 +204,9 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ]),
   draft(
     "board.appearance.pinned-lane-height",
-    "Pinned lane height",
+    "Pinned priority lane height",
     "The most of the window the priority lane takes while it is pinned and the board is scrolled. It scrolls inside itself past that.",
-    ["pin", "sticky", "priority", "max height", "small", "medium", "large", "size"],
+    ["pinned lane height", "pin", "sticky", "max height", "small", "medium", "large", "size"],
   ),
   draft(
     "board.appearance.merge-on-cards",

@@ -14,14 +14,7 @@ import { useState } from "react";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 import { copyPrompt } from "~/components/task/InlineInput";
 import { Button } from "~/components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-} from "~/components/ui/dialog";
+import { Dialog, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useBoard, useBoardProject, useSettings } from "~/state/queries";
 import { useSkillLibrary } from "~/state/skills";
@@ -89,10 +82,6 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
     <>
       <DialogHeader>
         <DialogTitle>Plan tasks</DialogTitle>
-        <DialogDescription>
-          One session writes a plan for each task you tick in {project.title}. Ctrl/⌘-click cards on the board to tick
-          them here.
-        </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2 px-6">
         {tasks.length === 0 ? (

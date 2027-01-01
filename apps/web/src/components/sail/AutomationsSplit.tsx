@@ -632,7 +632,7 @@ function AutomationDetail({
                 [
                   modeDescription(boardSwitchValue(entry.mode) as "off" | "preview" | "on", automation, checkScript),
                   preview && liveElsewhere ? `${liveElsewhere}, which set their own.` : null,
-                  severalBoards ? "This is for the projects of every board." : null,
+                  severalBoards && (preview ? checkScript : on) ? "This is for the projects of every board." : null,
                 ]
                   .filter(Boolean)
                   .join(" ")
@@ -660,11 +660,6 @@ function AutomationDetail({
         {switchless ? null : <WhereItRuns automation={automation} />}
         <PlacesSection automation={automation} custom={custom ?? undefined} />
       </EditingControls>
-      {automation.key === SAIL_ORCHESTRATE ? (
-        <p className="px-3 text-xs text-muted-foreground sm:px-4">
-          Each lane&apos;s pill also shows Orchestrate&apos;s next check and has Run now.
-        </p>
-      ) : null}
       {pauses.length > 0 ? (
         <DetailSection title="Paused">
           <PausedRows pauses={pauses} />
@@ -756,7 +751,8 @@ function ImproveSection({ automation, improve }: { automation: SailAutomation; i
       <SettingsRow
         id={`sail.automations.${automation.key}.improve`}
         title="Let machines suggest improvements"
-        description={`Each week ${SAIL_IMPROVE_TITLE}, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Skills.`}
+        description="Nothing changes until you accept one"
+        info={`Each week ${SAIL_IMPROVE_TITLE}, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. They wait for you in Settings › Skills.`}
         control={
           <Switch
             aria-label={`Let machines suggest improvements to ${automation.title}`}

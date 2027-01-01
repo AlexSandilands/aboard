@@ -109,7 +109,7 @@ export function modeDescription(
   automation: Pick<SailAutomation, "needsAgent">,
   hasCheckScript: boolean,
 ): string {
-  if (mode === "off") return "Off. On does its work right away. Preview only records what it would have done.";
+  if (mode === "off") return "Preview only records what it would do";
   if (mode === "on") {
     return automation.needsAgent
       ? "Runs for real and counts toward your limits."
@@ -117,7 +117,7 @@ export function modeDescription(
   }
   return hasCheckScript
     ? "Records what it would do; its check script still runs for real."
-    : "Records what it would do, as runs marked Preview, and does none of it.";
+    : "Records what it would do, and does none of it";
 }
 
 /** "Would have run 3 times this week." for the Preview hint. */

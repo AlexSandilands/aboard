@@ -34,10 +34,9 @@ const OPTIONS: ReadonlyArray<{ value: EpicDelivery; label: string }> = [
 export function deliveryDescription(
   epic: Pick<EpicLike, "integrationBranch"> & Partial<Pick<EpicLike, "projectTargetBranch">>,
 ): string {
-  const own = "A task with a target branch of its own goes there instead.";
   return epic.integrationBranch
-    ? `Tasks start from ${epic.integrationBranch} and open their pull requests against it. Sail's Merge ready PRs merges them there; you merge the epic's pull request into main. ${own}`
-    : `Each task opens a pull request to ${epic.projectTargetBranch ?? "the default branch"}, and you merge it. ${own}`;
+    ? "You merge the epic's pull request into main"
+    : `Each task opens a pull request to ${epic.projectTargetBranch ?? "the default branch"}, and you merge it. A task with a target branch of its own goes there instead.`;
 }
 
 /**

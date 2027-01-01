@@ -30,7 +30,7 @@ import { fetchReviewPrompt, useStartReview, useUpdateTask, withLoadingToast } fr
 import { TASK_RUNS_LIMIT, useSailOverview, useSailRuns, useSettingsSelect } from "~/state/queries";
 import { Findings } from "./Findings";
 import { PrReviews, ROUND_ICON } from "./PrReviews";
-import { notReviewedText, reviewControls } from "./review.logic";
+import { reviewControls } from "./review.logic";
 import {
   carriedText,
   flaggedReview,
@@ -166,9 +166,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
           {body(top)}
         </>
       ) : loaded.data ? (
-        <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>
-          {notReviewedText(effectiveOn, Boolean(task.hold))}
-        </p>
+        <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>Not reviewed yet</p>
       ) : loaded.isError ? null : (
         <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>Loading reviews…</p>
       )}

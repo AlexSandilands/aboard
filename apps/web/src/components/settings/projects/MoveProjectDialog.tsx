@@ -118,7 +118,7 @@ export function MoveProjectDialog({
           <DialogDescription>
             {done
               ? "Its old numbers and links here lead to it there."
-              : "With all its tasks and their history. Each keeps its number when it's free there."}
+              : "Tasks keep their numbers where those are free"}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4 text-sm">

@@ -85,7 +85,6 @@ function TaskCardRow() {
     <SettingsRow
       id="board.appearance.card"
       title="Task card"
-      description="Choose what a card on the board shows, and where."
       resetAction={
         sameCardLayout(layout, DEFAULT_CARD_LAYOUT) ? null : (
           <SettingResetButton label="the task card" onClick={() => setLayout(DEFAULT_CARD_LAYOUT)} />
@@ -124,7 +123,7 @@ function ContrastRow() {
     <SettingsRow
       id="board.appearance.contrast"
       title="Contrast"
-      description="Adjust the contrast of text and borders across the board."
+      description="How strongly text and borders stand out"
       resetAction={
         contrast !== CONTRAST.default ? (
           <SettingResetButton label="contrast" onClick={() => setPrefs({ contrast: CONTRAST.default })} />
@@ -151,7 +150,7 @@ function GlassOpacityRow() {
     <SettingsRow
       id="board.appearance.glass-opacity"
       title="Glass opacity"
-      description="Higher values make menus, dialogs and popovers more solid."
+      description="Higher makes menus and dialogs more solid"
       resetAction={
         glassOpacity !== GLASS_OPACITY.default ? (
           <SettingResetButton label="glass opacity" onClick={() => setPrefs({ glassOpacity: GLASS_OPACITY.default })} />
@@ -178,7 +177,7 @@ function PanelAnimationsRow() {
     <SettingsRow
       id="board.appearance.panel-animations"
       title="Panel animations"
-      description="Set how fast the sidebar and the task panel slide in and out; the slide takes three times this. 0 ms turns it off."
+      description="How fast the sidebar and task panel slide. 0 ms turns it off."
       resetAction={
         durationMs !== PANEL_ANIMATION_MS.default ? (
           <SettingResetButton
@@ -320,7 +319,8 @@ function SnapshotMotionRow() {
     <SettingsRow
       id="board.appearance.snapshot-motion"
       title="Smooth board motion"
-      description="Move the board's cards as snapshots while the sidebar or the task panel slides, laying the board out once instead of every frame, so it keeps up with high refresh rate screens. Off, the board is laid out again every frame as it makes room."
+      description="Keeps panels sliding smoothly on high refresh rate screens"
+      info="Moves the board's cards as snapshots while the sidebar or the task panel slides, laying the board out once instead of every frame. Off, the board is laid out again every frame as it makes room."
       control={
         <Switch
           checked={snapshot}
@@ -346,15 +346,15 @@ function WindowZoomRow() {
   return (
     <SettingsRow
       id="board.appearance.window-zoom"
-      title="Zoom windows from their source"
-      description="Grow the task window out of the task's card, or out of the side panel when that is open, and shrink it back when it docks or closes. It takes twice the Panel animations time. Off, the window fades in place."
+      title="Zoom the task window from its card"
+      description="It grows out of the card, and shrinks back when closed"
       status={off}
       control={
         <Switch
           checked={zoom && off === null}
           disabled={off !== null}
           onCheckedChange={(on) => setPrefs({ windowZoom: on })}
-          aria-label="Zoom windows from their source"
+          aria-label="Zoom the task window from its card"
         />
       }
     />
@@ -365,11 +365,7 @@ function BannerRow() {
   const banner = useAppearance((s) => s.banner);
   const setBanner = useAppearance((s) => s.setBanner);
   return (
-    <SettingsRow
-      id="board.appearance.banner"
-      title="Sidebar banner"
-      description="The art behind the name in the sidebar."
-    >
+    <SettingsRow id="board.appearance.banner" title="Sidebar banner">
       <div role="radiogroup" aria-label="Sidebar banner" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
         {STAGE_BANNERS.map((option) => (
           <BannerOption

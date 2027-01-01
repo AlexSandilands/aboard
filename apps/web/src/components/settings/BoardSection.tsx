@@ -22,7 +22,7 @@ function ScrollToTaskRow() {
     <SettingsRow
       id="board.appearance.scroll-to-task"
       title="Scroll to a task when opening it"
-      description="Slide the board to the card. Off, only the panel opens."
+      description="The board slides to the task's card"
       control={<Switch checked={scroll} onCheckedChange={setScroll} aria-label="Scroll to a task when opening it" />}
     />
   );
@@ -35,7 +35,7 @@ function MergeOnCardsRow() {
     <SettingsRow
       id="board.appearance.merge-on-cards"
       title="Merge button on cards"
-      description="Merge a pull request from its card in Review. Off, you merge it in the task."
+      description="Merge a pull request from its card in Review"
       control={<Switch checked={shown} onCheckedChange={setShown} aria-label="Merge button on cards" />}
     />
   );
@@ -49,8 +49,8 @@ function PinnedLaneHeightRow() {
   return (
     <SettingsRow
       id="board.appearance.pinned-lane-height"
-      title="Pinned lane height"
-      description="The most of the window the priority lane takes while pinned and scrolled."
+      title="Pinned priority lane height"
+      description="How much of the window it can fill while you scroll"
       control={
         <Select
           value={shown}
@@ -58,7 +58,7 @@ function PinnedLaneHeightRow() {
             if (next) setHeight(next);
           }}
         >
-          <SelectTrigger size="sm" className="w-36 shrink-0" aria-label="Pinned lane height">
+          <SelectTrigger size="sm" className="w-36 shrink-0" aria-label="Pinned priority lane height">
             <SelectValue>{PINNED_LANE_HEIGHTS[shown].label}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>

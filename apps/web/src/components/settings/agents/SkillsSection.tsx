@@ -95,7 +95,7 @@ const LOOK: Record<BoardSkill["source"], { icon: typeof BookOpenIcon; tile: stri
   builtin: {
     icon: BookOpenIcon,
     tile: "bg-info/12 text-info-foreground dark:bg-info/20",
-    line: "Comes with the app and updates with it.",
+    line: "Updates with the app",
   },
   user: {
     icon: BookUserIcon,
@@ -244,7 +244,7 @@ export function SkillSnippetSection() {
     <SettingsSection id="agents.skills.snippet" title="For agents without skills">
       <SettingsRow
         title="AGENTS.md snippet"
-        description="Paste it into your AGENTS.md. It lives in your own file, so it doesn't update by itself."
+        description="Doesn't update by itself"
         control={
           <Button
             size="sm"
@@ -379,10 +379,8 @@ function SkillDetail({
       <DetailSection title="Skill">
         <SettingsRow
           title="Instructions"
-          description={`${lines} ${lines === 1 ? "line" : "lines"}. ${
-            builtin
-              ? "Duplicate it to make a version of your own."
-              : `Changed ${skill.updatedAt ? formatRelativeTimeLabel(skill.updatedAt) : "by you"}.`
+          description={`${lines} ${lines === 1 ? "line" : "lines"}${
+            builtin ? "" : `. Changed ${skill.updatedAt ? formatRelativeTimeLabel(skill.updatedAt) : "by you"}.`
           }`}
           control={
             <Button size="sm" variant="outline" onClick={() => setOpen(true)}>

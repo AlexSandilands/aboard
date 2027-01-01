@@ -237,7 +237,7 @@ side by side. All of it is kept in this browser, not on the server: another brow
   150 ms; 0 ms turns them off, and they stay off when your system asks for reduced motion.
 - **Smooth board motion** moves the cards as one picture while the sidebar or the task panel slides, so it keeps up with a
   fast screen. Turn it off if the board looks wrong as it moves.
-- **Zoom windows from their source** makes the [task window](using-the-board.md#the-task-window) grow out of the
+- **Zoom the task window from its card** makes the [task window](using-the-board.md#the-task-window) grow out of the
   task's card, or out of the side panel when that is open, and shrink back when it docks or closes. It takes twice the
   Panel animations value and is off whenever those are. Turn it off to have the window fade in place.
 - **Interface font** and its size (12–20 px) change the text everywhere; the size scales the whole board. **Monospace

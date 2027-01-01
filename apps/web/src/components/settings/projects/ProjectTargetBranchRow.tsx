@@ -15,7 +15,7 @@ export function ProjectTargetBranchRow({ project }: { project: Project }) {
     <SettingsRow
       id="project.general.target-branch"
       title="Target branch"
-      description="Where this project's tasks start from and open their pull requests into."
+      description="Where tasks branch from, and where their pull requests go"
       info="A task with a target of its own, or in an epic with a branch, uses that instead. Started tasks follow a change here too, but their pull requests aren't moved, and Sail doesn't merge one until it goes into the new branch. Sail merges into this branch only the tasks you allowed it to merge."
       control={
         <TargetBranchPicker

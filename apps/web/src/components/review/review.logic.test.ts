@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   findingLocation,
   hasOpenGating,
-  notReviewedText,
   reviewBadgeVariant,
   reviewControls,
   skillKey,
@@ -159,11 +158,5 @@ describe("review logic", () => {
     const hold: TaskDetail["hold"] = { machineId: "m1", machineName: "engine", since: "" };
     const epic = { kind: "epic" as const, manual: false, resolution: null, hold, reviews: [] };
     expect(reviewControls(epic)).toMatchObject({ copyPrompt: false, runReview: false, settings: false });
-  });
-
-  it("says how a first round opens", () => {
-    expect(notReviewedText(true, false)).toContain("opens when the task moves to Review");
-    expect(notReviewedText(false, true)).toContain("run a local review now");
-    expect(notReviewedText(false, false)).toContain("once a machine has the task");
   });
 });

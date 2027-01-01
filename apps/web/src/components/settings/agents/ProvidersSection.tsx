@@ -241,7 +241,7 @@ function ProviderDetail({
         icon={<ProviderIcon id={id} className="size-6" />}
         title={PROVIDERS[id].label}
         subtitle={
-          !on ? "Switched off: nothing runs on it." : list.length === 0 ? null : <StatusText line={headingLine(list)} />
+          !on ? "Off, so nothing runs on it" : list.length === 0 ? null : <StatusText line={headingLine(list)} />
         }
       />
       <DetailSection
@@ -396,8 +396,7 @@ function InTheApp({ id, settings }: { id: ProviderId; settings: ProvidersSetting
           <SettingsRow
             id="agents.providers.t3-code.agent-threads"
             title="Let agents start threads"
-            description="An agent running an epic can start its tasks in new threads."
-            info="Each thread gets a new worktree, the task's suggested model or T3 Code's default, and no more access than T3 Code's default. The agent may also message them in your name. Off: it uses subagents or gives you prompts to paste."
+            info="An agent running an epic can start its tasks in new threads. Each thread gets a new worktree, the task's suggested model or T3 Code's default, and no more access than T3 Code's default. The agent may also message them in your name. Off: it uses subagents or gives you prompts to paste."
             control={
               <Switch
                 aria-label="Let agents start threads"

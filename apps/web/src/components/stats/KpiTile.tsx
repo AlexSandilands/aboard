@@ -18,7 +18,7 @@ export function KpiTile({
   value: string;
   change: StatsChange | null;
   better?: "up" | "down";
-  /** What the change is against: "previous 12 weeks". */
+  /** What the change is against, for a screen reader: "previous 12 weeks". The page's period says it to everyone else. */
   previousLabel: string;
 }) {
   const verdict =
@@ -41,7 +41,7 @@ export function KpiTile({
           <>
             <Icon aria-hidden className="size-3.5" />
             <span className="font-medium tabular-nums">{change.label}</span>
-            <span className="text-muted-foreground">vs {previousLabel}</span>
+            <span className="sr-only">vs {previousLabel}</span>
           </>
         ) : (
           <span className="text-muted-foreground">Nothing to compare yet</span>

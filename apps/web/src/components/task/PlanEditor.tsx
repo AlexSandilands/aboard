@@ -7,7 +7,6 @@ import { Button } from "~/components/ui/button";
 import {
   Dialog,
   DialogClose,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -105,7 +104,6 @@ function PlanEditorBody({
     <>
       <DialogHeader>
         <DialogTitle>{hasPlan ? "Edit plan" : "Write a plan"}</DialogTitle>
-        <DialogDescription>Phases hold ordered steps. Agents update each step's status as they work.</DialogDescription>
         <ToggleGroup
           className="mt-2"
           value={[mode]}

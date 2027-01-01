@@ -89,11 +89,7 @@ export function CardEditorPage() {
               ))}
             </div>
           </div>
-          <p className="px-3 text-xs text-muted-foreground sm:px-4">
-            Changes are saved as you make them, on this device and for every board. When a line is full, the last parts
-            that don&apos;t fit are left off. The one-line cards of the pinned priority lane and finished epics stay as
-            they are.
-          </p>
+          <p className="px-3 text-xs text-muted-foreground sm:px-4">Saved on this device, for every board</p>
         </section>
       </SettingsScroller>
     </>

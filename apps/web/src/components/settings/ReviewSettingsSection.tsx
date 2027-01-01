@@ -25,7 +25,7 @@ export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
       <SettingsRow
         id="tasks.review.before-pr"
         title="Review before the PR"
-        description="An agent reviews and fixes its work before opening the pull request."
+        description="A fresh agent reviews the work locally, and what it finds is fixed first"
         info="When an agent moves a task to Review, it runs a review loop with a fresh reviewer subagent and fixes what it finds first. Tasks can turn this off or on for themselves."
         control={
           <Switch
@@ -38,7 +38,7 @@ export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
       <SettingsRow
         id="tasks.review.skill"
         title="Review skill"
-        description="What the reviewer follows."
+        description="The instructions the local reviewer works from"
         info={
           <>
             The board&apos;s skills (<SettingsLink to="agents.skills">Skills</SettingsLink>) and those your machines
@@ -108,7 +108,7 @@ export function ProjectReviewSkillRow({ project, settings }: { project: Project;
     <SettingsRow
       id="project.overrides.review-skill"
       title="Review skill"
-      description="What the reviewer of this project's tasks follows."
+      description="The instructions this project's local reviewer works from"
       override={
         project.reviewSkill
           ? { label: "review skill", onReset: () => updateProject.mutate({ id: project.id, reviewSkill: null }) }

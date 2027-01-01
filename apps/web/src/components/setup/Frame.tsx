@@ -33,7 +33,8 @@ export function Frame({
 }: {
   id: GuideStep;
   title: string;
-  line: ReactNode;
+  /** Null where the part says it all. */
+  line: string | null;
   children: ReactNode;
   /** Nothing is left to do here, so there is nothing to skip: the button goes on. */
   done: boolean;
@@ -52,7 +53,7 @@ export function Frame({
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-6 sm:px-8 sm:pt-4">
         <ScreenTitle>{title}</ScreenTitle>
-        <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">{line}</p>
+        {line ? <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">{line}</p> : null}
         <EditingControls needsManage className="mt-5 space-y-4">
           {children}
         </EditingControls>
