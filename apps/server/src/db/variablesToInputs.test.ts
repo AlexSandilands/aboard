@@ -1,23 +1,29 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { brandEnv, checkCustomDefinition, CustomAction, CustomTrigger } from "@repo/contracts";
-import { type Db, migrate, openDatabase } from "./database.ts";
+import { migrate, openDatabase } from "./database.ts";
 import { createSailCustomRepo } from "./repos/sailCustom.ts";
 import { createSql } from "./repos/sql.ts";
 
 const AT = "2026-12-01T09:00:00.000Z";
-const dbs: Db[] = [];
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
 
 type Values = Record<string, string>;
 const variables = (values: Values) => Object.entries(values).map(([name, value]) => ({ name, value }));
 const env = (name: string) => brandEnv(name);
 
-/** A board as it was before the migration, with a project for each of `projects` and its own variables. */
-function boardWith(board: Values, projects: Record<string, Values> = { Shop: {} }) {
+/** An automation of the board before the migration: what it does, a change that waits for a yes, and its switches by scope. */
+interface Automation {
+  action: unknown;
+  proposal?: unknown;
+  on?: Record<string, string>;
+}
+
+/**
+ * Puts a board with these automations, by name, through the migration at once. `projects` has each one's own variables;
+ * epic `e1` is in the first. A switch's scope is `board`, a project's title in lower case or `e1`.
+ */
+function migrated(board: Values, projects: Record<string, Values>, automations: Record<string, Automation>) {
   const db = openDatabase(":memory:", { migrateTo: "110_no_templates.sql" });
-  dbs.push(db);
+  onTestFinished(() => db.close());
   const insert = (table: string, row: Record<string, string | number | null>) => {
     const keys = Object.keys(row);
     db.prepare(`INSERT INTO ${table} (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`).run(
@@ -37,19 +43,22 @@ function boardWith(board: Values, projects: Record<string, Values> = { Shop: {} 
       ...times,
     });
   }
-  const on = (scope: string, mode: string, kind = "project") =>
-    insert("sail_settings", {
-      scope_kind: scope === "" ? "board" : kind,
-      scope_id: scope,
-      automation: "custom:c1",
-      mode,
-      config_json: "{}",
-      updated_at: AT,
-    });
-  const custom = (action: unknown, proposal: unknown = null) =>
+  insert("tasks", {
+    id: "e1",
+    number: 1,
+    project_id: Object.keys(projects)[0]!.toLowerCase(),
+    title: "Epic",
+    kind: "epic",
+    status: "planned",
+    position: "a0",
+    created_by: "user",
+    status_changed_at: AT,
+    ...times,
+  });
+  for (const [name, { action, proposal, on }] of Object.entries(automations)) {
     insert("sail_custom", {
-      id: "c1",
-      name: "Sync",
+      id: name,
+      name,
       trigger_json: JSON.stringify({ kind: "blocker_finished" }),
       filters_json: "{}",
       action_json: JSON.stringify(action),
@@ -57,30 +66,45 @@ function boardWith(board: Values, projects: Record<string, Values> = { Shop: {} 
       armed_at: AT,
       ...times,
     });
-  const read = () => {
-    migrate(db);
-    const row = db.prepare("SELECT action_json, proposal_json, off_because FROM sail_custom").get() as {
-      action_json: string;
-      proposal_json: string | null;
-      off_because: string | null;
-    };
-    const modes = Object.fromEntries(
-      (
-        db.prepare("SELECT scope_kind, scope_id, mode FROM sail_settings").all() as Array<{
-          scope_kind: string;
-          scope_id: string;
-          mode: string;
-        }>
-      ).map((s) => [s.scope_kind === "board" ? "board" : s.scope_id, s.mode]),
-    );
-    return {
-      action: JSON.parse(row.action_json),
-      proposal: JSON.parse(row.proposal_json ?? "null"),
-      because: row.off_because,
-      modes,
-    };
-  };
-  return { db, insert, on, custom, read };
+    for (const [scope, mode] of Object.entries(on ?? {})) {
+      insert("sail_settings", {
+        scope_kind: scope === "board" ? "board" : scope === "e1" ? "epic" : "project",
+        scope_id: scope === "board" ? "" : scope,
+        automation: `custom:${name}`,
+        mode,
+        config_json: "{}",
+        updated_at: AT,
+      });
+    }
+  }
+  migrate(db);
+  const rows = db
+    .prepare(
+      "SELECT id, action_json, proposal_json, off_because, off_until_edited, gone_variables_json FROM sail_custom",
+    )
+    .all() as Array<Record<string, string | number | null>>;
+  const switches = db.prepare("SELECT automation, scope_kind, scope_id, mode FROM sail_settings").all() as Array<
+    Record<string, string>
+  >;
+  const json = (text: unknown) => JSON.parse(String(text));
+  const found = new Map(
+    rows.map((row) => [
+      row.id as string,
+      {
+        action: json(row.action_json),
+        proposal: json(row.proposal_json),
+        because: row.off_because as string | null,
+        modes: Object.fromEntries(
+          switches
+            .filter((s) => s.automation === `custom:${row.id}`)
+            .map((s) => [s.scope_kind === "board" ? "board" : s.scope_id, s.mode]),
+        ),
+        untilEdited: row.off_until_edited === 1,
+        gone: json(row.gone_variables_json) as string[] | null,
+      },
+    ]),
+  );
+  return { db, of: (name: string) => found.get(name)! };
 }
 
 const agent = (prompt: string, more: object = {}) => ({ kind: "agent", prompt, ...more });
@@ -96,475 +120,414 @@ const withCtx = (language: string, body: string, more: object = {}) =>
   script(language, `${PARSES[language]}${body}`, more);
 const shell = (command: string) => ({ kind: "shell", command });
 const input = (name: string, label: string, value: string) => ({ name, label, type: "text", default: "", value });
+const ON = { board: "on" };
 
-describe("a variable an automation reads", () => {
-  it("becomes an input holding its value, in a prompt", () => {
-    const b = boardWith({ jira_key: "SHOP", unused: "x" });
-    b.custom(agent("Triage {{vars.jira_key}} and {{ vars.jira_key }} in {{project.name}}"));
-    b.on("", "on");
-    const { action, because, modes } = b.read();
-    expect(action.prompt).toBe("Triage {{inputs.jira_key}} and {{ inputs.jira_key }} in {{project.name}}");
-    expect(action.inputs).toEqual([input("jira_key", "Jira key", "SHOP")]);
-    expect(because).toBeNull();
-    expect(modes).toEqual({ board: "on" });
+/** Scripts that read the variable `jira_key`, and what they become. */
+const READS: ReadonlyArray<[language: string, before: string, after: string]> = [
+  ["python", "k = ctx['vars']['jira_key']", "k = ctx['inputs']['jira_key']"],
+  ["python", `k = ctx["vars"].get("jira_key", "")`, `k = ctx["inputs"].get("jira_key", "")`],
+  ["python", `k = os.environ["${env("VAR_JIRA_KEY")}"]`, `k = os.environ["${env("INPUT_JIRA_KEY")}"]`],
+  ["node", "const k = ctx.vars.jira_key;", "const k = ctx.inputs.jira_key;"],
+  ["node", "const k = ctx.vars?.jira_key ?? '';", "const k = ctx.inputs?.jira_key ?? '';"],
+  ["node", `const k = ctx["vars"].jira_key;`, `const k = ctx["inputs"].jira_key;`],
+  ["node", `const k = process.env.${env("VAR_JIRA_KEY")};`, `const k = process.env.${env("INPUT_JIRA_KEY")};`],
+  ["node", "cache[ctx.id] = ctx.vars.jira_key; (a) / b / c;", "cache[ctx.id] = ctx.inputs.jira_key; (a) / b / c;"],
+  ["powershell", "$k = $ctx.vars.jira_key", "$k = $ctx.inputs.jira_key"],
+  // Inside a string's expression it is code as well.
+  ["python", `print(f"{{x}} {ctx['vars']['jira_key']}")`, `print(f"{{x}} {ctx['inputs']['jira_key']}")`],
+  ["node", "run(/[\"'`]/, `a ${ctx.vars.jira_key}`);", "run(/[\"'`]/, `a ${ctx.inputs.jira_key}`);"],
+  ["powershell", '"Key $($ctx.vars.jira_key)"', '"Key $($ctx.inputs.jira_key)"'],
+  ["powershell", `$k = $env:${env("VAR_jira_key")}`, `$k = $env:${env("INPUT_JIRA_KEY")}`],
+  ["sh", `echo "$${env("VAR_JIRA_KEY")}"`, `echo "$${env("INPUT_JIRA_KEY")}"`],
+  ["sh", `echo "\${${env("VAR_JIRA_KEY")}:-none}"`, `echo "\${${env("INPUT_JIRA_KEY")}:-none}"`],
+];
+
+/** Ways a script has what it was sent under another name, and reads the variable NAME off it. */
+const OTHER_NAMES: ReadonlyArray<[language: string, parse: string, get: string]> = [
+  ["python", "data = json.load(sys.stdin)", `data["vars"]["NAME"]`],
+  ["python", "data = json.loads(sys.stdin.read())  # what it was sent", `data["vars"].get("NAME")`],
+  ["node", 'const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));', "data.vars.NAME"],
+  ["node", 'const data = JSON.parse(fs.readFileSync("/dev/stdin").toString());', `data["vars"].NAME`],
+  ["powershell", "$data = [Console]::In.ReadToEnd() | ConvertFrom-Json", "$data.vars.NAME"],
+];
+
+const files = "ansible-playbook -e @prod.vars.yml && . ./.vars && cat .vars.json /etc/app.vars";
+/** What only looks like a read, by where it is. */
+const LOOKALIKES: ReadonlyArray<[where: string, action: object]> = [
+  ["a command", shell(files)],
+  ["a shell script", script("sh", files)],
+  ["a shell script that uses jq", script("sh", "jq .name x.json\ncp prod.vars.yml $D/.vars.d")],
+  ["a Python script", script("python", "run(['ansible-playbook', '-e', '@prod.vars.yml'])")],
+  ["a Node script", script("node", 'readFileSync("prod.vars.json")')],
+  ["a PowerShell script", script("powershell", "Get-Content prod.vars.env")],
+  ["a command, with ctx in the name", shell("ansible-playbook -e @ctx.vars.yml")],
+  ["a Python script, with ctx in the name", withCtx("python", "run(['-e', '@ctx.vars.yml'])")],
+  [
+    "a Node script, with its name for what it was sent in the file's",
+    script(
+      "node",
+      'const data = JSON.parse(readFileSync(0));\nread("data.vars.json"); read(`${data.id}/data.vars.yml`);',
+    ),
+  ],
+  ["a PowerShell script, with ctx in the name", withCtx("powershell", 'Get-Content ctx.vars.yml, "ctx.vars.json"')],
+  ["a comment", withCtx("node", "run(ctx.id); // was ctx.vars.key, see ctx.vars.json")],
+];
+
+/** Scripts where `vars.region` may be the script's own. */
+const MAYBE_ITS_OWN: ReadonlyArray<[language: string, body: string]> = [
+  ["node", "const r = config.vars.region;"],
+  ["node", 'const ctx = JSON.parse(readFileSync(0, "utf8"));\nconst r = config.vars.region + ctx.inputs.x;'],
+  ["node", 'const r = config["vars"]["region"];'],
+  ["node", "const r = config.ctx.vars.region;"],
+  ["node", `${PARSES.node}const r = $ctx.vars.region;`],
+  ["node", 'const c = JSON.parse(readFileSync("config.json", "utf8"));\nconst r = c.vars.region;'],
+  ["node", "const c = JSON.parse(readFileSync(0)).config;\nconst r = c.vars.region;"],
+  ["node", "let c = JSON.parse(readFileSync(0));\nc = load();\nconst r = c.vars.region;"],
+  ["node", "const c = JSON.parse(readFileSync(0));\nfor (const c of all) print(c.vars.region);"],
+  ["python", "r = config['vars'].get('region')"],
+  ["powershell", "$r = $config.vars.region"],
+  ["sh", "r=$(jq -r .vars.region config.json)"],
+  ["node", 'const ctx = JSON.parse(readFileSync("config.json"));\nrun(ctx.vars.region);'],
+  ["node", `${PARSES.node}function go(ctx) { run(ctx.vars.region); }`],
+  ["node", `${PARSES.node}all.map(({ id }, ctx) => run(ctx.vars.region));`],
+  ["node", `${PARSES.node}all.map((\n  id = f(),\n  ctx,\n) => run(ctx.vars.region));`],
+  ["node", `${PARSES.node}class A { go(ctx) { run(ctx.vars.region); } }`],
+  ["node", `${PARSES.node}{ const { ctx } = load(); run(ctx.vars.region); }`],
+  ["node", "let ctx = JSON.parse(readFileSync(0));\n({ctx} = config);\nrun(ctx.vars.region);"],
+  ["node", "let ctx = JSON.parse(readFileSync(0));\n[, [ctx]] = config;\nrun(ctx.vars.region);"],
+  ["node", `${PARSES.node}for (const { a, ctx } of all) run(ctx.vars.region);`],
+  ["node", `${PARSES.node}if (ok(1)) /ctx.vars.region/.test(text);`],
+  ["python", `${PARSES.python}(a, ctx) = load()\nrun(ctx['vars']['region'])`],
+  ["powershell", `${PARSES.powershell}Get-Config -OutVariable ctx\nrun $ctx.vars.region`],
+  ["sh", "r=$(jq -r '. as $data | $data.vars | .region')"],
+  ["sh", "r=$(jq -r '. as $data | $data.vars.region')"],
+  ["node", "const { vars: { region } } = ctx;"],
+  ["node", `// ${PARSES.node}run(ctx.vars.region);`],
+  ["python", `${PARSES.python}def go(a, ctx):\n  run(ctx['vars']['region'])`],
+  ["python", `${PARSES.python}ctx, more = load()\nrun(ctx['vars']['region'])`],
+  ["python", `${PARSES.python}with load() as ctx:\n  run(ctx['vars']['region'])`],
+  ["powershell", `${PARSES.powershell}$Ctx = Get-Config\nrun $ctx.vars.region`],
+  ["powershell", `${PARSES.powershell}function Go($ctx) { run $ctx.vars.region }`],
+  // A string's text, where what it is for can't be told.
+  ["node", `${PARSES.node}log("ctx.vars.region");`],
+  ["powershell", `${PARSES.powershell}"Is $ctx.vars.region"`],
+  // One this can't take apart: a string that doesn't end.
+  ["node", `${PARSES.node}run(ctx.vars.region, "`],
+];
+
+/** Reads that can't be made an input's. */
+const UNCHANGEABLE: ReadonlyArray<[what: string, language: string, body: string]> = [
+  ["the whole of them", "node", "const v = ctx.vars;"],
+  ["a name made as it runs", "python", "print(ctx['vars'][name])"],
+  ["taken apart", "node", "const { vars } = ctx;"],
+  ["a dictionary's get", "python", "print(data.get('vars', {}).get('key'))"],
+  ["an environment name made as it runs", "python", `os.environ["${env("VAR_")}" + name]`],
+  ["a template literal", "node", "const k = ctx[`vars`].key;"],
+  ["a jq filter", "sh", "jq -r '{vars} | .[] | .key'"],
+  ["a property by its name", "powershell", "$ctx | Select-Object -ExpandProperty vars"],
+  ["a search of the environment", "sh", "env | grep '_VAR_'"],
+];
+
+describe("automation variables become inputs (111)", () => {
+  it("rewrites each read of one, and leaves the automation as it was switched", () => {
+    const own = { name: "days", label: "Days", type: "number", default: "7", value: "14" };
+    const { db, of } = migrated(
+      { jira_key: "SHOP", team: "core", board_id: "7", days: "3", constructor: "BRD", unused: "x" },
+      { Shop: {} },
+      {
+        prompt: {
+          action: agent("Triage {{vars.jira_key}} and {{ vars.jira_key }} in {{project.name}}"),
+          on: ON,
+        },
+        none: { action: agent("Say {{task.title}}"), on: ON },
+        command: { action: shell(`./ping.sh "$${env("VAR_TEAM")}"`) },
+        check: {
+          action: agent("Look for {{vars.team}}", {
+            check: { language: "python", body: `${PARSES.python}print(ctx['vars']['board_id'])`, timeoutSeconds: 60 },
+          }),
+        },
+        taken: { action: agent("{{inputs.days}} {{vars.days}}", { inputs: [own] }) },
+        // A name every object has.
+        constructor: { action: agent("Say {{vars.constructor}} and {{vars.constructor}}"), on: ON },
+        beside: { action: withCtx("node", "load('prod.vars.yml', ctx.vars.jira_key)") },
+        ...Object.fromEntries(
+          READS.map(([language, body], i) => [`read ${i}`, { action: withCtx(language, body), on: ON }]),
+        ),
+      },
+    );
+    const prompt = of("prompt");
+    expect(prompt).toMatchObject({
+      action: {
+        prompt: "Triage {{inputs.jira_key}} and {{ inputs.jira_key }} in {{project.name}}",
+        inputs: [input("jira_key", "Jira key", "SHOP")],
+      },
+      because: null,
+      modes: ON,
+      untilEdited: false,
+    });
     // What it leaves is a definition the board takes.
     const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
-    const definition = { trigger, filters: { labels: [], epicTasks: true }, action: CustomAction.parse(action) };
-    expect(checkCustomDefinition(definition)).toBeNull();
-  });
+    const action = CustomAction.parse(prompt.action);
+    expect(checkCustomDefinition({ trigger, filters: { labels: [], epicTasks: true }, action })).toBeNull();
 
-  it.each([
-    ["python", "k = ctx['vars']['jira_key']", "k = ctx['inputs']['jira_key']"],
-    ["python", `k = ctx["vars"].get("jira_key", "")`, `k = ctx["inputs"].get("jira_key", "")`],
-    ["python", `k = os.environ["${env("VAR_JIRA_KEY")}"]`, `k = os.environ["${env("INPUT_JIRA_KEY")}"]`],
-    ["node", "const k = ctx.vars.jira_key;", "const k = ctx.inputs.jira_key;"],
-    ["node", "const k = ctx.vars?.jira_key ?? '';", "const k = ctx.inputs?.jira_key ?? '';"],
-    ["node", `const k = ctx["vars"].jira_key;`, `const k = ctx["inputs"].jira_key;`],
-    ["node", `const k = process.env.${env("VAR_JIRA_KEY")};`, `const k = process.env.${env("INPUT_JIRA_KEY")};`],
-    ["node", "cache[ctx.id] = ctx.vars.jira_key; (a) / b / c;", "cache[ctx.id] = ctx.inputs.jira_key; (a) / b / c;"],
-    ["powershell", "$k = $ctx.vars.jira_key", "$k = $ctx.inputs.jira_key"],
-    // Inside a string's expression it is code as well.
-    ["python", `print(f"{{x}} {ctx['vars']['jira_key']}")`, `print(f"{{x}} {ctx['inputs']['jira_key']}")`],
-    ["node", "run(/[\"'`]/, `a ${ctx.vars.jira_key}`);", "run(/[\"'`]/, `a ${ctx.inputs.jira_key}`);"],
-    ["powershell", '"Key $($ctx.vars.jira_key)"', '"Key $($ctx.inputs.jira_key)"'],
-    ["powershell", `$k = $env:${env("VAR_jira_key")}`, `$k = $env:${env("INPUT_JIRA_KEY")}`],
-    ["sh", `echo "$${env("VAR_JIRA_KEY")}"`, `echo "$${env("INPUT_JIRA_KEY")}"`],
-    ["sh", `echo "\${${env("VAR_JIRA_KEY")}:-none}"`, `echo "\${${env("INPUT_JIRA_KEY")}:-none}"`],
-  ])("is read as an input in %s: %s", (language, before, after) => {
-    const b = boardWith({ jira_key: "SHOP" });
-    b.custom(withCtx(language, before));
-    b.on("", "on");
-    const { action, because } = b.read();
-    expect(action.body).toBe(`${PARSES[language]}${after}`);
-    expect(action.inputs).toEqual([input("jira_key", "Jira key", "SHOP")]);
-    expect(because).toBeNull();
-  });
-
-  it.each([
-    ["python", "data = json.load(sys.stdin)", `data["vars"]["NAME"]`],
-    ["python", "data = json.loads(sys.stdin.read())  # what it was sent", `data["vars"].get("NAME")`],
-    ["node", 'const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));', "data.vars.NAME"],
-    ["node", 'const data = JSON.parse(fs.readFileSync("/dev/stdin").toString());', `data["vars"].NAME`],
-    ["powershell", "$data = [Console]::In.ReadToEnd() | ConvertFrom-Json", "$data.vars.NAME"],
-  ])(
-    "is read as an input off any name for stdin's JSON, whatever it is called, in %s: %s %s",
-    (language, parse, get) => {
-      for (const name of ["jira_key", "env", "json", "local"]) {
-        const b = boardWith({ [name]: "SHOP" });
-        const body = (from: string) => `${parse}\n${get.replace("vars", from).replace("NAME", name)}`;
-        b.custom(script(language, body("vars")));
-        b.on("", "on");
-        const { action, because, modes } = b.read();
-        expect(action.body).toBe(body("inputs"));
-        expect(action.inputs).toMatchObject([{ name, value: "SHOP" }]);
-        expect({ because, modes }).toEqual({ because: null, modes: { board: "on" } });
-      }
-    },
-  );
-
-  it("is read as an input off ctx when it is called like a file's ending", () => {
-    const b = boardWith({ env: "live" });
-    b.custom(withCtx("node", 'run(ctx.vars.env, ctx["vars"]["env"]);'));
-    expect(b.read().action).toMatchObject(withCtx("node", 'run(ctx.inputs.env, ctx["inputs"]["env"]);'));
-  });
-
-  it("is read as an input in a command and in a check script", () => {
-    const command = boardWith({ team: "core" });
-    command.custom(shell(`./ping.sh "$${env("VAR_TEAM")}"`));
-    expect(command.read().action).toMatchObject({
+    expect(of("none")).toMatchObject({ action: agent("Say {{task.title}}"), because: null, modes: ON });
+    expect(of("command").action).toMatchObject({
       command: `./ping.sh "$${env("INPUT_TEAM")}"`,
       inputs: [input("team", "Team", "core")],
     });
-    const check = boardWith({ team: "core", board_id: "7" });
-    check.custom(
-      agent("Look for {{vars.team}}", {
-        check: { language: "python", body: `${PARSES.python}print(ctx['vars']['board_id'])`, timeoutSeconds: 60 },
-      }),
-    );
-    expect(check.read().action).toMatchObject({
+    expect(of("check").action).toMatchObject({
       prompt: "Look for {{inputs.team}}",
       check: { body: `${PARSES.python}print(ctx['inputs']['board_id'])`, timeoutSeconds: 60 },
       inputs: [input("team", "Team", "core"), input("board_id", "Board id", "7")],
     });
-  });
-
-  it("gets a number when an input has its name already", () => {
-    const b = boardWith({ days: "3" });
-    const own = { name: "days", label: "Days", type: "number", default: "7", value: "14" };
-    b.custom(agent("{{inputs.days}} {{vars.days}}", { inputs: [own] }));
-    expect(b.read().action).toMatchObject({
+    expect(of("taken").action).toMatchObject({
       prompt: "{{inputs.days}} {{inputs.days_2}}",
       inputs: [own, input("days_2", "Days", "3")],
     });
-  });
-
-  it.each([
-    ["for the board", { constructor: "BRD" }, {}],
-    ["in its project only", {}, { constructor: "BRD" }],
-  ])("may be called constructor, set %s", (_where, board: Values, own: Values) => {
-    const b = boardWith(board, { Api: own });
-    b.custom(agent("Say {{vars.constructor}} and {{vars.constructor}}"));
-    b.on("", "on");
-    const { because, modes } = b.read();
-    expect(createSailCustomRepo(createSql(b.db)).get("c1")!.action).toMatchObject({
+    expect(createSailCustomRepo(createSql(db)).get("constructor")!.action).toMatchObject({
       prompt: "Say {{inputs.constructor}} and {{inputs.constructor}}",
       inputs: [input("constructor", "Constructor", "BRD")],
     });
-    expect({ because, modes }).toEqual({ because: null, modes: { board: "on" } });
-  });
+    expect(of("beside").action.body).toBe(`${PARSES.node}load('prod.vars.yml', ctx.inputs.jira_key)`);
+    for (const [i, [language, before, after]] of READS.entries()) {
+      const { action: now, because, modes } = of(`read ${i}`);
+      expect({ of: `${language}: ${before}`, body: now.body, inputs: now.inputs, because, modes }).toEqual({
+        of: `${language}: ${before}`,
+        body: `${PARSES[language]}${after}`,
+        inputs: [input("jira_key", "Jira key", "SHOP")],
+        because: null,
+        modes: ON,
+      });
+    }
 
-  it("called constructor has no value where it has none", () => {
-    const b = boardWith({}, { Api: { constructor: "API" }, Blog: {} });
-    b.custom(agent("Say {{vars.constructor}}"));
-    b.on("", "on");
-    const { action, because, modes } = b.read();
-    expect(action.inputs).toEqual([input("constructor", "Constructor", "API")]);
-    expect(modes).toEqual({ board: "on", blog: "off" });
-    expect(because).toContain("`constructor` was `API` and not set in Blog.");
-  });
-
-  it("leaves an automation that reads none as it was, and takes the variables away", () => {
-    const b = boardWith({ team: "core" });
-    const action = agent("Say {{task.title}}");
-    b.custom(action);
-    b.on("", "on");
-    expect(b.read()).toMatchObject({ action, because: null, modes: { board: "on" } });
-    expect(b.db.prepare("SELECT 1 FROM settings WHERE key = 'automationVariables'").get()).toBeUndefined();
-    const columns = b.db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+    expect(db.prepare("SELECT 1 FROM settings WHERE key = 'automationVariables'").get()).toBeUndefined();
+    const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
     expect(columns.map((c) => c.name)).not.toContain("variables_json");
   });
-});
 
-describe("a variable with more than one value", () => {
-  const read = shell(`echo $${env("VAR_KEY")}`);
-
-  it("keeps the board's, and is switched off in a project with another value or a blank one", () => {
-    const b = boardWith({ key: "BRD" }, { Api: { key: "API" }, Blog: {}, Site: { key: " " } });
-    b.custom(read);
-    b.on("", "preview");
-    const { action, because, modes } = b.read();
-    expect(action.inputs[0].value).toBe("BRD");
-    expect(modes).toEqual({ board: "preview", api: "off", site: "off" });
-    expect(because).toBe(
-      "It is off in Api and Site, where a variable it read had another value, or none. `key` was `BRD`, `API` in Api and not set in Site.",
+  it("rewrites a read off any name for what the script was sent, also of a variable called like a file's ending", () => {
+    const called = ["jira_key", "env", "json", "local"];
+    const cases = OTHER_NAMES.flatMap(([language, parse, get]) =>
+      called.map((name) => {
+        const body = (from: string) => `${parse}\n${get.replace("vars", from).replace("NAME", name)}`;
+        return { name, language, before: body("vars"), after: body("inputs") };
+      }),
     );
-  });
-
-  it("is switched off there too when the automation is off, so switching it on later leaves that project out", () => {
-    const b = boardWith({ key: "BRD" }, { Api: { key: "API" }, Blog: {} });
-    b.custom(read);
-    const { action, because, modes } = b.read();
-    expect(action.inputs[0].value).toBe("BRD");
-    expect(modes).toEqual({ api: "off" });
-    expect(because).toContain("`API` in Api");
-  });
-
-  it("takes the one value its projects share when the board has none, off where there is none", () => {
-    const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "ONE" }, Site: {} });
-    b.custom(read);
-    b.on("", "on");
-    const { action, modes } = b.read();
-    expect(action.inputs[0].value).toBe("ONE");
-    expect(modes).toEqual({ board: "on", site: "off" });
-  });
-
-  it("takes the value of the projects it runs in, off in the others", () => {
-    const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "TWO" } });
-    b.custom(read);
-    b.on("api", "on");
-    const { action, because, modes } = b.read();
-    expect(action.inputs[0].value).toBe("ONE");
-    expect(modes).toEqual({ api: "on", blog: "off" });
-    expect(because).toBe(
-      "It is off in Blog, where a variable it read had another value, or none. `key` was `ONE` and `TWO` in Blog.",
+    const { of } = migrated(
+      Object.fromEntries(called.map((name) => [name, "SHOP"])),
+      { Shop: {} },
+      {
+        ...Object.fromEntries(cases.map((c, i) => [`case ${i}`, { action: script(c.language, c.before), on: ON }])),
+        ctx: { action: withCtx("node", 'run(ctx.vars.env, ctx["vars"]["env"]);') },
+      },
     );
-  });
-
-  it("is switched off everywhere when its projects differ and the board has none", () => {
-    const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "TWO" } });
-    b.custom(read);
-    b.on("api", "on");
-    b.on("blog", "preview");
-    const { action, because, modes } = b.read();
-    expect(action.inputs[0].value).toBe("");
-    expect(modes).toEqual({ api: "off", blog: "off" });
-    expect(because).toBe(
-      "Variables are gone, and `key` had a different value in each project. Fill in its input, then switch it on. `key` was `ONE` in Api and `TWO` in Blog.",
-    );
-  });
-
-  it("is switched off when nothing has a value", () => {
-    const b = boardWith({});
-    b.custom(agent("{{vars.a}} {{vars.b}}"));
-    b.on("", "on");
-    const { because, modes } = b.read();
-    expect(modes).toEqual({ board: "off" });
-    expect(because).toBe("Variables are gone, and `a` and `b` had no value. Fill in its inputs, then switch it on.");
-  });
-
-  it("is off where a value it can do without is there, when it runs where it isn't", () => {
-    const b = boardWith({}, { Api: {}, Blog: { extra: "x" } });
-    b.custom(withCtx("python", `print(ctx["vars"].get("extra", "none"))`));
-    b.on("api", "on");
-    const { action, because, modes } = b.read();
-    expect(action.inputs).toEqual([]);
-    expect(modes).toEqual({ api: "on", blog: "off" });
-    expect(because).toContain("`extra` was `x` in Blog.");
-  });
-
-  it("goes on doing without one it only reads when it is there", () => {
-    const b = boardWith({});
-    b.custom(withCtx("python", `print(ctx["vars"].get("extra", "none"))`));
-    b.on("", "on");
-    const { action, because, modes } = b.read();
-    expect(action).toMatchObject({ ...withCtx("python", `print(ctx["inputs"].get("extra", "none"))`), inputs: [] });
-    expect(because).toBeNull();
-    expect(modes).toEqual({ board: "on" });
-  });
-
-  it("switches an epic of its own off with its project", () => {
-    const b = boardWith({ key: "BRD" }, { Api: { key: "API" } });
-    b.insert("tasks", {
-      id: "e1",
-      number: 1,
-      project_id: "api",
-      title: "Epic",
-      kind: "epic",
-      status: "planned",
-      position: "a0",
-      created_by: "user",
-      status_changed_at: AT,
-      created_at: AT,
-      updated_at: AT,
-    });
-    b.custom(read);
-    b.on("e1", "on", "epic");
-    expect(b.read().modes).toEqual({ api: "off", e1: "off" });
-  });
-});
-
-describe("text that only looks like a read", () => {
-  const files = "ansible-playbook -e @prod.vars.yml && . ./.vars && cat .vars.json /etc/app.vars";
-
-  it.each([
-    ["a command", shell(files)],
-    ["a shell script", script("sh", files)],
-    ["a shell script that uses jq", script("sh", "jq .name x.json\ncp prod.vars.yml $D/.vars.d")],
-    ["a Python script", script("python", "run(['ansible-playbook', '-e', '@prod.vars.yml'])")],
-    ["a Node script", script("node", 'readFileSync("prod.vars.json")')],
-    ["a PowerShell script", script("powershell", "Get-Content prod.vars.env")],
-    ["a command, with ctx in the name", shell("ansible-playbook -e @ctx.vars.yml")],
-    ["a Python script, with ctx in the name", withCtx("python", "run(['-e', '@ctx.vars.yml'])")],
-    [
-      "a Node script, with its name for what it was sent in the file's",
-      script(
-        "node",
-        'const data = JSON.parse(readFileSync(0));\nread("data.vars.json"); read(`${data.id}/data.vars.yml`);',
-      ),
-    ],
-    ["a PowerShell script, with ctx in the name", withCtx("powershell", 'Get-Content ctx.vars.yml, "ctx.vars.json"')],
-    ["a comment", withCtx("node", "run(ctx.id); // was ctx.vars.key, see ctx.vars.json")],
-  ])("is left exactly as it is, and so are the switches: %s", (_what, action) => {
-    for (const board of [{}, { key: "BRD" }] as Values[]) {
-      const b = boardWith(board);
-      b.custom(action);
-      b.on("", "on");
-      const { action: after, because, modes } = b.read();
-      expect({ after, because, modes }).toEqual({
-        after: { ...action, inputs: [] },
+    for (const [i, { name, language, before, after }] of cases.entries()) {
+      const { action, because, modes } = of(`case ${i}`);
+      expect({ language, before, name, body: action.body, because, modes, value: action.inputs[0].value }).toEqual({
+        language,
+        before,
+        name: action.inputs[0].name,
+        body: after,
         because: null,
-        modes: { board: "on" },
+        modes: ON,
+        value: "SHOP",
+      });
+    }
+    expect(of("ctx").action).toMatchObject(withCtx("node", 'run(ctx.inputs.env, ctx["inputs"]["env"]);'));
+  });
+
+  it("leaves text that only looks like a read, and its switches, exactly as they are, with variables or without", () => {
+    const words = script("sh", "# needs these env vars\nansible --extra-vars x=1\necho $MY_VAR_X");
+    const automations = Object.fromEntries(
+      [...LOOKALIKES, ["a comment, a flag and a longer name", words] as const].map(([where, action]) => [
+        where,
+        { action, on: ON },
+      ]),
+    );
+    for (const board of [{}, { key: "BRD" }] as Values[]) {
+      const { of } = migrated(board, { Shop: {} }, automations);
+      for (const [where, { action }] of Object.entries(automations)) {
+        const { action: after, because, modes } = of(where);
+        expect({ where, after, because, modes }).toEqual({
+          where,
+          after: { ...action, inputs: [] },
+          because: null,
+          modes: ON,
+        });
+      }
+    }
+  });
+
+  it("takes away what the app itself started a script with about variables, which isn't a read", () => {
+    const lines = (...text: string[]) => text.join("\n");
+    const named = (name: string) => `$${env(name)}`;
+    const { of } = migrated(
+      {},
+      { Shop: {} },
+      {
+        node: {
+          action: script(
+            "node",
+            lines(
+              "// The context arrives as JSON on stdin, read here into ctx: { automation, project: { id }, inputs, vars, task, pr }.",
+              "// vars are the project's variables (Settings › Sail). Reading one by name means it won't run where that has no value.",
+              `console.log("Variables:", ctx.vars, "Inputs:", ctx.inputs);`,
+              `console.log(process.env.${env("VARIANT")});`,
+            ),
+          ),
+          on: ON,
+        },
+        sh: {
+          action: script(
+            "sh",
+            `# Each variable is ${named("VAR_<NAME>")} and each input ${named("INPUT_<NAME>")}; naming a variable means it won't run where it has no value.\necho hi`,
+          ),
+        },
+        own: { action: script("node", "const vars = 1;") },
+      },
+    );
+    expect(of("node")).toMatchObject({
+      because: null,
+      modes: ON,
+      action: {
+        body: lines(
+          "// The context arrives as JSON on stdin, read here into ctx: { automation, project: { id }, inputs, task, pr }.",
+          `console.log("Inputs:", ctx.inputs);`,
+          `console.log(process.env.${env("VARIANT")});`,
+        ),
+      },
+    });
+    expect(of("sh")).toMatchObject({
+      because: null,
+      action: { body: `# Each input is ${named("INPUT_<NAME>")}.\necho hi` },
+    });
+    expect(of("own").because).toBeNull();
+  });
+
+  it("switches off a script it can't change, as written, until it is edited", () => {
+    const scripts = [
+      ...UNCHANGEABLE.map(([what, language, body]) => [what, script(language, body)] as const),
+      // The same name as a variable of the board's tells nothing.
+      ...MAYBE_ITS_OWN.map(([language, body]) => [`${language}: ${body}`, script(language, body)] as const),
+    ];
+    const { of } = migrated(
+      { key: "BRD", region: "EU" },
+      { Shop: {} },
+      Object.fromEntries(scripts.map(([what, action]) => [what, { action, on: ON }])),
+    );
+    for (const [what, action] of scripts) {
+      expect({ what, ...of(what) }).toEqual({
+        what,
+        action,
+        proposal: null,
+        because: expect.stringMatching(
+          /its script reads them in a way the update couldn't change\. .* `key` was `BRD`\. `region` was `EU`\.$/,
+        ),
+        modes: { board: "off" },
+        untilEdited: true,
+        gone: ["key", "region"],
       });
     }
   });
 
-  it.each([
-    ["node", "const r = config.vars.region;"],
-    ["node", 'const ctx = JSON.parse(readFileSync(0, "utf8"));\nconst r = config.vars.region + ctx.inputs.x;'],
-    ["node", 'const r = config["vars"]["region"];'],
-    ["node", "const r = config.ctx.vars.region;"],
-    ["node", `${PARSES.node}const r = $ctx.vars.region;`],
-    ["node", 'const c = JSON.parse(readFileSync("config.json", "utf8"));\nconst r = c.vars.region;'],
-    ["node", "const c = JSON.parse(readFileSync(0)).config;\nconst r = c.vars.region;"],
-    ["node", "let c = JSON.parse(readFileSync(0));\nc = load();\nconst r = c.vars.region;"],
-    ["node", "const c = JSON.parse(readFileSync(0));\nfor (const c of all) print(c.vars.region);"],
-    ["python", "r = config['vars'].get('region')"],
-    ["powershell", "$r = $config.vars.region"],
-    ["sh", "r=$(jq -r .vars.region config.json)"],
-    ["node", 'const ctx = JSON.parse(readFileSync("config.json"));\nrun(ctx.vars.region);'],
-    ["node", `${PARSES.node}function go(ctx) { run(ctx.vars.region); }`],
-    ["node", `${PARSES.node}all.map(({ id }, ctx) => run(ctx.vars.region));`],
-    ["node", `${PARSES.node}all.map((\n  id = f(),\n  ctx,\n) => run(ctx.vars.region));`],
-    ["node", `${PARSES.node}class A { go(ctx) { run(ctx.vars.region); } }`],
-    ["node", `${PARSES.node}{ const { ctx } = load(); run(ctx.vars.region); }`],
-    ["node", "let ctx = JSON.parse(readFileSync(0));\n({ctx} = config);\nrun(ctx.vars.region);"],
-    ["node", "let ctx = JSON.parse(readFileSync(0));\n[, [ctx]] = config;\nrun(ctx.vars.region);"],
-    ["node", `${PARSES.node}for (const { a, ctx } of all) run(ctx.vars.region);`],
-    ["node", `${PARSES.node}if (ok(1)) /ctx.vars.region/.test(text);`],
-    ["python", `${PARSES.python}(a, ctx) = load()\nrun(ctx['vars']['region'])`],
-    ["powershell", `${PARSES.powershell}Get-Config -OutVariable ctx\nrun $ctx.vars.region`],
-    ["sh", "r=$(jq -r '. as $data | $data.vars | .region')"],
-    ["sh", "r=$(jq -r '. as $data | $data.vars.region')"],
-    ["node", "const { vars: { region } } = ctx;"],
-    ["node", `// ${PARSES.node}run(ctx.vars.region);`],
-    ["python", `${PARSES.python}def go(a, ctx):\n  run(ctx['vars']['region'])`],
-    ["python", `${PARSES.python}ctx, more = load()\nrun(ctx['vars']['region'])`],
-    ["python", `${PARSES.python}with load() as ctx:\n  run(ctx['vars']['region'])`],
-    ["powershell", `${PARSES.powershell}$Ctx = Get-Config\nrun $ctx.vars.region`],
-    ["powershell", `${PARSES.powershell}function Go($ctx) { run $ctx.vars.region }`],
-    // A string's text, where what it is for can't be told.
-    ["node", `${PARSES.node}log("ctx.vars.region");`],
-    ["powershell", `${PARSES.powershell}"Is $ctx.vars.region"`],
-    // One this can't take apart: a string that doesn't end.
-    ["node", `${PARSES.node}run(ctx.vars.region, "`],
-  ])("is left as it is where it may be the script's own, and the automation is off, in %s: %s", (language, body) => {
-    // The same name as a variable of the board's tells nothing.
-    const b = boardWith({ region: "EU" });
-    const action = script(language, body);
-    b.custom(action);
-    b.on("", "on");
-    expect(b.read()).toMatchObject({ action, modes: { board: "off" }, because: expect.stringContaining("its script") });
-  });
-
-  it("doesn't hide a read beside it", () => {
-    const node = boardWith({ key: "BRD" });
-    node.custom(withCtx("node", "load('prod.vars.yml', ctx.vars.key)"));
-    expect(node.read().action).toMatchObject({
-      ...withCtx("node", "load('prod.vars.yml', ctx.inputs.key)"),
-      inputs: [input("key", "Key", "BRD")],
+  it("switches an automation off wherever its one value for every project would be another than before", () => {
+    const reads = (name: string) => shell(`echo $${env(`VAR_${name.toUpperCase()}`)}`);
+    const orNone = (name: string) => withCtx("python", `print(ctx["vars"].get("${name}", "none"))`);
+    const { of } = migrated(
+      { key: "BRD" },
+      {
+        Api: { key: "API", shared: "ONE", split: "ONE", constructor: "API" },
+        Blog: { shared: "ONE", split: "TWO", extra: "x" },
+        Site: { key: " " },
+      },
+      {
+        board: { action: reads("key"), on: { board: "preview" } },
+        // So that switching it on later leaves those projects out.
+        "board, switched off": { action: reads("key") },
+        "board, in an epic": { action: reads("key"), on: { e1: "on" } },
+        shared: { action: reads("shared"), on: ON },
+        "where it runs": { action: reads("split"), on: { api: "on" } },
+        several: { action: reads("split"), on: { api: "on", blog: "preview" } },
+        none: { action: agent("{{vars.a}} {{vars.b}}"), on: ON },
+        // Reads that can do without a value.
+        "there elsewhere": { action: orNone("extra"), on: { api: "on" } },
+        "there nowhere": { action: orNone("missing"), on: ON },
+        // A name every object has, which is no value where it isn't set.
+        constructor: { action: agent("Say {{vars.constructor}}"), on: ON },
+      },
+    );
+    const settled = (name: string) => {
+      const { action, modes, untilEdited } = of(name);
+      return { values: action.inputs.map((i: { value: string }) => i.value), modes, untilEdited };
+    };
+    const is = (values: string[], modes: Record<string, string>, untilEdited = false) => ({
+      values,
+      modes,
+      untilEdited,
     });
-  });
-});
 
-describe("a read the update can't change", () => {
-  it.each([
-    ["the whole of them", "node", "const v = ctx.vars;"],
-    ["a name made as it runs", "python", "print(ctx['vars'][name])"],
-    ["taken apart", "node", "const { vars } = ctx;"],
-    ["a dictionary's get", "python", "print(data.get('vars', {}).get('key'))"],
-    ["an environment name made as it runs", "python", `os.environ["${env("VAR_")}" + name]`],
-    ["a template literal", "node", "const k = ctx[`vars`].key;"],
-    ["a jq filter", "sh", "jq -r '{vars} | .[] | .key'"],
-    ["a property by its name", "powershell", "$ctx | Select-Object -ExpandProperty vars"],
-    ["a search of the environment", "sh", "env | grep '_VAR_'"],
-  ])("switches it off as written, and says why: %s", (_what, language, body) => {
-    const b = boardWith({ key: "BRD" });
-    b.custom(script(language, body));
-    b.on("", "on");
-    const { action, because, modes } = b.read();
-    expect(action).toEqual(script(language, body));
-    expect(modes).toEqual({ board: "off" });
-    expect(because).toMatch(
-      /its script reads them in a way the update couldn't change\. Give it inputs instead, or a `vars` of its own/,
+    expect(settled("board")).toEqual(is(["BRD"], { board: "preview", api: "off", site: "off" }));
+    expect(of("board").because).toBe(
+      "It is off in Api and Site, where a variable it read had another value, or none. `key` was `BRD`, `API` in Api and not set in Site.",
     );
-    expect(because).toMatch(/`key` was `BRD`\.$/);
-    expect(b.db.prepare("SELECT off_until_edited, gone_variables_json FROM sail_custom").get()).toEqual({
-      off_until_edited: 1,
-      gone_variables_json: '["key"]',
+    expect(settled("board, switched off")).toEqual(is(["BRD"], { api: "off", site: "off" }));
+    expect(settled("board, in an epic")).toEqual(is(["BRD"], { api: "off", site: "off", e1: "off" }));
+    expect(settled("shared")).toEqual(is(["ONE"], { board: "on", site: "off" }));
+    expect(settled("where it runs")).toEqual(is(["ONE"], { api: "on", blog: "off", site: "off" }));
+    expect(settled("several")).toEqual(is([""], { api: "off", blog: "off" }, true));
+    expect(of("several").because).toContain("`split` had a different value in each project");
+    expect(settled("none")).toEqual(is(["", ""], { board: "off" }, true));
+    expect(of("none").because).toContain("`a` and `b` had no value");
+    expect(settled("there elsewhere")).toEqual(is([], { api: "on", blog: "off" }));
+    expect(settled("there nowhere")).toEqual(is([], { board: "on" }));
+    expect(of("there nowhere").because).toBeNull();
+    expect(settled("constructor")).toEqual(is(["API"], { board: "on", blog: "off", site: "off" }));
+  });
+
+  it("converts a change that waits for a yes, and blocks the yes where it would run with a wrong value", () => {
+    const change = (action: unknown) => ({
+      action: agent("Say hi"),
+      proposal: { definition: { name: "Sync", action }, note: "Better" },
+      on: ON,
     });
-  });
-
-  it("doesn't count a script's own word, in a comment, a flag or on a board with no variables", () => {
-    const commented = boardWith({ key: "BRD" });
-    commented.custom(script("sh", "# needs these env vars\nansible --extra-vars x=1\necho $MY_VAR_X"));
-    expect(commented.read().because).toBeNull();
-    const none = boardWith({});
-    none.custom(script("node", "const vars = 1;"));
-    expect(none.read().because).toBeNull();
-  });
-
-  it("isn't one when only what the app started the script with says so, which goes, or another name does", () => {
-    const b = boardWith({});
-    const lines = (...text: string[]) => text.join("\n");
-    b.custom(
-      script(
-        "node",
-        lines(
-          "// The context arrives as JSON on stdin, read here into ctx: { automation, project: { id }, inputs, vars, task, pr }.",
-          "// vars are the project's variables (Settings › Sail). Reading one by name means it won't run where that has no value.",
-          `console.log("Variables:", ctx.vars, "Inputs:", ctx.inputs);`,
-          `console.log(process.env.${env("VARIANT")});`,
-        ),
-      ),
+    const asks = (name: string) => agent(`Say {{vars.${name}}}`);
+    const unsafe = script("node", "const v = ctx.vars;");
+    const { of } = migrated(
+      { same: "BRD", key: "BRD" },
+      { Api: { key: "API", split: "ONE" }, Blog: { split: "TWO" } },
+      {
+        fine: change(asks("same")),
+        "another value": change(asks("key")),
+        several: change(asks("split")),
+        none: change(asks("missing")),
+        unsafe: change(unsafe),
+        "its first yes": { action: asks("split"), proposal: { definition: null, note: "" } },
+      },
     );
-    b.on("", "on");
-    const { action, because } = b.read();
-    expect(because).toBeNull();
-    expect(action.body).toBe(
-      lines(
-        "// The context arrives as JSON on stdin, read here into ctx: { automation, project: { id }, inputs, task, pr }.",
-        `console.log("Inputs:", ctx.inputs);`,
-        `console.log(process.env.${env("VARIANT")});`,
-      ),
-    );
-  });
-
-  it("knows the starter of a shell script too", () => {
-    const b = boardWith({});
-    const of = (name: string) => `$${env(name)}`;
-    b.custom(
-      script(
-        "sh",
-        `# Each variable is ${of("VAR_<NAME>")} and each input ${of("INPUT_<NAME>")}; naming a variable means it won't run where it has no value.\necho hi`,
-      ),
-    );
-    expect(b.read()).toMatchObject({
-      because: null,
-      action: { body: `# Each input is ${of("INPUT_<NAME>")}.\necho hi` },
+    expect(of("fine").proposal).toEqual({
+      definition: { name: "Sync", action: agent("Say {{inputs.same}}", { inputs: [input("same", "Same", "BRD")] }) },
+      note: "Better",
     });
-  });
-});
-
-describe("a change that waits for a yes", () => {
-  it("gets inputs too", () => {
-    const b = boardWith({ key: "BRD" });
-    b.custom(agent("Say hi"), { definition: { name: "Sync", action: agent("Say {{vars.key}}") }, note: "" });
-    expect(b.read().proposal).toMatchObject({
-      definition: { action: { prompt: "Say {{inputs.key}}", inputs: [input("key", "Key", "BRD")] } },
-      note: "",
+    expect(of("another value").proposal).toMatchObject({
+      definition: { action: { inputs: [input("key", "Key", "BRD")] } },
+      note: "Better",
+      blocked: expect.stringContaining("had another value, or none, in Api"),
     });
-  });
-
-  it("can't be applied when an input can't hold what it read, wherever the automation is on", () => {
-    const b = boardWith({ key: "BRD" }, { Api: { key: "API" } });
-    b.custom(agent("Say hi"), { definition: { name: "Sync", action: agent("Say {{vars.key}}") }, note: "Better" });
-    b.on("", "on");
-    const { proposal, because, modes } = b.read();
-    expect(proposal.definition.action.inputs).toEqual([input("key", "Key", "BRD")]);
-    expect(proposal.note).toBe("Better");
-    expect(proposal.blocked).toBe(
-      "Variables are gone, and one this reads had another value, or none, in Api. An input has one value for every project: ask for a version with the right one. `key` was `BRD` and `API` in Api",
-    );
-    expect(because).toBeNull();
-    expect(modes).toEqual({ board: "on" });
-  });
-
-  it.each([
-    ["several values", { Api: { key: "ONE" }, Blog: { key: "TWO" } }, /`key` had a different value in each project/],
-    ["none", { Api: {}, Blog: {} }, /`key` had no value/],
-  ])("can't be applied with %s for what it reads", (_what, projects, why) => {
-    const b = boardWith({}, projects);
-    b.custom(agent("Say hi"), { definition: { name: "Sync", action: agent("Say {{vars.key}}") }, note: "" });
-    const { blocked } = b.read().proposal;
-    expect(blocked).toMatch(why);
-    expect(blocked).toContain("Ask for a version with a value for its input");
-  });
-
-  it("stays as written when its script can't be changed, and can't be applied", () => {
-    const b = boardWith({ key: "BRD" });
-    const action = script("node", "const v = ctx.vars;");
-    b.custom(agent("Say hi"), { definition: { name: "Sync", action }, note: "" });
-    const { proposal, because } = b.read();
-    expect(proposal.definition.action).toEqual(action);
-    expect(proposal.blocked).toMatch(/its script reads them in a way .* Ask for a version that reads inputs instead\./);
-    expect(because).toBeNull();
-  });
-
-  it("is the automation itself when it waits for its first yes, which says why", () => {
-    const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "TWO" } });
-    b.custom(agent("Say {{vars.key}}"), { definition: null, note: "" });
-    const { proposal, because } = b.read();
-    expect(proposal).toEqual({ definition: null, note: "" });
-    expect(because).toContain("`key` was `ONE` in Api and `TWO` in Blog.");
+    expect(of("several").proposal.blocked).toContain("`split` had a different value in each project");
+    expect(of("none").proposal.blocked).toContain("`missing` had no value");
+    expect(of("unsafe").proposal).toMatchObject({
+      definition: { action: unsafe },
+      blocked: expect.stringContaining("Ask for a version that reads inputs instead"),
+    });
+    // The automation itself goes on as it was: only the change can't be taken.
+    for (const name of ["fine", "another value", "several", "none", "unsafe"]) {
+      expect({ name, ...of(name) }).toMatchObject({ name, because: null, modes: ON, untilEdited: false });
+    }
+    // One that was never switched on is held back itself, and says why.
+    expect(of("its first yes")).toMatchObject({
+      proposal: { definition: null, note: "" },
+      because: expect.stringContaining("`split` was `ONE` in Api and `TWO` in Blog."),
+      untilEdited: true,
+    });
   });
 });

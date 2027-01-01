@@ -82,26 +82,6 @@ async function follow(s: BoardsServer, board: string) {
 describe("the boards of a server", TIMEOUT, () => {
   afterEach(stopServers);
 
-  it("has the one board it always had, where it was", async () => {
-    const s = await boardsServer();
-    const [board, ...others] = await s.list();
-    expect(others).toEqual([]);
-    expect(board).toMatchObject({
-      name: "Main",
-      state: "open",
-      isDefault: true,
-      path: "/",
-      folder: s.config.homeDir,
-      taskCount: 0,
-    });
-    expect(existsSync(join(s.config.homeDir, "data.sqlite"))).toBe(true);
-    expect(existsSync(join(s.config.homeDir, "boards"))).toBe(false);
-    expect(await s.json("/api/health")).toMatchObject({
-      ok: true,
-      role: "cortex",
-    });
-  });
-
   it("keeps tasks, numbers, views, images and live updates apart", async () => {
     const s = await boardsServer();
     const personal = await s.add("Personal");
@@ -170,15 +150,25 @@ describe("the boards of a server", TIMEOUT, () => {
     expect(new Set(ids).size).toBe(2);
   });
 
-  it("brings them back after a restart, with what was made on each", async () => {
+  it("has the one board it always had, where it was, and one beside it, both back after a restart", async () => {
     const first = await boardsServer();
+    const [board, ...others] = await first.list();
+    expect(others).toEqual([]);
+    const main = { name: "Main", state: "open", isDefault: true, path: "/", folder: first.config.homeDir };
+    expect(board).toMatchObject({ ...main, taskCount: 0 });
+    expect(existsSync(join(first.config.homeDir, "data.sqlite"))).toBe(true);
+    expect(existsSync(join(first.config.homeDir, "boards"))).toBe(false);
+    expect(await first.json("/api/health")).toMatchObject({ ok: true, role: "cortex" });
+
     const personal = await first.add("Personal");
+    await addTask(first, "", "Work");
     await addTask(first, `/b/${personal.id}`, "Home");
     const s = await first.restart();
-    expect((await s.list()).map((b) => [b.name, b.state, b.taskCount])).toEqual([
-      ["Main", "open", 0],
-      ["Personal", "open", 1],
+    expect(await s.list()).toMatchObject([
+      { ...main, id: board!.id, taskCount: 1 },
+      { id: personal.id, name: "Personal", state: "open", isDefault: false, folder: personal.folder, taskCount: 1 },
     ]);
+    expect([await tasksOf(s, ""), await tasksOf(s, `/b/${personal.id}`)]).toEqual([["#1 Work"], ["#1 Home"]]);
   });
 
   it("runs the others when one can't be opened, and says why at its address", async () => {
@@ -289,53 +279,52 @@ describe("the boards of a server", TIMEOUT, () => {
       }
     };
 
-    it("leaves what a program calls at the id, and has none of it at the name", async () => {
-      const s = await boardsServer();
-      const { id } = await s.add("Personal");
-      await addTask(s, `/b/${id}`, "Home");
-      expect((await s.request(`/b/${id}/api/board`)).status).toBe(200);
-      for (const path of ["/api/board", "/mcp", "/events", "/fleet/tasks"]) {
-        expect([path, (await s.request(`/b/personal${path}`)).status]).toEqual([path, 404]);
-      }
-      expect((await s.request("/b/personal/api/tasks", { method: "POST", json: { title: "Lost" } })).status).toBe(404);
-      expect(await tasksOf(s, "")).toEqual([]);
-    });
-
-    it("has nothing for a program under a name, not even what the whole server answers", async () => {
-      const s = await boardsServer();
-      const { id } = await s.add("Personal");
-      const gone = await s.add("Gone");
-      await archive(s, gone.id);
-      await s.request(`${BOARDS_PATH}/${gone.id}`, { method: "DELETE", json: { name: "Gone" } });
-      // "personal" could be an id, and "my-work" couldn't; neither says whether a board has the name.
-      for (const name of ["personal", "my-work", "nobodys1"]) {
-        for (const path of [BOARDS_PATH, "/api/session", "/api/devices", "/auth"]) {
-          expect([name, path, (await s.request(`/b/${name}${path}`)).status]).toEqual([name, path, 404]);
-        }
-        const made = await s.request(`/b/${name}${BOARDS_PATH}`, { method: "POST", json: { name: "Lost", color: 1 } });
-        expect(made.status).toBe(404);
-      }
-      expect((await s.list()).map((b) => b.name)).toEqual(["Main", "Personal"]);
-      // A page that was open when its board was deleted still learns of the others.
-      for (const at of [id, gone.id]) {
-        expect([at, (await s.request(`/b/${at}${BOARDS_PATH}`)).status]).toEqual([at, 200]);
-      }
-      expect((await s.request(`/b/${gone.id}/api/board`)).status).toBe(404);
-    });
-
-    it("counts an id before a name, whatever a board is called", async () => {
+    it("is a name for pages alone: a program reaches a board by its id, which never leads to another's", async () => {
       const s = await boardsServer();
       const first = await s.add("One");
+      // Called as the other's id is.
       const other = await s.add(first.id);
+      const personal = await s.add("Personal");
       expect(other.path).toBe(`/b/${first.id}-2/`);
       expect((await opens(s, `/b/${first.id}/`)).at).toBe("/b/one/");
       expect((await opens(s, `/b/${other.id}/`)).at).toBe(`/b/${first.id}-2/`);
-      // Deleted, its links still open no other board.
+      await addTask(s, `/b/${first.id}`, "Home");
+      expect([await tasksOf(s, `/b/${first.id}`), await tasksOf(s, `/b/${other.id}`)]).toEqual([["#1 Home"], []]);
+
+      // "personal" could be an id, and "my-work" couldn't; neither says whether a board has the name.
+      const paths = [
+        BOARDS_PATH,
+        "/api/session",
+        "/api/devices",
+        "/auth",
+        "/api/board",
+        "/mcp",
+        "/events",
+        "/fleet/tasks",
+      ];
+      for (const name of ["personal", "my-work", "nobodys1"]) {
+        for (const path of paths) {
+          expect([name, path, (await s.request(`/b/${name}${path}`)).status]).toEqual([name, path, 404]);
+        }
+        for (const [path, json] of [
+          [BOARDS_PATH, { name: "Lost", color: 1 }],
+          ["/api/tasks", { title: "Lost" }],
+        ] as const) {
+          expect([name, (await s.request(`/b/${name}${path}`, { method: "POST", json })).status]).toEqual([name, 404]);
+        }
+      }
+      expect((await s.list()).map((b) => b.name)).toEqual(["Main", "One", first.id, "Personal"]);
+      expect([await tasksOf(s, ""), await tasksOf(s, `/b/${personal.id}`)]).toEqual([[], []]);
+
+      // Deleted, its links open no other board, and a page that was open still learns of those there are.
       await archive(s, first.id);
       const gone = await s.request(`${BOARDS_PATH}/${first.id}`, { method: "DELETE", json: { name: "One" } });
       expect(gone.ok).toBe(true);
-      expect((await s.list()).map((b) => b.path)).toEqual(["/", `/b/${first.id}-2/`]);
       expect((await opens(s, `/b/${first.id}/?task=1`)).at).toBe(`/b/${first.id}/?task=1`);
+      expect((await s.request(`/b/${first.id}/api/board`)).status).toBe(404);
+      for (const at of [personal.id, first.id]) {
+        expect([at, (await s.request(`/b/${at}${BOARDS_PATH}`)).status]).toEqual([at, 200]);
+      }
     });
 
     it("tells nobody who isn't signed in which names there are", async () => {
@@ -574,66 +563,47 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     expect(existsSync(join(repo, "draft.txt"))).toBe(true);
   });
 
-  it("deletes an archived board for good, once its name is typed", async () => {
-    const s = await boardsServer();
-    const { id, folder } = await s.add("Personal");
-    expect((await remove(s, id, "Personal")).status).toBe(409);
-    await archive(s, id);
-    expect((await remove(s, id, "personal")).status).toBe(400);
-    expect(existsSync(folder)).toBe(true);
-    expect((await remove(s, id, " Personal ")).status).toBe(204);
-    expect(existsSync(folder)).toBe(false);
-    expect((await s.list()).map((b) => b.name)).toEqual(["Main"]);
-    expect((await s.request(`/b/${id}/api/board`)).status).toBe(404);
-    expect((await (await s.restart()).list()).map((b) => b.name)).toEqual(["Main"]);
-  });
-
-  it("deletes the first board and leaves what is the server's and the others'", async () => {
+  it("deletes the first board for good once its name is typed, what was in use at the next start, and nothing else", async () => {
     const s = await boardsServer();
     const [main] = await s.list();
     const { id } = await s.add("Personal");
     await addTask(s, `/b/${id}`, "Home");
-    mkdirSync(join(s.config.homeDir, "runner"), { recursive: true });
+    const { homeDir, dbPath } = s.config;
+    mkdirSync(join(homeDir, "runner"), { recursive: true });
     // The whole board as it was before a restore.
-    const replaced = `${s.config.dbPath}.before-restore-2026-01-01T00-00-00-000Z`;
+    const replaced = `${dbPath}.before-restore-2026-01-01T00-00-00-000Z`;
     writeFileSync(replaced, "");
+    expect((await remove(s, main!.id, "Main")).status).toBe(409);
     await archive(s, main!.id);
-    expect((await remove(s, main!.id, "Main")).status).toBe(204);
-    expect(existsSync(s.config.dbPath)).toBe(false);
-    expect(existsSync(replaced)).toBe(false);
-    expect(existsSync(join(s.config.homeDir, "runner"))).toBe(true);
-    const again = await s.restart();
+    expect((await remove(s, main!.id, "main")).status).toBe(400);
+    expect(existsSync(dbPath)).toBe(true);
+    expect((await remove(s, main!.id, " Main ")).status).toBe(204);
+    expect([dbPath, replaced].filter((path) => existsSync(path))).toEqual([]);
+    expect((await s.request(`/b/${main!.id}/api/board`)).status).toBe(404);
+
+    // As if some of its files had been in use then.
+    s.host.store.boards.setFilesLeft(main!.id, ["data.sqlite", "worktrees"]);
+    await s.stop();
+    const db = openDatabase(dbPath);
+    db.exec("UPDATE migrations SET applied_at = '2026-01-01T00:00:00.000Z'");
+    db.close();
+    mkdirSync(join(homeDir, "worktrees"), { recursive: true });
+    const again = await boardsServer(s.config);
     expect((await again.list()).map((b) => [b.name, b.isDefault, b.taskCount])).toEqual([["Personal", true, 1]]);
-    expect(existsSync(s.config.dbPath)).toBe(false);
+    expect([dbPath, join(homeDir, "worktrees")].filter((path) => existsSync(path))).toEqual([]);
+    expect(existsSync(join(homeDir, "runner"))).toBe(true);
+    expect(await tasksOf(again, "")).toEqual(["#1 Home"]);
   });
 
-  /** A server whose first board was deleted, stopped, as if `left` of its files had been in use then. */
-  async function firstDeleted(left: string[] | null) {
+  it("neither removes nor lists a database it can't read where a deleted board's was left", async () => {
     const s = await boardsServer();
     const [main] = await s.list();
     await s.add("Personal");
     await archive(s, main!.id);
     await remove(s, main!.id, "Main");
-    if (left) s.host.store.boards.setFilesLeft(main!.id, left);
-    else s.host.store.db.exec("UPDATE deleted_boards SET files_left = NULL");
+    s.host.store.boards.setFilesLeft(main!.id, ["data.sqlite"]);
     await s.stop();
-    return s.config;
-  }
-
-  it("removes what was in use when the first board was deleted, and never lists it again", async () => {
-    const config = await firstDeleted(["data.sqlite", "worktrees"]);
-    const db = openDatabase(config.dbPath);
-    db.exec("UPDATE migrations SET applied_at = '2026-01-01T00:00:00.000Z'");
-    db.close();
-    mkdirSync(join(config.homeDir, "worktrees"), { recursive: true });
-    const again = await boardsServer(config);
-    expect((await again.list()).map((b) => b.name)).toEqual(["Personal"]);
-    expect(existsSync(config.dbPath)).toBe(false);
-    expect(existsSync(join(config.homeDir, "worktrees"))).toBe(false);
-  });
-
-  it("neither removes nor lists a database it can't read where a deleted board's was left", async () => {
-    const config = await firstDeleted(["data.sqlite"]);
+    const { config } = s;
     writeFileSync(config.dbPath, "this is no database, whatever it is named");
     const again = await boardsServer(config, quiet);
     expect((await again.list()).map((b) => b.name)).toEqual(["Personal"]);

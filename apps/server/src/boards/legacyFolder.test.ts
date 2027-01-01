@@ -186,31 +186,6 @@ describe("what a folder holds", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
-  it("finds every runner's folder inside a folder, at any depth, but the old board's own and links", () => {
-    const old = temp();
-    database(old, { migrateTo: BEFORE_CORTEX, tasks: 1 });
-    // The released board's own runner, of its version, and its boards: part of the old folder.
-    releasedRunner(join(old, "runner"), { paired: true });
-    mkdirSync(join(old, "boards", "b1"), { recursive: true });
-    database(join(old, "boards", "b1"), { migrateTo: BEFORE_CORTEX, tasks: 1 });
-    expect(runnersInside(old)).toEqual({ runners: [], unread: null });
-    // A link to a runner's folder elsewhere: removing the old folder removes the link, not what it points at.
-    const outside = temp();
-    markRunnerFolder(outside);
-    symlinkSync(outside, join(old, "linked"), "junction");
-    expect(runnersInside(old).runners).toEqual([]);
-    // A runner of this version marked three folders down, a released paired runner with no mark, and a store of this
-    // version where the old board kept its own.
-    const deep = join(old, "machines", "me", "work");
-    mkdirSync(deep, { recursive: true });
-    markRunnerFolder(deep);
-    releasedRunner(join(old, "other"), { paired: true });
-    rmSync(join(old, "runner"), { recursive: true });
-    mkdirSync(join(old, "runner"));
-    database(join(old, "runner"));
-    expect(runnersInside(old).runners.sort()).toEqual([deep, join(old, "other"), join(old, "runner")].sort());
-  });
-
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "says when a folder inside couldn't be looked through",
     () => {
@@ -254,22 +229,41 @@ describe("what a folder holds", { timeout: DISK_TEST_TIMEOUT }, () => {
     },
   );
 
-  it("takes a store in boards for a board's only when the old folder's list names it, and a runner's never", () => {
+  it("finds every runner's folder inside a folder, at any depth, but the old board's own, its boards' and links", () => {
     const old = temp();
     database(old, { migrateTo: BEFORE_CORTEX, tasks: 1 });
     const list = new DatabaseSync(join(old, "server.sqlite"));
     list.exec("CREATE TABLE boards (id TEXT PRIMARY KEY); INSERT INTO boards VALUES ('first'), ('b1')");
     list.close();
-    // A listed board with the token a runner paired with: the board's.
-    mkdirSync(join(old, "boards", "b1"), { recursive: true });
-    database(join(old, "boards", "b1"), { migrateTo: BEFORE_CORTEX, tasks: 1, tokens: 1 });
+    // The released board's own runner, of its version, and a listed board with the token a runner paired with: part of
+    // the old folder.
+    releasedRunner(join(old, "runner"), { paired: true });
+    const listed = join(old, "boards", "b1");
+    mkdirSync(listed, { recursive: true });
+    database(listed, { migrateTo: BEFORE_CORTEX, tasks: 1, tokens: 1 });
+    // A link to a runner's folder elsewhere: removing the old folder removes the link, not what it points at.
+    const outside = temp();
+    markRunnerFolder(outside);
+    symlinkSync(outside, join(old, "linked"), "junction");
     expect(runnersInside(old)).toEqual({ runners: [], unread: null });
-    // Beside it, a released paired runner the list doesn't name, and one kept in a listed board's folder.
-    releasedRunner(join(old, "boards", "other"), { paired: true });
-    expect(runnersInside(old).runners).toEqual([join(old, "boards", "other")]);
-    rmSync(join(old, "boards", "b1"), { recursive: true });
-    releasedRunner(join(old, "boards", "b1"), { paired: false, unpaired: true });
-    expect(runnersInside(old).runners.sort()).toEqual([join(old, "boards", "b1"), join(old, "boards", "other")].sort());
+
+    // A runner of this version marked three folders down, and released paired ones with no mark: where no board server
+    // kept one, and among the boards without being on their list.
+    const deep = join(old, "machines", "me", "work");
+    mkdirSync(deep, { recursive: true });
+    markRunnerFolder(deep);
+    const released = [join(old, "other"), join(old, "boards", "other")];
+    for (const dir of released) releasedRunner(dir, { paired: true });
+    expect(runnersInside(old).runners.toSorted()).toEqual([deep, ...released].toSorted());
+
+    // One kept in a listed board's folder, and a store of this version where the old board kept its own runner's.
+    rmSync(listed, { recursive: true });
+    releasedRunner(listed, { paired: false, unpaired: true });
+    rmSync(join(old, "runner"), { recursive: true });
+    mkdirSync(join(old, "runner"));
+    database(join(old, "runner"));
+    const all = [deep, ...released, listed, join(old, "runner")];
+    expect(runnersInside(old).runners.toSorted()).toEqual(all.toSorted());
   });
 
   it.skipIf(process.platform === "win32")(

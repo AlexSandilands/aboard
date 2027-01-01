@@ -24,7 +24,7 @@ function addTask(db: Db, id: string, number: number, projectId: string, title: s
 export function releasedRunner(
   dir: string,
   { paired, unpaired = false }: { paired: boolean; unpaired?: boolean },
-): { heldTitle: string | null } {
+): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "instance-id"), "a1b2c3d4-0000-4000-8000-000000000001\n");
   const db = openDatabase(join(dir, "data.sqlite"), { migrateTo: RELEASED });
@@ -35,7 +35,6 @@ export function releasedRunner(
     GENERAL_PROJECT_KEY,
     JSON.stringify("general"),
   );
-  let heldTitle: string | null = null;
   if (paired || unpaired) {
     db.prepare(
       "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('app', 'App', 'b', ?, ?)",
@@ -45,8 +44,7 @@ export function releasedRunner(
     ).run();
   }
   if (paired) {
-    heldTitle = "Held here, changed since";
-    addTask(db, "held", 7, "app", heldTitle);
+    addTask(db, "held", 7, "app", "Held here, changed since");
     db.prepare("INSERT INTO working_copies (task_id, role, created_at) VALUES ('held', 'held', ?)").run(AT);
     const columns = (db.prepare("PRAGMA table_info(fleet_tokens)").all() as Array<{ name: string; notnull: number }>)
       .filter((c) => c.notnull)
@@ -56,7 +54,6 @@ export function releasedRunner(
     );
   }
   db.close();
-  return { heldTitle };
 }
 
 /** Adds to a released runner's database a change to its held task that the board hasn't had yet. */

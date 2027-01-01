@@ -21,6 +21,9 @@ const into = (db: Db) => (table: string, row: Row) => {
   );
 };
 
+/** The model the Operations page had picked for the user's automations. */
+const PICKED = { provider: "codex", model: "gpt-5.5", effort: "high" };
+
 /** What the settings held before: everything that goes, beside something that stays. */
 const settingsBefore = (dryRun: boolean): Record<string, unknown> => ({
   sailEngine: {
@@ -32,7 +35,18 @@ const settingsBefore = (dryRun: boolean): Record<string, unknown> => ({
     worktreeRetentionDays: 30,
     agentDefaults: { runner: "headless", budgetUsd: 5, timeoutMinutes: 45 },
   },
-  notifications: { muteInQuietHours: false, kinds: { stalled: false } },
+  // Every kind of a group off, one of a group off, and the news on.
+  notifications: {
+    muteInQuietHours: false,
+    kinds: {
+      pr_checks_failing: false,
+      pr_changes_requested: false,
+      pr_ready: false,
+      thread_waiting: false,
+      task_unblocked: true,
+    },
+  },
+  operationModels: { customTask: PICKED, customDetached: { tier: "deep" }, prReview: { tier: "deep" } },
   headlessReviewBudgetUsd: 2,
   issueImportBudgetUsd: 1,
   modelPriceOverrides: { "my-model": { input: 1 } },
@@ -41,7 +55,8 @@ const settingsBefore = (dryRun: boolean): Record<string, unknown> => ({
 });
 const SETTINGS_AFTER = {
   sailEngine: { maxConcurrent: 4, agentDefaults: { runner: "headless", timeoutMinutes: 45 } },
-  notifications: { switches: {} },
+  notifications: { switches: { pull_requests: false, news: true } },
+  operationModels: { prReview: { tier: "deep" } },
   labelsUnused: ["kept"],
 };
 const settingsOf = (db: Db): Record<string, unknown> =>
@@ -74,21 +89,74 @@ const switchesOf = (db: Db) =>
     ).map((r) => [`${r.automation}@${r.scope_id}`, [r.mode, r.last_on_mode, r.config_json]]),
   );
 
-const LIMITS = JSON.stringify({ maxConcurrent: 2, dailyRunCap: 9, quietHours: { enabled: true } });
+/** The user's automations: with no model picked, one picked in its settings, one in its action, and one on a schedule. */
+const automation = (id: string, trigger: string, action: object = {}): Row => ({
+  id,
+  name: id,
+  trigger_json: JSON.stringify({ kind: trigger }),
+  action_json: JSON.stringify({ kind: "agent", prompt: "Go", ...action }),
+  armed_at: AT,
+  created_at: AT,
+  updated_at: AT,
+});
+const AUTOMATIONS = [
+  automation("plain", "task_created"),
+  automation("own", "task_created"),
+  automation("action", "task_created", { model: { tier: "light" } }),
+  automation("weekly", "schedule"),
+];
 
-describe("a board from before budgets, caps and quiet hours went", () => {
-  function boardWith(dryRun: boolean): Db {
+const LIMITS = JSON.stringify({ maxConcurrent: 2, dailyRunCap: 9, quietHours: { enabled: true } });
+/** A machine with a limit of its agents, one that had only quiet hours of its own, and one with no limits. */
+const MACHINES = { m1: LIMITS, m2: '{"quietHours":{}}', m3: null };
+const MACHINES_AFTER = [
+  { id: "m1", limits: '{"maxConcurrent":2}' },
+  { id: "m2", limits: null },
+  { id: "m3", limits: null },
+];
+const machine = (id: string, limits: string | null): Row => ({
+  id,
+  instance_id: id,
+  name: id,
+  prefix: id,
+  routes_json: "[]",
+  sail_limits_json: limits,
+  created_at: AT,
+});
+
+/** What every board's switches are after, and the server's, which has no project's or epic's. */
+const switchesAfter = (on: string) => ({
+  "fix_prs@": [on, on, '{"timeoutMinutes":30}'],
+  "custom:own@": [on, on, '{"modelChoice":{"tier":"standard"}}'],
+  // Each of the user's automations that picked no model goes on with the one they all had.
+  "custom:plain@": ["inherit", null, JSON.stringify({ modelChoice: PICKED })],
+  "custom:weekly@": ["inherit", null, '{"modelChoice":{"tier":"deep"}}'],
+});
+
+function seed(db: Db, dryRun: boolean): void {
+  const insert = into(db);
+  for (const [key, value] of Object.entries(settingsBefore(dryRun))) {
+    insert("settings", { key, value_json: JSON.stringify(value) });
+  }
+  for (const row of AUTOMATIONS) insert("sail_custom", row);
+  insert("sail_settings", switchRow("fix_prs", "on", "", '{"budgetUsd":3,"timeoutMinutes":30}'));
+  insert("sail_settings", switchRow("custom:own", "on", "", '{"modelChoice":{"tier":"standard"}}'));
+}
+
+// Migrations 112, 113 and 116, and the same of the server's database, for a server whose boards share their settings.
+describe.each([
+  ["what was on stays on", false, "on"],
+  ["what Preview everything held back stays in Preview", true, "preview"],
+])("without budgets, caps and quiet hours, %s", (_name, dryRun, on) => {
+  it("on a board, in every scope, with its notifications and models as they were", () => {
     const db = openDatabase(":memory:", { migrateTo: "111_variables_to_inputs" });
     undo.push(() => db.close());
     const insert = into(db);
-    for (const [key, value] of Object.entries(settingsBefore(dryRun))) {
-      insert("settings", { key, value_json: JSON.stringify(value) });
-    }
+    seed(db, dryRun);
     insert("projects", { id: "shop", title: "Shop", position: "a", created_at: AT, updated_at: AT });
-    insert("sail_settings", switchRow("fix_prs", "on", "", '{"budgetUsd":3,"timeoutMinutes":30}'));
     insert("sail_settings", switchRow("review_prs", "on", "shop", '{"budgetUsd":2}'));
     insert("sail_settings", switchRow("orchestrate", "on", "e1"));
-    insert("sail_settings", switchRow("custom:c1", "off", "shop"));
+    insert("sail_settings", switchRow("custom:plain", "off", "shop"));
     insert("sail_settings", switchRow("start_planned", "inherit", "shop"));
     insert("sail_recurring", {
       id: "r1",
@@ -100,95 +168,30 @@ describe("a board from before budgets, caps and quiet hours went", () => {
       created_at: AT,
       updated_at: AT,
     });
+    for (const [id, limits] of Object.entries(MACHINES)) insert("fleet", machine(id, limits));
     migrate(db);
-    return db;
-  }
-  const rulesOn = (db: Db) => db.prepare("SELECT enabled FROM sail_recurring").all();
 
-  it("clears the settings and every budget, and leaves the switches where they were", () => {
-    const db = boardWith(false);
     expect(settingsOf(db)).toEqual({ providers: [], ...SETTINGS_AFTER });
     expect(switchesOf(db)).toEqual({
-      "fix_prs@": ["on", "on", '{"timeoutMinutes":30}'],
-      "review_prs@shop": ["on", "on", "{}"],
-      "orchestrate@e1": ["on", "on", "{}"],
-      "custom:c1@shop": ["off", null, "{}"],
+      ...switchesAfter(on),
+      "review_prs@shop": [on, on, "{}"],
+      "orchestrate@e1": [on, on, "{}"],
+      "custom:plain@shop": ["off", null, "{}"],
       "start_planned@shop": ["inherit", null, "{}"],
     });
-    expect(rulesOn(db)).toEqual([{ enabled: 1 }]);
+    expect(db.prepare("SELECT enabled FROM sail_recurring").all()).toEqual([{ enabled: dryRun ? 0 : 1 }]);
+    expect(db.prepare("SELECT id, sail_limits_json AS limits FROM fleet ORDER BY id").all()).toEqual(MACHINES_AFTER);
   });
 
-  it("puts what was on in Preview while Preview everything was on, in every scope, and switches the rules off", () => {
-    const db = boardWith(true);
-    expect(settingsOf(db)).toEqual({ providers: [], ...SETTINGS_AFTER });
-    expect(switchesOf(db)).toEqual({
-      "fix_prs@": ["preview", "preview", '{"timeoutMinutes":30}'],
-      "review_prs@shop": ["preview", "preview", "{}"],
-      "orchestrate@e1": ["preview", "preview", "{}"],
-      "custom:c1@shop": ["off", null, "{}"],
-      "start_planned@shop": ["inherit", null, "{}"],
-    });
-    expect(rulesOn(db)).toEqual([{ enabled: 0 }]);
-  });
-
-  it("leaves a machine only how many agents may run at once", () => {
-    const db = openDatabase(":memory:", { migrateTo: "111_variables_to_inputs" });
-    undo.push(() => db.close());
-    const columns = db.prepare("PRAGMA table_info(fleet)").all() as Array<{
-      name: string;
-      type: string;
-      notnull: number;
-      dflt_value: string | null;
-    }>;
-    const machine = (id: string, limits: string | null): Row => ({
-      ...Object.fromEntries(
-        columns
-          .filter((c) => c.notnull === 1 && c.dflt_value === null)
-          .map((c) => [c.name, c.type === "INTEGER" ? 0 : `${c.name}-${id}`]),
-      ),
-      id,
-      sail_limits_json: limits,
-    });
-    into(db)("fleet", machine("a", LIMITS));
-    into(db)("fleet", machine("b", null));
-    migrate(db);
-    expect(db.prepare("SELECT id, sail_limits_json FROM fleet ORDER BY id").all()).toEqual([
-      { id: "a", sail_limits_json: '{"maxConcurrent":2}' },
-      { id: "b", sail_limits_json: null },
-    ]);
-  });
-});
-
-describe("a server whose boards share their settings already", () => {
-  it.each([
-    [false, "on"],
-    [true, "preview"],
-  ])("clears them there too (Preview everything %s)", (dryRun, mode) => {
+  it("in the settings every board of a server shares", () => {
     const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-db-`));
     undo.push(() => rmSync(dir, { recursive: true, force: true }));
     const path = join(dir, "server.sqlite");
     const before = openServerDatabase(path);
     before.exec(BEFORE_CAN_MANAGE);
-    const insert = into(before);
-    for (const [key, value] of Object.entries(settingsBefore(dryRun))) {
-      insert("settings", { key, value_json: JSON.stringify(value) });
-    }
-    insert("sail_settings", switchRow("fix_prs", "on", "", '{"budgetUsd":3}'));
-    // One with a limit of the machine's agents, and one that had only quiet hours of its own.
-    for (const [id, limits] of [
-      ["m1", LIMITS],
-      ["m2", '{"quietHours":{}}'],
-    ] as const) {
-      insert("machines", {
-        id,
-        instance_id: id,
-        name: id,
-        prefix: id,
-        routes_json: "[]",
-        known_as: "k",
-        sail_limits_json: limits,
-        created_at: AT,
-      });
+    seed(before, dryRun);
+    for (const [id, limits] of Object.entries(MACHINES)) {
+      into(before)("machines", { ...machine(id, limits), known_as: "k" });
     }
     before.exec("PRAGMA user_version = 16");
     before.close();
@@ -196,10 +199,7 @@ describe("a server whose boards share their settings already", () => {
     const db = openServerDatabase(path);
     undo.push(() => db.close());
     expect(settingsOf(db)).toEqual(SETTINGS_AFTER);
-    expect(switchesOf(db)).toEqual({ "fix_prs@": [mode, mode, "{}"] });
-    expect(db.prepare("SELECT id, sail_limits_json AS v FROM machines ORDER BY id").all()).toEqual([
-      { id: "m1", v: '{"maxConcurrent":2}' },
-      { id: "m2", v: null },
-    ]);
+    expect(switchesOf(db)).toEqual(switchesAfter(on));
+    expect(db.prepare("SELECT id, sail_limits_json AS limits FROM machines ORDER BY id").all()).toEqual(MACHINES_AFTER);
   });
 });

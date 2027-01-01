@@ -480,15 +480,6 @@ describe("a move whose runner stopped", () => {
     expect(machine.kept()).toEqual({ images: false, signIn: false });
   });
 
-  it.each([
-    ["was cancelled there", { state: "cancelled" }],
-    ["never reached the new Cortex", null],
-  ])("clears up at once after one that %s", async (_, row) => {
-    const machine = await stopped(row);
-    await machine.again().here.sweep();
-    expect(machine.kept()).toEqual({ images: false, signIn: false });
-  });
-
   it.each<[string, StoredSignIn | null]>([
     ["the sign-in from before", tailnet],
     ["none where there was none before", null],
@@ -502,10 +493,18 @@ describe("a move whose runner stopped", () => {
     expect(machine.signIn()).toEqual(had);
   });
 
-  it.each([["switching"], ["arrived"], ["on"]])("touches nothing of one that is %s", async (state) => {
-    const machine = await stopped({ state, copyUntil: 0 });
-    await machine.again().here.sweep();
-    expect(machine.kept()).toEqual({ images: true, signIn: true });
+  it("clears up at once after one that was cancelled or never got there, and touches nothing of one that switched", async () => {
+    const keptOf: Record<string, unknown> = {};
+    for (const state of ["cancelled", "unknown there", "switching", "arrived", "on"]) {
+      const machine = await stopped(state === "unknown there" ? null : { state, copyUntil: 0 });
+      await machine.again().here.sweep();
+      keptOf[state] = machine.kept();
+    }
+    const [gone, all] = [
+      { images: false, signIn: false },
+      { images: true, signIn: true },
+    ];
+    expect(keptOf).toEqual({ cancelled: gone, "unknown there": gone, switching: all, arrived: all, on: all });
   });
 
   it("touches nothing once the switch was asked for, though the move doesn't say so yet", async () => {

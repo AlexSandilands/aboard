@@ -44,12 +44,16 @@ function clock() {
 }
 
 describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("writes them all in one commit, a new board too, each in a folder it keeps", async () => {
+  it("saves every board, new, archived or ignored by git, each in a folder that stays its own", async () => {
     const b = await backupServer();
     b.github.createRepository(REPO);
+    pushTo(b.github, REPO, (work) => writeFileSync(join(work, ".gitignore"), "build/\n*.png\n"));
     const [main] = (await b.s.list()) as [ListedBoard];
     const personal = await b.s.add("Personal");
-    addTask(b.s, main, "Ship it");
+    // Ignored by that file, as a board called Build is.
+    const { id: taskId } = addTask(b.s, main, "Ship it");
+    const image = { taskId, filename: "shot.png", mime: "image/png", bytes: PNG };
+    contextOf(b.s, main).services.attachments.upload(image);
     addTask(b.s, personal, "Buy milk");
     addTask(b.s, personal, "Buy bread");
 
@@ -68,8 +72,9 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
     expect(view.status.lastSuccessAt).toBe(view.status.lastRunAt);
     expect(b.folders()).toEqual(["main", "personal"]);
-    expect(b.files().filter((file) => !file.includes("/"))).toEqual(["backup.json"]);
-    expect(b.log()).toEqual(["Back up: 3 added"]);
+    expect(b.files().filter((file) => !file.includes("/"))).toEqual([".gitignore", "backup.json"]);
+    expect(b.files().filter((file) => file.endsWith(".png"))).toHaveLength(1);
+    expect(b.log()).toEqual(["Back up: 3 added", "Other"]);
     expect(b.read("personal/manifest.json")).toMatchObject({
       instanceId: contextOf(b.s, personal).instanceId,
       machineName: machineNameFrom(hostname()),
@@ -78,7 +83,7 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     // Nothing changed: nothing to commit, and still a backup that worked.
     expect((await b.run()).status.lastError).toBeNull();
-    expect(b.log()).toHaveLength(1);
+    expect(b.log()).toHaveLength(2);
 
     // A new board joins by itself, under a free name; a renamed one stays where it is.
     await b.s.json(`${BOARDS_PATH}/${personal.id}`, { method: "PATCH", json: { name: "Home" } });
@@ -88,76 +93,51 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(b.folders()).toEqual(["main", "personal", "personal-2"]);
     expect(b.read("personal/manifest.json")).toMatchObject({ board: { name: "Home" } });
     expect(b.read("personal-2/manifest.json")).toMatchObject({ board: { name: "Personal", tasks: 0 } });
-  });
 
-  it("goes on with an archived board, and leaves a deleted one's folder", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO);
-    const [old, gone] = [await b.s.add("Old work"), await b.s.add("Gone")];
-    addTask(b.s, old, "File it");
-    addTask(b.s, gone, "Drop it");
-    await b.connect();
-    for (const { id } of [old, gone]) await b.s.json(`${BOARDS_PATH}/${id}/archive`, { method: "POST" });
+    // An archived board goes on, and a deleted one's folder stays: another board of that name takes its own.
+    const [build, gone] = [await b.s.add("Build"), await b.s.add("Gone")];
+    for (const board of [build, gone]) addTask(b.s, board, "File it");
+    await b.run();
+    expect(b.files().filter((file) => file.startsWith("build/tasks/"))).toHaveLength(1);
+    for (const { id } of [build, gone]) await b.s.json(`${BOARDS_PATH}/${id}/archive`, { method: "POST" });
     const deleted = await b.s.request(`${BOARDS_PATH}/${gone.id}`, { method: "DELETE", json: { name: "Gone" } });
     expect(deleted.ok).toBe(true);
-
-    expect(await b.run()).toMatchObject({ boards: 2, unread: [], status: { lastError: null } });
-    expect(b.read("old-work/manifest.json")).toMatchObject({ board: { archived: true, tasks: 1 } });
-    expect(b.folders()).toEqual(["gone", "main", "old-work"]);
-    // Another board of that name doesn't take the deleted one's place.
     await b.s.add("Gone");
-    await b.run();
-    expect(b.folders()).toEqual(["gone", "gone-2", "main", "old-work"]);
+    // What a killed run left there is cleared, ignored or not.
+    writeFileSync(join(b.s.config.homeDir, "git-backup", "build", "half.png"), "");
+    expect(await b.run()).toMatchObject({ boards: 5, unread: [], status: { lastError: null } });
+    expect(b.read("build/manifest.json")).toMatchObject({ board: { archived: true, tasks: 1 } });
+    expect(b.files()).not.toContain("build/half.png");
+    expect(b.read("gone/manifest.json")).toMatchObject({ board: { tasks: 1 } });
+    expect(b.folders()).toEqual(["build", "gone", "gone-2", "main", "personal", "personal-2"]);
   });
 
-  it("goes on by itself after a first backup that failed, and past a lock a stopped git left", async () => {
+  it("goes on by itself after first backups that failed, and past a lock a stopped git left", async () => {
     const b = await backupServer();
     b.github.createRepository(REPO);
+    const [main] = (await b.s.list()) as [ListedBoard];
+    const dump = vi.spyOn(contextOf(b.s, main).services.backup, "dumpInPieces").mockImplementation(() => {
+      throw new Error("database disk image is malformed");
+    });
+    // Connected either way: the key is in use, so there is none left to check, and another run is what helps.
+    expect(await b.connect()).toMatchObject({
+      repository: { name: REPO },
+      status: { lastSuccessAt: null, lastError: expect.stringContaining("No board can be read") },
+    });
+    // There was nothing to commit, so its branch isn't there yet.
+    expect(git(b.github.folderOf(REPO), "branch", "--all")).toBe("");
+    dump.mockRestore();
+
     const hook = join(b.github.folderOf(REPO), "hooks", "pre-receive");
     mkdirSync(join(hook, ".."), { recursive: true });
     writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-    // Connected either way: the key is in use, so there is none left to check, and another run is what helps.
-    expect(await b.connect()).toMatchObject({ repository: { name: REPO }, status: { lastSuccessAt: null } });
-    expect((await b.view()).status.lastError).toContain("push");
+    expect((await b.run()).status).toMatchObject({ lastSuccessAt: null, lastError: expect.stringContaining("push") });
     rmSync(hook);
+
     writeFileSync(join(b.s.config.homeDir, "git-backup", ".git", "index.lock"), "");
-    addTask(b.s, (await b.s.list())[0]!, "Ship it");
+    addTask(b.s, main, "Ship it");
     expect((await b.run()).status).toMatchObject({ lastError: null, lastSuccessAt: expect.any(String) });
     expect(b.folders()).toEqual(["main"]);
-  });
-
-  it("goes on after a first run that had nothing to commit in an empty repository", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO);
-    const { backup } = contextOf(b.s, (await b.s.list())[0]!).services;
-    const dump = vi.spyOn(backup, "dumpInPieces").mockImplementation(() => {
-      throw new Error("database disk image is malformed");
-    });
-    expect((await b.connect()).status.lastError).toContain("No board can be read");
-    expect(git(b.github.folderOf(REPO), "branch", "--all")).toBe("");
-    dump.mockRestore();
-    expect((await b.run()).status.lastError).toBeNull();
-    expect(b.folders()).toEqual(["main"]);
-  });
-
-  it("saves what the repository's .gitignore would leave out", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO);
-    pushTo(b.github, REPO, (work) => writeFileSync(join(work, ".gitignore"), "build/\n*.png\n"));
-    const [main] = (await b.s.list()) as [ListedBoard];
-    addTask(b.s, await b.s.add("Build"), "Ship it");
-    const { id: taskId } = addTask(b.s, main, "Look");
-    const image = { taskId, filename: "shot.png", mime: "image/png", bytes: PNG };
-    contextOf(b.s, main).services.attachments.upload(image);
-    expect((await b.connect()).status.lastError).toBeNull();
-    expect(b.folders()).toEqual(["build", "main"]);
-    expect(b.files().filter((file) => file.startsWith("build/tasks/"))).toHaveLength(1);
-    expect(b.files().filter((file) => file.endsWith(".png"))).toHaveLength(1);
-
-    // What a killed run left there is cleared, ignored or not.
-    writeFileSync(join(b.s.config.homeDir, "git-backup", "build", "half.png"), "");
-    await b.run();
-    expect(b.files()).not.toContain("build/half.png");
   });
 
   it("commits nothing of a board that failed halfway, though its folder can't be put back", async () => {
@@ -319,73 +299,50 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(value_json).toBe("12");
   });
 
-  it("shares a repository with another Cortex, each with folders of its own", async () => {
+  it("shares a repository with another Cortex, which took a folder first, and never takes that for its own", async () => {
     const one = await backupServer();
     one.github.createRepository(REPO);
     addTask(one.s, (await one.s.list())[0]!, "First");
     await one.connect();
     const two = await backupServer({ github: one.github });
     addTask(two.s, (await two.s.list())[0]!, "Second");
-    expect((await two.connect()).status.lastError).toBeNull();
+    const { publicKey } = await two.post<DeployKey>("key", { repository: REPO });
+    one.github.addKey(REPO, publicKey);
+    await two.post("connect", { publicKey });
     expect((await one.run()).status.lastError).toBeNull();
     expect((await two.run()).status.lastError).toBeNull();
     expect(one.folders()).toEqual(["main", "main-2"]);
-    const [first, second] = [one.read("main/manifest.json"), one.read("main-2/manifest.json")];
-    expect(first.instanceId).not.toBe(second.instanceId);
+    expect(one.read("main/manifest.json").instanceId).not.toBe(one.read("main-2/manifest.json").instanceId);
 
-    // Both made a board of one name, one after the other.
-    await one.s.add("Trips");
-    await two.s.add("Trips");
-    await one.run();
-    expect((await two.run()).status.lastError).toBeNull();
-    expect(one.folders()).toEqual(["main", "main-2", "trips", "trips-2"]);
-  });
-
-  it("sets aside commits it couldn't push when another took their folder first", async () => {
-    const one = await backupServer();
-    one.github.createRepository(REPO);
-    await one.connect();
-    const two = await backupServer({ github: one.github });
-    const key = await two.post<DeployKey>("key", { repository: REPO });
-    one.github.addKey(REPO, key.publicKey);
-    await two.post("connect", { publicKey: key.publicKey });
-    await two.s.add("Trips");
-    await one.s.add("Trips");
-    // It can still fetch, so its commit stays behind while the other's goes ahead.
-    one.github.addKey(REPO, key.publicKey, { readOnly: true });
-    expect((await two.run()).status.lastError).toContain("read only");
-    await one.run();
-    one.github.addKey(REPO, key.publicKey);
-    expect((await two.run()).status.lastError).toBeNull();
-    expect(two.folders()).toEqual(["main", "main-2", "trips", "trips-2"]);
-    expect(two.warnings.join("\n")).toContain("unpushed-backups-");
-  });
-
-  it("doesn't take another server's folder for the last backup of a board of that name", async () => {
-    const one = await backupServer();
-    one.github.createRepository(REPO);
-    await one.connect();
-    const two = await backupServer({ github: one.github });
-    const key = await two.post<DeployKey>("key", { repository: REPO });
-    one.github.addKey(REPO, key.publicKey);
-    await two.post("connect", { publicKey: key.publicKey });
+    // Both make boards of one name. This one can still fetch, so its commit stays behind while the other's goes ahead.
     const trips = await two.s.add("Trips");
-    await one.s.add("Trips");
-    one.github.addKey(REPO, key.publicKey, { readOnly: true });
+    for (const [s, name] of [
+      [two.s, "Plans"],
+      [one.s, "Plans"],
+      [one.s, "Trips"],
+    ] as const) {
+      await s.add(name);
+    }
+    one.github.addKey(REPO, publicKey, { readOnly: true });
     expect((await two.run()).status.lastError).toContain("read only");
     await one.run();
-    one.github.addKey(REPO, key.publicKey);
+    const others = () => ["plans", "trips"].map((folder) => one.read(`${folder}/manifest.json`).instanceId);
+    const theirs = others();
+    one.github.addKey(REPO, publicKey);
 
-    // Its own folder never got there, and it can't be written again: the one on GitHub is the other's.
-    const { backup } = contextOf(two.s, trips).services;
-    const dump = vi.spyOn(backup, "dumpInPieces").mockImplementation(() => {
+    // Its own folders never got there: those on GitHub are the other's, also for a board that can't be written again.
+    const dump = vi.spyOn(contextOf(two.s, trips).services.backup, "dumpInPieces").mockImplementation(() => {
       throw new Error("database disk image is malformed");
     });
     const view = await two.run();
-    expect(two.folders()).toContain("trips");
     expect(view).toMatchObject({ status: { lastError: null }, unread: [{ name: "Trips", saved: false }] });
+    expect(two.folders()).toEqual(["main", "main-2", "plans", "plans-2", "trips"]);
+    // The commits it couldn't push are set aside.
+    expect(two.warnings.join("\n")).toContain("unpushed-backups-");
     dump.mockRestore();
-    await two.run();
+    expect((await two.run()).status.lastError).toBeNull();
+    expect(two.folders()).toEqual(["main", "main-2", "plans", "plans-2", "trips", "trips-2"]);
+    expect(others()).toEqual(theirs);
     // Nor does it need the board to say which is its own.
     const open = two.s.host.moving.contextOf.bind(two.s.host.moving);
     vi.spyOn(two.s.host.moving, "contextOf").mockImplementation((id) => (id === trips.id ? null : open(id)));
@@ -560,32 +517,17 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       vi.useRealTimers();
     }
   });
-
-  it("catches up after GitHub couldn't be reached", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO);
-    const [main] = (await b.s.list()) as [ListedBoard];
-    const { status } = await b.connect();
-    b.github.removeKeys();
-    addTask(b.s, main, "Offline");
-    const failed = await b.run();
-    expect(failed.status.lastError).toContain("Permission denied (publickey)");
-    expect(failed.status.lastSuccessAt).toBe(status.lastSuccessAt);
-    expect(b.log()).toHaveLength(1);
-
-    await b.connect();
-    expect(b.log()).toEqual(["Back up: 1 added", "Back up: settings and history"]);
-  });
 });
 
 describe("a backup that keeps failing", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("tells every board once it failed for a day, over a restart, and takes it back when it works", async () => {
+  it("tells every board once it failed for a day, over a restart, and catches up and takes it back when it works", async () => {
     const time = clock();
     const b = await backupServer({ overrides: { now: time.now } });
     b.github.createRepository(REPO);
     const personal = await b.s.add("Personal");
-    await b.connect();
+    const worked = (await b.connect()).status.lastSuccessAt;
     b.github.removeKeys();
+    addTask(b.s, personal, "Made offline");
     const notices = (s = b.s) =>
       s.host
         .readable()
@@ -593,8 +535,10 @@ describe("a backup that keeps failing", { timeout: PROCESS_TEST_TIMEOUT }, () =>
         .filter((n) => n.readAt === null);
 
     time.pass(HOUR);
-    const { failingSince } = (await b.run()).status;
+    const { failingSince, lastError, lastSuccessAt } = (await b.run()).status;
     expect(failingSince).toBe(time.now().toISOString());
+    expect(lastError).toContain("Permission denied (publickey)");
+    expect(lastSuccessAt).toBe(worked);
     time.pass(23 * HOUR);
     await b.run();
     expect(notices()).toEqual([]);
@@ -617,6 +561,8 @@ describe("a backup that keeps failing", { timeout: PROCESS_TEST_TIMEOUT }, () =>
     await again.connect();
     expect((await again.view()).status).toMatchObject({ lastError: null, failingSince: null });
     expect(notices(s)).toEqual([]);
+    // What was made meanwhile is there.
+    expect(again.read("personal/manifest.json")).toMatchObject({ board: { tasks: 1 } });
   });
 });
 
@@ -677,21 +623,15 @@ describe("connecting a repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect((await b.view()).repository?.name).toBe(REPO);
   });
 
-  it("keeps the key in use until the next one works", async () => {
-    const b = await backupServer();
-    b.github.createRepository(REPO);
-    await b.connect();
-    const { publicKey } = await b.post<DeployKey>("key", { repository: REPO });
-    await expect(b.post("connect", { publicKey })).rejects.toThrow("Permission denied");
-    expect((await b.run()).status.lastError).toBeNull();
-  });
-
-  it("moves to another repository, and disconnects", async () => {
+  it("keeps the key in use until the next one works, moves to another repository, and disconnects", async () => {
     const b = await backupServer();
     const clone = join(b.s.config.homeDir, "git-backup");
     b.github.createRepository(REPO);
     b.github.createRepository("kay/new");
     await b.connect();
+    const { publicKey } = await b.post<DeployKey>("key", { repository: REPO });
+    await expect(b.post("connect", { publicKey })).rejects.toThrow("Permission denied");
+    expect((await b.run()).status.lastError).toBeNull();
     expect((await b.connect("kay/new")).status.lastError).toBeNull();
     expect(b.files("kay/new")).toContain("main/manifest.json");
     expect(git(clone, "remote", "get-url", "origin")).toBe("git@github.com:kay/new.git");

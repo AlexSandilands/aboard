@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { SCHEMA_BEFORE_SAIL, seedBoardBeforeSail } from "../test/boardBeforeSail.ts";
 import { migrate, openDatabase, type Db } from "./database.ts";
 
@@ -29,33 +29,24 @@ const tables = (db: Db): string[] =>
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'migrations'",
   ).map((row) => String(row.name));
 
-describe("069: Sail, Fleet and the Logbook", () => {
-  let db: Db;
-  afterEach(() => db.close());
-
-  const before = (): void => {
-    db = openDatabase(":memory:", { migrateTo: SCHEMA_BEFORE_SAIL });
+describe("a board of v0.16.0", () => {
+  it("has every row, key and setting of before under the names of Sail, Fleet and the Logbook (069)", () => {
+    const db = openDatabase(":memory:", { migrateTo: SCHEMA_BEFORE_SAIL });
+    onTestFinished(() => db.close());
     seedBoardBeforeSail(db);
-  };
-
-  it("keeps every row, under the table's new name", () => {
-    before();
     const count = (table: string) => all(db, `SELECT count(*) AS n FROM ${table}`)[0]!.n;
-    const was = new Map(tables(db).map((table) => [RENAMED_TABLES[table] ?? table, count(table)]));
-    for (const table of Object.values(RENAMED_TABLES)) expect(was.get(table), `${table} is seeded`).toBeGreaterThan(0);
-
-    migrate(db, THIS_MIGRATION);
-    expect(tables(db).toSorted()).toEqual([...was.keys()].toSorted());
-    expect(Object.fromEntries(tables(db).map((table) => [table, count(table)]))).toEqual(Object.fromEntries(was));
-    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
-    expect(all(db, "PRAGMA integrity_check")).toEqual([{ integrity_check: "ok" }]);
-  });
-
-  it("keeps every index, trigger and foreign key, none of them under an old name", () => {
-    before();
+    const counted = new Map(tables(db).map((table) => [RENAMED_TABLES[table] ?? table, count(table)]));
+    for (const table of Object.values(RENAMED_TABLES)) {
+      expect({ table, rows: counted.get(table) }).not.toEqual({ table, rows: 0 });
+    }
     const kinds = (type: string) => all(db, `SELECT name FROM sqlite_master WHERE type = '${type}'`).length;
     const was = [kinds("index"), kinds("trigger")];
+
     migrate(db, THIS_MIGRATION);
+    expect(tables(db).toSorted()).toEqual([...counted.keys()].toSorted());
+    expect(Object.fromEntries(tables(db).map((table) => [table, count(table)]))).toEqual(Object.fromEntries(counted));
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+    expect(all(db, "PRAGMA integrity_check")).toEqual([{ integrity_check: "ok" }]);
     expect([kinds("index"), kinds("trigger")]).toEqual(was);
 
     // A column's comment may still say Autopilot; nothing that is run does.
@@ -70,16 +61,6 @@ describe("069: Sail, Fleet and the Logbook", () => {
     );
     expect(pointsAtFleet.toSorted()).toEqual(["fleet_sync", "held_edits", "task_holds"]);
 
-    // Taking the machine, the automation and the epic away takes what hangs off them, as before.
-    db.exec("DELETE FROM fleet; DELETE FROM sail_custom; DELETE FROM tasks WHERE id = 'epic'");
-    expect(all(db, "SELECT task_id FROM task_holds")).toEqual([]);
-    expect(all(db, "SELECT machine_id FROM fleet_sync")).toEqual([]);
-    expect(all(db, "SELECT automation FROM sail_settings")).toEqual([{ automation: "fix_prs" }]);
-  });
-
-  it("keeps each task's flag and the rest of what was configured", () => {
-    before();
-    migrate(db, THIS_MIGRATION);
     expect(all(db, "SELECT id, sail FROM tasks ORDER BY number")).toEqual([
       { id: "epic", sail: null },
       { id: "flagged", sail: 1 },
@@ -115,11 +96,8 @@ describe("069: Sail, Fleet and the Logbook", () => {
       { bundle_json: '{"automations":[{"action":{"kind":"agent","prompt":"Read board_logbook first."}}]}' },
     ]);
     expect(settings.customHandoffs).toEqual([{ id: "h1", prompt: "Look at mcp__aboard__board_logbook for {{task}}." }]);
-  });
 
-  it("renames what the history says happened, and nothing people wrote", () => {
-    before();
-    migrate(db, THIS_MIGRATION);
+    // What the history says happened is renamed, and nothing people wrote.
     expect(all(db, "SELECT actor, type, payload_json FROM logbook_entries ORDER BY id")).toEqual([
       { actor: "claude-code", type: "created", payload_json: '{"status":"planned"}' },
       { actor: "claude-code", type: "updated", payload_json: '{"fields":["title","sail"]}' },
@@ -148,11 +126,8 @@ describe("069: Sail, Fleet and the Logbook", () => {
          UNION ALL SELECT actor FROM held_intents`,
       ).map((row) => row.who),
     ).toEqual(Array.from({ length: 7 }, () => "sail"));
-  });
 
-  it("renames the edits waiting for a machine, and leaves a machine's own log in its format", () => {
-    before();
-    migrate(db, THIS_MIGRATION);
+    // So are the edits waiting for a machine; a machine's own log stays in its format.
     expect(all(db, "SELECT op, args_json FROM held_edits ORDER BY seq")).toEqual([
       { op: "tasks.update", args_json: '["plain",{"title":"New","sail":true},"user"]' },
       { op: "sail.retry", args_json: '["run1","sail"]' },
@@ -161,5 +136,49 @@ describe("069: Sail, Fleet and the Logbook", () => {
     expect(all(db, "SELECT version, payload_json FROM change_log")).toEqual([
       { version: 2, payload_json: '{"state":{"task":{"autopilot":true}}}' },
     ]);
+
+    // Taking the machine, the automation and the epic away takes what hangs off them, as before.
+    db.exec("DELETE FROM fleet; DELETE FROM sail_custom; DELETE FROM tasks WHERE id = 'epic'");
+    expect(all(db, "SELECT task_id FROM task_holds")).toEqual([]);
+    expect(all(db, "SELECT machine_id FROM fleet_sync")).toEqual([]);
+    expect(all(db, "SELECT automation FROM sail_settings")).toEqual([{ automation: "fix_prs" }]);
+  });
+
+  it("keeps its tasks, history and automations in today's version, where nothing it has counts as approved", () => {
+    const db = openDatabase(":memory:", { migrateTo: SCHEMA_BEFORE_SAIL });
+    onTestFinished(() => db.close());
+    seedBoardBeforeSail(db);
+    migrate(db, THIS_MIGRATION);
+    const kept = [
+      "SELECT id, number, title, status, kind, parent_id, sail, created_by, attention_message FROM tasks ORDER BY number",
+      "SELECT id, title, workspace_root, position FROM projects",
+      "SELECT task_id, at, actor, type, payload_json FROM logbook_entries ORDER BY id",
+      "SELECT * FROM task_relations",
+      "SELECT id, task_id, round, status, reviewer FROM task_reviews",
+      "SELECT * FROM review_findings",
+      "SELECT scope_kind, scope_id, automation, mode, config_json FROM sail_settings ORDER BY automation",
+      "SELECT id, name, trigger_json, json_extract(action_json, '$.prompt') AS prompt FROM sail_custom",
+      "SELECT id, automation, status, summary FROM sail_runs",
+      "SELECT automation, project_id, reason FROM sail_auto_pauses",
+      "SELECT id, project_id, name, enabled, flag_sail FROM sail_recurring",
+      "SELECT id, instance_id, name, prefix FROM fleet",
+      "SELECT task_id, machine_id, after_log_id FROM task_holds",
+      "SELECT value FROM counters WHERE name = 'task_number'",
+    ];
+    const read = () => Object.fromEntries(kept.map((sql) => [sql, all(db, sql)]));
+    const was = read();
+    expect(Object.keys(was).filter((sql) => was[sql]!.length === 0)).toEqual([]);
+
+    migrate(db);
+    expect(read()).toEqual(was);
+    expect(all(db, "SELECT value_json FROM settings WHERE key = 'sailPaused'")).toEqual([{ value_json: "true" }]);
+    expect(
+      all(
+        db,
+        "SELECT DISTINCT json_extract(approval_json, '$.how') AS how, json_extract(approval_json, '$.begun') AS begun FROM tasks",
+      ),
+    ).toEqual([{ how: "before_gate", begun: 0 }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+    expect(all(db, "PRAGMA integrity_check")).toEqual([{ integrity_check: "ok" }]);
   });
 });

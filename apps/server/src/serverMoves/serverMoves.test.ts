@@ -57,11 +57,51 @@ afterEach(async () => {
 });
 
 const byId = (a: string[], b: string[]) => a[0]!.localeCompare(b[0]!);
+const states = (server: BoardsServer) => server.host.list().map((b) => b.state);
+
+/** A machine that joined `old` with a runner of its own, which can be off for a while. */
+async function joinedMachine(old: BoardsServer, name = "laptop") {
+  const { ctx, url } = old.server;
+  const config = serverConfig({ role: "runner" });
+  const { token } = ctx.services.devices.add({ kind: "runner", name });
+  const connection = createConnectionFile(config.homeDir);
+  connection.write({ url, token, board: { instanceId: ctx.instanceId, name: "Main" } });
+  let runner: RunningServer | null = null;
+  const start = async () => {
+    runner = await startServer(
+      config,
+      withoutProcesses({
+        log: { warn: () => {}, info: () => {} },
+        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+      }),
+    );
+    return runner;
+  };
+  const stop = async () => {
+    const running = runner;
+    runner = null;
+    await running?.close();
+  };
+  onTestFinished(async () => {
+    await stop();
+    rmSync(config.homeDir, { recursive: true, force: true });
+  });
+  const { instanceId } = (await start()).ctx;
+  const id = await vi.waitFor(() => {
+    const machine = ctx.integrations.fleet.list().machines.find((m) => m.instanceId === instanceId);
+    expect(machine?.connection).toBe("connected");
+    return machine!.id;
+  }, SERVER_WAIT);
+  /** Where its runner connects to, and with what. */
+  const connects = () => connection.read();
+  return { id, instanceId, token, connects, start, stop };
+}
 
 describe("moving the whole server to another Cortex", () => {
   it("copies every board, secret and image, archives the old one, and the new one runs once confirmed", async () => {
     const [old, fresh] = await Promise.all([cortex(), cortex()]);
     const { task, second } = await seed(old.now());
+    const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
     const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
 
     const preview = await atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
@@ -121,6 +161,10 @@ describe("moving the whole server to another Cortex", () => {
     expect(done.keptUntil).toBeTruthy();
     const current = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
     expect(current.movedTo?.address).toBe(now.server.url);
+    // Revoked here, a device would still work there, where the server runs now.
+    const revoke = await atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} });
+    expect(revoke.status).toBe(409);
+    expect(await revoke.text()).toContain(`moved to ${now.server.url}`);
   }, 30_000);
 
   it("takes the backup to GitHub along, which goes on from the new host alone", async () => {
@@ -187,150 +231,65 @@ describe("moving the whole server to another Cortex", () => {
     expect(again.host.list().every((b) => b.state === "archived")).toBe(true);
   }, 30_000);
 
-  it("rolls back: the new one stands down and the old one's boards run again", async () => {
+  it("rolls back: the old one's boards run again, and its machines go back, one that was off meanwhile too", async () => {
     const [old, fresh] = await Promise.all([cortex(), cortex()]);
     await seed(old.now());
+    const [laptop, tower] = await Promise.all([joinedMachine(old.now()), joinedMachine(old.now(), "tower")]);
     const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    const started = await startMove(atOld, atNew, fresh.now().server.url);
-    await until(atOld, "verifying");
+    const [oldUrl, newUrl] = [old.now().server.url, fresh.now().server.url];
+    const started = await startMove(atOld, atNew, newUrl);
+    const verifying = await until(atOld, "verifying");
     await fresh.restarted();
+    expect(verifying.runners).toEqual(
+      expect.arrayContaining([laptop, tower].map(({ id }) => expect.objectContaining({ id, state: "moved" }))),
+    );
+    for (const { connects, token } of [laptop, tower]) expect(connects()).toMatchObject({ url: newUrl, token });
 
+    // One is off when the owner rolls back, so the new host can't tell it then.
+    await tower.stop();
     const back = await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, {
       method: "POST",
     });
     expect(back.stage).toBe("rolled-back");
-    expect(
-      old
-        .now()
-        .host.list()
-        .every((b) => b.state === "open"),
-    ).toBe(true);
-    expect(
-      fresh
-        .now()
-        .host.list()
-        .every((b) => b.state === "archived"),
-    ).toBe(true);
-  }, 30_000);
-
-  it("sends a connected machine to the new address, and back again on rollback", async () => {
-    const [old, fresh] = await Promise.all([cortex(), cortex()]);
-    await seed(old.now());
-    const runner = await startServer(
-      serverConfig({ role: "runner" }),
-      withoutProcesses({
-        log: { warn: () => {}, info: () => {} },
-        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
-      }),
-    );
-    const runnerHome = (runner.ctx.config as unknown as { homeDir: string }).homeDir;
-    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
-    const oldUrl = old.now().server.url;
-    createConnectionFile(runnerHome).write({
-      url: oldUrl,
-      token,
-      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
-    });
-    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
-
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    const started = await startMove(atOld, atNew, fresh.now().server.url);
-    const verifying = await until(atOld, "verifying");
-    await fresh.restarted();
-    expect(verifying.runners).toEqual(expect.arrayContaining([expect.objectContaining({ state: "moved" })]));
-    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url, token });
-
-    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST" });
-    await vi.waitFor(() => expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: oldUrl, token }), {
-      timeout: 10_000,
-    });
-    await runner.close();
-    rmSync(runnerHome, { recursive: true, force: true });
-  }, 45_000);
-
-  it("sends back a machine that only reaches the new address after the rollback", async () => {
-    const [old, fresh] = await Promise.all([cortex(), cortex()]);
-    await seed(old.now());
-    const runnerConfig = serverConfig({ role: "runner" });
-    const runnerDeps = () =>
-      withoutProcesses({
-        log: { warn: () => {}, info: () => {} },
-        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
-      });
-    let runner = await startServer(runnerConfig, runnerDeps());
-    const runnerHome = runnerConfig.homeDir;
-    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
-    const oldUrl = old.now().server.url;
-    createConnectionFile(runnerHome).write({
-      url: oldUrl,
-      token,
-      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
-    });
-    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
-
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    const started = await startMove(atOld, atNew, fresh.now().server.url);
-    await until(atOld, "verifying");
-    await fresh.restarted();
-    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url, token });
-    // The machine is off when the owner rolls back, so the new host can't tell it then.
-    await runner.close();
-    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST" });
-    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url });
-
+    expect([states(old.now()), states(fresh.now())]).toEqual([
+      ["open", "open"],
+      ["archived", "archived"],
+    ]);
+    await vi.waitFor(() => expect(laptop.connects()).toMatchObject({ url: oldUrl, token: laptop.token }), SERVER_WAIT);
+    expect(tower.connects()).toMatchObject({ url: newUrl });
     // It comes back and connects to the rolled-back host, which still takes it, and sends it back.
-    runner = await startServer(runnerConfig, runnerDeps());
-    await vi.waitFor(() => expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: oldUrl, token }), {
-      timeout: 15_000,
-    });
-    await runner.close();
-    rmSync(runnerHome, { recursive: true, force: true });
+    await tower.start();
+    await vi.waitFor(() => expect(tower.connects()).toMatchObject({ url: oldUrl, token: tower.token }), SERVER_WAIT);
   }, 60_000);
 
   it("after Finish, tells a machine that was off during the move where the server went", async () => {
     const [old, fresh] = await Promise.all([cortex(), cortex()]);
     await seed(old.now());
-    const runnerConfig = serverConfig({ role: "runner" });
-    const runnerDeps = () =>
-      withoutProcesses({
-        log: { warn: () => {}, info: () => {} },
-        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
-      });
-    const runnerHome = runnerConfig.homeDir;
-    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
-    const oldUrl = old.now().server.url;
-    createConnectionFile(runnerHome).write({
-      url: oldUrl,
-      token,
-      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
-    });
-    let runner = await startServer(runnerConfig, runnerDeps());
-    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
+    const laptop = await joinedMachine(old.now());
     // It is off for the whole move, and the owner finishes without it.
-    await runner.close();
+    await laptop.stop();
 
     const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    const [oldUrl, newUrl] = [old.now().server.url, fresh.now().server.url];
+    const started = await startMove(atOld, atNew, newUrl);
     const verifying = await until(atOld, "verifying");
     await fresh.restarted();
     expect(verifying.runners).toEqual(
-      expect.arrayContaining([expect.objectContaining({ name: "laptop", state: "unreached" })]),
+      expect.arrayContaining([expect.objectContaining({ id: laptop.id, state: "unreached" })]),
     );
     await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
-    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: oldUrl });
+    expect(laptop.connects()).toMatchObject({ url: oldUrl });
 
     // It comes back to the old Cortex, whose boards are archived: it still connects, and the sweep sends it on.
-    runner = await startServer(runnerConfig, runnerDeps());
+    await laptop.start();
     const sender = old.now().host.serverMoves!.sender;
     await vi.waitFor(
       async () => {
         await sender.sweep();
-        expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url, token });
+        expect(laptop.connects()).toMatchObject({ url: newUrl, token: laptop.token });
       },
-      { timeout: 15_000, interval: 200 },
+      { ...SERVER_WAIT, interval: 200 },
     );
-    await runner.close();
-    rmSync(runnerHome, { recursive: true, force: true });
   }, 60_000);
 
   it("lets the owner take the server back when the new host goes quiet after the confirm", async () => {
@@ -375,10 +334,17 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 45_000);
 
-  it("ends a roll back the owner asked for once the new host died, and lets a lost device be revoked meanwhile", async () => {
-    let dead = false;
+  it("ends a roll back the owner asked for once the new host is gone or no longer knows the move, and not before", async () => {
+    // Rebuilt empty, the new host answers 401 or 404: it knows neither the move nor its credential.
+    let there: "answers" | "refuses the roll back" | "is gone" | 401 | 404 = "answers";
     const moveFetch: typeof fetch = async (input, init) => {
-      if (dead) throw new TypeError("connect ECONNREFUSED");
+      const url = String(input instanceof Request ? input.url : input);
+      if (there === "is gone" || (there === "refuses the roll back" && url.endsWith("/rollback"))) {
+        throw new TypeError("connect ECONNREFUSED");
+      }
+      if (typeof there === "number") {
+        return Response.json({ error: { code: "GONE", message: "No such move" } }, { status: there });
+      }
       return fetch(input, init);
     };
     const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
@@ -391,63 +357,36 @@ describe("moving the whole server to another Cortex", () => {
     const post = (what: string) =>
       atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
 
-    dead = true;
+    there = "refuses the roll back";
     expect((await post("rollback")).status).toBe(200);
     await until(atOld, "rolling-back");
+    const tooSoon = await post("cancel");
+    expect(tooSoon.status).toBe(409);
+    expect(await tooSoon.text()).toContain("answers");
     // The server is coming back here, so a revoke here is the one that counts.
     expect((await atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
 
-    // The new host doesn't answer: the owner ends it here.
-    const ended = await post("cancel");
-    expect(ended.status).toBe(200);
-    const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
-    expect(move).toMatchObject({ stage: "failed" });
-    expect(move?.error).toContain("stop it there");
-    expect(
-      old
-        .now()
-        .host.list()
-        .every((b) => b.state === "open"),
-    ).toBe(true);
-    // And the server can be moved again.
-    expect(old.now().host.serverMoves?.leaving()).toBe(false);
-    dead = false;
-  }, 45_000);
-
-  // Rebuilt empty, the new host answers, but knows neither the move nor its credential.
-  it.each([401, 404])(
-    "ends a roll back the owner asked for once the new host answers %i, as it no longer knows the move",
-    async (code) => {
-      let wiped = false;
-      const moveFetch: typeof fetch = async (input, init) => {
-        if (wiped) return Response.json({ error: { code: "GONE", message: "No such move" } }, { status: code });
-        return fetch(input, init);
-      };
-      const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
-      await seed(old.now());
-      const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-      const started = await startMove(atOld, atNew, fresh.now().server.url);
-      await until(atOld, "verifying");
-      await fresh.restarted();
-      const post = (what: string) =>
-        atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
-
-      wiped = true;
-      expect((await post("rollback")).status).toBe(200);
+    const { store } = old.now().host;
+    const rollingBack = store.serverMoves.get(started.id)!;
+    const errors: string[] = [];
+    for (const gone of ["is gone", 401, 404] as const) {
+      there = gone;
+      store.write(() => store.serverMoves.put(rollingBack));
       await until(atOld, "rolling-back");
       const ended = await post("cancel");
-      expect(ended.status).toBe(200);
       const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
-      expect(move).toMatchObject({ stage: "failed" });
-      expect(
-        old
-          .now()
-          .host.list()
-          .every((b) => b.state === "open"),
-      ).toBe(true);
-    },
-    45_000,
-  );
+      // The server runs here again, and can be moved again.
+      expect({
+        gone,
+        status: ended.status,
+        stage: move?.stage,
+        boards: states(old.now()),
+        leaving: old.now().host.serverMoves!.leaving(),
+      }).toEqual({ gone, status: 200, stage: "failed", boards: ["open", "open"], leaving: false });
+      errors.push(move!.error!);
+    }
+    expect(errors[0]).toContain("stop it there");
+  }, 45_000);
 
   it("keeps rolling back once a device was revoked here, rather than go on at the new host without the revoke", async () => {
     let refuse = true;
@@ -769,31 +708,6 @@ describe("moving the whole server to another Cortex", () => {
     expect(reads.status).toBe(200);
   }, 45_000);
 
-  it("doesn't end a roll back while the new host answers", async () => {
-    let refuse = false;
-    // The new host answers, but refuses the roll back for now.
-    const moveFetch: typeof fetch = async (input, init) => {
-      if (refuse && String(input instanceof Request ? input.url : input).endsWith("/rollback")) {
-        throw new TypeError("connect ECONNREFUSED");
-      }
-      return fetch(input, init);
-    };
-    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
-    await seed(old.now());
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    const started = await startMove(atOld, atNew, fresh.now().server.url);
-    await until(atOld, "verifying");
-    await fresh.restarted();
-    refuse = true;
-    await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST", json: {} });
-    await until(atOld, "rolling-back");
-    const cancel = await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST", json: {} });
-    expect(cancel.status).toBe(409);
-    expect(await cancel.text()).toContain("answers");
-    refuse = false;
-    await until(atOld, "rolled-back");
-  }, 45_000);
-
   it("doesn't take the server back while an attempt is confirming the new host", async () => {
     let clock = Date.now();
     let mode: "pass" | "quiet" | "hold" = "pass";
@@ -840,41 +754,13 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 45_000);
 
-  it("refuses changes to devices on the old host from the copy on, which wouldn't reach the new one", async () => {
-    const [old, fresh] = await Promise.all([cortex(), cortex()]);
-    await seed(old.now());
-    const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    const started = await startMove(atOld, atNew, fresh.now().server.url);
-    await until(atOld, "verifying");
-    await fresh.restarted();
-
-    // Revoked here, it would still work there, where the server runs now.
-    const revoke = () => atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} });
-    const during = await revoke();
-    expect(during.status).toBe(409);
-    expect(await during.text()).toContain(`moving to ${fresh.now().server.url}`);
-    expect((await atOld.request(DEVICES_PATH)).status).toBe(200);
-
-    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
-    const after = await revoke();
-    expect(after.status).toBe(409);
-    expect(await after.text()).toContain(`moved to ${fresh.now().server.url}`);
-    expect(
-      old
-        .now()
-        .host.store.devices.list()
-        .some((d) => d.id === lost.device.id),
-    ).toBe(true);
-  }, 45_000);
-
-  it("doesn't turn a board back on, make one, or move a project, while the server moves away", async () => {
+  it("changes no device and turns no board on, nor makes or moves one, where the server leaves, there or as it rolls back", async () => {
     let release = () => {};
     let holding = () => {};
     const held = new Promise<void>((resolve) => (holding = resolve));
     const go = new Promise<void>((resolve) => (release = resolve));
     let once = false;
-    // The copy waits at its first part, while the owner tries the board here.
+    // The copy waits at its first part, while the owner tries everything here.
     const moveFetch: typeof fetch = async (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
       if (!once && init?.method === "PUT" && /\/files\/\d+\/\d+$/.test(url)) {
@@ -886,42 +772,51 @@ describe("moving the whole server to another Cortex", () => {
     };
     const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
     const { second } = await seed(old.now());
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    await startMove(atOld, atNew, fresh.now().server.url);
-    await held;
-    const id = old.now().host.defaultId();
-    const restore = await atOld.request(`/api/boards/${id}/restore`, { method: "POST", json: {} });
-    expect(restore.status).toBe(409);
-    expect(await restore.text()).toContain("moving to");
-    const made = await atOld.request("/api/boards", { method: "POST", json: { name: "New one", color: 10 } });
-    expect(made.status).toBe(409);
-    // Nor does a project move start, which would be stopped half done as its boards went read-only.
-    const project = old.now().server.ctx.services.projects.list()[0]!;
-    await expect(
-      old.now().host.projectMoves.move(id, { projectId: project.id, to: { board: second.id }, into: null }),
-    ).rejects.toThrow(/server is moving/);
-    expect(old.now().host.store.projectMoves.open()).toEqual([]);
-    release();
-    await until(atOld, "verifying");
-    await fresh.restarted();
-    expect(
-      old
-        .now()
-        .host.list()
-        .every((b) => b.state === "archived"),
-    ).toBe(true);
-  }, 45_000);
-
-  it("turns no board on, nor makes one, on the new host while it rolls back, and lets the owner once it has", async () => {
-    const [old, fresh] = await Promise.all([cortex(), cortex()]);
-    await seed(old.now());
+    const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
     // A board archived before the move comes along archived, with no move's mark: a restore the page offers.
     const shelved = await old.now().host.create({ name: "Shelved", color: 100 });
     await old.now().host.archive(shelved.id);
     const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
     const started = await startMove(atOld, atNew, fresh.now().server.url);
+
+    /** That no board goes on or is made at `at`, saying `why`. */
+    const boardsRefused = async (at: Browser, server: BoardsServer, why: string) => {
+      const ids = server.host.list().map((b) => b.id);
+      expect(ids).toContain(shelved.id);
+      for (const id of ids) {
+        const restore = await at.request(`/api/boards/${id}/restore`, { method: "POST", json: {} });
+        expect(restore.status).toBe(409);
+        expect(await restore.text()).toContain(why);
+      }
+      const made = await at.request("/api/boards", { method: "POST", json: { name: "New one", color: 10 } });
+      expect(made.status).toBe(409);
+      expect(server.host.all().map((b) => b.state)).toEqual(["archived", "archived", "archived"]);
+    };
+    const revokeRefused = async () => {
+      const revoke = await atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} });
+      expect(revoke.status).toBe(409);
+      expect(await revoke.text()).toContain(`moving to ${fresh.now().server.url}`);
+    };
+    await held;
+    await boardsRefused(atOld, old.now(), "moving to");
+    await revokeRefused();
+    // Nor does a project move start, which would be stopped half done as its boards went read-only.
+    const project = old.now().server.ctx.services.projects.list()[0]!;
+    await expect(
+      old.now().host.projectMoves.move(old.now().host.defaultId(), {
+        projectId: project.id,
+        to: { board: second.id },
+        into: null,
+      }),
+    ).rejects.toThrow(/server is moving/);
+    expect(old.now().host.store.projectMoves.open()).toEqual([]);
+    release();
     await until(atOld, "verifying");
     await fresh.restarted();
+    await revokeRefused();
+    expect((await atOld.request(DEVICES_PATH)).status).toBe(200);
+    expect(old.now().host.store.devices.get(lost.device.id)).not.toBeNull();
+
     const there = fresh.now();
     const atThere = await ownerBrowser(there);
     // The machine that came with the copy is connected there, and holds its answer to being sent back.
@@ -941,16 +836,7 @@ describe("moving the whole server to another Cortex", () => {
     const rolling = atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST", json: {} });
     await isAsked;
     expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolling-back"]);
-    const ids = there.host.list().map((b) => b.id);
-    expect(ids).toContain(shelved.id);
-    for (const id of ids) {
-      const restore = await atThere.request(`/api/boards/${id}/restore`, { method: "POST", json: {} });
-      expect(restore.status).toBe(409);
-      expect(await restore.text()).toContain("rolls back to");
-    }
-    const made = await atThere.request("/api/boards", { method: "POST", json: { name: "New one", color: 10 } });
-    expect(made.status).toBe(409);
-    expect(there.host.all().every((b) => b.state === "archived")).toBe(true);
+    await boardsRefused(atThere, there, "rolls back to");
     // Nor does a setup link made here count yet: those that came with the copy are only shut out at the end.
     expect(there.host.serverMoves!.devicesRefusal("setup")).toMatch(/moved back to/);
     answer();
@@ -985,8 +871,19 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 30_000);
 
-  it("leaves a move waiting for its owner alone unless a new start says it replaces it", async () => {
-    const [old, fresh, other] = await Promise.all([cortex(), cortex(), cortex()]);
+  it("starts one move at a time, which only a start that names it and works replaces, its owner's yes then too late", async () => {
+    // Replies held on the way, in the order the last race needs.
+    const holds = new Map<string, (() => void) | null>();
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      for (const path of holds.keys()) {
+        if (url.endsWith(path)) await new Promise<void>((go) => holds.set(path, go));
+      }
+      return fetch(input, init);
+    };
+    const isHeld = (path: string) => vi.waitFor(() => expect(holds.get(path)).toBeTruthy(), SERVER_WAIT);
+    const [hello, keyExchange] = ["/server-moves/hello", "/auth/server-move/key"];
+    const [old, ...others] = await Promise.all([cortex({ moveFetch }), cortex(), cortex()]);
     await seed(old.now());
     const atOld = await ownerBrowser(old.now());
     const start = (url: string, replace?: string) =>
@@ -994,128 +891,62 @@ describe("moving the whole server to another Cortex", () => {
         method: "POST",
         json: { target: { kind: "address", url }, ...(replace ? { replace } : {}) },
       });
-    expect((await start(fresh.now().server.url)).status).toBe(201);
-    const waiting = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
-    expect(waiting.stage).toBe("allowing");
+    const current = async () => (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
 
-    // Another window, which read "no move" before this one started: it doesn't cancel the move it never saw.
-    const second = await start(other.now().server.url);
-    expect(second.status).toBe(409);
-    expect(await second.text()).toContain("waiting");
-    expect((await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move).toMatchObject({
-      id: waiting.id,
-      stage: "allowing",
-    });
-    // Nor does one naming a move that isn't the one waiting.
-    expect((await start(other.now().server.url, "not-that-move")).status).toBe(409);
+    // Two at once: one waits for its owner, the other is refused though the first still waited for a hello.
+    const both = await Promise.all(others.map((other) => start(other.now().server.url)));
+    expect(both.map((res) => res.status).toSorted((a, b) => a - b)).toEqual([201, 409]);
+    const won = both.findIndex((res) => res.status === 201);
+    const first = (await both[won]!.json()) as StartedServerMove;
+    const waiting = { id: first.move.id, stage: "allowing" };
+    expect(await current()).toMatchObject(waiting);
 
-    // The owner who means to start again names it.
-    expect((await start(other.now().server.url, waiting.id)).status).toBe(201);
-    const now = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
-    expect(now.id).not.toBe(waiting.id);
-    expect(now.stage).toBe("allowing");
-  }, 45_000);
+    // Another window, which read "no move" before this one started, doesn't cancel the move it never saw.
+    const elsewhere = others[1 - won]!.now().server.url;
+    const unseen = await start(elsewhere);
+    expect(unseen.status).toBe(409);
+    expect(await unseen.text()).toContain("waiting");
+    // Nor does one naming another move, nor one that fails: a typo, and an address where nothing answers.
+    expect((await start(elsewhere, "not-that-move")).status).toBe(409);
+    expect((await start("cortex.example", first.move.id)).status).toBe(400);
+    expect((await start("http://127.0.0.1:1", first.move.id)).status).toBe(409);
+    expect(await current()).toMatchObject(waiting);
 
-  it("starts one of two moves started at once, while the first still waits for the new Cortex's hello", async () => {
-    const [old, fresh, other] = await Promise.all([cortex(), cortex(), cortex()]);
-    await seed(old.now());
-    const atOld = await ownerBrowser(old.now());
-    const start = (url: string) =>
-      atOld.request(LOCAL_SERVER_MOVES_PATH, { method: "POST", json: { target: { kind: "address", url } } });
-    const statuses = (await Promise.all([start(fresh.now().server.url), start(other.now().server.url)])).map(
-      (res) => res.status,
-    );
-    expect(statuses.toSorted((a, b) => a - b)).toEqual([201, 409]);
-    // One move waits: replacing it by its id is enough, where a second waiting one would refuse that.
-    const waiting = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
-    expect(waiting.stage).toBe("allowing");
-    const again = await atOld.request(LOCAL_SERVER_MOVES_PATH, {
-      method: "POST",
-      json: { target: { kind: "address", url: fresh.now().server.url }, replace: waiting.id },
-    });
-    expect(again.status).toBe(201);
-  }, 45_000);
-
-  it("leaves a replaced move cancelled when its owner's yes comes back after the replacement", async () => {
-    // Held replies, in the order the race needs: B's hello, then A's key exchange.
-    let helloHeld: (() => void) | null = null;
-    let keyHeld: (() => void) | null = null;
-    let holdHello = false;
-    let holdKey = false;
-    const moveFetch: typeof fetch = async (input, init) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (holdHello && url.endsWith("/server-moves/hello")) await new Promise<void>((go) => (helloHeld = go));
-      if (holdKey && url.endsWith("/auth/server-move/key")) await new Promise<void>((go) => (keyHeld = go));
-      return fetch(input, init);
-    };
-    const [old, fresh, other] = await Promise.all([cortex({ moveFetch }), cortex(), cortex()]);
-    await seed(old.now());
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-
-    // A: started, and allowed at the new Cortex, the browser not back yet.
-    const { allowUrl, move: a } = await atOld.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
-      method: "POST",
-      json: { target: { kind: "address", url: fresh.now().server.url } },
-    });
-    const fields = Object.fromEntries(new URL(allowUrl!).searchParams);
-    const answer = await atNew.request("/auth/server-move", {
+    // The owner allows it at the new Cortex, and before the browser is back starts again in place of it.
+    const fields = Object.fromEntries(new URL(first.allowUrl!).searchParams);
+    const allowed = await (
+      await ownerBrowser(others[won]!.now())
+    ).request("/auth/server-move", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ ...fields, decision: "allow" }).toString(),
     });
-    const back = new URL(answer.headers.get("location")!);
-
-    // B replaces A, its hello held.
-    holdHello = true;
-    const b = atOld.request(LOCAL_SERVER_MOVES_PATH, {
-      method: "POST",
-      json: { target: { kind: "address", url: other.now().server.url }, replace: a.id },
-    });
-    await vi.waitFor(() => expect(helloHeld).not.toBeNull(), SERVER_WAIT);
-    // A's yes comes back, its key exchange held.
-    holdKey = true;
+    const back = new URL(allowed.headers.get("location")!);
+    holds.set(hello, null);
+    const replacing = start(elsewhere, first.move.id);
+    await isHeld(hello);
+    holds.set(keyExchange, null);
     const landed = atOld.request(`${back.pathname}${back.search}`);
-    await vi.waitFor(() => expect(keyHeld).not.toBeNull(), SERVER_WAIT);
-
-    helloHeld!();
-    expect((await b).status).toBe(201);
-    keyHeld!();
+    await isHeld(keyExchange);
+    holds.get(hello)!();
+    const replaced = await replacing;
+    expect(replaced.status).toBe(201);
+    holds.get(keyExchange)!();
     expect(await (await landed).text()).toContain("The move was cancelled");
 
-    // A stays cancelled and never moves on; B is the one move waiting.
-    await new Promise((r) => setTimeout(r, 300));
-    expect(old.now().host.store.serverMoves.get(a.id)?.state).toBe("cancelled");
-    const live = old
-      .now()
-      .host.store.serverMoves.all("from")
-      .filter((m) => !["cancelled", "failed", "done"].includes(m.state));
-    expect(live.map((m) => m.state)).toEqual(["allowing"]);
-  }, 45_000);
-
-  it("keeps the waiting move when a start that would replace it fails", async () => {
-    const [old, fresh] = await Promise.all([cortex(), cortex()]);
-    await seed(old.now());
-    const atOld = await ownerBrowser(old.now());
-    const start = (url: string, replace?: string) =>
-      atOld.request(LOCAL_SERVER_MOVES_PATH, {
-        method: "POST",
-        json: { target: { kind: "address", url }, ...(replace ? { replace } : {}) },
-      });
-    expect((await start(fresh.now().server.url)).status).toBe(201);
-    const waiting = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
-    // A typo, and an address where nothing answers.
-    expect((await start("cortex.example", waiting.id)).status).toBe(400);
-    expect((await start("http://127.0.0.1:1", waiting.id)).status).toBe(409);
-    expect((await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move).toMatchObject({
-      id: waiting.id,
-      stage: "allowing",
-    });
+    const moves = old.now().host.store.serverMoves;
+    expect(moves.get(first.move.id)?.state).toBe("cancelled");
+    const { move: second } = (await replaced.json()) as StartedServerMove;
+    const live = moves.all("from").filter((m) => !["cancelled", "failed", "done"].includes(m.state));
+    expect(live.map((m) => [m.id, m.state])).toEqual([[second.id, "allowing"]]);
   }, 45_000);
 });
 
 describe("moving back", () => {
-  it("brings the server back to the Cortex it left within the week, with what changed since", async () => {
-    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+  it("brings the server back to the Cortex it left within the week and no later, with what changed since", async () => {
+    let clock = Date.now();
+    const overrides = { now: () => new Date(clock) };
+    const [old, fresh] = await Promise.all([cortex(overrides), cortex(overrides)]);
     const { task } = await seed(old.now());
     const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
     const started = await startMove(atOld, atNew, fresh.now().server.url);
@@ -1129,6 +960,16 @@ describe("moving back", () => {
     expect(arrived.arrived).toMatchObject({ from: old.now().server.url, canMoveBack: true, canDeleteOld: false });
     const preview = await there.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
     expect(preview.back).toMatchObject({ address: old.now().server.url });
+    // Not once the week is over.
+    const inTheWeek = clock;
+    clock += 8 * 24 * 60 * 60_000;
+    const late = await ownerBrowser(fresh.now());
+    const over = await late.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(over.arrived).toMatchObject({ canMoveBack: false });
+    expect((await late.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`)).back).toBeNull();
+    const tooLate = await late.request(LOCAL_SERVER_MOVES_PATH, { method: "POST", json: { target: { kind: "back" } } });
+    expect(tooLate.status).toBe(409);
+    clock = inTheWeek;
     const moving = fresh.now().host.moving.contextOf(fresh.now().host.defaultId())!;
     moving.services.tasks.update(task.id, { title: "Changed on the new host" }, "owner");
 
@@ -1352,110 +1193,44 @@ describe("moving back", () => {
     const value = kept?.state === "ok" ? kept.value : "";
     expect(old.now().host.store.serverMoves.get(started.id)?.returnKeyHash).toBe(keyHashOf(value));
   }, 45_000);
-
-  it("isn't offered once the week is over", async () => {
-    let clock = Date.now();
-    const overrides = { now: () => new Date(clock) };
-    const [old, fresh] = await Promise.all([cortex(overrides), cortex(overrides)]);
-    await seed(old.now());
-    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
-    const started = await startMove(atOld, atNew, fresh.now().server.url);
-    await until(atOld, "verifying");
-    await fresh.restarted();
-    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
-
-    clock += 8 * 24 * 60 * 60_000;
-    const there = await ownerBrowser(fresh.now());
-    const { arrived } = await there.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
-    expect(arrived).toMatchObject({ canMoveBack: false });
-    expect((await there.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`)).back).toBeNull();
-    const res = await there.request(LOCAL_SERVER_MOVES_PATH, { method: "POST", json: { target: { kind: "back" } } });
-    expect(res.status).toBe(409);
-  }, 45_000);
 });
 
 describe("moving a server with a machine that a new install took the place of", () => {
-  /** A machine joins `old`, is wiped, joins again, and takes its old place by the board's own Replace (ADR 0031). */
-  async function replacedMachine(old: BoardsServer) {
-    const ctx = old.server.ctx;
-    const joinRunner = async () => {
-      const config = serverConfig({ role: "runner" });
-      const { token } = ctx.services.devices.add({ kind: "runner", name: "laptop" });
-      createConnectionFile(config.homeDir).write({
-        url: old.server.url,
-        token,
-        board: { instanceId: ctx.instanceId, name: "Main" },
-      });
-      const runner = await startServer(
-        config,
-        withoutProcesses({
-          log: { warn: () => {}, info: () => {} },
-          runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
-        }),
-      );
-      onTestFinished(async () => {
-        await runner.close();
-        rmSync(config.homeDir, { recursive: true, force: true });
-      });
-      const instanceId = runner.ctx.instanceId;
-      const id = await vi.waitFor(
-        () => {
-          const machine = ctx.integrations.fleet.list().machines.find((m) => m.instanceId === instanceId);
-          expect(machine?.connection).toBe("connected");
-          return machine!.id;
-        },
-        { timeout: 10_000 },
-      );
-      return { id, instanceId, runner, home: config.homeDir, token };
-    };
-
-    const first = await joinRunner();
-    await first.runner.close();
-    ctx.services.disconnects.disconnected(first.id);
-    const fresh = await joinRunner();
-    ctx.integrations.fleet.replace(first.id, fresh, "user");
-    await vi.waitFor(
-      () => expect(ctx.integrations.fleet.list().machines).toMatchObject([{ id: first.id, connection: "connected" }]),
-      { timeout: 10_000 },
-    );
-    return { ...fresh, id: first.id };
-  }
-
-  it("counts it, lists it, and tells it the new address", async () => {
-    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+  it("counts it, knows it as this Cortex's own runner when it is, and tells it the new address", async () => {
+    let own: string | null = null;
+    const [old, fresh] = await Promise.all([cortex({ cortexOwnRunner: () => own }), cortex()]);
     await seed(old.now());
-    const machine = await replacedMachine(old.now());
+    // A machine joins, is wiped, joins again, and takes its old place by the board's own Replace (ADR 0031).
+    const { ctx } = old.now().server;
+    const { id, stop } = await joinedMachine(old.now());
+    await stop();
+    ctx.services.disconnects.disconnected(id);
+    const machine = await joinedMachine(old.now());
+    ctx.integrations.fleet.replace(id, machine, "user");
+    await vi.waitFor(() => {
+      const machines = ctx.integrations.fleet.list().machines;
+      expect(machines.find((m) => m.id === id)?.connection).toBe("connected");
+      expect(machines.some((m) => m.id === machine.id)).toBe(false);
+    }, SERVER_WAIT);
     const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const preview = () => atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
 
-    const preview = await atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
-    // The replaced one, and the one `seed` puts on the list.
-    expect(preview.counts.machines).toBe(2);
-    expect(preview.machines.find((m) => m.id === machine.id)).toMatchObject({ connected: true });
+    // As this Cortex's own runner it is no machine to move to, which leaves the one `seed` puts on the list.
+    own = machine.instanceId;
+    const onIt = await preview();
+    expect(onIt.onThisComputer).toBe(true);
+    expect(onIt.machines.map((m) => m.id)).toEqual(["m-engine"]);
+    own = null;
+    const beside = await preview();
+    expect(beside).toMatchObject({ onThisComputer: false, counts: { machines: 2 } });
+    expect(beside.machines.find((m) => m.id === id)).toMatchObject({ connected: true });
 
     await startMove(atOld, atNew, fresh.now().server.url);
     const verifying = await until(atOld, "verifying");
     await fresh.restarted();
-    expect(verifying.runners).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: machine.id, state: "moved" })]),
-    );
-    expect(createConnectionFile(machine.home).read()).toMatchObject({
-      url: fresh.now().server.url,
-      token: machine.token,
-    });
+    expect(verifying.runners).toEqual(expect.arrayContaining([expect.objectContaining({ id, state: "moved" })]));
+    expect(machine.connects()).toMatchObject({ url: fresh.now().server.url, token: machine.token });
   }, 45_000);
-
-  it("still knows it as this Cortex's own runner", async () => {
-    let own: string | null = null;
-    const old = await cortex({ cortexOwnRunner: () => own });
-    const machine = await replacedMachine(old.now());
-    own = machine.instanceId;
-    const atOld = await ownerBrowser(old.now());
-
-    const preview = await atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
-    expect(preview.onThisComputer).toBe(true);
-    // Its own runner is no machine to move to.
-    expect(preview.machines).toEqual([]);
-  }, 30_000);
 });
 
 describe("moving the whole server to a joined machine", () => {
