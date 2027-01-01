@@ -46,6 +46,8 @@ export const IMAGE_FILES = [
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A commit that failed twice stays red: a third run of the same code would only hide that. */
 const TRIES = 2;
+/** The schedule asks four times an hour, as GitHub drops some: this long after a run ended, it may start another. */
+const REST_MS = 40 * 60 * 1000;
 
 export interface PlanInput {
   commit: string;
@@ -73,6 +75,10 @@ export function planRun({ commit, event, state, green, now, changedSince }: Plan
   // and a release's run, which builds no Mac app, may have been the one that made it green.
   const due = event === "schedule" && (stale(state.image) || stale(state.mac));
   if (green && !due) return { ...nothing, why: "this commit passed the full run already" };
+  const last = state.runs[0];
+  if (event === "schedule" && last && now.getTime() - Date.parse(last.at) < REST_MS) {
+    return { ...nothing, why: "the last full run ended less than 40 minutes ago" };
+  }
   // A green run in between starts the count again, or the daily builds would stop for good.
   const failed = failedRuns(state, commit).length;
   if (event === "schedule" && failed >= TRIES) {

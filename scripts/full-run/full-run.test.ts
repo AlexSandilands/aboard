@@ -183,7 +183,7 @@ describe("the plan", () => {
   });
 
   it("tries a red commit twice on schedule, and again whenever a person or a release asks", () => {
-    const red = { commit: "new", at, ok: false, url: "", failures: ["x"], unsteady: [] };
+    const red = { commit: "new", at: hoursAgo(1), ok: false, url: "", failures: ["x"], unsteady: [] };
     expect(plan({ state: { ...state, runs: [red] } }).run).toBe(true);
     const twice = { ...state, runs: [red, red] };
     expect(plan({ state: twice }).run).toBe(false);
@@ -194,6 +194,16 @@ describe("the plan", () => {
     expect(plan({ state: { ...recovered, runs: [red, ...recovered.runs] } }).run).toBe(true);
     expect(plan({ state: { ...recovered, runs: [red, red, ...recovered.runs] } }).run).toBe(false);
     for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: twice, event }).run).toBe(true);
+  });
+
+  it("leaves time between scheduled runs, as the schedule asks more often than it should run", () => {
+    const ended = (hours: number): State => {
+      const run = { commit: "before", at: hoursAgo(hours), ok: true, url: "", failures: [], unsteady: [] };
+      return { ...state, runs: [run] };
+    };
+    expect(plan({ state: ended(0.5) }).run).toBe(false);
+    expect(plan({ state: ended(0.75) }).run).toBe(true);
+    for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: ended(0), event }).run).toBe(true);
   });
 });
 

@@ -73,8 +73,12 @@ and the other machines did too, or there was nothing for them to do. A cancelled
 
 ### The full run
 
-`.github/workflows/full-run.yml` starts at 17 minutes past every hour and ends at once when the commit `main` is at
-was judged already. Otherwise, side by side:
+`.github/workflows/full-run.yml` is scheduled four times an hour and runs about once: a start ends at once when the
+commit `main` is at was judged already, or when the last full run ended less than 40 minutes ago (`REST_MS` in
+`scripts/full-run/planning.ts`). The extra starts are there because GitHub starts scheduled runs late and drops some
+when it is busy ([its documentation](https://docs.github.com/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
+With one an hour, the first came 8 hours after the workflow was merged (#634). Four make a long gap less likely, not
+impossible: **Actions → Full run → Run workflow** starts one by hand. A run does, side by side:
 
 - every test on Linux (4 machines) and on Windows (6), split by how long each file took the last time;
 - all static checks and builds, and the desktop build on Windows;

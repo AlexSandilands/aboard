@@ -8,8 +8,9 @@ name: Full run
 
 on:
   schedule:
-    # Off the hour, when GitHub starts fewer runs late.
-    - cron: "17 * * * *"
+    # GitHub starts scheduled runs late and drops some, so each hour has four chances, off the quarters, when it is
+    # busiest. The plan ends a start at once when the last run is recent, so main still gets about one an hour.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       commit:
