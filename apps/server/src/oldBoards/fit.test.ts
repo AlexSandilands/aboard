@@ -30,23 +30,19 @@ describe("combining two projects of one repository", () => {
       { board: "B", at: "2026-12-01" },
     );
 
-  it("keeps the switches of the project kept, whatever order the rows came in", () => {
+  it("keeps the switches and the automatic pauses of the project kept, whatever order the rows came in", () => {
+    const pause = (projectId: string, why: string) => ({ automation: SAIL_START_PLANNED, project_id: projectId, why });
     for (const rows of [
       [startPlanned("a", "on"), startPlanned("z", "off")],
       [startPlanned("z", "off"), startPlanned("a", "on")],
     ]) {
-      const { dump } = fit(rows);
+      const { dump, extras } = fit(rows, [pause("a", "the other's"), pause("z", "its own")]);
       expect(dump.projects.map((p) => p.id)).toEqual(["z"]);
       expect(dump.sail_settings).toEqual([expect.objectContaining({ scope_id: "z", mode: "off" })]);
+      expect(extras.tables.sail_auto_pauses).toEqual([expect.objectContaining({ project_id: "z", why: "its own" })]);
     }
     // Nor one the kept project hasn't set: it goes on as the board has it, which may be off.
     expect(fit([startPlanned("a", "on")]).dump.sail_settings).toEqual([]);
-  });
-
-  it("keeps the automatic pauses of the project kept", () => {
-    const pause = (projectId: string, why: string) => ({ automation: SAIL_START_PLANNED, project_id: projectId, why });
-    const { extras } = fit([], [pause("a", "the other's"), pause("z", "its own")]);
-    expect(extras.tables.sail_auto_pauses).toEqual([expect.objectContaining({ project_id: "z", why: "its own" })]);
   });
 });
 
