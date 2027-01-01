@@ -124,7 +124,7 @@ seconds; else everything runs then, Windows included, and nothing is built or pu
 ## Writing tests
 
 Every test is run, read and kept up by somebody for as long as it exists. Most of the 12,000 there were by the end of
-2026 repeated what another test, a type or a lint rule already held, so more than half were removed (#624). Before you
+2026 repeated what another test, a type or a lint rule already held, so about two thirds were removed or folded into wider ones (#624). Before you
 add one, ask **what breaks for a user if this code is wrong, and what would tell us today?**
 
 **Add a test when**
@@ -151,6 +151,8 @@ add one, ask **what breaks for a user if this code is wrong, and what would tell
 - Prefer one test of a whole path to ten of its parts. Put it next to the code, in `x.test.ts` for `x.ts`, so that
   `pnpm check` always picks it with the file.
 - Wait for what should happen, never for a time. An unsteady test makes every result doubtful: fix it or remove it.
+- Close what the test has open before its folder goes, in the same `afterEach`: Windows removes no folder with a file
+  open, and `onTestFinished` runs after `afterEach`.
 - Keep a file under about 6 seconds: slower ones are picked last. Starting processes, a whole server or a git
   repository is what costs, most of all on Windows.
 - While you work, run the test you are on (`pnpm --filter @repo/server test src/services/tasks.test.ts`), and `pnpm
