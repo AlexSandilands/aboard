@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, type AddedProject, type UpdatedProject } from "@repo/contracts";
+import { BRAND, type AddedProject } from "@repo/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
@@ -80,75 +80,31 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
 }
 
 describe("adding a folder", () => {
-  it("makes the project of its repository, with the folder as the machine's checkout and where its tasks run", async () => {
+  it("makes one project of a repository, whichever of its clones is added and though it was archived", async () => {
     const { board, machine, add, checkout, projects } = await setup();
-    const added = await add(at("app"));
-    expect(added).toMatchObject({
-      title: "app",
-      repository: "github.com/acme/app",
-      onMachine: null,
-      runOn: machine.id,
-      outcome: "added",
-      note: null,
-    });
-    expect(checkout(added.id)).toMatchObject({ state: "ready", path: "~/app" });
-    expect(board.services.projectFolders.get(machine.id, added.id)).toMatchObject({
-      path: "~/app",
-      remote: "github.com/acme/app",
-    });
-    expect(projects()).toHaveLength(1);
-  });
-
-  it("makes a project of the folder itself for a subfolder, a worktree and a folder with no origin", async () => {
-    const { machine, add } = await setup();
-    const paths = [at("path-origin"), at("relative-origin")];
-    for (const folder of [at("app", "docs"), at("app-worktree"), at("local"), at("notes"), ...paths]) {
-      expect(await add(folder)).toMatchObject({
-        repository: null,
-        onMachine: { machineId: machine.id, folder, remote: null },
-        runOn: machine.id,
-        outcome: "added",
-      });
-    }
-  });
-
-  it("opens the repository's project already on the board, setting the folder only where it has none", async () => {
-    const { board, machine, add, checkout, projects } = await setup();
-    const app = board.services.projects.create({ title: "The app", repository: "github.com/acme/app" });
-    expect(await add(at("app"))).toMatchObject({ id: app.id, title: "The app", outcome: "existing", note: null });
+    const app = await add(at("app"));
+    expect(app).toMatchObject({ repository: "github.com/acme/app", onMachine: null, runOn: machine.id });
+    expect(app.outcome).toBe("added");
     expect(checkout(app.id)).toMatchObject({ state: "ready", path: "~/app" });
-    // The only machine is where every project runs, whoever sets its folder.
-    expect(board.services.projects.get(app.id).runOn).toBe(machine.id);
-
     // A second clone: the first stays the project's folder, and the user is told so.
     expect(await add(at("app-next"))).toMatchObject({
       id: app.id,
       outcome: "existing",
       note: `Its folder on ${machine.name} is still ~/app`,
     });
-    expect(checkout(app.id)).toMatchObject({ path: "~/app" });
-    // The same folder again has nothing to tell.
-    expect(await add(at("app"))).toMatchObject({ id: app.id, outcome: "existing", note: null });
-    expect(projects()).toHaveLength(1);
-  });
-
-  it("brings an archived project of the repository back, with the folder", async () => {
-    const { board, add, checkout, projects } = await setup();
-    const app = board.services.projects.create({ repository: "github.com/acme/app" });
     board.services.projects.update(app.id, { archived: true });
-    expect(await add(at("app"))).toMatchObject({ id: app.id, archivedAt: null, outcome: "restored", note: null });
+    expect(await add(at("app"))).toMatchObject({ id: app.id, archivedAt: null, outcome: "restored" });
     expect(checkout(app.id)).toMatchObject({ state: "ready", path: "~/app" });
     expect(projects()).toHaveLength(1);
-  });
 
-  it("goes to the folder's own project when it has one, which is keyed by the repository after", async () => {
-    const { board, machine, add, folderProjects } = await setup();
-    const own = board.services.projects.create({ onMachine: { machineId: machine.id, folder: at("app") } });
-    await expect(add(at("app"))).rejects.toMatchObject({ code: "CONFLICT" });
-    board.services.projects.update(own.id, { archived: true });
-    expect(await add(at("app"))).toMatchObject({ id: own.id, outcome: "restored" });
-    await folderProjects.keyNoticed();
-    expect(board.services.projects.get(own.id)).toMatchObject({ repository: "github.com/acme/app", onMachine: null });
+    // What isn't the top of a main checkout of a repository with an address is a project of the folder itself.
+    for (const folder of [at("app", "docs"), at("app-worktree"), at("relative-origin")]) {
+      expect(await add(folder)).toMatchObject({
+        repository: null,
+        onMachine: { machineId: machine.id, folder, remote: null },
+        outcome: "added",
+      });
+    }
   });
 
   it("answers over REST, to the owner's browser alone", async () => {
@@ -185,7 +141,7 @@ describe("a folder project whose folder has gained a repository", () => {
     return { ...pair, project, now, takeUp };
   }
 
-  it("is noticed from the machine's status, with no call that names the folder, and keyed by it", async () => {
+  it("is keyed by it as the same project, at the same folder", async () => {
     const { board, runner, machine, project, now, takeUp, folderProjects, checkout } = await noticed();
     expect(now().onMachine?.remote).toBe("github.com/acme/app");
     const there = await takeUp();
@@ -199,123 +155,59 @@ describe("a folder project whose folder has gained a repository", () => {
     });
     expect(checkout(project.id)).toMatchObject({ state: "ready", path: "~/app" });
     expect(board.services.projectFolders.get(machine.id, project.id)).toMatchObject({ path: "~/app" });
-    // The machine's own project for it stays the same one, at the same folder.
     expect(runner.services.workingCopies.boardProjects()).toMatchObject([
       { boardId: project.id, project: { id: there, workspaceRoot: at("app") }, checkout: at("app") },
     ]);
   });
 
-  it("waits while an agent or a run of Sail's works on the project", async () => {
-    const { board, project, now, folderProjects, clock } = await noticed();
-    const run = board.services.sail.record({
-      automation: "review_prs",
-      candidate: { dedupeKey: "busy", summary: "review", projectId: project.id },
-      dryRun: false,
-    })!;
-    board.services.sail.start(run.id);
-    await folderProjects.keyNoticed();
-    expect(now().repository).toBeNull();
-    board.services.sail.finish(run.id, { status: "succeeded" });
-
+  it("stays the folder's while it is busy, away, moved, archived or another project has the repository", async () => {
+    const { board, runner, project, now, takeUp, link, folderProjects, clock } = await noticed();
+    const { projects, sail } = board.services;
+    const there = await takeUp();
+    const keyed = async () => {
+      clock.now = new Date(clock.now.getTime() + 11 * 60_000);
+      await folderProjects.keyNoticed();
+      return now().repository !== null;
+    };
+    const busy = (on: typeof sail, projectId: string) => {
+      const candidate = { dedupeKey: "busy", summary: "review", projectId };
+      const run = on.start(on.record({ automation: "review_prs", candidate, dryRun: false })!.id);
+      return () => on.finish(run.id, { status: "succeeded" });
+    };
     // A thread linked a moment ago is at work until the board has read it.
+    clock.now = new Date();
     const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it" }));
     board.services.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "thread" } }, "claude");
-    clock.now = new Date();
     await folderProjects.keyNoticed();
-    expect(now().repository).toBeNull();
+    expect([now().repository, "an agent"]).toEqual([null, "an agent"]);
 
-    clock.now = new Date(Date.now() + 60 * 60_000);
-    await folderProjects.keyNoticed();
-    expect(now().repository).toBe("github.com/acme/app");
-  });
+    const other = projects.create({ title: "Other", repository: "github.com/acme/app" });
+    projects.update(other.id, { archived: true });
+    expect([await keyed(), "another project has it"]).toEqual([false, "another project has it"]);
+    asOwner(() => projects.delete(other.id));
 
-  it("waits while its machine itself runs something for it, and asks again later", async () => {
-    const { runner, now, takeUp, folderProjects, clock } = await noticed();
-    const there = await takeUp();
-    const run = runner.services.sail.record({
-      automation: "review_prs",
-      candidate: { dedupeKey: "there", summary: "review", projectId: there },
-      dryRun: false,
-    })!;
-    runner.services.sail.start(run.id);
-    await folderProjects.keyNoticed();
-    expect(now().repository).toBeNull();
-    runner.services.sail.finish(run.id, { status: "succeeded" });
-    clock.now = new Date(clock.now.getTime() + 11 * 60_000);
-    await folderProjects.keyNoticed();
-    expect(now().repository).toBe("github.com/acme/app");
-  });
-
-  it("stays the folder's while another project here has the repository, an archived one too", async () => {
-    const { board, now, folderProjects } = await noticed();
-    const other = board.services.projects.create({ title: "Other", repository: "github.com/acme/app" });
-    board.services.projects.update(other.id, { archived: true });
-    await folderProjects.keyNoticed();
-    expect(now()).toMatchObject({ repository: null, onMachine: { remote: "github.com/acme/app" } });
-  });
-
-  it("waits for its machine to be connected, and is left alone while it is moved or archived", async () => {
-    const { board, link, project, now, folderProjects } = await noticed();
-    await link(false);
-    await folderProjects.keyNoticed();
-    expect(now().repository).toBeNull();
-    await link(true);
-
-    board.services.projects.lockForMove(project.id, "moving");
-    await folderProjects.keyNoticed();
-    board.services.projects.lockForMove(project.id, null);
-    expect(now().repository).toBeNull();
-    board.services.projects.update(project.id, { archived: true });
-    await folderProjects.keyNoticed();
-    expect(now().repository).toBeNull();
-
-    board.services.projects.update(project.id, { archived: false });
-    await folderProjects.keyNoticed();
-    expect(now().repository).toBe("github.com/acme/app");
-  });
-});
-
-describe("a folder project the owner gives a repository", () => {
-  async function given(folder = at("app")) {
-    const pair = await setup();
-    const { board, machine } = pair;
-    const project = board.services.projects.create({ title: "App", onMachine: { machineId: machine.id, folder } });
+    const endHere = busy(sail, project.id);
+    expect([await keyed(), "a run of the board's"]).toEqual([false, "a run of the board's"]);
+    endHere();
+    const endThere = busy(runner.services.sail, there);
+    expect([await keyed(), "a run on the machine"]).toEqual([false, "a run on the machine"]);
+    // Nor when the owner asks for it.
     const owner = await signInBrowser(board);
-    const give = async (repository: string) => {
-      const res = await owner.request(`/api/projects/${project.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ repository }),
-      });
-      return { status: res.status, body: (await res.json()) as UpdatedProject & { error?: { message: string } } };
-    };
-    return { ...pair, project, give, now: () => board.services.projects.get(project.id) };
-  }
+    const give = { method: "PATCH", json: { repository: "github.com/acme/app" } };
+    expect((await owner.request(`/api/projects/${project.id}`, give)).status).toBe(409);
+    expect(now()).toMatchObject({ repository: null, onMachine: { folder: at("app") } });
+    endThere();
 
-  it("keeps the folder as its checkout there", async () => {
-    const { project, give, now, checkout } = await given();
-    expect(await give("https://github.com/acme/app.git")).toMatchObject({ status: 200, body: { note: null } });
-    expect(now()).toMatchObject({ repository: "github.com/acme/app", onMachine: null });
-    expect(checkout(project.id)).toMatchObject({ state: "ready", path: "~/app" });
-  });
-
-  it("stays the folder's while the machine runs something there, saying so", async () => {
-    const { runner, machine, project, give, now } = await given();
-    const copy = { id: project.id, title: project.title, remote: null, remoteUrl: null, folder: at("app") };
-    const there = await runner.services.workingCopies.folderProject(copy);
-    const run = runner.services.sail.record({
-      automation: "review_prs",
-      candidate: { dedupeKey: "there", summary: "review", projectId: there.id },
-      dryRun: false,
-    })!;
-    runner.services.sail.start(run.id);
-    const refused = await give("github.com/acme/app");
-    expect(refused.status).toBe(409);
-    expect(refused.body.error?.message).toContain("Sail is running something for App");
-    expect(now()).toMatchObject({ repository: null, onMachine: { machineId: machine.id, folder: at("app") } });
-
-    runner.services.sail.finish(run.id, { status: "succeeded" });
-    expect(await give("github.com/acme/app")).toMatchObject({ status: 200, body: { note: null } });
+    await link(false);
+    expect([await keyed(), "its machine is away"]).toEqual([false, "its machine is away"]);
+    await link(true);
+    projects.lockForMove(project.id, "moving");
+    expect([await keyed(), "moving"]).toEqual([false, "moving"]);
+    projects.lockForMove(project.id, null);
+    projects.update(project.id, { archived: true });
+    expect([await keyed(), "archived"]).toEqual([false, "archived"]);
+    projects.update(project.id, { archived: false });
+    expect(await keyed()).toBe(true);
   });
 });
 

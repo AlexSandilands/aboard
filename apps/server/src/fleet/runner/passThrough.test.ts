@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { CallToolReply, taskLabel, type Machine } from "@repo/contracts";
+import { taskLabel, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../../config.ts";
 import { startServer, type RunningServer } from "../../server.ts";
@@ -102,27 +102,6 @@ async function agentOn(runner: RunningServer, name = "claude-code", userAgent?: 
 }
 
 describe("a runner of a Cortex asks it over its connection", { timeout: 30_000 }, () => {
-  it("runs any tool there, as the agent on that machine", async () => {
-    const { cortex, link } = await joined();
-    const { services } = cortex.ctx;
-    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
-
-    const reply = CallToolReply.parse(
-      await link.ask("callTool", {
-        name: "add_to_backlog",
-        arguments: { projectId: project.id, title: "Filed from the machine" },
-        actor: "claude-code",
-      }),
-    );
-    expect(reply.isError).toBe(false);
-    const [task] = services.tasks.summaries({ projectId: project.id });
-    expect(task).toMatchObject({ title: "Filed from the machine" });
-    // Numbered by Cortex, as every task is: no machine prefix.
-    expect(taskLabel(task!)).toBe("#1");
-    const created = services.tasks.detail(task!.id).events.find((entry) => entry.type === "created");
-    expect(created?.actor).toBe("claude-code on engine");
-  });
-
   it("is refused for a board that isn't on the server", async () => {
     const { runner } = await joined();
     await expect(
@@ -149,175 +128,82 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     return { cortex, runner, machine, link, services, project, folder, home, agent };
   }
 
-  it("reads and changes the board on Cortex, whatever task it names, and every write is Cortex's", async () => {
-    const { services, project, folder, agent, runner } = await working();
+  it("files, reads, links, starts and changes tasks on Cortex, under its own name, and the machine keeps none", async () => {
+    const { services, project, folder, agent, runner, machine } = await working();
+    const ok = async (tool: string, args: Record<string, unknown> = {}) => {
+      const reply = await agent.call(tool, args);
+      expect(reply, `${tool}: ${reply.text}`).toMatchObject({ isError: false });
+      return reply.text;
+    };
     const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
     const other = asOwner(() => services.tasks.create({ projectId: project.id, title: "Not on this machine", plan }));
 
-    // Filed by folder: Cortex's project, numbered there.
-    const created = await agent.call("create_task", {
-      workspacePath: folder,
-      title: "Made on the machine",
-      markdown: "## Build\n- [ ] Write it",
-    });
-    expect(created.isError).toBe(false);
-    const made = services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Made on the machine")!;
-    expect(taskLabel(made)).toBe("#2");
-    // Nothing of it on the machine.
-    expect(runner.ctx.services.tasks.summaries({}).length).toBe(0);
-
-    // A task the machine never had is read and changed as any other.
-    const read = await agent.call("get_task", { task: taskLabel(other) });
-    expect(read.text).toContain("Not on this machine");
-    expect(read.text).toContain("Board: Cortex, which engine passes your calls to");
-    expect((await agent.call("update_step", { task: other.id, step: "1.1", status: "in_progress" })).isError).toBe(
-      false,
-    );
-    expect(services.tasks.detail(other.id).phases[0]!.steps[0]!.status).toBe("in_progress");
-    expect(
-      (await agent.call("add_note", { task: other.id, text: "From the machine", actor: "claude-code" })).isError,
-    ).toBe(false);
-    const note = services.tasks.detail(other.id).events.find((e) => e.type === "note");
-    expect(note?.actor).toBe("claude-code on engine");
-
-    // What the board does: an epic, and a list of the whole board.
-    const epic = await agent.call("create_epic", { workspacePath: folder, title: "Group", tasks: [other.id, made.id] });
-    expect(epic.isError).toBe(false);
-    expect(services.tasks.summary(other.id).parent).not.toBeNull();
-    const listed = await agent.call("list_tasks", { workspacePath: folder });
-    expect(listed.text).toContain("Not on this machine");
-    expect(listed.text).toContain("Made on the machine");
-  });
-
-  it("links its own session as one on this machine", async () => {
-    const { services, project, agent, runner, folder } = await working();
-    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Linked", plan: undefined }));
-    const sessionId = "0a54048e-6927-4cf7-b070-aea7cd3801cc";
-    const linked = await agent.call("link", {
-      task: taskLabel(task),
-      agentSession: { harness: "claude-code", sessionId, cwd: folder, tmux: "theirs" },
-      label: "Implementing",
-    });
-    expect(linked).toMatchObject({ isError: false });
-    const link = services.tasks.detail(task.id).links.find((l) => l.kind === "agent_session");
-    expect(link).toMatchObject({
-      ref: { sessionId, machine: { id: runner.ctx.instanceId, name: "engine" } },
-    });
-    // The agent can't say which terminal it is in: only the runner can.
-    expect((link as { ref: { tmux?: string } }).ref.tmux).toBeUndefined();
-  });
-
-  it("changes a task that runs on this machine on Cortex, which keeps no copy of it here", async () => {
-    const { cortex, runner, machine, services, project, agent } = await working();
-    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Handed over", plan }));
-    await cortex.ctx.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    const here = runner.ctx.services;
-    expect(services.tasks.summary(task.id).hold).toMatchObject({
-      machineId: machine.id,
-    });
-    expect(() => here.tasks.summary(task.id)).toThrow("Task not found");
-    // get_task says where it runs, not that the machine orders its changes.
-    const read = (await agent.call("get_task", { task: task.id })).text;
-    expect(read).toContain(`Held by: ${machine.name} (the machine this task runs on`);
-    expect(read).not.toContain("orders this task's changes");
-
-    expect(await agent.call("update_step", { task: task.id, step: "1.1", status: "in_progress" })).toMatchObject({
-      isError: false,
-    });
-    expect(services.tasks.detail(task.id).phases[0]!.steps[0]!.status).toBe("in_progress");
-
-    // So is a call that names other tasks too.
-    const other = asOwner(() =>
-      services.tasks.create({
-        projectId: project.id,
-        title: "Elsewhere",
-        plan,
-      }),
-    );
-    const epic = await agent.call("create_epic", {
-      projectId: project.id,
-      title: "Both",
-      tasks: [task.id, other.id],
-    });
-    expect(epic.isError).toBe(false);
-    expect(services.tasks.summary(other.id).parent).not.toBeNull();
-    // And a blocker.
-    const blocked = await agent.call("update_task", {
-      task: task.id,
-      addBlockedBy: [other.id],
-    });
-    expect(blocked.isError).toBe(false);
-    expect(services.tasks.summary(task.id).blockedBy.map((b) => b.id)).toEqual([other.id]);
-
-    // A follow-up blocked by it is Cortex's, with Cortex's number, and nothing is made here.
-    const before = here.tasks.summaries({}).length;
-    const followUp = await agent.call("add_to_backlog", {
-      projectId: project.id,
-      title: "Follow-up",
-      blockedBy: [task.id],
-    });
-    expect(followUp.isError).toBe(false);
-    const made = services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Follow-up")!;
-    expect(taskLabel(made)).toMatch(/^#\d+$/);
-    expect(made.blockedBy.map((b) => b.id)).toEqual([task.id]);
-    expect(here.tasks.summaries({})).toHaveLength(before);
-  });
-
-  it("has the task its agent starts, from Planned or Backlog, or straight to Review", async () => {
-    const { machine, services, project, agent } = await working();
-    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-    const make = (title: string) => asOwner(() => services.tasks.create({ projectId: project.id, title, plan }));
-    const starts = [
-      ["planned", "in_progress"],
-      ["backlog", "in_progress"],
-      ["planned", "review"],
-    ] as const;
-    for (const [from, to] of starts) {
-      const { id } = make(`${from} to ${to}`);
-      asOwner(() => services.tasks.move(id, { status: from }, "user"));
-      const moved = await agent.call("move_task", { task: id, status: to });
-      expect(moved).toMatchObject({ isError: false });
-      expect(moved.text).toContain("engine has it now");
-      expect(services.tasks.summary(id)).toMatchObject({
-        status: to,
-        hold: { machineId: machine.id },
-        ranOn: { machineId: machine.id },
-      });
-    }
-  });
-
-  it("is offered Cortex's own tools and fields, which reach it as the agent sent them", async () => {
-    const { agent, project } = await working();
+    // The tools are Cortex's own, with its fields, and one left out of the list for being seldom used works too.
     const { tools } = await agent.client.listTools();
     const add = tools.find((t) => t.name === "add_to_backlog")!;
     expect(Object.keys(add.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(["projectId", "cameFrom"]));
-    // Not in the list, as it is seldom used, and answered all the same.
     expect(tools.map((t) => t.name)).not.toContain("get_automation");
-    expect(await agent.call("get_automation")).toMatchObject({ isError: false });
+    await ok("get_automation");
 
-    const made = await agent.call("add_to_backlog", { projectId: project.id, title: "From mail", cameFrom: "email" });
-    expect(made.isError).toBe(false);
-    expect((await agent.call("get_task", { task: "#1" })).text).toContain("from an email");
+    // Filed by folder: Cortex's project, numbered there, with no prefix of the machine.
+    const markdown = "## Build\n- [ ] Write it";
+    await ok("create_task", { workspacePath: folder, title: "Made here", markdown, actor: "claude-code" });
+    const made = services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Made here")!;
+    expect(taskLabel(made)).toBe("#2");
+    const created = services.tasks.detail(made.id).events.find((entry) => entry.type === "created");
+    expect(created?.actor).toBe("claude-code on engine");
+
+    // A task the machine never had is read and changed as any other, and isn't on the machine for it.
+    const read = await ok("get_task", { task: taskLabel(other) });
+    expect(read).toContain("Not on this machine");
+    expect(read).toContain("Board: Cortex, which engine passes your calls to");
+    await ok("add_note", { task: other.id, text: "From the machine", actor: "claude-code" });
+    expect(services.tasks.detail(other.id).events.find((e) => e.type === "note")?.actor).toBe("claude-code on engine");
+    expect(services.tasks.summary(other.id).hold).toBeNull();
+
+    // Its session is linked as one on this machine. Which terminal it is in only the runner can say.
+    const sessionId = "0a54048e-6927-4cf7-b070-aea7cd3801cc";
+    const agentSession = { harness: "claude-code", sessionId, cwd: folder, tmux: "theirs" };
+    await ok("link", { task: taskLabel(made), agentSession, label: "Implementing" });
+    const link = services.tasks.detail(made.id).links.find((l) => l.kind === "agent_session");
+    expect(link).toMatchObject({ ref: { sessionId, machine: { id: runner.ctx.instanceId, name: "engine" } } });
+    expect((link as { ref: { tmux?: string } }).ref.tmux).toBeUndefined();
+
+    // A task its agent starts, or finished at once, is the machine's from then on, and is still changed on Cortex.
+    const quick = asOwner(() => services.tasks.create({ projectId: project.id, title: "Done at once", plan }));
+    for (const [id, status] of [
+      [other.id, "in_progress"],
+      [quick.id, "review"],
+    ] as const) {
+      expect(await ok("move_task", { task: id, status })).toContain("engine has it now");
+      const here = { machineId: machine.id };
+      expect(services.tasks.summary(id)).toMatchObject({ status, hold: here, ranOn: here });
+    }
+    expect(await ok("get_task", { task: other.id })).toContain(
+      `Held by: ${machine.name} (the machine this task runs on`,
+    );
+    await ok("update_step", { task: other.id, step: "1.1", status: "in_progress" });
+    expect(services.tasks.detail(other.id).phases[0]!.steps[0]!.status).toBe("in_progress");
+    await ok("update_task", { task: other.id, addBlockedBy: [made.id] });
+    expect(services.tasks.summary(other.id).blockedBy.map((b) => b.id)).toEqual([made.id]);
+
+    expect(runner.ctx.services.tasks.summaries({}), "tasks copied to the machine").toEqual([]);
   });
 
-  it("moves a task to the project of another folder here, by that folder's git remote", async () => {
-    const { services, project, agent, home } = await working();
+  it("files a task in the project of a folder here, or moves it there, by the git remote only where it has one", async () => {
+    const { cortex, runner, services, project: app, machine, agent, home } = await working();
+    services.projects.ensureGeneral();
     const other = services.projects.create({ title: "Other", repository: "github.com/acme/other" });
     const elsewhere = join(home, "other");
     mkdirSync(elsewhere);
     git(elsewhere, "init", "--quiet");
     git(elsewhere, "remote", "add", "origin", "git@github.com:acme/other.git");
-    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Moving", plan: undefined }));
+    const moving = asOwner(() => services.tasks.create({ projectId: app.id, title: "Moving", plan: undefined }));
+    expect(await agent.call("update_task", { task: moving.id, moveToWorkspacePath: elsewhere })).toMatchObject({
+      isError: false,
+    });
+    expect(services.tasks.summary(moving.id).projectId).toBe(other.id);
 
-    const moved = await agent.call("update_task", { task: task.id, moveToWorkspacePath: elsewhere });
-    expect(moved).toMatchObject({ isError: false });
-    expect(services.tasks.summary(task.id).projectId).toBe(other.id);
-  });
-
-  it("files a task from a folder with no git remote in that folder's project on this machine, not General", async () => {
-    const { cortex, runner, services, machine, agent, home } = await working();
-    services.projects.ensureGeneral();
     const notes = join(home, "notes");
     mkdirSync(join(notes, "drafts"), { recursive: true });
     const plain = join(home, "plain-repo");

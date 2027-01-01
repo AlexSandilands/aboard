@@ -254,68 +254,50 @@ describe("replacing a machine", () => {
     await t.replace();
   });
 
-  it("keeps what wasn't started on the machine, still set to run there, with Sail off", async () => {
+  it("keeps its tasks with Sail off, and flags a started one for the work the old install never pushed", async () => {
     const t = await setup();
-    const task = t.add("Waiting");
-    await t.handOver(task.id);
-    await t.wipe();
-    // Losing contact turned it off already; the user may have turned it on again since.
-    t.services.tasks.update(task.id, { sail: true }, "user");
-    await t.replace();
-    const after = t.detail(task.id);
-    // The new install has the machine's id: the task still runs there, and nothing of it was kept on the old one.
-    expect(after).toMatchObject({
-      hold: { machineId: t.machine.id },
-      runOn: t.machine.id,
-      status: "planned",
-      sail: false,
-      attention: [],
-    });
-    expect(after.number).toBe(task.number);
-    expect(typed(after.events, "machine_replaced")).toEqual([{ machine: "engine", started: false, sailOff: true }]);
-  });
-
-  it("keeps what was started on the machine, flagged for the work the old install never pushed", async () => {
-    const t = await setup();
-    const { task } = await t.startOnEngine("Ship it");
-    await t.wipe();
-    // Losing contact turned it off already; the user may have turned it on again since.
-    t.services.tasks.update(task.id, { sail: true }, "user");
-    await t.replace();
-
-    const after = t.detail(task.id);
-    expect(after).toMatchObject({
-      hold: { machineId: t.machine.id },
-      runOn: t.machine.id,
-      status: "in_progress",
-      sail: false,
-    });
-    expect(after.attention).toMatchObject([{ kind: "agent_request" }]);
-    expect(after.attentionRequest?.message).toContain("never pushed is gone");
-    expect(typed(after.events, "machine_replaced")).toEqual([{ machine: "engine", started: true, sailOff: true }]);
-    // Nothing was started on it.
-    expect(t.fresh.app.services.sail.runsForTask(task.id, 10)).toEqual([]);
-    // The old install, still going somewhere, can't reach the board any more.
-    expect(t.services.devices.active(t.devices.engine)).toBe(false);
-  });
-
-  it("no longer says that a session on the old install works", async () => {
-    const t = await setup();
-    const { task } = await t.startOnEngine("Ship it");
-    const epic = asOwner(() =>
-      t.services.tasks.createEpic({ projectId: task.projectId, title: "Checkout" }, [], "user"),
-    );
-    const links = [task, epic].map(({ id }, i) => {
+    const { services, machine } = t;
+    const { task: started } = await t.startOnEngine("Ship it");
+    const waiting = t.add("Waiting");
+    await t.handOver(waiting.id);
+    const epic = asOwner(() => services.tasks.createEpic({ projectId: t.project.id, title: "Checkout" }, [], "user"));
+    const links = [started, epic].map(({ id }, i) => {
       const sessionId = `6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5${i}`;
-      const machine = { id: t.machine.instanceId, name: "engine" };
-      const agentSession = { harness: "claude-code" as const, sessionId, cwd: "/w", machine };
-      const link = t.services.links.add(id, { agentSession }, "claude");
-      t.services.links.setSnapshot(link.id, { status: "busy", inApp: false });
+      const on = { id: machine.instanceId, name: "engine" };
+      const agentSession = { harness: "claude-code" as const, sessionId, cwd: "/w", machine: on };
+      const link = services.links.add(id, { agentSession }, "claude");
+      services.links.setSnapshot(link.id, { status: "busy", inApp: false });
       return link.id;
     });
     await t.wipe();
+    // Losing contact turned it off already; the user may have turned it on again since.
+    for (const { id } of [started, waiting]) services.tasks.update(id, { sail: true }, "user");
     await t.replace();
-    for (const id of links) expect(t.services.links.get(id)).toMatchObject({ snapshot: { status: "unknown" } });
+
+    // The new install has the machine's id: both still run there.
+    const kept = { hold: { machineId: machine.id }, runOn: machine.id, sail: false };
+    expect(t.detail(waiting.id)).toMatchObject({
+      ...kept,
+      number: waiting.number,
+      status: "planned",
+      attention: [],
+    });
+    const after = t.detail(started.id);
+    expect(after).toMatchObject({ ...kept, status: "in_progress", attention: [{ kind: "agent_request" }] });
+    expect(after.attentionRequest?.message).toContain("never pushed is gone");
+    for (const [id, wasStarted] of [
+      [waiting.id, false],
+      [started.id, true],
+    ] as const) {
+      const logged = { machine: "engine", started: wasStarted, sailOff: true };
+      expect(typed(t.detail(id).events, "machine_replaced")).toEqual([logged]);
+      // Nothing was started on it.
+      expect(t.fresh.app.services.sail.runsForTask(id, 10)).toEqual([]);
+    }
+    // No session on the old install is said to work any more.
+    for (const id of links) expect(services.links.get(id)).toMatchObject({ snapshot: { status: "unknown" } });
+    // The old install, still going somewhere, can't reach the board any more.
+    expect(services.devices.active(t.devices.engine)).toBe(false);
   });
 
   it("ends the old install's runs, and reads the new one's log from where it was", async () => {

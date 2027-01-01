@@ -34,53 +34,27 @@ async function pair() {
 }
 
 describe("the board's skills on its machines", () => {
-  it("reports a copy changed on the machine, and writes over it only when asked", async () => {
+  it("writes over a copy changed on the machine only in the sync Overwrite asked for, even when that one failed", async () => {
     const { board, machine, syncs, read, put } = await pair();
     board.services.skills.add({ body: SKILL });
     await syncs.sync(machine.id);
     put("triage", "---\nname: triage\n---\nMy own way.");
+    put(BRAND.id, "---\nname: x\n---\nMy own way.");
+    vi.spyOn(board.integrations.remoteWork, "taskless").mockRejectedValueOnce(new Error("no space left."));
+    expect((await syncs.sync(machine.id, { overwrite: ["triage"] })).state).toBe("failed");
+    // The next sync, of a change elsewhere, leaves the user's copy as it is, and puts a built-in right by itself.
     board.services.skills.update("triage", SKILL.replace("each", "every"));
-    const differs = await syncs.sync(machine.id);
-    expect(differs.harnesses.find((h) => h.harness === "claude")?.differs).toEqual(["triage"]);
+    const later = await syncs.sync(machine.id);
+    expect(later.harnesses.find((h) => h.harness === "claude")?.differs).toEqual(["triage"]);
     expect(read("triage")).toContain("My own way.");
+    expect(read(BRAND.id)).toBe(board.services.skills.get(BRAND.id).body);
+    // Asked again, it is written over.
     const overwritten = await syncs.sync(machine.id, { overwrite: ["triage"] });
     expect(overwritten.harnesses.find((h) => h.harness === "claude")?.differs).toEqual([]);
     expect(read("triage")).toContain("every defect");
   });
 
-  it("puts a built-in changed on the machine right by itself, and leaves the user's own changed there", async () => {
-    const { board, machine, syncs, read, put } = await pair();
-    board.services.skills.add({ body: SKILL });
-    await syncs.sync(machine.id);
-    put(BRAND.id, "---\nname: x\n---\nMy own way.");
-    put("triage", "---\nname: triage\n---\nMy own way.");
-    const view = await syncs.sync(machine.id);
-    expect(view.harnesses.find((h) => h.harness === "claude")?.differs).toEqual(["triage"]);
-    expect(read(BRAND.id)).toBe(board.services.skills.get(BRAND.id).body);
-    expect(read("triage")).toContain("My own way.");
-  });
-
-  it("makes the version changed on the machine the skill for every machine, from the agent app that has it", async () => {
-    const { board, machine, syncs, home, read } = await pair();
-    board.services.settings.update({
-      providers: [
-        { id: "claude-code", enabled: true },
-        { id: "codex", enabled: true },
-      ],
-    });
-    board.services.skills.add({ body: SKILL });
-    await syncs.sync(machine.id);
-    await expect(syncs.keep(machine.id, "triage")).rejects.toThrow(/hasn't been changed on engine/);
-    const mine = "---\nname: triage\n---\nMy own way.";
-    writeFileSync(join(home, ".codex", "skills", "triage", "SKILL.md"), mine);
-    await syncs.sync(machine.id);
-    expect(await syncs.keep(machine.id, "triage")).toMatchObject({ name: "triage", body: mine, source: "user" });
-    const after = await syncs.sync(machine.id);
-    expect(after.harnesses.flatMap((h) => h.differs)).toEqual([]);
-    expect(read("triage")).toBe(mine);
-  });
-
-  it("keeps the version the user picks where two agent apps changed it differently, and leaves the other a conflict", async () => {
+  it("keeps the changed copy the user picks for every machine, and never one it can't tell whose it is", async () => {
     const { board, machine, syncs, home, read, put } = await pair();
     board.services.settings.update({
       providers: [
@@ -95,75 +69,30 @@ describe("the board's skills on its machines", () => {
     put("triage", inClaude);
     writeFileSync(join(home, ".codex", "skills", "triage", "SKILL.md"), inCodex);
     await syncs.sync(machine.id);
-    await expect(syncs.keep(machine.id, "triage")).rejects.toThrow(
-      "triage was changed in Claude Code and Codex on engine: pick whose version to keep",
-    );
+
+    await expect(syncs.keep(machine.id, "triage")).rejects.toThrow("pick whose version to keep");
+    await expect(syncs.keep(machine.id, BRAND.id)).rejects.toMatchObject({ code: "VALIDATION" });
+    // An older machine sends the first copy it finds without saying whose, or even the server's own.
+    const older = vi.spyOn(board.integrations.remoteWork, "taskless");
+    older.mockResolvedValueOnce({ skill: { name: "triage", body: inClaude } });
+    await expect(syncs.keep(machine.id, "triage", "codex")).rejects.toThrow(/can't say whose version/);
+    older.mockResolvedValueOnce({ skill: { name: "triage", body: SKILL }, harness: "codex" });
+    await expect(syncs.keep(machine.id, "triage", "codex")).rejects.toThrow(/update it first/);
+    expect(board.services.skills.get("triage").body).toBe(SKILL);
+
     const owner = await signInBrowser(board);
     const kept = await owner.request(`/api/skill-sync/${machine.id}/skills/triage/keep`, {
       method: "POST",
       json: { harness: "codex" },
     });
-    expect(await kept.json()).toMatchObject({ body: inCodex });
+    expect(await kept.json()).toMatchObject({ body: inCodex, source: "user" });
+    // The other app's copy is still the user's: a conflict until they settle it.
     const after = await syncs.sync(machine.id);
     expect(after.harnesses.map((h) => [h.harness, h.differs])).toEqual([
       ["claude", ["triage"]],
       ["codex", []],
     ]);
     expect(read("triage")).toBe(inClaude);
-    // The one left is the only one now, and the server's version settles it.
-    await expect(syncs.keep(machine.id, "triage", "codex")).rejects.toThrow("hasn't been changed in Codex on engine");
-    await syncs.sync(machine.id, { overwrite: ["triage"] });
-    expect(read("triage")).toBe(inCodex);
-  });
-
-  it("keeps neither of two versions from a machine too old to say whose it sent", async () => {
-    const { board, machine, syncs, home, put } = await pair();
-    board.services.settings.update({
-      providers: [
-        { id: "claude-code", enabled: true },
-        { id: "codex", enabled: true },
-      ],
-    });
-    board.services.skills.add({ body: SKILL });
-    await syncs.sync(machine.id);
-    put("triage", "---\nname: triage\n---\nClaude's way.");
-    writeFileSync(join(home, ".codex", "skills", "triage", "SKILL.md"), "---\nname: triage\n---\nCodex's way.");
-    await syncs.sync(machine.id);
-    vi.spyOn(board.integrations.remoteWork, "taskless").mockResolvedValueOnce({
-      skill: { name: "triage", body: "---\nname: triage\n---\nClaude's way." },
-    });
-    await expect(syncs.keep(machine.id, "triage", "codex")).rejects.toThrow(/can't say whose version/);
-    expect(board.services.skills.get("triage").body).toBe(SKILL);
-  });
-
-  it("keeps no machine's version of a built-in, nor the server's own from a machine too old to read one app's", async () => {
-    const { board, machine, syncs, put } = await pair();
-    board.services.skills.add({ body: SKILL });
-    await expect(syncs.keep(machine.id, BRAND.id)).rejects.toMatchObject({ code: "VALIDATION" });
-    await syncs.sync(machine.id);
-    put("triage", "---\nname: triage\n---\nMy own way.");
-    await syncs.sync(machine.id);
-    vi.spyOn(board.integrations.remoteWork, "taskless").mockResolvedValueOnce({
-      skill: { name: "triage", body: SKILL },
-    });
-    await expect(syncs.keep(machine.id, "triage")).rejects.toThrow(/update it first/);
-    vi.spyOn(board.integrations.fleet, "can").mockReturnValue(false);
-    await expect(syncs.keep(machine.id, "triage")).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(board.services.skills.get("triage").body).toBe(SKILL);
-  });
-
-  it("writes over a copy changed on the machine only in the sync Overwrite asked for, even when that one failed", async () => {
-    const { board, machine, syncs, read, put } = await pair();
-    board.services.skills.add({ body: SKILL });
-    await syncs.sync(machine.id);
-    put("triage", "---\nname: triage\n---\nMy own way.");
-    vi.spyOn(board.integrations.remoteWork, "taskless").mockRejectedValueOnce(new Error("no space left."));
-    expect((await syncs.sync(machine.id, { overwrite: ["triage"] })).state).toBe("failed");
-    // The next sync, of a change elsewhere, leaves the user's copy as it is.
-    board.services.skills.update("triage", SKILL.replace("each", "every"));
-    const later = await syncs.sync(machine.id);
-    expect(later.harnesses.find((h) => h.harness === "claude")?.differs).toEqual(["triage"]);
-    expect(read("triage")).toContain("My own way.");
   });
 });
 

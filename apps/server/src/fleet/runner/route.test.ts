@@ -41,75 +41,58 @@ const store = (
 };
 
 const shared = "/home/me/code/app";
-const first = store(null, [{ id: "t-1", number: "12", title: "Ours" }], [{ id: "p-1", workspaceRoot: shared }]);
-const second = store(
-  "side1234",
-  [
+const TASKS: Record<string, FakeTask[]> = {
+  first: [{ id: "t-1", number: "12", title: "Ours" }],
+  side1234: [
     { id: "t-2", number: "12", title: "Theirs" },
     { id: "t-3", number: "13", title: "Only theirs" },
   ],
-  [{ id: "p-2", workspaceRoot: shared }],
-);
+};
+const first = store(null, TASKS.first!, [{ id: "p-1", workspaceRoot: shared }]);
+const second = store("side1234", TASKS.side1234!, [{ id: "p-2", workspaceRoot: shared }]);
 const both = [first, second];
-const names = (n: Partial<{ tasks: string[]; paths: string[]; projectIds: string[] }>) => ({
-  tasks: n.tasks ?? [],
-  paths: n.paths ?? [],
-  projectIds: n.projectIds ?? [],
+const names = (n: { readonly [K in "tasks" | "paths" | "projectIds"]?: readonly string[] }) => ({
+  tasks: [...(n.tasks ?? [])],
+  paths: [...(n.paths ?? [])],
+  projectIds: [...(n.projectIds ?? [])],
 });
 
 describe("an agent's call at a machine's one address", () => {
-  it("goes to the store of the task it names, by id or by a number only one board has", async () => {
-    expect(await routeAmongStores(names({ tasks: ["t-2"] }), both)).toEqual({ to: "store", boardId: "side1234" });
-    expect(await routeAmongStores(names({ tasks: ["#13"] }), both)).toEqual({ to: "store", boardId: "side1234" });
-    expect(await routeAmongStores(names({ tasks: ["t-1"] }), both)).toEqual({ to: "store", boardId: null });
-  });
-
-  it("is refused with both ids when a number names a task of each board", async () => {
-    const route = await routeAmongStores(names({ tasks: ["#12"] }), both);
-    expect(route.to).toBe("ambiguous");
-    expect(route.to === "ambiguous" && route.message).toMatch(/t-1.*t-2/);
-  });
-
-  it("goes to the one board left with the folder once the other forgot the project there (a project moved)", async () => {
+  it("goes to the one store of what it names, the task before the project before the folder, and is refused for two", async () => {
+    const at = (boardId: string | null) => ({ to: "store", boardId });
+    const refused = (...ids: string[]) => ({ to: "ambiguous", message: expect.stringMatching(ids.join(".*")) });
+    // Stores of a Cortex (ADR 0042) have no tasks here, so each asks its board.
+    const askingCortex = both.map((one) => ({
+      ...one,
+      services: store(one.boardId, [], one.services.projects.list()).services,
+      findTask: (ref: string) => {
+        const found = TASKS[one.boardId ?? "first"]!.find((t) => t.id === ref || `#${t.number}` === ref);
+        return Promise.resolve(found ? { id: found.id, title: found.title, label: `#${found.number}` } : null);
+      },
+    }));
+    for (const [stores, which] of [
+      [both, "looked in"],
+      [askingCortex, "asked"],
+    ] as const) {
+      for (const [named, to] of [
+        [{ tasks: ["t-2"] }, at("side1234")],
+        [{ tasks: ["#13"] }, at("side1234")],
+        [{ tasks: ["t-1"] }, at(null)],
+        [{ tasks: ["#12"] }, refused("t-1", "t-2")],
+        [{ tasks: ["t-1", "t-3"] }, refused("tasks")],
+        [{ paths: [`${shared}/src`] }, refused("folders")],
+        [{ paths: [shared], tasks: ["t-2"] }, at("side1234")],
+        [{ paths: [shared], projectIds: ["p-1"] }, at(null)],
+        [{ paths: ["/data/runner/boards/side1234/worktrees/x"] }, at("side1234")],
+        [{}, at(null)],
+      ] as const) {
+        const route = await routeAmongStores(names(named), stores);
+        expect({ which, named, route }).toEqual({ which, named, route: to });
+      }
+    }
+    // Once one board forgot its project there (it moved), the folder is the other's.
     const forgot = store("side1234", [], [{ id: "p-2", workspaceRoot: null }]);
-    expect(await routeAmongStores(names({ paths: [`${shared}/src`] }), [first, forgot])).toEqual({
-      to: "store",
-      boardId: null,
-    });
-  });
-
-  it("is refused when a folder two boards use is all it names, and not once it names the task too", async () => {
-    expect((await routeAmongStores(names({ paths: [`${shared}/src`] }), both)).to).toBe("ambiguous");
-    expect(await routeAmongStores(names({ paths: [shared], tasks: ["t-2"] }), both)).toEqual({
-      to: "store",
-      boardId: "side1234",
-    });
-  });
-
-  it("goes by the store's own folders and projects, and to the first store when it names nothing", async () => {
-    expect(await routeAmongStores(names({ paths: ["/data/runner/boards/side1234/worktrees/x"] }), both)).toEqual({
-      to: "store",
-      boardId: "side1234",
-    });
-    expect(await routeAmongStores(names({ projectIds: ["p-1"] }), both)).toEqual({ to: "store", boardId: null });
-    expect(await routeAmongStores(names({}), both)).toEqual({ to: "store", boardId: null });
-    expect((await routeAmongStores(names({ tasks: ["t-1", "t-3"] }), both)).to).toBe("ambiguous");
-  });
-
-  it("asks Cortex which task a number names for a store that keeps no copies, and is refused when two boards have it", async () => {
-    // Stores of a Cortex (ADR 0042): no task here, so each asks its board.
-    const onCortex = (boardId: string | null, found: Record<string, { id: string; title: string }>): RoutedStore => ({
-      ...store(boardId, [], []),
-      findTask: (ref) => Promise.resolve(found[ref] ? { ...found[ref], label: ref } : null),
-    });
-    const ours = onCortex(null, { "#12": { id: "c-1", title: "Ours" } });
-    const theirs = onCortex("side1234", { "#12": { id: "c-2", title: "Theirs" }, "#13": { id: "c-3", title: "Only" } });
-    expect(await routeAmongStores(names({ tasks: ["#13"] }), [ours, theirs])).toEqual({
-      to: "store",
-      boardId: "side1234",
-    });
-    const route = await routeAmongStores(names({ tasks: ["#12"] }), [ours, theirs]);
-    expect(route.to === "ambiguous" && route.message).toMatch(/c-1.*c-2/);
+    expect(await routeAmongStores(names({ paths: [`${shared}/src`] }), [first, forgot])).toEqual(at(null));
   });
 
   it("counts every task a call names, whatever it is to it, and refuses a number both boards have", async () => {

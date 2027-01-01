@@ -107,7 +107,7 @@ function github() {
 async function setup(config: Record<string, unknown> = {}, { everywhere = false }: { everywhere?: boolean } = {}) {
   const hub = github();
   const answer = {
-    verdict: { decision: "approve", summary: "Does what it says.", issues: [] } as RepoPrReviewVerdict,
+    verdict: APPROVE,
     /** What happens while the reviewer runs, before it answers. */
     meanwhile: null as (() => unknown) | null,
   };
@@ -174,12 +174,22 @@ async function setup(config: Record<string, unknown> = {}, { everywhere = false 
   };
 }
 
+const APPROVE: RepoPrReviewVerdict = { decision: "approve", summary: "Does what it says.", issues: [] };
 const ESCALATE: RepoPrReviewVerdict = {
   decision: "escalate",
   summary: "Swaps the database.",
   issues: [],
   escalation: { reason: "departure", why: "it drops SQLite", checklist: ["src/db.ts"] },
 };
+
+const linkToTask = (board: Pair["board"], projectId: string, pr: number) =>
+  asOwner(() =>
+    board.services.tasks.create({
+      projectId,
+      title: "Ours",
+      links: [{ value: `https://github.com/acme/app/pull/${pr}` }],
+    }),
+  );
 
 describe("other people's PRs in a cloud server's project", () => {
   it("are read by the server and reviewed on the project's machine, by nobody while it has none", async () => {
@@ -209,30 +219,25 @@ describe("other people's PRs in a cloud server's project", () => {
     expect(asked).toHaveLength(1);
   });
 
-  it("are no machine's own to read or review, though it is on everywhere", async () => {
-    const { board, runner, machine, hub, asked, runOn, pass, sync } = await setup({}, { everywhere: true });
+  it("wait for their machine, are never its own to read, and a PR a task works on is left alone", async () => {
+    const { board, runner, machine, project, hub, asked, runOn, pass, sync, link } = await setup(
+      {},
+      { everywhere: true },
+    );
+    linkToTask(board, project.id, 42);
+    hub.pulls.set(43, pull(43));
     runOn(machine.id);
     await sync();
     await pass(runner);
     expect([hub.read.lists, asked.length]).toEqual([0, 0]);
-    await pass(board);
-    expect([hub.read.lists, asked.length]).toEqual([1, 1]);
-  });
 
-  it("leaves a PR alone that a task works on", async () => {
-    const { board, machine, hub, asked, project, runOn, pass } = await setup();
-    asOwner(() =>
-      board.services.tasks.create({
-        projectId: project.id,
-        title: "Ours",
-        links: [{ value: "https://github.com/acme/app/pull/42" }],
-      }),
-    );
-    hub.pulls.set(43, pull(43));
-    runOn(machine.id);
+    await link(false);
     await pass(board);
-    expect(hub.reviews.map((r) => r.number)).toEqual([43]);
-    expect(asked).toHaveLength(1);
+    expect([asked.length, hub.reviews.length]).toEqual([0, 0]);
+
+    await link(true);
+    await pass(board);
+    expect([asked.length, hub.reviews.map((r) => r.number)]).toEqual([1, [43]]);
   });
 
   it("goes on from where it was on another machine, and on Any machine picks one for each review", async () => {
@@ -270,46 +275,52 @@ describe("other people's PRs in a cloud server's project", () => {
     expect(waiting()).toEqual([]);
   });
 
-  it("wait while the machine can't be reached, and are reviewed once it can be", async () => {
-    const { board, machine, hub, runOn, pass, link, asked } = await setup();
+  it("post nothing the owner no longer allows, though it changed while the review ran or GitHub was read", async () => {
+    const t = await setup();
+    const { board, machine, project, hub, asked, answer, runOn, pass } = t;
+    const { sail } = board.services;
     runOn(machine.id);
-    await link(false);
+    const config = { otherPrs: true, otherAuthors: "alice", otherApprove: true };
+    const scope = (next: Parameters<typeof sail.setScope>[3]) =>
+      asOwner(() => sail.setScope("project", project.id, SAIL_REVIEW_PRS, next));
+    const approvingOff = () => scope({ mode: "on", config: { ...config, otherApprove: false } });
+    const sensitive = () => scope({ mode: "on", config: { ...config, otherSensitivePaths: "src/" } });
+    const paused = () => asOwner(() => sail.setPaused(true));
+    const cases: Array<[change: string, when: { meanwhile: (() => unknown) | null }, act: (pr: number) => unknown]> = [
+      ["approving off as it is reviewed", answer, approvingOff],
+      ["paused as it is reviewed", answer, paused],
+      ["in Preview as it is reviewed", answer, () => scope({ mode: "preview" })],
+      ["linked to a task as it is reviewed", answer, (pr) => linkToTask(board, project.id, pr)],
+      ["approving off as GitHub is read", hub.posting, approvingOff],
+      ["a file made sensitive as GitHub is read", hub.posting, sensitive],
+      ["paused before the hand-off's comment", hub.commenting, paused],
+    ];
+    hub.pulls.clear();
+    for (const [i, [change, when, act]] of cases.entries()) {
+      const number = 50 + i;
+      hub.pulls.set(number, pull(number));
+      answer.verdict = when === hub.commenting ? ESCALATE : APPROVE;
+      let acted = 0;
+      when.meanwhile = () => {
+        acted += 1;
+        act(number);
+      };
+      await pass(board);
+      when.meanwhile = null;
+      expect([change, asked.length, acted]).toEqual([change, i + 1, 1]);
+      // With approving off before the review is judged, the owner is told it waits for them, as on any PR.
+      const handOffs = hub.comments.map((comment) => comment.body.includes("Approve is off"));
+      expect([change, hub.reviews, handOffs]).toEqual([change, [], i === 0 ? [true] : []]);
+      hub.comments.length = 0;
+      hub.change(number, { state: "merged" });
+      asOwner(() => sail.setPaused(false));
+      scope({ mode: "on", config });
+    }
+    // With nothing changed meanwhile, it is posted.
+    hub.pulls.set(60, pull(60));
+    answer.verdict = APPROVE;
     await pass(board);
-    expect([asked.length, hub.reviews.length]).toEqual([0, 0]);
-    await link(true);
-    await pass(board);
-    expect([asked.length, hub.reviews.length]).toEqual([1, 1]);
-  });
-
-  it("posts no approval once the owner switched approving off while the review ran", async () => {
-    const { board, machine, hub, asked, answer, project, runOn, pass } = await setup();
-    runOn(machine.id);
-    answer.meanwhile = () =>
-      asOwner(() =>
-        board.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, {
-          mode: "on",
-          config: { otherPrs: true, otherAuthors: "alice", otherApprove: false },
-        }),
-      );
-    await pass(board);
-    expect(asked).toHaveLength(1);
-    expect(hub.reviews.map((r) => r.event)).not.toContain("approve");
-  });
-
-  it("posts nothing on a PR linked to a task while the review ran", async () => {
-    const { board, machine, hub, asked, answer, project, runOn, pass } = await setup();
-    runOn(machine.id);
-    answer.meanwhile = () =>
-      asOwner(() =>
-        board.services.tasks.create({
-          projectId: project.id,
-          title: "Ours",
-          links: [{ value: "https://github.com/acme/app/pull/42" }],
-        }),
-      );
-    await pass(board);
-    expect(asked).toHaveLength(1);
-    expect(hub.reviews).toEqual([]);
+    expect(hub.reviews).toMatchObject([{ number: 60, event: "approve" }]);
   });
 
   it("heeds the owner's /sail stop when the server reads the PR as its GitHub App", async () => {
@@ -334,60 +345,6 @@ describe("other people's PRs in a cloud server's project", () => {
     await pass(board);
     expect(asked).toHaveLength(1);
     expect(hub.reviews).toEqual([]);
-  });
-  it("posts nothing once Sail was paused or put in Preview while the review ran", async () => {
-    for (const change of ["pause", "preview"] as const) {
-      const { board, machine, project, hub, asked, answer, runOn, pass } = await setup();
-      runOn(machine.id);
-      answer.meanwhile = () =>
-        asOwner(() =>
-          change === "pause"
-            ? board.services.sail.setPaused(true)
-            : board.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, { mode: "preview" }),
-        );
-      await pass(board);
-      expect([change, asked.length, hub.reviews]).toEqual([change, 1, []]);
-    }
-  });
-
-  it("posts no approval once the owner switched approving off while GitHub was read before posting", async () => {
-    const { board, machine, hub, asked, project, runOn, pass } = await setup();
-    runOn(machine.id);
-    hub.posting.meanwhile = () =>
-      asOwner(() =>
-        board.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, {
-          mode: "on",
-          config: { otherPrs: true, otherAuthors: "alice", otherApprove: false },
-        }),
-      );
-    await pass(board);
-    expect(asked).toHaveLength(1);
-    expect(hub.reviews).toEqual([]);
-  });
-
-  it("posts no approval once the owner made a file it touches sensitive while GitHub was read before posting", async () => {
-    const { board, machine, hub, asked, project, runOn, pass } = await setup();
-    runOn(machine.id);
-    hub.posting.meanwhile = () =>
-      asOwner(() =>
-        board.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, {
-          mode: "on",
-          config: { otherPrs: true, otherAuthors: "alice", otherApprove: true, otherSensitivePaths: "src/" },
-        }),
-      );
-    await pass(board);
-    expect(asked).toHaveLength(1);
-    expect(hub.reviews).toEqual([]);
-  });
-
-  it("posts no hand-off once Sail was paused while GitHub was read before commenting", async () => {
-    const { board, machine, hub, asked, answer, runOn, pass } = await setup();
-    runOn(machine.id);
-    answer.verdict = ESCALATE;
-    hub.commenting.meanwhile = () => asOwner(() => board.services.sail.setPaused(true));
-    await pass(board);
-    expect(asked).toHaveLength(1);
-    expect(hub.comments).toEqual([]);
   });
 
   it("leaves the owner's own PR alone when the server reads it as its GitHub App", async () => {

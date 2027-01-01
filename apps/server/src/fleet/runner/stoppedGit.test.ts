@@ -90,6 +90,7 @@ it(
     // A busy Windows may take longer to end them than closing waits; left alone they would never end.
     await vi.waitFor(() => expect(children.every(hasEnded)).toBe(true), PROCESS_WAIT);
     expect(children).toHaveLength(operations.length);
+    expect(() => jobs.start({ id: "late", kind: "operation" }, () => Promise.resolve())).toThrow("is stopping");
   },
   PROCESS_TEST_TIMEOUT,
 );

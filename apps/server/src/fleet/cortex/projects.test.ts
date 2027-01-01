@@ -147,29 +147,18 @@ describe("a project's folder on a machine", () => {
     expect(runner.services.projects.list().filter((p) => p.title === "App")).toHaveLength(1);
   });
 
-  it("takes over a project an agent made at that folder on the machine, naming it the board's", async () => {
+  it("moves onto a folder an agent already made a project of, which becomes the board's", async () => {
     const { runner, machine, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app-next");
     const folder = join(home, "Projects", "app");
     const made = runner.services.projects.create({ title: "app", workspaceRoot: folder });
-    runner.db
-      .prepare("INSERT INTO copied_projects (project_id, board_id, remote, remote_url) VALUES (?, NULL, ?, ?)")
-      .run(made.id, "github.com/acme/app", "git@github.com:acme/app.git");
+    const work = runner.services.tasks.create({ projectId: made.id, title: "Made there" });
 
     await projects.set(machine.id, project.id, "~/Projects/app");
     expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "ready", path: "~/Projects/app" });
     expect(runner.services.workingCopies.boardProjectId(made.id)).toBe(project.id);
     expect(runner.services.projects.list().filter((p) => p.workspaceRoot === folder)).toHaveLength(1);
-  });
-
-  it("moves a project onto a folder where an agent already made one, which becomes the board's", async () => {
-    const { runner, machine, project, projects } = await setup();
-    await projects.set(machine.id, project.id, "~/Projects/app-next");
-    const folder = join(home, "Projects", "app");
-    const made = runner.services.projects.create({ title: "app", workspaceRoot: folder });
-
-    await projects.set(machine.id, project.id, "~/Projects/app");
-    expect(runner.services.workingCopies.boardProjectId(made.id)).toBe(project.id);
-    expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "ready", path: "~/Projects/app" });
+    expect(runner.services.tasks.summary(work.id).projectId).toBe(made.id);
   });
 
   it("refuses a folder that is another of the board's projects there", async () => {
@@ -260,73 +249,37 @@ describe("forgetting a project's folder on a machine", () => {
     services: { projects: { list(): Array<{ id: string; workspaceRoot: string | null }> } };
   }) => runner.services.projects.list().filter((p) => p.workspaceRoot === join(home, "Projects", "app"));
 
-  it("forgets the mapping and the machine's project, and an unknown one is nothing to forget", async () => {
-    const { machine, runner, project, projects } = await setup();
-    await projects.set(machine.id, project.id, "~/Projects/app");
-    expect(rootedAt(runner)).toHaveLength(1);
-
-    expect(await projects.forget(machine.id, project.id)).toBeNull();
-    expect(runner.services.workingCopies.checkouts()).toEqual([]);
-    expect(rootedAt(runner)).toEqual([]);
-    // The board's report is read again, so the project reads as not set up there.
-    expect(projects.state(machine.id, project.id)).toBe("not-set-up");
-
-    expect(await projects.forget(machine.id, project.id)).toBeNull();
-    expect(await projects.forget(machine.id, "no-such-project")).toBeNull();
-  });
-
-  it("keeps the folder while Sail runs something of the project there, and says so", async () => {
-    const { machine, runner, project, projects } = await setup();
-    await projects.set(machine.id, project.id, "~/Projects/app");
-    runningFor(runner, rootedAt(runner)[0]!.id);
-
-    expect(await projects.forget(machine.id, project.id)).toBe(
-      "Sail is running something for App on engine, so it keeps the project's folder for now",
-    );
-    expect(runner.services.workingCopies.checkouts()).toMatchObject([{ boardId: project.id }]);
-    expect(rootedAt(runner)).toHaveLength(1);
-  });
-
-  it("forgets it on each machine that had it once the project is deleted on the board", async () => {
-    const { board, machine, runner, project, projects } = await setup();
-    await projects.set(machine.id, project.id, "~/Projects/app");
-
-    board.services.projects.delete(project.id);
-    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]), SERVER_WAIT);
-    expect(runner.services.workingCopies.checkouts()).toEqual([]);
-    expect(projects.state(machine.id, project.id)).toBe("not-set-up");
-  });
-
-  it("asks a machine it couldn't reach again on a later report, once a while has passed", async () => {
+  it("lets go of a project deleted on the board once the machine is reached and Sail is done with it", async () => {
     const { board, clock, machine, net, runner, project, projects, link } = await setup();
     await projects.set(machine.id, project.id, "~/Projects/app");
+    const there = rootedAt(runner)[0]!.id;
+    // A task an agent made there, from before the machine kept no copies (ADR 0042).
+    const task = runner.services.tasks.create({ projectId: there, title: "Made there" });
+    const run = runningFor(runner, there);
+    const reported = async () => {
+      clock.now = new Date(clock.now.getTime() + 11 * 60_000);
+      await board.integrations.fleet.refresh(machine.id);
+    };
+    const forgets = () => net.sent.filter((r) => r.method === "DELETE").length;
 
     net.up = false;
     board.services.projects.delete(project.id);
-    // The first try fails on the way.
     await new Promise((resolve) => setImmediate(resolve));
     await link(true);
-    await board.integrations.fleet.refresh(machine.id);
-    // Too soon: the machine was asked a moment ago.
+    const before = forgets();
+    await reported();
+    // Asked again now, and kept while something of it runs there.
+    await vi.waitFor(() => expect(forgets()).toBe(before + 1), SERVER_WAIT);
+    await new Promise((resolve) => setImmediate(resolve));
     expect(rootedAt(runner)).toHaveLength(1);
 
-    clock.now = new Date(clock.now.getTime() + 11 * 60_000);
-    await board.integrations.fleet.refresh(machine.id);
-    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]), SERVER_WAIT);
+    runner.services.sail.finish(run.id, { status: "succeeded", summary: "done" });
+    await vi.waitFor(async () => {
+      await reported();
+      expect(rootedAt(runner)).toEqual([]);
+    }, SERVER_WAIT);
     expect(runner.services.workingCopies.checkouts()).toEqual([]);
-  });
-
-  it("keeps the machine's project without its folder while a task is still in it", async () => {
-    const { machine, runner, project, projects } = await setup();
-    await projects.set(machine.id, project.id, "~/Projects/app");
-    const [there] = rootedAt(runner);
-    // A task an agent made there, from before the machine kept no copies (ADR 0042).
-    const task = runner.services.tasks.create({ projectId: there!.id, title: "Made there" });
-
-    expect(await projects.forget(machine.id, project.id)).toBeNull();
-    expect(runner.services.projects.get(there!.id).workspaceRoot).toBeNull();
-    expect(runner.services.tasks.summary(task.id).projectId).toBe(there!.id);
-    expect(runner.services.workingCopies.checkouts()).toEqual([]);
+    expect(runner.services.tasks.summary(task.id).projectId).toBe(there);
   });
 
   it("forgets nothing when the board can't read its projects, only when it doesn't have one", async () => {

@@ -132,10 +132,10 @@ async function setup(
 
 describe("a run for a task a machine holds", () => {
   it(
-    "runs on the machine, in a worktree of its clone, and reports back what it recorded",
+    "runs on the machine, in a worktree from origin's copy of its branch, and reports back what it recorded",
     async () => {
       const configs: string[] = [];
-      const { board, runner, task, jobs, patches, start, there } = await setup({
+      const { board, repo, runner, task, jobs, patches, start, there } = await setup({
         agent: ({ args }) => {
           configs.push(readFileSync(args[args.indexOf("--mcp-config") + 1]!, "utf8"));
           return result({ result: "Done", total_cost_usd: 0.5 });
@@ -152,7 +152,12 @@ describe("a run for a task a machine holds", () => {
         },
         dryRun: false,
       })!;
-      const out = await start({ run: board.services.sail.start(recorded.id), label: "Start planned" });
+      const out = await start({
+        run: board.services.sail.start(recorded.id),
+        label: "Start planned",
+        // An epic's integration branch, as Start planned names it, which is on origin alone.
+        workspace: { prBase: "feature" },
+      });
 
       expect(out).toMatchObject({ runner: "headless", costUsd: 0.5, result: "Done" });
       const session = out.sessionId;
@@ -166,7 +171,12 @@ describe("a run for a task a machine holds", () => {
       // In the machine's worktree, under its own data dir, from its clone: nothing of the board's checkout.
       expect(existsSync(jobs[0]!.cwd)).toBe(true);
       expect(jobs[0]!.cwd).toBe(out.worktreePath);
-      expect(git(jobs[0]!.cwd, "rev-parse", "HEAD")).toBe(git(jobs[0]!.cwd, "rev-parse", "origin/main"));
+      expect(git(jobs[0]!.cwd, "rev-parse", "HEAD")).toBe(git(repo.checkout, "rev-parse", "origin/feature"));
+      expect(jobs[0]!.prompt).toContain("gh pr create --base feature");
+      // So is a base an automation chose, though the machine's own branch of that name is behind.
+      git(there().workspaceRoot!, "branch", "--force", "feature", "origin/feature~1");
+      await start({ workspace: { baseRef: "feature" } });
+      expect(git(jobs[1]!.cwd, "rev-parse", "HEAD")).toBe(git(repo.checkout, "rev-parse", "origin/feature"));
       expect(patches.some((p) => p.sessionId === session)).toBe(true);
       expect(patches.some((p) => p.worktreePath === out.worktreePath)).toBe(true);
       // The folder it ran in is the machine's checkout, which the machine says itself: Cortex has no folder.
@@ -180,20 +190,6 @@ describe("a run for a task a machine holds", () => {
       // The session it started is linked here as the job tells it, naming the machine it ran on.
       const link = board.services.tasks.summary(task.id).links.find((l) => l.kind === "agent_session");
       expect(link).toMatchObject({ ref: { sessionId: session, machine: { name: "engine" } } });
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-
-  it(
-    "starts from origin's copy of the branch it is given, which is all the machine has",
-    async () => {
-      const { repo, jobs, start } = await setup();
-      // An epic's integration branch, as Start planned names it, and a base the automation chose.
-      await start({ workspace: { prBase: "feature" } });
-      await start({ workspace: { baseRef: "feature" } });
-      const feature = git(repo.checkout, "rev-parse", "origin/feature");
-      expect(jobs.map((job) => git(job.cwd, "rev-parse", "HEAD"))).toEqual([feature, feature]);
-      expect(jobs[0]!.prompt).toContain("gh pr create --base feature");
     },
     PROCESS_TEST_TIMEOUT,
   );

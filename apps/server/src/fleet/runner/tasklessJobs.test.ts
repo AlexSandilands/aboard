@@ -156,83 +156,44 @@ describe("a job on a machine without a task", () => {
     PROCESS_TEST_TIMEOUT,
   );
 
-  it(
-    "cancels one the board no longer wants, killing everything it started",
-    async () => {
-      const { work, machine, home } = await setup();
-      const pidFile = join(home, "pid");
-      const cancel = new AbortController();
-      const running = work.taskless(machine.id, { scope: "machine" }, HANG, { pidFile }, { signal: cancel.signal });
-      running.catch(() => {});
-      await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, "utf8")).toBeTruthy(), {
-        timeout: 20_000,
-      });
-      const pid = Number(readFileSync(pidFile, "utf8"));
-      cancel.abort();
-      await expect(running).rejects.toMatchObject({ code: "CONFLICT", message: "It was cancelled on engine" });
-      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 });
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-
-  it(
-    "cancels one whose cancel goes out before the machine has it, so the first DELETE stops nothing",
-    async () => {
+  it.each([
+    ["while it runs", true],
+    // The first DELETE then stops nothing.
+    ["before the machine has it", false],
+  ])(
+    "cancels one the board no longer wants %s, and nothing it started is left",
+    async (_when, started) => {
       const { work, machine, home, runner, net } = await setup();
       const pidFile = join(home, "pid");
+      const pid = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) || null : null);
       const cancel = new AbortController();
       const running = work.taskless(machine.id, { scope: "machine" }, HANG, { pidFile }, { signal: cancel.signal });
       running.catch(() => {});
-      // Before the POST has reached the machine.
+      const ready = () => !started || pid() !== null;
+      await vi.waitFor(() => expect(ready(), "it started a process").toBe(true), { timeout: 20_000 });
       cancel.abort();
       await expect(running).rejects.toMatchObject({ code: "CONFLICT", message: "It was cancelled on engine" });
       expect(net.sent.filter((r) => r.method === "DELETE").length).toBeGreaterThan(0);
       await vi.waitFor(() => expect(runner.integrations.runnerHost.jobs.inFlight()).toBe(0), { timeout: 15_000 });
-      // The cancel may have stopped it before it started anything, or as it made the file, which is then empty (and pid 0
-      // always counts as alive). What it did start is gone.
-      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) || null : null;
-      await vi.waitFor(() => expect(pid === null || !alive(pid)).toBe(true), { timeout: 10_000 });
+      // Cancelled early, it may have started nothing, or made the file and not written it yet.
+      await vi.waitFor(
+        () => {
+          const child = pid();
+          expect(child !== null && alive(child), "a process it started is still going").toBe(false);
+        },
+        { timeout: 10_000 },
+      );
     },
     PROCESS_TEST_TIMEOUT,
   );
 
-  it("counts what runs an agent as an agent at work, and a clone or a check only as work an update waits for", async () => {
-    const { runner, board, machine } = await setup();
-    const { jobs } = runner.integrations.runnerHost;
-    const ends: Array<() => void> = [];
-    const going = (id: string, agent: boolean) =>
-      jobs.start({ id, kind: "operation" }, () => new Promise<void>((resolve) => ends.push(resolve)), { agent });
+  it("is waited for by an update from before the machine has it until it ended, and isn't started while one waits", async () => {
+    const { board, runner, machine, work, net } = await setup();
     const shown = async () => {
       await board.integrations.fleet.check(machine.id);
       const [m] = board.integrations.fleet.list().machines;
       return { runs: m?.runsInFlight, agents: m?.agentsAtWork };
     };
-    going("clone", false);
-    expect(await shown()).toEqual({ runs: 1, agents: 0 });
-    going("review", true);
-    expect(await shown()).toEqual({ runs: 2, agents: 1 });
-    for (const end of ends) end();
-    await vi.waitFor(() => expect(jobs.inFlight()).toBe(0));
-    expect(await shown()).toEqual({ runs: 0, agents: 0 });
-  });
-
-  it("starts nothing but a short look on a machine that waits for Cortex to update itself", async () => {
-    const { board, machine, work, net } = await setup();
-    const held = vi.spyOn(board.services.fleet, "heldForUpdate").mockImplementation((id) => id === machine.id);
-    net.sent.length = 0;
-    await expect(work.taskless(machine.id, { scope: "machine" }, ECHO, { text: "hi" })).rejects.toMatchObject({
-      code: "CONFLICT",
-      message: heldForUpdateReason("engine"),
-    });
-    expect(net.sent).toEqual([]);
-    expect(await work.taskless(machine.id, { scope: "machine" }, LOOK, {})).toEqual({ seen: true });
-    // Another machine's update, or this one's cancelled.
-    held.mockImplementation((id) => id === "another");
-    expect(await work.taskless(machine.id, { scope: "machine" }, ECHO, { text: "hi" })).toMatchObject({ exitCode: 0 });
-  });
-
-  it("counts one from before the machine knows of it until it has ended, however it ends", async () => {
-    const { machine, work, net } = await setup();
     let arrive = () => {};
     const arriving = new Promise<void>((resolve) => (arrive = resolve));
     net.arriving = () => arriving;
@@ -243,7 +204,32 @@ describe("a job on a machine without a task", () => {
     await going;
     expect(work.tasklessNow(machine.id)).toBe(0);
     await expect(work.taskless(machine.id, { scope: "machine" }, NEWER, {})).rejects.toThrow("doesn't know");
-    expect(work.tasklessNow(machine.id)).toBe(0);
+    expect(work.tasklessNow(machine.id), "jobs counted after one the machine refused").toBe(0);
+
+    // On the machine it is work going on, and an agent at work only if it runs one.
+    const { jobs } = runner.integrations.runnerHost;
+    const ends: Array<() => void> = [];
+    for (const agent of [false, true]) {
+      jobs.start({ id: `agent ${agent}`, kind: "operation" }, () => new Promise<void>((done) => ends.push(done)), {
+        agent,
+      });
+    }
+    expect(await shown()).toEqual({ runs: 2, agents: 1 });
+    for (const end of ends) end();
+    await vi.waitFor(() => expect(jobs.inFlight()).toBe(0));
+    expect(await shown()).toEqual({ runs: 0, agents: 0 });
+
+    // Cortex waits to update itself: only a short look starts there.
+    const held = vi.spyOn(board.services.fleet, "heldForUpdate").mockImplementation((id) => id === machine.id);
+    net.sent.length = 0;
+    await expect(work.taskless(machine.id, { scope: "machine" }, ECHO, { text: "hi" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: heldForUpdateReason("engine"),
+    });
+    expect(net.sent).toEqual([]);
+    expect(await work.taskless(machine.id, { scope: "machine" }, LOOK, {})).toEqual({ seen: true });
+    held.mockImplementation((id) => id === "another");
+    expect(await work.taskless(machine.id, { scope: "machine" }, ECHO, { text: "hi" })).toMatchObject({ exitCode: 0 });
   });
 
   it("refuses an operation the machine's version doesn't know, and arguments the operation can't take", async () => {

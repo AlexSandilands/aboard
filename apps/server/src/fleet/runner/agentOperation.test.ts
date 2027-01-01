@@ -109,29 +109,6 @@ describe("runAgentOperation on the headless executor", () => {
     expect(ran!.args[ran!.args.indexOf("--append-system-prompt") + 1]).toContain("git_diff");
   });
 
-  it("writes the images to a folder the agent may read, names each in the prompt by its path, and removes it after", async () => {
-    const cli = fakeCli(cliResult());
-    await runAgentOperation(
-      deps(cli.executor),
-      job({ prompt: `Look at ${MACHINE_IMAGE_PREFIX}${IMAGE.id}.`, images: [IMAGE] }),
-    );
-    expect(cli.seen).toEqual([Buffer.from(IMAGE.data, "base64")]);
-    const [ran] = cli.jobs;
-    const dir = ran!.args[ran!.args.indexOf("--add-dir") + 1]!;
-    // By its id, never the name it was pasted with.
-    expect(ran!.prompt).toBe(`Look at ${join(dir, `${IMAGE.id}.png`)}.`);
-    expect(existsSync(dir)).toBe(false);
-  });
-
-  it("removes the images' folder when the run fails too", async () => {
-    const cli = fakeCli(cliResult({ is_error: true, subtype: "error_max_budget_usd", structured_output: undefined }));
-    await expect(runAgentOperation(deps(cli.executor), job({ images: [IMAGE] }))).rejects.toThrow(
-      /^Claude Code's checklist failed: /,
-    );
-    const ran = cli.jobs[0]!;
-    expect(existsSync(ran.args[ran.args.indexOf("--add-dir") + 1]!)).toBe(false);
-  });
-
   it("hands a ticket's tools and the denied ones to the CLI", async () => {
     const cli = fakeCli(cliResult());
     await runAgentOperation(
@@ -144,19 +121,44 @@ describe("runAgentOperation on the headless executor", () => {
   });
 });
 
-describe("runAgentOperation with a runner of the caller's own", () => {
-  it("hands it the job with this machine's CLI and the images' folder, and checks its answer against the schema", async () => {
+describe("the images of an operation's agent", () => {
+  it("are in a folder it may read, named in the prompt by their path, and gone once it ended, failed or not", async () => {
+    const withImage = { prompt: `Look at ${MACHINE_IMAGE_PREFIX}${IMAGE.id}.`, images: [IMAGE] };
+    for (const [which, answer, outcome] of [
+      ["answers", cliResult(), "fine"],
+      [
+        "fails",
+        cliResult({ is_error: true, subtype: "error_max_budget_usd", structured_output: undefined }),
+        expect.stringMatching(/^Claude Code's checklist failed: /),
+      ],
+    ] as const) {
+      const cli = fakeCli(answer);
+      const ended = await runAgentOperation(deps(cli.executor), job(withImage)).then(
+        ({ output }) => output.verdict,
+        (error: Error) => error.message,
+      );
+      expect([which, ended]).toEqual([which, outcome]);
+      expect(cli.seen).toEqual([Buffer.from(IMAGE.data, "base64")]);
+      const [ran] = cli.jobs;
+      const dir = ran!.args[ran!.args.indexOf("--add-dir") + 1]!;
+      // By its id, never the name it was pasted with.
+      expect(ran!.prompt).toBe(`Look at ${join(dir, `${IMAGE.id}.png`)}.`);
+      expect([which, existsSync(dir)]).toEqual([which, false]);
+    }
+
+    // A runner of the caller's own, whose answer is checked against the schema all the same.
     const runs: AgentRun[] = [];
     const result = await runAgentOperation(
       {
         agent: (run) => {
           runs.push(run);
+          expect(readdirSync(run.addDirs[1]!)).toEqual([`${IMAGE.id}.png`]);
           return Promise.resolve({ output: { verdict: "fine", extra: true }, usage: [], costUsd: null });
         },
         cliFor: (provider) => `/bin/${provider}`,
         tempDir: () => temp,
       },
-      job({ provider: "codex", addDirs: ["/screens"], images: [IMAGE] }),
+      job({ ...withImage, provider: "codex", addDirs: ["/screens"] }),
     );
     expect(result).toEqual({ output: { verdict: "fine" }, usage: [], costUsd: null });
     expect(runs[0]).toMatchObject({ cli: "/bin/codex", cwd: temp, shape: "projectChecklist" });

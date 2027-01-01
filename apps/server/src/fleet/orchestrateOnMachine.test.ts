@@ -317,51 +317,36 @@ describe("the tools of a look on a machine", () => {
 });
 
 describe("a session a look asks for", () => {
-  const asks =
-    (note: string, ref: () => string, said: string[], call: Awaited<ReturnType<typeof setup>>["call"]): Agent =>
-    async (request) => {
-      said.push((await call(request, "start_task_session", { task: ref(), note })).text);
-    };
-
-  it("starts on the machine the task is on, sent from the server with the task", async () => {
+  it("starts once on the machine the task is on, or is put on first, sent from the server with the task", async () => {
     const { board, runner, machine, runOn, stalled, pass, agent, call, started } = await setup();
     runOn(machine.id);
-    const task = stalled("Stuck");
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    const [there, nowhere] = [stalled("Stuck there"), stalled("Stuck nowhere")];
+    await board.integrations.fleetSync.handOver(there.id, machine.id, "user");
     const said: string[] = [];
-    agent.does = asks("Finish the form", () => `#${board.services.tasks.summary(task.id).number}`, said, call);
+    agent.does = async (request) => {
+      for (const { id } of [there, nowhere]) {
+        const task = `#${board.services.tasks.summary(id).number}`;
+        said.push((await call(request, "start_task_session", { task, note: "Finish the form" })).text);
+      }
+    };
     await pass();
-    expect(said[0]).toContain("Asked for a new agent session");
-    await pass();
+    for (const answer of said) expect(answer).toContain("Asked for a new agent session");
+    for (let i = 0; i < 3; i++) await pass();
     await runner.integrations.sailSettled();
-    // The server's Task sessions sends it, carrying the task: the machine keeps no copy (ADR 0042).
-    expect(started.filter((r) => r.run.automation === SAIL_TASK_SESSIONS)).toMatchObject([
-      {
-        carriedTask: { id: task.id },
-        prompt: expect.stringContaining("Finish the form"),
-      },
-    ]);
-    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
-  });
 
-  it("puts a task no machine is on on its machine first, and starts there once", async () => {
-    const { board, machine, runOn, stalled, pass, agent, call, started } = await setup();
-    runOn(machine.id);
-    const task = stalled("Stuck");
-    const said: string[] = [];
-    agent.does = asks("Finish the form", () => `#${board.services.tasks.summary(task.id).number}`, said, call);
-    await pass();
-    expect(said[0]).toContain("Asked for a new agent session");
-    await pass();
-    expect(board.services.holds.get(task.id)?.machineId).toBe(machine.id);
-    await pass();
-    expect(started.filter((r) => r.run.automation === SAIL_TASK_SESSIONS)).toMatchObject([
-      { carriedTask: { id: task.id } },
-    ]);
-    const asked = board.services.tasks
-      .detail(task.id)
-      .events.filter((e) => e.type === "note" && String(e.payload?.text).startsWith("Orchestrate asked"));
-    expect(asked).toHaveLength(1);
+    // The server's Task sessions sends each, carrying the task: the machine keeps no copy (ADR 0042).
+    const sessions = started.filter((r) => r.run.automation === SAIL_TASK_SESSIONS);
+    expect(sessions).toHaveLength(2);
+    expect(new Set(sessions.map((r) => r.carriedTask?.id))).toEqual(new Set([there.id, nowhere.id]));
+    for (const { id } of [there, nowhere]) {
+      expect(sessions.find((r) => r.carriedTask?.id === id)?.prompt).toContain("Finish the form");
+      expect(board.services.holds.get(id)?.machineId).toBe(machine.id);
+      const asked = board.services.tasks
+        .detail(id)
+        .events.filter((e) => e.type === "note" && String(e.payload?.text).startsWith("Orchestrate asked"));
+      expect(asked).toHaveLength(1);
+      expect(() => runner.services.tasks.summary(id)).toThrow("Task not found");
+    }
   });
 
   it("starts nothing on a task nobody approved, or with no machine", async () => {

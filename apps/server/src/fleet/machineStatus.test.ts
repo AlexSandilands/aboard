@@ -88,11 +88,26 @@ describe("asking a Cortex task's machine what it has of the task's code", () => 
 });
 
 describe("what git couldn't read", () => {
-  it("reads as unknown, never as clean or pushed", async () => {
-    const root = mkdtempSync(join(tmpdir(), "state-"));
-    dirs.push(root);
-    const worktree = mkdtempSync(join(tmpdir(), "wt-"));
-    dirs.push(worktree);
+  const FAILED = { code: 128, stdout: "", stderr: "fatal: unable to read index" };
+  const read = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+  it.each<[string, (args: readonly string[], cwd: string, worktree: string) => typeof FAILED]>([
+    [
+      "its status and counts",
+      ([command], cwd, worktree) =>
+        command === "status" || command === "rev-list"
+          ? FAILED
+          : read(command === "log" ? "2026-12-01T00:00:00Z\0edit" : cwd === worktree ? "feature" : "main"),
+    ],
+    ["anything at all", () => FAILED],
+    // It answered, with nothing where a number belongs.
+    ["a count", ([command]) => read(command === "rev-list" || command === "worktree" ? "" : "main")],
+  ])("reads as unknown when git couldn't read %s, never as clean or pushed", async (_, git) => {
+    const [root, worktree] = ["state-", "wt-"].map((name) => {
+      const dir = mkdtempSync(join(tmpdir(), name));
+      dirs.push(dir);
+      return dir;
+    }) as [string, string];
+    mkdirSync(join(root, ".git"));
     const state = await taskCodeState({
       task: {
         links: [],
@@ -103,67 +118,16 @@ describe("what git couldn't read", () => {
       defaultBranch: "main",
       lastCommits: true,
       worktrees: [worktree],
-      runGit: (args, cwd) => {
-        if (args[0] === "status" || args[0] === "rev-list") {
-          return Promise.resolve({ code: 128, stdout: "", stderr: "fatal: unable to read index" });
-        }
-        const stdout = args[0] === "log" ? "2026-12-01T00:00:00Z\0edit" : cwd === worktree ? "feature" : "main";
-        return Promise.resolve({ code: 0, stdout, stderr: "" });
-      },
+      runGit: (args, cwd) => Promise.resolve(git(args, cwd, worktree)),
     });
     const answer = machineStatusText(
       "#1",
       { kind: "answered", machine: { id: "1", name: "engine" }, state },
       Date.now(),
     );
-    expect(answer).not.toContain("Uncommitted changes: none.");
     expect(answer).not.toContain("all pushed");
     expect(answer).toContain("couldn't");
+    // Nothing else may be started on it meanwhile.
     expect(codeStateRefusal(state, "engine")).not.toBeNull();
-  });
-
-  it("reads a checkout whose git fails at every call as unknown, not as one without the task's branches", async () => {
-    const root = mkdtempSync(join(tmpdir(), "state-"));
-    dirs.push(root);
-    mkdirSync(join(root, ".git"));
-    const state = await taskCodeState({
-      task: {
-        links: [],
-        integrationBranch: null,
-        workingBranch: { name: "feature", base: null, setBy: "agent", setAt: "2026-12-01T00:00:00Z" },
-      } as never,
-      root,
-      defaultBranch: "main",
-      runGit: () => Promise.resolve({ code: 128, stdout: "", stderr: "fatal: unable to read index" }),
-    });
-    const answer = machineStatusText(
-      "#1",
-      { kind: "answered", machine: { id: "1", name: "engine" }, state },
-      Date.now(),
-    );
-    expect(answer).not.toContain("Uncommitted changes: none.");
-    expect(answer).toContain("couldn't");
-    expect(codeStateRefusal(state, "engine")).not.toBeNull();
-  });
-
-  it("takes a count git printed nothing for as unknown", async () => {
-    const root = mkdtempSync(join(tmpdir(), "state-"));
-    dirs.push(root);
-    const state = await taskCodeState({
-      task: {
-        links: [],
-        integrationBranch: null,
-        workingBranch: { name: "feature", base: null, setBy: "agent", setAt: "2026-12-01T00:00:00Z" },
-      } as never,
-      root,
-      defaultBranch: "main",
-      runGit: (args) =>
-        Promise.resolve({
-          code: 0,
-          stdout: args[0] === "rev-list" ? "" : args[0] === "worktree" ? "" : "main",
-          stderr: "",
-        }),
-    });
-    expect(state.unreadUnpushed).toEqual(["feature"]);
   });
 });

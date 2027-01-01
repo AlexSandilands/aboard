@@ -173,16 +173,21 @@ describe("a runner's stores", () => {
     expect(git(repo, "branch", "--list")).toMatch(/dirty/);
   });
 
-  it("keeps a deleted board's store when a worktree gets changes while it is being removed", async () => {
+  it("takes no call for a deleted board while its store is being removed, and keeps it when a worktree gets changes then", async () => {
     const parent = mkdtempSync(join(tmpdir(), "runner-late-"));
     cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
     mkdirSync(join(parent, "home"));
     const worktrees = join(parent, "home", "boards", "work1234", "worktrees");
     const late = join(worktrees, "sessions", "checkout", "late");
     let looks = 0;
-    // An editor writes just after the first look: git sees the change only at the second.
+    let meanwhile: () => Promise<number[]> = () => Promise.resolve([]);
+    let answered: number[] = [];
+    // The board's calls come in, and an editor writes, just after the first look: git sees the change at the second.
     const runGit: RunGit = async (args, cwd, env) => {
-      if (args[0] === "status" && cwd === late && ++looks === 2) writeFileSync(join(late, "wip.txt"), "late");
+      if (args[0] === "status" && cwd === late && ++looks === 2) {
+        answered = await meanwhile();
+        writeFileSync(join(late, "wip.txt"), "late");
+      }
       return defaultRunGit(args, cwd, env);
     };
     const server = await runner({ homeDir: join(parent, "home") }, { runGit });
@@ -192,58 +197,20 @@ describe("a runner's stores", () => {
     git(repo, "init", "-q");
     git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
     git(repo, "worktree", "add", "-q", "-b", "late", late);
+    const store = server.contexts()[1]!.services;
+    const task = store.tasks.create({ title: "Theirs", projectId: store.projects.general().id });
+    const agents = () => call(server, `/b/work1234/api/tasks/${task.id}`);
+    // At the machine's one address, by the task it names.
+    const routed = () => call(server, `/api/tasks/${task.id}`);
+    const cortexs = () => call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER);
+    meanwhile = async () => (await Promise.all([agents(), routed(), cortexs()])).map((res) => res.status);
 
     const refused = await call(server, `${FLEET_STORES_PATH}/work1234`, FROM_SERVER, { method: "DELETE" });
     expect(refused.status).toBe(409);
     expect(readFileSync(join(late, "wip.txt"), "utf8")).toBe("late");
-    // The store still answers: nothing of it was closed.
-    expect((await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);
-  });
-
-  it("takes no call for a board's store while it is being removed", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "runner-closing-"));
-    cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
-    mkdirSync(join(parent, "home"));
-    const worktrees = join(parent, "home", "boards", "work1234", "worktrees");
-    const tree = join(worktrees, "sessions", "checkout", "tree");
-    let looking!: () => void;
-    const looked = new Promise<void>((resolve) => (looking = resolve));
-    let go!: () => void;
-    const gone = new Promise<void>((resolve) => (go = resolve));
-    // Git is slow to answer the first look, while the board's calls come in.
-    const runGit: RunGit = async (args, cwd, env) => {
-      if (args[0] === "status" && cwd === tree) {
-        looking();
-        await gone;
-      }
-      return defaultRunGit(args, cwd, env);
-    };
-    const server = await runner({ homeDir: join(parent, "home") }, { runGit });
-    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER);
-    const store = server.contexts()[1]!;
-    const task = store.services.tasks.create({ title: "Theirs", projectId: store.services.projects.general().id });
-    const repo = join(parent, "checkout");
-    mkdirSync(repo);
-    git(repo, "init", "-q");
-    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
-    git(repo, "worktree", "add", "-q", "-b", "tree", tree);
-
-    const removing = call(server, `${FLEET_STORES_PATH}/work1234`, FROM_SERVER, { method: "DELETE" });
-    await looked;
-    try {
-      const agent = await call(server, `/b/work1234/api/tasks/${task.id}`);
-      expect(agent.status).toBe(409);
-      expect(((await agent.json()) as { error: { message: string } }).error.message).toMatch(/being removed/);
-      const fromServer = await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER);
-      expect(fromServer.status).toBe(409);
-      // At the machine's one address too, by the task it names.
-      const routed = await call(server, `/api/tasks/${task.id}`);
-      expect(routed.status).toBe(409);
-    } finally {
-      go();
-    }
-    expect((await removing).status).toBe(204);
-    expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(false);
+    expect(answered, "calls while it was being removed").toEqual([409, 409, 409]);
+    // The store answers again: nothing of it was closed.
+    expect(await meanwhile()).toEqual([200, 200, 200]);
   });
 
   it("opens the stores it has at its next start, and the others when one can't be opened", async () => {

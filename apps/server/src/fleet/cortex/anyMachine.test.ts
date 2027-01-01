@@ -127,33 +127,39 @@ function sailPass(board: Awaited<ReturnType<typeof setup>>["board"]) {
 }
 
 describe("Any machine on a cloud board", () => {
-  it("picks the machine as Start planned starts the task, and sends the start with it", async () => {
-    const { board, runner, machine, task, start } = await setup();
-    expect(await start()).toMatchObject({ machineId: machine.id });
-    expect(board.services.holds.get(task.id)).toMatchObject({
-      machineId: machine.id,
-    });
-    // The pick isn't the task's machine: the next time it is picked again.
-    expect(board.services.tasks.summary(task.id).runOn).toBe(ANY_MACHINE);
-    // Cortex sends the start itself (ADR 0042): the machine, which keeps no copy, has nothing to ask first.
-    expect(board.services.machinePicks.standing(task.id)?.machineId).toBe(machine.id);
-    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
-  });
-
-  it("leaves a task no machine can take in Planned, spending no attempt, and starts it once one can", async () => {
-    const { board, machine, project, task, link } = await setup();
+  it("waits for an offline machine with no attempt spent, then starts only as many tasks as it has room for", async () => {
+    const { board, runner, machine, project, task, link } = await setup();
     const s = board.services;
-    asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
+    const other = asOwner(() => s.tasks.create({ projectId: project.id, title: "And this", plan: PLAN }));
+    asOwner(() => s.tasks.setRunOn(other.id, ANY_MACHINE, "user"));
+    for (const t of [task, other]) asOwner(() => s.tasks.update(t.id, { sail: true }, "user"));
     s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
+    s.sail.setMachineLimits(machine.id, { maxConcurrent: 1 });
     const pass = sailPass(board);
+
     await link(false);
     await pass();
-    expect(s.sail.runsForTask(task.id)).toEqual([]);
-    expect(s.tasks.summary(task.id)).toMatchObject({ status: "planned", hold: null, attention: [] });
-    expect(board.integrations.machinePickNow(task.id)).toMatchObject({ machineId: null, reason: "engine is offline" });
+    for (const t of [task, other]) {
+      expect(s.sail.runsForTask(t.id)).toEqual([]);
+      expect(s.tasks.summary(t.id)).toMatchObject({ status: "planned", hold: null, attention: [] });
+    }
+
     await link(true);
     await pass();
-    expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+    const started = [task, other].find((t) => s.holds.get(t.id))!;
+    const waiting = [task, other].find((t) => !s.holds.get(t.id))!;
+    expect([started, waiting]).not.toContain(undefined);
+    expect(s.holds.get(started.id)).toMatchObject({ machineId: machine.id });
+    expect(s.sail.runsForTask(waiting.id)).toEqual([]);
+    // The pick isn't the task's machine: the next time it is picked again. The machine keeps no copy of it (ADR 0042).
+    expect(s.tasks.summary(started.id).runOn).toBe(ANY_MACHINE);
+    expect(s.machinePicks.standing(started.id)?.machineId).toBe(machine.id);
+    expect(() => runner.services.tasks.summary(started.id)).toThrow("Task not found");
+
+    // The first start failed (nothing starts in this test), so its room is free again.
+    await pass();
+    expect(s.holds.get(waiting.id)).not.toBeNull();
+    expect(s.sail.runsForTask(started.id)).toHaveLength(1);
   });
 });
 

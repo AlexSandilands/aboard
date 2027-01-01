@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { cloneProjectOperation, type OperationContext } from "./operations.ts";
@@ -84,108 +84,97 @@ beforeAll(() => {
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
 describe("checking a folder for a project's checkout", () => {
-  it("takes a main checkout whose origin names the same repository, whatever the URL's form", async () => {
-    const { check, folder } = await checkCheckout("~/Projects/app", REMOTE, rules);
-    expect(check).toEqual({ ok: true, path: "~/Projects/app", branch: "main", error: null });
-    expect(folder).toBe(join(home, "Projects", "app"));
+  const made: string[] = [];
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  /** A checkout in Projects whose origin is `url`, or is what `config` writes as git's own file has it. */
+  const checkout = (name: string, url: string | null, config?: string) => {
+    const dir = repo(join(home, "Projects", name), url);
+    made.push(dir);
+    if (config) appendFileSync(join(dir, ".git", "config"), config);
+    return dir;
+  };
+  const refused = async (input: string, error: string, remote = REMOTE) => {
+    const { check, folder } = await checkCheckout(input, remote, rules);
+    expect(check, `${input} for ${remote}`).toMatchObject({ ok: false, error });
+    expect(folder).toBeNull();
+  };
+
+  it("takes the main checkout of the repository, however its folder and its origin are written", async () => {
+    const app = join(home, "Projects", "app");
+    for (const input of ["~/Projects/app", join(home, "app-link")]) {
+      const { check, folder } = await checkCheckout(input, REMOTE, rules);
+      expect(check, `checking ${input}`).toMatchObject({ ok: true, branch: "main", error: null });
+      // Where a symlink leads, not the link.
+      expect(folder, `checking ${input}`).toBe(app);
+    }
+
+    const origin = (line: string) => `[remote "origin"]\n\t${line}\n`;
+    const mirrored = '[url "/srv/mirror/app.git"]\n\tinsteadOf = https://github.com/acme/app.git\n';
+    const checkouts: Array<[remote: string, dir: string]> = [
+      [REMOTE, checkout("tunnel", "ssh://git@ssh.github.com:443/acme/app.git")],
+      ["forge/team/app", checkout("forge", "git@forge:team/app.git")],
+      ["forge/team/app", checkout("short", "forge:team/app.git")],
+      [REMOTE, checkout("quoted", null, origin('url = "https://github.com/acme/app.git"'))],
+      [REMOTE, checkout("comment", null, origin("url = https://github.com/acme/app.git ; the main one"))],
+      [REMOTE, checkout("continued", null, origin("url = https://github.com/acme/\\\napp.git"))],
+      [
+        REMOTE,
+        checkout("cleared", null, origin("url = /srv/old.git\n\turl =\n\tURL = https://github.com/acme/app.git")),
+      ],
+      [REMOTE, checkout("rewritten", "https://github.com/acme/app.git", mirrored)],
+    ];
+    for (const [remote, dir] of checkouts) {
+      expect(await checkoutRepository(dir, runGit), `the repository of ${dir}`).toBe(remote);
+      expect((await checkCheckout(dir, remote, rules)).check, `checking ${dir}`).toMatchObject({ ok: true });
+    }
   });
 
-  it("follows a symlink and records where it leads", async () => {
-    const { check, folder } = await checkCheckout(join(home, "app-link"), REMOTE, rules);
-    expect(check.ok).toBe(true);
-    expect(folder).toBe(join(home, "Projects", "app"));
-  });
-
-  it.each([
-    ["~/Projects/other", "~/Projects/other is a clone of github.com/acme/other, not github.com/acme/app"],
-    ["~/Projects/plain", "~/Projects/plain isn't a git repository"],
-    ["~/Projects/nameless", "~/Projects/nameless has no `origin` remote to check against github.com/acme/app"],
-    [
+  it("refuses any other folder, and says what it is instead", async () => {
+    await refused("~/Projects/other", "~/Projects/other is a clone of github.com/acme/other, not github.com/acme/app");
+    await refused("~/Projects/plain", "~/Projects/plain isn't a git repository");
+    await refused(
+      "~/Projects/nameless",
+      "~/Projects/nameless has no `origin` remote to check against github.com/acme/app",
+    );
+    await refused(
       "~/Projects/app-wt",
       "~/Projects/app-wt is a worktree of ~/Projects/app; choose the main checkout, ~/Projects/app",
-    ],
-    [
+    );
+    await refused(
       "~/Projects/app/src",
       "~/Projects/app/src is inside the repository at ~/Projects/app; choose ~/Projects/app itself",
-    ],
-    ["~/.runner/repos/github.com-acme-app", "That folder is the runner's own (~/.runner); choose one of yours"],
-    ["~", "That folder holds the runner's own data (~/.runner); choose the project's own folder"],
-    ["~/nowhere", "There's no folder ~/nowhere on engine"],
-    ["Projects/app", "Type the folder's full path, starting with / or ~"],
-  ])("refuses %s", async (input, error) => {
-    const { check, folder } = await checkCheckout(input, REMOTE, rules);
-    expect(check.ok).toBe(false);
-    expect(check.error).toBe(error);
-    expect(folder).toBeNull();
+    );
+    await refused(
+      "~/.runner/repos/github.com-acme-app",
+      "That folder is the runner's own (~/.runner); choose one of yours",
+    );
+    await refused("~", "That folder holds the runner's own data (~/.runner); choose the project's own folder");
+    await refused("~/nowhere", "There's no folder ~/nowhere on engine");
+    await refused("Projects/app", "Type the folder's full path, starting with / or ~");
+
+    // Origins that only look like the repository's address.
+    const unrelated = checkout("unrelated", "git@other:repo.git");
+    await refused(unrelated, "~/Projects/unrelated is a clone of other/repo, not forge/team/app", "forge/team/app");
+    const relative = checkout("relative", "github.com/acme/app.git");
+    await refused(relative, "~/Projects/relative's origin, github.com/acme/app.git, names no repository");
+    expect(await checkoutRepository(relative, runGit)).toBeNull();
+    // Of several URLs git fetches from the first; the others are mirrors it only pushes to.
+    const both = checkout("both", "https://github.com/acme/app.git");
+    git(both, "remote", "set-url", "--add", "origin", "https://mirror.example/acme/app.git");
+    expect([await checkoutRepository(both, runGit), await originOf(both, runGit)]).toEqual([REMOTE, REMOTE]);
+    await refused(
+      both,
+      "~/Projects/both is a clone of github.com/acme/app, not mirror.example/acme/app",
+      "mirror.example/acme/app",
+    );
   });
 
-  it("takes GitHub's SSH over the HTTPS port and a host with no dot for the repository they name", async () => {
-    const tunnel = repo(join(home, "Projects", "tunnel"), "ssh://git@ssh.github.com:443/acme/app.git");
-    expect((await checkCheckout(tunnel, REMOTE, rules)).check.ok).toBe(true);
-    const forge = repo(join(home, "Projects", "forge"), "git@forge:team/app.git");
-    expect((await checkCheckout(forge, "forge/team/app", rules)).check.ok).toBe(true);
-    for (const dir of [tunnel, forge]) rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("refuses an origin that names no address for a repository whose own has no dot in its host", async () => {
-    const dir = repo(join(home, "Projects", "unrelated"), "git@other:repo.git");
-    expect((await checkCheckout(dir, "forge/team/app", rules)).check).toMatchObject({
-      ok: false,
-      error: "~/Projects/unrelated is a clone of other/repo, not forge/team/app",
-    });
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("refuses an origin that is a relative path, though it reads like the repository's address", async () => {
-    const dir = repo(join(home, "Projects", "relative"), "github.com/acme/app.git");
-    expect(await checkoutRepository(dir, runGit)).toBeNull();
-    expect((await checkCheckout(dir, REMOTE, rules)).check).toMatchObject({
-      ok: false,
-      error: "~/Projects/relative's origin, github.com/acme/app.git, names no repository",
-    });
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("takes git's short form with no user, and names the repository of one that is another's", async () => {
-    const dir = repo(join(home, "Projects", "short"), "forge:team/app.git");
-    expect(await checkoutRepository(dir, runGit)).toBe("forge/team/app");
-    expect((await checkCheckout(dir, "forge/team/app", rules)).check.ok).toBe(true);
-    expect((await checkCheckout(dir, REMOTE, rules)).check).toMatchObject({
-      ok: false,
-      error: "~/Projects/short is a clone of forge/team/app, not github.com/acme/app",
-    });
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it.each([
-    ["in quotes", 'url = "https://github.com/acme/app.git"'],
-    ["with a comment after it", "url = https://github.com/acme/app.git ; the main one"],
-    ["continued on a second line", "url = https://github.com/acme/\\\napp.git"],
-    ["after others an empty one clears", "url = /srv/old.git\n\turl =\n\tURL = https://github.com/acme/app.git"],
-  ])("reads an origin written %s as git does, for its repository and as a checkout of it", async (_, line) => {
-    const dir = repo(join(home, "Projects", "written"), null);
-    appendFileSync(join(dir, ".git", "config"), `[remote "origin"]\n\t${line}\n`);
-    expect(await checkoutRepository(dir, runGit)).toBe(REMOTE);
-    expect((await checkCheckout(dir, REMOTE, rules)).check.ok).toBe(true);
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("goes by the first of several URLs, which git fetches from, and not by a mirror it only pushes to", async () => {
-    const dir = repo(join(home, "Projects", "both"), "https://github.com/acme/app.git");
-    git(dir, "remote", "set-url", "--add", "origin", "https://mirror.example/acme/app.git");
-    expect(await checkoutRepository(dir, runGit)).toBe(REMOTE);
-    expect(await originOf(dir, runGit)).toBe(REMOTE);
-    expect((await checkCheckout(dir, REMOTE, rules)).check.ok).toBe(true);
-    expect((await checkCheckout(dir, "mirror.example/acme/app", rules)).check).toMatchObject({
-      ok: false,
-      error: "~/Projects/both is a clone of github.com/acme/app, not mirror.example/acme/app",
-    });
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("takes a main checkout whose Git directory is elsewhere, and neither its worktree nor its submodule", async () => {
+  it("knows a main checkout from its worktree, its submodule and a folder inside it, wherever Git's own is", async () => {
     const root = join(home, "Projects", "separate");
     const main = join(root, "main");
+    made.push(root);
     mkdirSync(root);
     git(root, "init", "--quiet", `--separate-git-dir=${join(root, "store.git")}`, main);
     git(main, "remote", "add", "origin", "https://github.com/acme/app.git");
@@ -194,28 +183,15 @@ describe("checking a folder for a project's checkout", () => {
     const other = join(home, "Projects", "other");
     git(main, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", other, "sub");
     git(join(main, "sub"), "remote", "set-url", "origin", "https://github.com/acme/other.git");
+    // Not a repository, so git by itself would look further up.
+    const broken = join(main, "broken");
+    mkdirSync(join(broken, ".git"), { recursive: true });
 
     expect(await checkoutRepository(main, runGit)).toBe(REMOTE);
     expect((await checkCheckout(main, REMOTE, rules)).check.ok).toBe(true);
-    expect(await checkoutRepository(join(root, "linked"), runGit)).toBeNull();
-    expect(await checkoutRepository(join(main, "sub"), runGit)).toBeNull();
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  it("doesn't take the repository around a folder for the folder's own", async () => {
-    // Not a repository, so git by itself would look further up.
-    const dir = join(home, "Projects", "app", "broken");
-    mkdirSync(join(dir, ".git"), { recursive: true });
-    expect(await checkoutRepository(dir, runGit)).toBeNull();
-    expect(await checkoutRepository(join(home, "Projects", "app", "src"), runGit)).toBeNull();
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("reads origin as configured, not as an insteadOf rewrite would send it", async () => {
-    const dir = repo(join(home, "Projects", "mirrored"), "https://github.com/acme/app.git");
-    git(dir, "config", "url./srv/mirror/app.git.insteadOf", "https://github.com/acme/app.git");
-    expect((await checkCheckout(dir, REMOTE, rules)).check.ok).toBe(true);
-    rmSync(dir, { recursive: true, force: true });
+    for (const dir of [join(root, "linked"), join(main, "sub"), broken, join(home, "Projects", "app", "src")]) {
+      expect(await checkoutRepository(dir, runGit), `the repository of ${dir}`).toBeNull();
+    }
   });
 });
 
@@ -262,7 +238,7 @@ describe("cloning a project", () => {
     return { context, updates, calls };
   };
 
-  it("clones the URL into the folder named, reporting git's progress", async () => {
+  it("clones the URL into the folder named, and leaves nothing behind when that fails", async () => {
     const { context, updates, calls } = ctx(
       { path: "~/fresh/app", url: "https://github.com/acme/app.git", remote: REMOTE },
       (dest, onOutput) => {
@@ -282,17 +258,12 @@ describe("cloning a project", () => {
       join(home, "fresh", "app"),
     ]);
     expect(updates).toEqual([{ progress: "Receiving objects:  42% (42/100)" }]);
-  });
 
-  it("leaves nothing behind when the clone fails", async () => {
-    const { context } = ctx(
-      { path: "~/failed/app", url: "https://github.com/acme/app.git", remote: REMOTE },
-      (dest) => {
-        mkdirSync(join(dest, ".git"), { recursive: true });
-        return 128;
-      },
-    );
-    await expect(cloneProjectOperation(rules).run(context)).rejects.toThrow(
+    const failed = ctx({ path: "~/failed/app", url: "https://github.com/acme/app.git", remote: REMOTE }, (dest) => {
+      mkdirSync(join(dest, ".git"), { recursive: true });
+      return 128;
+    });
+    await expect(cloneProjectOperation(rules).run(failed.context)).rejects.toThrow(
       "Couldn't clone https://github.com/acme/app.git: Authentication failed",
     );
     expect(existsSync(join(home, "failed", "app"))).toBe(false);
@@ -339,15 +310,14 @@ describe("a folder project's folder", () => {
     }
   });
 
-  it("knows a root holds every folder on it, on Windows as elsewhere", () => {
+  // Windows paths by their own rules, whatever this runs on.
+  it("is a full path, and is held by every folder above it, on Windows as elsewhere", () => {
     expect(contains("/", "/home/me", "posix")).toBe(true);
     expect(contains("/home/me", "/home/me2", "posix")).toBe(false);
     expect(contains("C:\\", "c:\\Users\\me", "win32")).toBe(true);
     expect(contains("\\\\server\\share\\", "\\\\server\\share\\notes", "win32")).toBe(true);
     expect(contains("C:\\Users", "C:\\Users2", "win32")).toBe(false);
-  });
 
-  it("must be a full path: on Windows with its drive or share, not one relative to the current drive", () => {
     expect(isFullPath("/home/me/notes", "posix")).toBe(true);
     expect(isFullPath("notes", "posix")).toBe(false);
     expect(isFullPath("C:\\notes", "win32")).toBe(true);
