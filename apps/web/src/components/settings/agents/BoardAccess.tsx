@@ -69,7 +69,7 @@ export function BoardAccess({
           </SettingsRow>
           <SettingsRow
             title="Skills"
-            description="How to plan, track and review work on the board. Kept up to date for you."
+            description="How to plan, track and review work on the board"
             status={<StatusText line={there[0]!.skills!} />}
             control={
               <Button size="sm" variant="ghost-muted" onClick={() => openSettings("skills")}>

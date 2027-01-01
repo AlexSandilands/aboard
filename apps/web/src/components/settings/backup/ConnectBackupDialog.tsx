@@ -115,10 +115,7 @@ export function ConnectBackupDialog({
         }}
       >
         <DialogPanel className="flex flex-col gap-3 text-sm">
-          <p className="text-muted-foreground">
-            Every board is saved to a private repository of yours, every hour. Make a new one, or use one that already
-            has backups.
-          </p>
+          <p className="text-muted-foreground">Saves every board to a private repository, every hour</p>
           <Button
             className="self-start"
             size="sm"

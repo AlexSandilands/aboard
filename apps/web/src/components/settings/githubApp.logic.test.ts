@@ -85,9 +85,16 @@ describe("this computer's gh in Settings", () => {
       }),
     );
     expect(rows).toMatchObject([
-      { title: "Using gh as octo", badge: { text: "Signed in" }, command: null },
+      { title: "Using gh as octo on github.com", badge: { text: "Signed in" }, command: null },
       { title: "gh on ghe.example.com", command: "gh auth login --hostname ghe.example.com" },
     ]);
+    // The same account on both: only the host tells the rows apart.
+    const same = ["github.com", "ghe.example.com"].map((host) => ({ host, login: "octo", authenticated: true }));
+    expect(ghRows(gh({ accounts: same })).map((row) => row.title)).toEqual([
+      "Using gh as octo on github.com",
+      "Using gh as octo on ghe.example.com",
+    ]);
+    expect(ghRows(gh({ accounts: same.slice(0, 1) }))).toMatchObject([{ title: "Using gh as octo" }]);
     // A gh too old to say as whom.
     expect(ghRows(gh({ accounts: [] }))).toMatchObject([{ title: "Using gh", command: null }]);
   });

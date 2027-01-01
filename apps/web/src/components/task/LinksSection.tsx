@@ -281,7 +281,7 @@ export function AddLinkPopover({
             placeholder="Paste a PR, ticket key, T3 thread or URL"
             onChange={(event) => setValue(event.currentTarget.value)}
           />
-          <div className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
+          <div className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground empty:hidden">
             {preview && PreviewIcon ? (
               <>
                 {classified?.kind === "url" ? (
@@ -298,9 +298,7 @@ export function AddLinkPopover({
               </>
             ) : value.trim() ? (
               <span>{unrecognisedLinkHint(value, t3)}</span>
-            ) : (
-              <span>Detects GitHub PRs, ticket keys, T3 Code threads and URLs.</span>
-            )}
+            ) : null}
           </div>
         </form>
       </PopoverPopup>

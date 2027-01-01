@@ -25,7 +25,7 @@ export function ProjectRepositoryRow({ project }: { project: Project }) {
       description={
         project.onMachine
           ? "None: it is known by its folder on a machine. Once that folder has a git remote other machines can use, or you give an address here, the project is known by that instead, and any machine can work on it."
-          : "How agents and machines know this project. Any git address works."
+          : "How machines find the project. Any git address works."
       }
       control={
         <Input

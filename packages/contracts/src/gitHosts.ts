@@ -5,6 +5,15 @@ import { z } from "zod";
 // server's GitHost (apps/server/src/integrations/git/gitHost.ts) carries the behaviour. Only GitHub exists today
 // (docs/decisions/0014-git-hosts.md).
 
+/** How often an open pull request that nothing is happening on is read again; busy ones are read sooner. */
+export const PR_POLL_INTERVAL_MS = 2 * 60_000;
+
+/** "2 minutes", "minute", "90 seconds": an interval as it follows "every". */
+export const everyInterval = (ms: number): string => {
+  const [count, unit] = ms % 60_000 === 0 ? [ms / 60_000, "minute"] : [Math.round(ms / 1000), "second"];
+  return count === 1 ? unit : `${count} ${unit}s`;
+};
+
 export const GitHostKind = z.enum(["github"]);
 export type GitHostKind = z.infer<typeof GitHostKind>;
 

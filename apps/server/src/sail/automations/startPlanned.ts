@@ -63,7 +63,7 @@ const FIELDS: SailField[] = [
     tier: "essential",
     kind: "skill",
     builtinLabel: "Default workflow",
-    help: "What the agent follows to do the work.",
+    help: "How the agent goes about the work",
     info: "The default is the board's own workflow, from the hand-off prompt.",
   },
   ...runnerFields("taskRun"),

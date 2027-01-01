@@ -20,7 +20,7 @@ import {
 } from "./windowZoom.logic";
 
 /*
- * The task window's zoom (Appearance → Motion → Zoom windows from their source): the window grows out of the docked
+ * The task window's zoom (Appearance → Motion → Zoom the task window from its card): the window grows out of the docked
  * panel when that is open, otherwise out of the task's card, and shrinks back when it docks or closes. A FLIP on the
  * window's popup: it is laid out at rest and animated from (or to) a transform that puts it on its source, which the
  * compositor runs. Without a source the window keeps its fade (`AppRouteModal`).

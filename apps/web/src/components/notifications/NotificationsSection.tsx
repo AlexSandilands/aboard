@@ -74,7 +74,7 @@ function PopupsRow() {
     <SettingsRow
       id="board.notifications.popups"
       title={desktop ? "Pop-ups on this computer" : "Pop-ups in this browser"}
-      description="When the board isn't in front of you. Everything is behind the bell either way."
+      description="Only when the board isn't in front of you"
       status={view.note}
       control={<Switch aria-label="Pop-ups" checked={view.on} disabled={view.disabled} onCheckedChange={change} />}
     />

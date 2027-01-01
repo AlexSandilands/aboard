@@ -100,7 +100,7 @@ query and mapping are `githubSnapshot.ts`):
   variables), at most 25 PRs a query and 4 queries at a time. A link is due once its tier's interval has passed since
   `syncedAt` (a little early, so a tick doesn't just miss it). Each cycle that sends queries logs how many PRs and
   queries it used (`debug`).
-- **Tiers** (`prTier`), by how likely the PR is to change:
+- **Tiers** (`prTier`), by how likely the PR is to change. Warm is `PR_POLL_INTERVAL_MS` in contracts, which Settings names too:
 
   | Tier | Every | PRs |
   | ---- | ----- | --- |

@@ -56,7 +56,7 @@ export function RecentlyDeletedSection({ settings }: { settings: AppSettings }) 
       {tasks.length === 0 ? (
         <SettingsRow
           title={trash.error ? "Couldn't load deleted tasks" : "No deleted tasks"}
-          description={trash.error ? trash.error.message : "Tasks you delete stay here until they expire."}
+          description={trash.error ? trash.error.message : "You can restore a deleted task from here"}
         />
       ) : null}
       {tasks.map((task) => {

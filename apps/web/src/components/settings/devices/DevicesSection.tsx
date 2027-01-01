@@ -173,9 +173,7 @@ function SignedInPart({ browsers, asking, ...row }: { browsers: ListedDevice[]; 
           </li>
         ) : null}
       </ListRows>
-      <SettingsNote>
-        The browsers and desktop apps you use Cortex in. A new one can&apos;t manage Cortex until you allow it.
-      </SettingsNote>
+      <SettingsNote>A new one can&apos;t manage Cortex until you allow it</SettingsNote>
     </SettingsSection>
   );
 }
@@ -197,9 +195,7 @@ function AppsPart({ apps, onAdd, ...row }: { apps: ListedDevice[]; onAdd: () => 
               <DeviceRow key={device.id} device={device} {...row} />
             ))}
           </ListRows>
-          <SettingsNote>
-            Assistants and scripts that use your boards for you. They can never manage Cortex.
-          </SettingsNote>
+          <SettingsNote>They can never manage Cortex</SettingsNote>
         </>
       ) : (
         <SettingsRow

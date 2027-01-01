@@ -1,6 +1,7 @@
 import { storageKey, type ModelComparisonGroup, type StatsModelComparison } from "@repo/contracts";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { Fragment, useState } from "react";
+import { InfoHover } from "~/components/shared/InfoHover";
 import { Badge } from "~/components/ui/badge";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
@@ -85,7 +86,17 @@ export function ModelsTable({ models }: { models: StatsModelComparison }) {
   return (
     <div className="@container space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Models compared</h3>
+        <div className="flex items-center gap-1">
+          <h3 className="text-sm font-medium">Models compared</h3>
+          <InfoHover label="More about Models compared">
+            A task falls under the model of its build: the model its Start planned run used, or the session or thread
+            that worked on it while it was In Progress. Sessions linked while it was in Backlog or Planned count as
+            planning (unless they were labelled as implementing it), in Review as review; Review PRs and the board
+            reviewer are review, Fix PRs is fixes. Cost is the whole task, every phase, as an API-equivalent estimate:
+            the figure is the median per task, the bar splits the mean by phase. Groups under {FEW_TASKS} tasks are
+            greyed out.
+          </InfoHover>
+        </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground" id="stats-models-grouping">
             Group by
@@ -179,16 +190,12 @@ export function ModelsTable({ models }: { models: StatsModelComparison }) {
           <p className="sr-only">The last column shows {metric.label}; open a row for every metric.</p>
         </>
       )}
-      <p className="text-xs text-muted-foreground">
-        A task falls under the model of its build: the model its Start planned run used, or the session or thread that
-        worked on it while it was In Progress. Sessions linked while it was in Backlog or Planned count as planning
-        (unless they were labelled as implementing it), in Review as review; Review PRs and the board reviewer are
-        review, Fix PRs is fixes. Cost is the whole task, every phase, as an API-equivalent estimate: the figure is the
-        median per task, the bar splits the mean by phase. Groups under {FEW_TASKS} tasks are greyed out.
-        {models.skipped > 0
-          ? ` ${models.skipped} finished ${models.skipped === 1 ? "task isn't" : "tasks aren't"} compared: nothing recorded building ${models.skipped === 1 ? "it" : "them"}.`
-          : ""}
-      </p>
+      {models.skipped > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {models.skipped} finished {models.skipped === 1 ? "task isn't" : "tasks aren't"} compared: nothing recorded
+          building {models.skipped === 1 ? "it" : "them"}.
+        </p>
+      ) : null}
     </div>
   );
 }

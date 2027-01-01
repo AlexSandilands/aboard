@@ -93,19 +93,11 @@ export function End() {
                   />
                 ))}
               </CardGroup>
-              <p className="text-xs text-muted-foreground">
-                {skipped.length === 1
-                  ? "It is marked in Settings until you do it."
-                  : "These are marked in Settings until you do them."}
-              </p>
             </section>
           ) : null}
         </div>
       </div>
-      <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-5 py-3.5 sm:px-8">
-        <span className="min-w-0 text-xs text-muted-foreground">
-          {skipped.length === 0 ? "This guide is in Settings if you need it again." : ""}
-        </span>
+      <footer className="flex shrink-0 items-center justify-end border-t border-border/60 px-5 py-3.5 sm:px-8">
         <Button onClick={leave}>Go to the board</Button>
       </footer>
     </>

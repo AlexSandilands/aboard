@@ -9,7 +9,7 @@ import { AskAgentMenu } from "~/components/handoff/HandoffActions";
 import { FROM_SETTINGS_LIST } from "~/components/settings/shell/settingsNavigation";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 
 export function AddAutomationDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const navigate = useNavigate();
@@ -22,9 +22,6 @@ export function AddAutomationDialog({ open, onOpenChange }: { open: boolean; onO
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Add automation</DialogTitle>
-          <DialogDescription>
-            The built-in automations are already in the list. Here you add your own.
-          </DialogDescription>
         </DialogHeader>
         <DialogPanel className="@container space-y-5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted/30 px-3 py-2.5">

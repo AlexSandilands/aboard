@@ -32,11 +32,15 @@ export function keepAlive(socket: WebSocket, everyMs: number = PING_EVERY_MS, on
   /** What had arrived by the last ping; null before the first. */
   let before: number | null = null;
   const timer = setInterval(() => {
+    // Closed before the listener below was there.
+    if (socket.readyState === socket.CLOSED) return clearInterval(timer);
     // Not only the pong: a long message on its way holds that up behind it.
     if (before !== null && bytesRead(socket) === before) {
       socket.terminate();
       return;
     }
+    // `close` comes a while after a socket is ended, and a server that stops may have closed what `onPing` reads by then.
+    if (socket.readyState !== socket.OPEN) return;
     onPing?.();
     if (socket.readyState !== socket.OPEN) return;
     before = bytesRead(socket);

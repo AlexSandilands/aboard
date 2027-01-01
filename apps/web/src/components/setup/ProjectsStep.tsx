@@ -36,7 +36,7 @@ export function ProjectsStep() {
         folders
           ? sail
             ? "Pick their folders on this computer. In a git repository, each task gets a copy of its own and your files stay as they are."
-            : "Pick the folders you work in. Each gets a lane on the board, and its tasks show up there."
+            : "Each folder gets a lane on the board"
           : sail
             ? "Type the addresses of their repositories. Each task gets a copy of its own, on a computer that has the repository."
             : "Type the addresses of the repositories you work in. Each gets a lane on the board, and its tasks show up there."

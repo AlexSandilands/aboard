@@ -16,7 +16,7 @@ export function HeadlessReviewerRows({ settings }: { settings: AppSettings }) {
       <SettingsRow
         id="tasks.review.board-reviewer"
         title="Backup reviewer"
-        description="If no agent reviews a round, one is started just for that. It can only read."
+        description="Steps in when no agent reviews a round. It can only read."
         info="It starts after the task's T3 thread was nudged, if there is one, in the task's worktree on the machine the task runs on."
         control={
           <Switch

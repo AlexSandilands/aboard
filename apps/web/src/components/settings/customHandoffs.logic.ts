@@ -143,7 +143,7 @@ export function handoffProjectsLabel(
 export const handoffDoes = (handoff: Pick<CustomHandoff, "target" | "skipDialog">): string => {
   const what = handoffTargetLabel(handoff.target);
   const a = /^[AEIOU]/.test(what) ? "an" : "a";
-  return handoff.skipDialog ? `Starts ${a} ${what} at once.` : `Opens the ${what} dialog filled in.`;
+  return handoff.skipDialog ? `Starts ${a} ${what} at once.` : `Opens the ${what} dialog`;
 };
 
 /** A prompt's own words on one line, without the task's reference it opens with. */

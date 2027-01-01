@@ -130,7 +130,7 @@ export const NOTIFICATION_SWITCHES: ReadonlyArray<{ id: NotificationSwitch; labe
   {
     id: "news",
     label: "Other news",
-    description: "A task is no longer blocked, and other updates from Sail. Nothing to act on.",
+    description: "A task is no longer blocked, and other updates from Sail",
   },
 ];
 

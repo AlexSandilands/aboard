@@ -54,9 +54,15 @@ export interface GitHostRow {
 /**
  * A host's row. A used-up API limit says when it resets and keeps the host signed in, with no hint to sign in again:
  * signing in again wouldn't help, the limit is the account's. Nor would it for a host the CLI couldn't reach (the
- * network is down): the board checks again shortly.
+ * network is down): the board checks again shortly. `several`: it is one of several hosts, which may have the same
+ * account, so the title says which.
  */
-export function gitHostAccountRow(kind: GitHostStatus["kind"], account: GitHostAccount, now = Date.now()): GitHostRow {
+export function gitHostAccountRow(
+  kind: GitHostStatus["kind"],
+  account: GitHostAccount,
+  now = Date.now(),
+  several = false,
+): GitHostRow {
   const { cli, label } = gitHostDefinition(kind);
   if (!account.authenticated) {
     return {
@@ -66,7 +72,10 @@ export function gitHostAccountRow(kind: GitHostStatus["kind"], account: GitHostA
       command: cli.loginCommand(account.host),
     };
   }
-  const row = { title: `Using ${cli.name}${account.login ? ` as ${account.login}` : ""}`, command: null };
+  const row = {
+    title: `Using ${cli.name}${account.login ? ` as ${account.login}` : ""}${several ? ` on ${account.host}` : ""}`,
+    command: null,
+  };
   const signedIn = `Signed in to ${account.host} on this computer.`;
   if (account.unreachable) {
     return {
@@ -85,7 +94,7 @@ export function gitHostAccountRow(kind: GitHostStatus["kind"], account: GitHostA
   }
   return {
     ...row,
-    description: `${signedIn} Pull requests are read, reviewed and merged with this account.`,
+    description: "Pull requests are read, reviewed and merged as you",
     badge: { variant: "success", text: "Signed in" },
   };
 }

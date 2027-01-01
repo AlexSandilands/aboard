@@ -12,6 +12,8 @@ the code are the rest of `docs/` (start at [docs/README.md](docs/README.md)).
   brand-neutral `@repo/*` scope.
 - **Never touch the real data dirs** (`~/.<name>`, `~/.<name>-cortex`, `~/.<name>-runner`), in tests or by hand.
 - **PR titles follow Conventional Commits**, like the commits: `feat(web): add favicon options`.
+- **A pull request that adds on-screen text lists each new line** and why it earns its place
+  ([the rule](docs/reference/style.md#text-earns-its-place)).
 - **Don't run `pnpm dev` or `pnpm desktop` from a worktree.** They run this computer's Cortex on the user's
   real data dirs (`~/.<name>-cortex`, and `~/.<name>-runner` for the runner inside it) and the ports of the
   Cortex the user runs from main (Cortex :4319, its runner :4318, Vite :5317), so this branch's code and

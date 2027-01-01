@@ -370,8 +370,9 @@ A click anywhere on a row, or Enter or Space on its name (a button with `aria-ex
 and the mean cost, then each phase's mean cost and share with the models that spent it, and what other runs added.
 
 A group under 5 tasks (`FEW_TASKS`) is greyed, its bar faded, with a "few tasks" badge; when more than half a band's
-groups are, a line under the band suggests a longer period. A footnote gives the phase rules in short, says costs are
-API-equivalent estimates (the figure a median, the bar a mean), and counts the `skipped` tasks. The grouping and the
+groups are, a line under the band suggests a longer period. An info button beside the heading gives the phase rules in
+short and says costs are API-equivalent estimates (the figure a median, the bar a mean); a line under the table counts the
+`skipped` tasks when there are any. The grouping and the
 picked metric are remembered in this browser under `storageKey("stats-models")`. The logic (bands, shares, metric
 formats, the stored choice) is in `models.logic.ts`, tested in `models.logic.test.ts`.
 

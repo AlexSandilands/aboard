@@ -166,7 +166,7 @@ function GithubDetail({
           <DetailHeader
             icon={<SourceTile kind="github" large />}
             title="GitHub"
-            subtitle="Reads your pull requests and issues, and merges when you say so."
+            subtitle="Pull requests, issues and merging"
           />
           <GithubConnection settings={settings} />
           {app && app.repositories.length > 0 ? (
