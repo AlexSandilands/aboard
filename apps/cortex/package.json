@@ -13,8 +13,5 @@
   "dependencies": {
     "@repo/contracts": "workspace:*",
     "@repo/server": "workspace:*"
-  },
-  "devDependencies": {
-    "tsx": "^4.23.15"
   }
 }

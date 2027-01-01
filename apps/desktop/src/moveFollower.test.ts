@@ -42,6 +42,14 @@ function setup(over: Partial<MoveFollowerDeps> & { answer?: boolean } = {}) {
 }
 
 describe("Switch this app to it", () => {
+  it("changes nothing when the user cancels, and can be asked again", async () => {
+    const { follower, asked, followed } = setup({ answer: false });
+    expect(await follower.follow(NEW)).toEqual({ outcome: "declined" });
+    expect(await follower.follow(NEW)).toEqual({ outcome: "declined" });
+    expect(asked).toHaveLength(2);
+    expect(followed).toEqual([]);
+  });
+
   it("refuses, without asking, what isn't another server's address", async () => {
     const { follower, asked } = setup({ answer: true });
     const refused = [

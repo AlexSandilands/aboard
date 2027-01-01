@@ -76,6 +76,14 @@ describe("prReviewsAtHead", () => {
     expect(at.pending.map((r) => r.slot.id)).toEqual(["b"]);
   });
 
+  it("takes no verdict from a run that failed or only tried it out, whatever it left behind", () => {
+    const verdictOf = (over: object) =>
+      prReviewsAtHead([{ ...review("a", H1), ...over }], LINK, H1, slots(["a", 3])).combined;
+    expect(verdictOf({})?.handoff).toBe("clean");
+    expect(verdictOf({ status: "failed" })).toBeNull();
+    expect(verdictOf({ dryRun: true })).toBeNull();
+  });
+
   it("waits for a reviewer whose last round is still running at an older head", () => {
     const running = { ...failed("b", H1), status: "running" as const };
     const runs = [review("a", H2), running, review("a", H1, fix())];

@@ -34,63 +34,38 @@ const switches = (text: string) => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, SERVICE_SWITCHES_FILE), text);
 };
-const runs = (part: "runner" | "cortex", platform: NodeJS.Platform = "linux") =>
-  serviceRuns(part, { env: {}, home, platform });
 
 describe("serviceRuns", () => {
-  it("is for the part that is switched on in an installed service", () => {
-    expect(runs("runner")).toBe(false);
-    unit('"/opt/x" "--service"');
-    // The defaults: the runner alone.
-    expect(runs("runner")).toBe(true);
-    expect(runs("cortex")).toBe(false);
-    switches('{ "runner": false }');
-    expect(runs("runner")).toBe(false);
-    switches('{ "runner": true }');
-    expect(runs("runner", "win32")).toBe(false);
-  });
-
-  it("finds the agent on a Mac, one from before it held both too", () => {
-    expect(runs("runner", "darwin")).toBe(false);
-    plist("/opt/x", "--service");
-    expect([runs("runner", "darwin"), runs("cortex", "darwin")]).toEqual([true, false]);
-    // Each system has its own place for it.
-    expect(runs("runner", "linux")).toBe(false);
-    switches('{ "cortex": true }');
-    expect([runs("runner", "darwin"), runs("cortex", "darwin")]).toEqual([false, true]);
-    switches('{ "runner": false }');
-    expect(runs("runner", "darwin")).toBe(false);
-    plist("/opt/x", "--runner");
-    expect([runs("runner", "darwin"), runs("cortex", "darwin")]).toEqual([true, false]);
-  });
-
-  it("reads switches from when the service held the board server, without its part", () => {
-    unit('"/opt/x" "--service"');
-    switches('{ "runner": true, "server": true, "now": ["server"] }');
-    expect(runs("runner")).toBe(true);
-    expect(runs("cortex")).toBe(false);
-  });
-
-  it("is for the runner alone of a service from before it held both, and not for switches that can't be read", () => {
-    switches('{ "cortex": true }');
-    unit('"/opt/x" "--runner"');
-    // Its runner runs, whatever the switches say: the app uses it rather than start a second on its port.
-    expect(runs("runner")).toBe(true);
-    expect(runs("cortex")).toBe(false);
-    unit('"/opt/x" "--service"');
-    switches("{ nonsense");
-    expect(runs("runner")).toBe(false);
-  });
-
-  it("is for this computer's Cortex when it is switched on, and not for the runner inside it", () => {
-    unit('"/opt/x" "--service"');
-    switches('{ "runner": true, "cortex": true }');
-    expect(runs("cortex")).toBe(true);
-    // The runner runs inside the service's Cortex: not one the app could use alone for a Cortex elsewhere.
-    expect(runs("runner")).toBe(false);
-    switches('{ "runner": true }');
-    expect(runs("cortex")).toBe(false);
-    expect(runs("runner")).toBe(true);
+  it("is for the part its file and its switches have on, in files of older versions too", () => {
+    const rows: Array<[flag: "--service" | "--runner" | null, switched: string | null, on: string[]]> = [
+      [null, '{ "runner": true, "cortex": true }', []],
+      // The defaults: the runner alone.
+      ["--service", null, ["runner"]],
+      ["--service", '{ "runner": false }', []],
+      ["--service", '{ "cortex": true }', ["cortex"]],
+      // The runner inside the service's Cortex isn't one the app could use alone.
+      ["--service", '{ "runner": true, "cortex": true }', ["cortex"]],
+      // From when the service held the board server.
+      ["--service", '{ "runner": true, "server": true, "now": ["server"] }', ["runner"]],
+      ["--service", "{ nonsense", []],
+      // From before it held both: its runner runs, whatever the switches say, and a second would fight it for the port.
+      ["--runner", '{ "runner": false, "cortex": true }', ["runner"]],
+    ];
+    const root = home;
+    for (const platform of ["linux", "darwin"] as const) {
+      for (const [i, [flag, switched, on]] of rows.entries()) {
+        home = join(root, `${platform}-${i}`);
+        if (flag && platform === "linux") unit(`"/opt/x" "${flag}"`);
+        if (flag && platform === "darwin") plist("/opt/x", flag);
+        if (switched) switches(switched);
+        const runsOn = (where: NodeJS.Platform) =>
+          (["runner", "cortex"] as const).filter((part) => serviceRuns(part, { env: {}, home, platform: where }));
+        expect(runsOn(platform), `${platform} ${flag} ${switched}`).toEqual(on);
+        // Each system has its own place for the file, and Windows none.
+        expect([...runsOn(platform === "linux" ? "darwin" : "linux"), ...runsOn("win32")]).toEqual([]);
+      }
+    }
+    home = root;
   });
 });
 
@@ -106,7 +81,7 @@ describe("serviceCortexUrl", () => {
     signIn('{ "kind": "tailscale", "publicUrl": "https://here.example.ts.net/", "cookieSecret": "s" }');
     expect(serviceCortexUrl(files())).toBe("https://here.example.ts.net");
     // The runner inside it is the one the app uses, not one to start another beside.
-    expect(runs("runner")).toBe(false);
+    expect(serviceRuns("runner", files())).toBe(false);
     expect(serviceHolds("runner", files())).toBe(true);
     // The file stays when the Cortex is switched off.
     switches('{ "runner": true, "cortex": false }');

@@ -53,6 +53,10 @@ describe("newestServerRelease", () => {
       version: "1.6.0",
       prerelease: false,
     });
+    // Its tag says so, whatever GitHub was told: a board that took one couldn't go back over its migrations.
+    expect(newest([entry("v1.6.0-rc.2", built)], "1.5.0")).toBeNull();
+    const never = [entry("v1.8.0", { ...built, draft: true }), entry("v1.7.0-beta.1", rc), entry("pacman", built)];
+    expect(newest(never, "1.5.0", { prereleases: true })).toBeNull();
   });
 
   it("passes over a release that is still being built, for the one before it", () => {

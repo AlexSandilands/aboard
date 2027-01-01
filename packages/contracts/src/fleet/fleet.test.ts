@@ -38,21 +38,6 @@ describe("release versions", () => {
 });
 
 describe("machine status", () => {
-  it("drops a login this version doesn't know", () => {
-    const status = MachineStatus.parse({
-      version: "1.4.2",
-      platform: "linux-x64",
-      runsInFlight: 0,
-      logins: [
-        { name: "gh", state: "ok", detail: null },
-        { name: "jj", state: "ok", detail: null },
-      ],
-      update: { state: "idle", targetVersion: null, error: null },
-      selfUpdate: true,
-    });
-    expect(status.logins.map((l) => l.name)).toEqual(["gh"]);
-  });
-
   const base = {
     version: "1.4.2",
     platform: "linux-x64",
@@ -62,15 +47,12 @@ describe("machine status", () => {
     selfUpdate: true,
   };
 
-  it("reads a runner's T3 Code, and one from before it reported none", () => {
-    expect(MachineStatus.parse(base).t3).toBeNull();
-    expect(MachineStatus.parse({ ...base, t3: { state: "read-only", detail: null } }).t3).toEqual({
-      state: "read-only",
-      detail: null,
-    });
-  });
+  it("reads an older runner's, and keeps what it can of a newer one's", () => {
+    // Unread, a machine looks offline, and can't be told to update.
+    const unsaid = { os: null, readiness: null, pushes: null, kind: null, t3: null };
+    expect(MachineStatus.parse(base)).toMatchObject({ ...base, ...unsaid });
 
-  it("reads each project's push, drops one it can't read, and reads a runner that sends none", () => {
+    const login = { name: "gh", state: "ok", detail: null };
     const push = {
       projectId: "p1",
       title: "aboard",
@@ -80,35 +62,31 @@ describe("machine status", () => {
       detail: null,
       command: null,
     };
-    expect(MachineStatus.parse(base).pushes).toBeNull();
-    expect(MachineStatus.parse({ ...base, pushes: "lots" }).pushes).toBeNull();
-    expect(MachineStatus.parse({ ...base, pushes: [push, { ...push, state: "levitating" }] }).pushes).toEqual([push]);
-  });
-
-  it("reads the OS and readiness items of a newer runner, dropping what it can't, and none from an older one", () => {
-    expect(MachineStatus.parse(base)).toMatchObject({ os: null, readiness: null });
     const tmux = { id: "tmux", group: "cli", state: "missing", detail: null, fix: null };
-    const status = MachineStatus.parse({
+    const os = { id: "arch", name: "Arch Linux", packageManager: "pacman" };
+    const t3 = { state: "read-only", detail: null };
+    const known = { ...base, logins: [login], pushes: [push], readiness: [tmux], os, kind: "laptop", t3 };
+    expect(MachineStatus.parse(known)).toMatchObject(known);
+
+    const newer = {
       ...base,
-      os: { id: "arch", name: "Arch Linux", packageManager: "pkgsrc" },
+      logins: [login, { ...login, name: "jj" }],
+      pushes: [push, { ...push, state: "levitating" }],
       readiness: [tmux, { ...tmux, id: "x", group: "telepathy" }, { ...tmux, id: "y", state: "meh" }],
+      os: { ...os, packageManager: "pkgsrc" },
+      kind: "mainframe",
+      t3: { ...t3, state: "sleeping" },
+    };
+    expect(MachineStatus.parse(newer)).toMatchObject({
+      ...base,
+      logins: [login],
+      pushes: [push],
+      readiness: [tmux],
+      os: { ...os, packageManager: null },
+      kind: null,
+      t3: null,
     });
-    // A package manager this board has no command for reads as unknown; the rest of the OS stays.
-    expect(status.os).toEqual({ id: "arch", name: "Arch Linux", packageManager: null });
-    expect(status.readiness).toEqual([tmux]);
-    expect(MachineStatus.parse({ ...base, readiness: "yes" }).readiness).toBeNull();
-  });
-
-  it("reads what kind of computer it is, and none from an older runner or one it doesn't know", () => {
-    expect(MachineStatus.parse({ ...base, kind: "laptop" }).kind).toBe("laptop");
-    expect(MachineStatus.parse(base).kind).toBeNull();
-    expect(MachineStatus.parse({ ...base, kind: "mainframe" }).kind).toBeNull();
-  });
-
-  it("drops only the T3 part when its state is one this version doesn't know", () => {
-    const status = MachineStatus.parse({ ...base, t3: { state: "sleeping", detail: null } });
-    expect(status.t3).toBeNull();
-    expect(status.version).toBe("1.4.2");
+    expect(MachineStatus.parse({ ...base, pushes: "lots", readiness: "yes" })).toMatchObject({ ...base, ...unsaid });
   });
 });
 
