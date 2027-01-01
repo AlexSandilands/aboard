@@ -75,6 +75,8 @@ jobs:
         with:
           name: plan
           path: tests.json
+          # A rerun of the failed jobs puts its own in the place of the first try's.
+          overwrite: true
 
   static:
     name: static checks and builds
@@ -123,6 +125,7 @@ jobs:
         with:
           name: result-linux-${{ matrix.part }}
           path: result
+          overwrite: true
 
   windows:
     name: tests (windows, ${{ matrix.part }})
@@ -157,6 +160,7 @@ jobs:
         with:
           name: result-windows-${{ matrix.part }}
           path: result
+          overwrite: true
 
   windows-build:
     name: desktop build (windows)

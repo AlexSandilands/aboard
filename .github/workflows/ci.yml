@@ -48,6 +48,7 @@ jobs:
         with:
           name: tests
           path: tests.json
+          overwrite: true
 
   tests:
     name: tests (${{ matrix.part }})
