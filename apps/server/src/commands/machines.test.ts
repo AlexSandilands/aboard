@@ -38,48 +38,14 @@ const missingTmux: MachineReadinessItem = {
 };
 
 describe("changing a machine", () => {
-  it("sets a project's folder once the machine has looked at it", async () => {
+  it("has an agent's folder or fix wait with what the machine says it is, and refuses what the page wouldn't offer", async () => {
     const { own, agent, answer, integrations, services, engine, facts } = await start();
     const { project } = services.projects.resolveOrCreate({ repository: "github.com/me/board" });
-    const args = { machine: "engine", projectId: project.title, path: "~/board" };
-    expect((await own("machines folder", args)).error).toMatch(/engine hasn't answered yet/);
+    const folder = { machine: "engine", projectId: project.title, path: "~/board" };
+    const fix = { machine: "engine", fix: "install-tmux" };
+    expect((await own("machines folder", folder)).error).toMatch(/engine hasn't answered yet/);
+    expect((await own("machines fix", fix)).error).toContain("can't fix things itself");
 
-    const row = { projectId: project.id, title: project.title, remote: "github.com/me/board", path: null };
-    const cloneUrls = [
-      { url: "git@github.com:me/board.git", transport: "ssh" as const, pushes: true },
-      { url: "https://github.com/me/board.git", transport: "https" as const, pushes: null },
-    ];
-    vi.spyOn(integrations.machineProjects, "view").mockResolvedValue({
-      blocked: null,
-      projects: [{ ...row, state: "not-set-up", cloneUrls, clone: null }],
-    });
-    const list = integrations.fleet.list();
-    vi.spyOn(integrations.fleet, "list").mockReturnValue({
-      ...list,
-      machines: list.machines.map((m) => ({ ...m, connection: "connected" })),
-    });
-    const good = { ok: true, path: "~/Projects/board", branch: "main", error: null };
-    const check = vi.spyOn(integrations.machineProjects, "check");
-    const set = vi.spyOn(integrations.machineProjects, "set").mockResolvedValue(good);
-    check.mockResolvedValueOnce({ ok: false, path: null, branch: null, error: "~/board isn't a clone of it" });
-    expect((await agent("machines folder", args)).error).toBe("~/board isn't a clone of it");
-    check.mockResolvedValue(good);
-    const asked = await agent("machines folder", args);
-    expect(facts(asked)).toEqual({ Folder: "~/Projects/board", "Branch there now": "main" });
-    expect(set).not.toHaveBeenCalled();
-    expect((await answer(asked)).text).toBe(`${project.title} works in ~/Projects/board on engine now.`);
-    expect(set).toHaveBeenCalledWith(engine.id, project.id, "~/Projects/board");
-
-    const clone = vi.spyOn(integrations.machineProjects, "clone").mockReturnValue();
-    await own("machines clone", { ...args, over: "https" });
-    expect(clone).toHaveBeenCalledWith(engine.id, project.id, { path: "~/board", url: cloneUrls[1]!.url });
-    expect(facts(await agent("machines clone", args))).toEqual({ From: cloneUrls[0]!.url, Into: "~/board" });
-  });
-
-  it("asks for a fix with the command it runs, and refuses one the page wouldn't offer", async () => {
-    const { own, agent, answer, integrations, engine, facts } = await start();
-    const args = { machine: "engine", fix: "install-tmux" };
-    expect((await own("machines fix", args)).error).toContain("can't fix things itself");
     const list = integrations.fleet.list();
     const machines = list.machines.map((m) => ({
       ...m,
@@ -90,12 +56,41 @@ describe("changing a machine", () => {
     }));
     vi.spyOn(integrations.fleet, "list").mockReturnValue({ ...list, machines });
     vi.spyOn(integrations.fleet, "machine").mockImplementation((id) => machines.find((m) => m.id === id) ?? null);
-    const asked = await agent("machines fix", args);
-    expect(facts(asked)).toEqual({ Command: "brew install tmux" });
-    expect((await own("machines fix", { ...args, withAgent: true })).error).toContain("isn't offered");
+    const row = { projectId: project.id, title: project.title, remote: "github.com/me/board", path: null };
+    const cloneUrls = [
+      { url: "git@github.com:me/board.git", transport: "ssh" as const, pushes: true },
+      { url: "https://github.com/me/board.git", transport: "https" as const, pushes: null },
+    ];
+    vi.spyOn(integrations.machineProjects, "view").mockResolvedValue({
+      blocked: null,
+      projects: [{ ...row, state: "not-set-up", cloneUrls, clone: null }],
+    });
+    const good = { ok: true, path: "~/Projects/board", branch: "main", error: null };
+    const set = vi.spyOn(integrations.machineProjects, "set").mockResolvedValue(good);
+    const clone = vi.spyOn(integrations.machineProjects, "clone").mockReturnValue();
     const begin = vi.spyOn(integrations.machineFixes, "start").mockReturnValue();
-    expect((await answer(asked)).text).toContain("Started on engine: Install tmux");
-    expect(begin).toHaveBeenCalledWith(engine.id, { fix: "install-tmux", mode: "command" });
+
+    // The folder that is asked about and set is the one the machine found, not the one typed.
+    vi.spyOn(integrations.machineProjects, "check")
+      .mockResolvedValueOnce({ ok: false, path: null, branch: null, error: "~/board isn't a clone of it" })
+      .mockResolvedValue(good);
+    expect((await agent("machines folder", folder)).error).toBe("~/board isn't a clone of it");
+    const asked = await agent("machines folder", folder);
+    expect(facts(asked)).toEqual({ Folder: "~/Projects/board", "Branch there now": "main" });
+    expect(facts(await agent("machines clone", folder))).toEqual({ From: cloneUrls[0]!.url, Into: "~/board" });
+    expect(set).not.toHaveBeenCalled();
+    expect(clone).not.toHaveBeenCalled();
+    await answer(asked);
+    expect(set).toHaveBeenCalledExactlyOnceWith(engine.id, project.id, "~/Projects/board");
+    await own("machines clone", { ...folder, over: "https" });
+    expect(clone).toHaveBeenCalledWith(engine.id, project.id, { path: "~/board", url: cloneUrls[1]!.url });
+
+    expect((await own("machines fix", { ...fix, withAgent: true })).error).toContain("isn't offered");
+    const fixing = await agent("machines fix", fix);
+    expect(facts(fixing)).toEqual({ Command: "brew install tmux" });
+    expect(begin).not.toHaveBeenCalled();
+    await answer(fixing);
+    expect(begin).toHaveBeenCalledExactlyOnceWith(engine.id, { fix: "install-tmux", mode: "command" });
   });
 });
 

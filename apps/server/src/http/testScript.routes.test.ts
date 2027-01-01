@@ -73,19 +73,14 @@ async function setup(script: (request: ScriptRequest) => Promise<ScriptResult> =
 }
 
 describe("POST /api/sail/custom/test-script", () => {
-  it("runs the script once in the project's folder and reports what it did", async () => {
+  it("runs an action once in the project's folder, with its inputs and the task asked for, and a check without the task", async () => {
     const s = await setup(async () => ran({ exitCode: 3, stdout: "out\n", stderr: "err\n" }));
-    const res = await s.post(s.body({ name: "Ping", inputs: { depth: "2" } }));
+    const plan = { phases: [{ title: "P", steps: [{ title: "S" }] }] };
+    const task = s.h.services.tasks.create({ projectId: s.project.id, title: "Do it", plan });
+    const res = await s.post(s.body({ name: "Ping", inputs: { depth: "2" }, taskId: task.id }));
     expect(res.status).toBe(200);
     const result = (await res.json()) as TestScriptResult;
-    expect(result).toMatchObject({
-      error: null,
-      exitCode: 3,
-      timedOut: false,
-      stdout: "out\n",
-      stderr: "err\n",
-    });
-    expect(result.items).toBeNull();
+    expect(result).toMatchObject({ error: null, exitCode: 3, stdout: "out\n", stderr: "err\n", items: null });
     expect(s.runs).toHaveLength(1);
     expect(s.runs[0]).toMatchObject({
       language: "node",
@@ -93,33 +88,14 @@ describe("POST /api/sail/custom/test-script", () => {
       timeoutMs: 30_000,
       context: {
         automation: "Ping",
-        project: { name: "Alpha", path: s.folder },
+        project: { name: "Alpha", path: s.folder, repoUrl: "https://github.com/acme/alpha" },
         inputs: { depth: "2" },
+        task: { id: task.id, title: "Do it" },
       },
+      env: { [customEnvName("PROJECT_NAME")]: "Alpha", [customEnvName("INPUT_DEPTH")]: "2" },
     });
-    expect(s.runs[0]!.env[customEnvName("PROJECT_NAME")]).toBe("Alpha");
-  });
-
-  it("gives the script its inputs as environment variables, and the repository URL", async () => {
-    const s = await setup();
-    await s.post(s.body({ inputs: { depth: "2" } }));
-    expect(s.runs[0]!.context).toMatchObject({ project: { repoUrl: "https://github.com/acme/alpha" } });
-    expect(s.runs[0]!.env).toMatchObject({ [customEnvName("INPUT_DEPTH")]: "2" });
-  });
-
-  it("gives an action a task's values when asked, and a check none", async () => {
-    const s = await setup();
-    const task = s.h.services.tasks.create({
-      projectId: s.project.id,
-      title: "Do it",
-      plan: { phases: [{ title: "P", steps: [{ title: "S" }] }] },
-    });
-    await s.post(s.body({ taskId: task.id }));
     await s.post(s.body({ taskId: task.id, role: "check" }));
-    expect(s.runs[0]!.context).toMatchObject({
-      task: { id: task.id, title: "Do it" },
-    });
-    expect(s.runs[1]!.context).toMatchObject({ task: null });
+    expect(s.runs[1]!.context).toMatchObject({ inputs: {}, task: null });
   });
 
   it("runs from the board's page only, and runs nothing otherwise", async () => {

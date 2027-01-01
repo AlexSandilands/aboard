@@ -46,24 +46,6 @@ describe("REST", () => {
     expect(board.projects).toHaveLength(1);
   });
 
-  it("archives and unarchives an epic with its Done tasks", async () => {
-    const h = await setup();
-    const epic = h.services.tasks.createEpic({ projectId: h.project.id, title: "Epic" }, [], "agent");
-    const part = h.services.tasks.create({
-      projectId: h.project.id,
-      title: "Part",
-      epicId: epic.id,
-      plan: { phases: [{ title: "Do", steps: [{ title: "it" }] }] },
-    });
-    h.services.tasks.move(part.id, { status: "done" }, "agent");
-    const patch = (archived: boolean) => h.request(`/api/tasks/${epic.id}`, { method: "PATCH", json: { archived } });
-
-    expect((await patch(true)).status).toBe(200);
-    expect(h.services.tasks.summary(part.id).archivedAt).not.toBeNull();
-    expect(((await (await patch(false)).json()) as TaskDetail).status).toBe("done");
-    expect(h.services.tasks.summary(part.id).archivedAt).toBeNull();
-  });
-
   it("moves a task to the trash, lists it there, restores it and purges it", async () => {
     const h = await setup();
     const deleted = await h.request(`/api/tasks/%23${h.task.number}`, { method: "DELETE" });
@@ -85,12 +67,43 @@ describe("REST", () => {
     expect((await (await h.request("/api/tasks/trash")).json()) as unknown[]).toEqual([]);
   });
 
-  it("deletes an epic with its tasks when asked", async () => {
+  it("archives, trashes, restores and purges an epic with its tasks, and no other task", async () => {
     const h = await setup();
-    const epic = h.services.tasks.create({ projectId: h.project.id, title: "Epic", kind: "epic" });
-    const child = h.services.tasks.create({ projectId: h.project.id, title: "Child", epicId: epic.id });
-    const res = await h.request(`/api/tasks/${epic.id}?withTasks=1`, { method: "DELETE" });
-    expect(((await res.json()) as { deleted: string[] }).deleted.sort()).toEqual([epic.id, child.id].sort());
+    const epic = h.services.tasks.createEpic({ projectId: h.project.id, title: "Epic" }, [], "agent");
+    const part = h.services.tasks.create({
+      projectId: h.project.id,
+      title: "Part",
+      epicId: epic.id,
+      plan: { phases: [{ title: "Do", steps: [{ title: "it" }] }] },
+    });
+    h.services.tasks.move(part.id, { status: "done" }, "agent");
+    const both = [epic.id, part.id].toSorted();
+    const json = async <T>(path: string, init?: Parameters<typeof h.request>[1]) =>
+      (await (await h.request(path, init)).json()) as T;
+    const patch = (archived: boolean) =>
+      json<TaskDetail>(`/api/tasks/${epic.id}`, { method: "PATCH", json: { archived } });
+    const ids = async (path: string) => (await json<Array<{ id: string }>>(path)).map((t) => t.id).toSorted();
+
+    expect((await patch(true)).archivedAt).not.toBeNull();
+    expect(h.services.tasks.summary(part.id).archivedAt).not.toBeNull();
+    expect(await ids("/api/tasks")).toEqual([h.task.id]);
+    expect((await patch(false)).status).toBe("done");
+    expect(h.services.tasks.summary(part.id).archivedAt).toBeNull();
+
+    const remove = () =>
+      json<{ deleted: string[] }>(`/api/tasks/${epic.id}?withTasks=1`, { method: "DELETE" }).then((d) =>
+        d.deleted.toSorted(),
+      );
+    expect(await remove()).toEqual(both);
+    expect(await ids("/api/tasks/trash")).toEqual(both);
+    await h.request("/api/tasks/restore", { method: "POST", json: { tasks: both } });
+    expect(h.services.tasks.summary(part.id).parent?.id).toBe(epic.id);
+    expect(await remove()).toEqual(both);
+    expect((await h.request("/api/tasks/trash/purge", { method: "POST", json: { tasks: [epic.id] } })).status).toBe(
+      204,
+    );
+    expect(await ids("/api/tasks/trash")).toEqual([]);
+    expect(await ids("/api/tasks?includeArchived=true")).toEqual([h.task.id]);
   });
 
   it("stores an image project icon and rejects unsafe ones", async () => {

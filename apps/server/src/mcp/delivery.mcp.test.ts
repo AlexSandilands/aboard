@@ -90,24 +90,22 @@ describe("epic delivery over MCP", () => {
     expect(back.text).toMatch(/can't go back to pull requests to main: #1 already started/);
   });
 
-  it("goes back to main while nothing started, and reuses the branch when switching again", async () => {
+  it("goes back and forth on one branch while nothing started, on an epic only, and says when none could be made", async () => {
     await call("create_epic", { title: "Checkout", repository, delivery: "integration" });
     expect(await call("update_task", { task: "#1", delivery: "main" })).not.toContain("Delivery: integration");
     expect(await call("update_task", { task: "#1", delivery: "integration" })).toContain(
       "Delivery: integration branch epic/1-checkout",
     );
     expect(pushed()).toEqual(["epic/1-checkout"]);
-  });
 
-  it("refuses delivery on a task, and says why a branch couldn't be made", async () => {
     await call("create_task", { title: "Model", repository, markdown });
-    const onTask = await result("update_task", { task: "#1", delivery: "integration" });
-    expect(onTask.isError).toBe(true);
-    expect(onTask.text).toContain("delivery is set on an epic");
+    const onTask = await result("update_task", { task: "#2", delivery: "integration" });
+    expect([onTask.isError, onTask.text]).toEqual([true, expect.stringContaining("delivery is set on an epic")]);
+
     gh.failNextMutation("Permission denied to acme/app");
-    const created = await call("create_epic", { title: "Checkout", repository, delivery: "integration" });
-    expect(created).toContain("Its delivery wasn't set: Couldn't make the epic's branch epic/2-checkout");
+    const created = await call("create_epic", { title: "Payments", repository, delivery: "integration" });
+    expect(created).toContain("Its delivery wasn't set: Couldn't make the epic's branch epic/3-payments");
     expect(created).toContain("Permission denied");
-    expect(h.services.tasks.summary(h.services.tasks.resolveId("#2")).delivery).toBeNull();
+    expect(h.services.tasks.summary(h.services.tasks.resolveId("#3")).delivery).toBeNull();
   });
 });

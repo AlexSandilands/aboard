@@ -36,12 +36,7 @@ describe("retrying a Sail run", () => {
   };
 
   /** A run of an automation on the task that ended as given. */
-  const endedRun = (
-    automation: string,
-    key: string,
-    status: "failed" | "skipped" | "succeeded",
-    output: Record<string, unknown> = {},
-  ) => {
+  const endedRun = (automation: string, key: string, status: "failed" | "skipped" | "succeeded") => {
     const s = h.services;
     const run = s.sail.record({
       automation,
@@ -51,7 +46,7 @@ describe("retrying a Sail run", () => {
     s.sail.start(run.id);
     return s.sail.finish(run.id, {
       status,
-      output,
+      output: {},
       ...(status === "failed" ? { error: "the board restarted", needsAttention: true } : {}),
     });
   };

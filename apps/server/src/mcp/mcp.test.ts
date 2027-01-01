@@ -57,8 +57,8 @@ import { createTestHarness } from "../test/harness.ts";
 type Harness = ReturnType<typeof createTestHarness>;
 
 /** Connects an SDK client to the Hono app in-process: the transport's fetch goes to app.request. */
-async function connect(h: Harness, name = "test-agent") {
-  const client = new Client({ name, version: "1.0.0" });
+async function connect(h: Harness) {
+  const client = new Client({ name: "test-agent", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
     fetch: (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
@@ -252,24 +252,19 @@ describe("MCP endpoint", () => {
       expect((await call("set_plan", { ...onlyPhaseOne, allowDeletes: true })).error).toBe(false);
     });
 
-    it("lets set_plan delete started steps with allowDeletes and lists what went", async () => {
-      await call("set_plan", { markdown });
+    it("replaces an untouched plan freely, and one with progress with allowDeletes, listing what went", async () => {
+      expect((await call("set_plan", { markdown: "## One\n- [ ] x\n- [ ] y\n" })).body).not.toContain("Deleted");
+      const replaced = await call("set_plan", { markdown });
+      expect([replaced.error, replaced.body]).toEqual([
+        false,
+        expect.stringContaining("Deleted 2 step(s): 1.1 x, 1.2 y."),
+      ]);
       const result = await call("set_plan", { markdown: "## Two\n- [ ] c\n", allowDeletes: true });
       expect(result.error).toBe(false);
       expect(result.body).toContain("Deleted 4 step(s): 1.1 a, 1.2 b, 2.1 c, 2.2 d.");
       expect(await planText()).toContain("1.1 [ ] c");
       // The Logbook keeps every deleted title, uncut, so the plan can be rebuilt.
       expect((await call("get_task", {})).body).toContain("deleted 4: 1.1 a, 1.2 b, 2.1 c, 2.2 d");
-    });
-
-    it("lets a first plan and a replace that only drops untouched steps through", async () => {
-      const first = await call("set_plan", { markdown: "## One\n- [ ] a\n- [ ] b\n" });
-      expect(first.error).toBe(false);
-      expect(first.body).not.toContain("Deleted");
-      // Nothing started, no notes: replacing is allowed, and the result still says what was dropped.
-      const replaced = await call("set_plan", { markdown: "## One\n- [ ] x\n" });
-      expect(replaced.error).toBe(false);
-      expect(replaced.body).toContain("Deleted 2 step(s): 1.1 a, 1.2 b.");
     });
 
     it("update_plan changes nothing when one reference is bad", async () => {

@@ -165,7 +165,7 @@ describe("signing a command line in", () => {
     expect(await cli.key()).toEqual({ state: "waiting" });
   });
 
-  it("signs in a computer without a browser with a code typed on another device", async () => {
+  it("signs in a computer without a browser with a code typed on another device, and only on a yes", async () => {
     const s = await hosted();
     const cli = commandLine(s, "engine");
     const { code, url } = await cli.ask();
@@ -188,6 +188,11 @@ describe("signing a command line in", () => {
     expect(reply).toMatchObject({ state: "signed-in", device: { name: "engine" } });
     expect(await cli.key()).toMatchObject({ state: "refused" });
     expect((await form(browser, CLI_SIGN_IN_CODE_PATH, { code })).status).toBe(400);
+
+    // A no gives it nothing.
+    const other = commandLine(s, "shuttle");
+    await form(browser, CLI_SIGN_IN_CODE_PATH, { code: (await other.ask()).code, decision: "cancel" });
+    expect(await other.key()).toMatchObject({ state: "refused" });
   });
 
   it("limits guesses at a code, and how many anybody can ask for", async () => {

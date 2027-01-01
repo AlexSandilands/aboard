@@ -191,10 +191,7 @@ describe("startServer", { timeout: 20_000 }, () => {
     expect(await runningServerUrl(config.homeDir)).toBe(server.url);
     await server.close();
     expect(await runningServerUrl(config.homeDir)).toBeNull();
-  });
-
-  it("ignores a server file left by a server that is gone", async () => {
-    const config = testConfig();
+    // Nor does a file left by one that is gone keep a restore away.
     writeFileSync(join(config.homeDir, "server.json"), JSON.stringify({ pid: 1, url: "http://127.0.0.1:1" }));
     expect(await runningServerUrl(config.homeDir)).toBeNull();
   });
@@ -216,20 +213,6 @@ describe("startServer", { timeout: 20_000 }, () => {
     }
     /** What goes over the wire: `fetch` would undo the encoding, but its headers say which it was. */
     const get = (url: string, encoding: string) => fetch(url, { headers: { "accept-encoding": encoding } });
-
-    it("writes the board's id in its pages, one's that can't be opened too, and nothing for an address of none", async () => {
-      const server = await withWebApp();
-      const boards = server.boards!;
-      const { id } = await boards.create({ name: "My Work", color: 1 });
-      const inPage = async (path: string) =>
-        /name="board" content="([^"]*)"/.exec(await (await fetch(`${server.url}${path}`)).text())?.[1];
-      const main = boards.list()[0]!.id;
-      expect(await inPage("/")).toBe(main);
-      expect(await inPage("/b/my-work/settings")).toBe(id);
-      expect(await inPage(`/b/${id}/?task=1`)).toBe(id);
-      expect(await inPage("/b/not-here/")).toBe("");
-      await server.close();
-    });
 
     it("streams events uncompressed and at once, from the revision the board was read at", async () => {
       const server = await withWebApp();
@@ -255,7 +238,7 @@ describe("startServer", { timeout: 20_000 }, () => {
       await server.close();
     });
 
-    it("writes the board of its address in every page", async () => {
+    it("writes the board of its address in every page, by its name or id, and none for an address of none", async () => {
       const server = await withWebApp();
       const boardOf = async (path: string) =>
         /name="board" content="([^"]*)"/.exec(await (await fetch(`${server.url}${path}`)).text())?.[1];
@@ -264,13 +247,13 @@ describe("startServer", { timeout: 20_000 }, () => {
       const made = await fetch(`${server.url}/api/boards`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: server.url },
-        body: JSON.stringify({ name: "Second", color: 25 }),
+        body: JSON.stringify({ name: "My Work", color: 25 }),
       });
       const { id: second } = (await made.json()) as { id: string };
       for (const path of ["/", "/index.html", "/settings/providers", "/?task=1"])
         expect(await boardOf(path)).toBe(first);
-      expect(await boardOf(`/b/${second}/`)).toBe(second);
-      expect(await boardOf(`/b/${second}/settings`)).toBe(second);
+      for (const path of [`/b/${second}/?task=1`, `/b/${second}/settings`, "/b/my-work/settings"])
+        expect(await boardOf(path)).toBe(second);
       // No board to ask for: the page finds out what is wrong from the list.
       expect(await boardOf("/b/zzzzzzzz/")).toBe("");
       await server.close();

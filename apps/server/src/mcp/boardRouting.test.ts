@@ -81,21 +81,6 @@ const cleanUp = () => stopServers();
 describe("a server with one board", TIMEOUT, () => {
   afterEach(cleanUp);
 
-  it("shows agents nothing of boards, and takes every call itself", async () => {
-    const s = await boardsServer(LOCAL);
-    const listed = await tools(s);
-    expect(listed.map((t) => t.name)).not.toContain("list_boards");
-    expect(listed.filter((t) => t.inputSchema.properties?.board)).toEqual([]);
-    expect(await instructions(s)).not.toContain("several boards");
-    const made = await tool(s, "add_to_backlog", { title: "Any", general: true });
-    expect(made).toContain("#1");
-    expect(made).not.toContain("Board:");
-    expect(await tool(s, "get_task", { task: "#1" })).toContain("Any");
-    // Its own name is right, and another one isn't quietly dropped.
-    expect(await tool(s, "get_task", { task: "#1", board: "main" })).toContain("Any");
-    expect(await tool(s, "get_task", { task: "#1", board: "Work" })).toMatch(/^! NOT_FOUND: There is no board "Work"/);
-  });
-
   it("knows which of its tools only read", async () => {
     for (const given of [LOCAL, { signIn: TEST_SIGN_IN }]) {
       const s = await boardsServer(given);
@@ -197,48 +182,6 @@ describe("a server with several boards", TIMEOUT, () => {
     );
   });
 
-  it("takes a board as the address of its pages has it, and asks when that is another one's name", async () => {
-    const t = await twoBoards();
-    const { s } = t;
-    await s.json(`${BOARDS_PATH}/${t.personal.id}`, { method: "PATCH", json: { name: "At Home!" } });
-    expect(await tool(s, "get_task", { task: "#1", board: "at-home" })).toContain("Buy milk");
-    expect(await tool(s, "get_task", { task: "#1", board: "personal" })).toContain(
-      'NOT_FOUND: There is no board "personal"',
-    );
-    const other = await s.add("at-home");
-    const refused = await tool(s, "add_note", { task: "#1", text: "x", board: "at-home" });
-    expect(refused).toMatch(/^! CONFLICT: "at-home" is the name of the board "at-home"/);
-    expect(refused).toContain(other.id);
-    expect(refused).toContain(t.personal.id);
-    // At one board's own address too, where it may not be guessed to be that one.
-    expect(await tool(s, "get_task", { task: "#1", board: "at-home" }, `/b/${t.personal.id}/mcp`)).toMatch(
-      /^! CONFLICT/,
-    );
-    expect(await tool(s, "get_task", { task: "#1", board: t.personal.id })).toContain("Buy milk");
-  });
-
-  it("asks which board a link in capitals means too, as the page there opens in any case", async () => {
-    const t = await twoBoards();
-    const { s } = t;
-    await s.json(`${BOARDS_PATH}/${t.personal.id}`, { method: "PATCH", json: { name: "Work!" } });
-    // `/b/Work/` opens "Work!", which is older.
-    const other = await s.add("Work");
-    servicesOf(s, other.id).tasks.create({
-      projectId: servicesOf(s, other.id).projects.general().id,
-      title: "Another one",
-    });
-    for (const at of ["/mcp", `/b/${other.id}/mcp`, `/b/${t.personal.id}/mcp`]) {
-      for (const board of ["Work", "WORK", "work"]) {
-        const refused = await tool(s, "add_note", { task: "#1", text: "x", board }, at);
-        expect(refused).toMatch(/^! CONFLICT: /);
-        expect(refused).toContain(other.id);
-        expect(refused).toContain(t.personal.id);
-      }
-    }
-    expect(await tool(s, "get_task", { task: "#1", board: "Work!" })).toContain("Buy milk");
-    expect(await tool(s, "get_task", { task: "#1", board: "WORK-2" })).toContain("Another one");
-  });
-
   it("refuses a call about two boards at once", async () => {
     const t = await twoBoards();
     expect(await tool(t.s, "update_task", { task: t.workTask.id, addBlockedBy: [t.homeTask.id] })).toContain(
@@ -272,15 +215,64 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(work.tasks.summaries().map((task) => task.gate!.needed)).toEqual([true, true]);
   });
 
-  it("asks which of two boards with the same repository is meant", async () => {
-    const t = await twoBoards();
-    t.home.projects.create({ repository: t.workRepo, title: "Work too" });
-    const refused = await tool(t.s, "add_to_backlog", { title: "X", repository: t.workRepo });
-    expect(refused).toContain('! CONFLICT: This project is on 2 boards: "Main", "Personal". Pass board');
-    expect(await tool(t.s, "add_to_backlog", { title: "X", repository: t.workRepo, board: "Personal" })).toMatch(
-      /Board: Personal$/,
+  it("guesses no board: not for a name it hasn't, one that opens two, or a repository two have", async () => {
+    const s = await boardsServer(LOCAL);
+    const main = s.host.defaultId();
+    const repository = "github.com/acme/app";
+    // With one board agents are shown nothing of boards, and every call is its.
+    const listed = await tools(s);
+    expect(listed.map((t) => t.name)).not.toContain("list_boards");
+    expect(listed.filter((t) => t.inputSchema.properties?.board)).toEqual([]);
+    expect(await instructions(s)).not.toContain("several boards");
+    const made = await tool(s, "add_to_backlog", { title: "On Main", repository });
+    expect(made).toContain("#1");
+    expect(made).not.toContain("Board:");
+    expect(await tool(s, "get_task", { task: "#1", board: "main" })).toContain("On Main");
+    // Another name isn't quietly dropped.
+    expect(await tool(s, "add_note", { task: "#1", text: "x", board: "Work" })).toMatch(
+      /^! NOT_FOUND: There is no board "Work"/,
     );
-    expect(t.work.tasks.summaries()).toHaveLength(1);
+
+    // `/b/Work/` opens "Work!", which is older.
+    const [older, newer] = [await s.add("Work!"), await s.add("Work")];
+    for (const [{ id }, title] of [
+      [older, "On Work!"],
+      [newer, "On Work"],
+    ] as const) {
+      const { projects, tasks } = servicesOf(s, id);
+      tasks.create({ projectId: projects.create({ repository, title: "App" }).id, title });
+    }
+    const written = () =>
+      [main, older.id, newer.id].map((id) => {
+        const { tasks } = servicesOf(s, id);
+        return tasks.summaries().map((t) => [t.title, tasks.detail(t.id).events.length]);
+      });
+    const before = written();
+    // At a board's own address too, where it may not be guessed to be that one.
+    for (const at of ["/mcp", `/b/${newer.id}/mcp`, `/b/${older.id}/mcp`]) {
+      for (const board of ["Work", "WORK", "work"]) {
+        const refused = await tool(s, "add_note", { task: "#1", text: "x", board }, at);
+        expect({ at, board, refused }).toMatchObject({ refused: expect.stringMatching(/^! CONFLICT: /) });
+        for (const { id } of [older, newer]) expect(refused).toContain(id);
+      }
+    }
+    expect(await tool(s, "add_to_backlog", { title: "X", repository })).toContain(
+      '! CONFLICT: This project is on 3 boards: "Main", "Work!", "Work". Pass board',
+    );
+    expect(written()).toEqual(before);
+
+    for (const [board, title] of [
+      ["Work!", "On Work!"],
+      [older.id, "On Work!"],
+      ["WORK-2", "On Work"],
+    ] as const) {
+      expect(await tool(s, "get_task", { task: "#1", board })).toContain(`#1 ${title} [`);
+    }
+    expect(await tool(s, "add_to_backlog", { title: "X", repository, board: newer.id })).toMatch(/Board: Work$/);
+    expect(written().map((tasks) => tasks.length)).toEqual([1, 1, 2]);
+    // By the name it has now, as its address would.
+    await s.json(`${BOARDS_PATH}/${older.id}`, { method: "PATCH", json: { name: "At Home!" } });
+    expect(await tool(s, "add_note", { task: "#1", text: "x", board: "at-home" })).toMatch(/Board: At Home!$/);
   });
 
   it("sends a repository no board knows to the default board, and never guesses for a write that names nothing", async () => {

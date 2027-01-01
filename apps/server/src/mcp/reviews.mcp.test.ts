@@ -170,16 +170,15 @@ describe("local review loop over MCP", () => {
     expect(resolved.text).toContain("The review loop is done: open the pull request now");
   });
 
-  it("follows a per-task override set through update_task", async () => {
-    h.services.settings.update({ autoReview: true });
-    await call(agent, "update_task", { task: taskRef, autoReview: false });
-    const moved = await call(agent, "move_task", { task: taskRef, status: "review" });
-    expect(moved.text).not.toContain("Local review");
-  });
-
-  it("doesn't open a round when merged PRs finish the task on entering Review", async () => {
+  it("opens no round for a task with its review off, nor for one its merged PRs finish", async () => {
     h.services.settings.update({ autoReview: true });
     const id = h.services.tasks.resolveId(taskRef);
+    await call(agent, "update_task", { task: taskRef, autoReview: false });
+    expect((await call(agent, "move_task", { task: taskRef, status: "review" })).text).not.toContain("Local review");
+    expect(h.services.reviews.list(id)).toEqual([]);
+
+    await call(agent, "move_task", { task: taskRef, status: "in_progress" });
+    await call(agent, "update_task", { task: taskRef, autoReview: true });
     const link = h.services.links.add(id, { value: "https://github.com/acme/app/pull/3" }, "agent");
     h.services.links.setSnapshot(link.id, {
       state: "merged",

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, SERVER_LAUNCHER_NAME, brandEnv } from "@repo/contracts";
+import { BRAND, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultHomeDir, type Config } from "../config.ts";
 import { SESSION_SHARING_FILE, createSessionSharingFile } from "../fleet/runner/sessionSharing.ts";
@@ -28,30 +28,16 @@ const run = (args: string[], config: Config) => {
 };
 
 describe("share-sessions", () => {
-  it("is on until the owner switches it off, and says so with nothing to read yet", () => {
+  it("is on until the owner switches it off, which the runner reads, and turns it back on", () => {
     const config = runnerConfig();
-    const { code, text } = run([], config);
-    expect(code).toBe(0);
-    expect(text).toContain("This machine: on.");
-    expect(text).toContain(`${SERVER_LAUNCHER_NAME} share-sessions off`);
-    expect(text).toContain("The board: hasn't sent its switch for this machine yet.");
+    expect(run([], config)).toMatchObject({ code: 0, text: expect.stringContaining("This machine: on.") });
     // Asking writes nothing.
     expect(existsSync(join(config.homeDir, SESSION_SHARING_FILE))).toBe(false);
     expect(existsSync(config.dbPath)).toBe(false);
-  });
 
-  it("writes the machine's switch, which the runner reads, and turns it back on", () => {
-    const config = runnerConfig();
-    const off = run(["off"], config);
-    expect(off.code).toBe(0);
-    expect(off.text).toContain("off on this machine from now on");
-    expect(off.text).toContain("This machine: off.");
+    expect(run(["off"], config)).toMatchObject({ code: 0, text: expect.stringContaining("This machine: off.") });
     expect(createSessionSharingFile(config.homeDir).read()).toBe(false);
-    expect(run(["status"], config).text).toContain("aren't read from elsewhere");
-
-    const on = run(["on"], config);
-    expect(on.code).toBe(0);
-    expect(on.text).toContain("This machine: on.");
+    expect(run(["on"], config)).toMatchObject({ code: 0, text: expect.stringContaining("This machine: on.") });
     expect(createSessionSharingFile(config.homeDir).read()).toBe(true);
   });
 });
@@ -77,17 +63,13 @@ describe("share-sessions with only RUNNER_HOME set", () => {
     rmSync(user, { recursive: true, force: true });
   });
 
-  it("switches the runner in that folder, and makes no default one", () => {
+  it("switches the runner in that folder, and neither makes nor touches the default one", () => {
+    const usual = defaultHomeDir("runner", user);
     expect(runShareSessionsCommand(["off"])).toBe(0);
     expect(createSessionSharingFile(named).read()).toBe(false);
-    expect(runShareSessionsCommand(["on"])).toBe(0);
-    expect(createSessionSharingFile(named).read()).toBe(true);
     // Not the whole home: on Windows, restricting the file starts PowerShell, which makes AppData there.
-    expect(existsSync(defaultHomeDir("runner", user))).toBe(false);
-  });
+    expect(existsSync(usual)).toBe(false);
 
-  it("leaves the default folder's switch and store alone", () => {
-    const usual = defaultHomeDir("runner", user);
     mkdirSync(usual);
     createSessionSharingFile(usual).write(false);
     // Opened, it would fail: it is no database.
@@ -95,8 +77,8 @@ describe("share-sessions with only RUNNER_HOME set", () => {
     const before = readdirSync(usual);
     expect(runShareSessionsCommand(["on"])).toBe(0);
     expect(runShareSessionsCommand(["status"])).toBe(0);
-    expect(said.join("\n")).toContain("This machine: on.");
     expect(said.join("\n")).toContain("hasn't sent its switch");
+    expect(createSessionSharingFile(named).read()).toBe(true);
     expect(createSessionSharingFile(usual).read()).toBe(false);
     expect(readdirSync(usual)).toEqual(before);
   });

@@ -82,11 +82,7 @@ describe("what a PR reviewer's tools show", () => {
   };
 
   /** Calls a tool as the reviewer of octo's PR, with alice on the People list. */
-  async function read(
-    tool: string,
-    posts: { comments?: HostComment[]; threads?: Thread[]; ownThreads?: number[] },
-    args = {},
-  ) {
+  async function read(tool: string, posts: { comments?: HostComment[]; threads?: Thread[]; ownThreads?: number[] }) {
     const host = {
       getPr: async () => ({ author: "octo" }),
       getComments: async () => posts.comments ?? [],
@@ -115,7 +111,7 @@ describe("what a PR reviewer's tools show", () => {
       }),
     );
     try {
-      const result = (await client.callTool({ name: tool, arguments: args })) as CallToolResult;
+      const result = (await client.callTool({ name: tool, arguments: {} })) as CallToolResult;
       const { text } = result.content[0] as { text: string };
       if (result.isError) throw new Error(text);
       return text;

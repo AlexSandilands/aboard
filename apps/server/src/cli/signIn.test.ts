@@ -23,9 +23,9 @@ function dataDir(): string {
   return dir;
 }
 
-const run = (args: string[], home: string, program?: string) => {
+const run = (args: string[], home: string) => {
   const lines: string[] = [];
-  const code = runSignInCommand(args, { env: { [brandEnv("HOME")]: home }, out: (line) => lines.push(line), program });
+  const code = runSignInCommand(args, { env: { [brandEnv("HOME")]: home }, out: (line) => lines.push(line) });
   return { code, text: lines.join("\n"), lines };
 };
 

@@ -39,10 +39,10 @@ const PREVIEW: ServerMovePreview = {
 };
 
 /** A command line on a server whose machines are as `PREVIEW` has them, and that starts no real move. */
-async function withMachines(preview: Partial<ServerMovePreview> = {}) {
+async function withMachines() {
   const line = await commandLine();
   const { sender } = line.server.host.serverMoves!;
-  vi.spyOn(sender, "preview").mockResolvedValue({ ...PREVIEW, ...preview });
+  vi.spyOn(sender, "preview").mockResolvedValue(PREVIEW);
   const start = vi.spyOn(sender, "start").mockImplementation(async (target) => ({
     move: {
       id: "move1",
