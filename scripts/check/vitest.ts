@@ -15,6 +15,7 @@ export interface Ran {
 }
 
 interface Report {
+  success: boolean;
   numTotalTests: number;
   testResults: {
     name: string;
@@ -27,14 +28,13 @@ interface Report {
 }
 
 /** Looked up when it is needed: the full run plans and splits with nothing installed. */
-const vitest = () => join(dirname(createRequire(import.meta.url).resolve("vitest/package.json")), "vitest.mjs");
+export const vitest = () => join(dirname(createRequire(import.meta.url).resolve("vitest/package.json")), "vitest.mjs");
 
 /** Runs the given test files in one Vitest run, and makes sure that each of them did run. */
 export async function runTests(files: string[], env: Record<string, string> = {}): Promise<Ran> {
   if (files.length === 0) return { seconds: {}, tests: 0, failed: [] };
   const folder = mkdtempSync(join(tmpdir(), "check-"));
   const output = join(folder, "report.json");
-  const outside = join(folder, "errors.json");
   try {
     // As in CI, where a snapshot that nothing reads any more fails.
     const args = [
@@ -43,34 +43,32 @@ export async function runTests(files: string[], env: Record<string, string> = {}
       "--update=none",
       "--reporter=default",
       "--reporter=json",
-      "--reporter=./scripts/check/errorsReporter.ts",
+      "--reporter=./scripts/check/exitCodeReporter.ts",
       `--outputFile.json=${output}`,
     ];
     const code = await new Promise<number>((resolve, reject) => {
       const child = spawn(process.execPath, [vitest(), ...args], {
         cwd: ROOT,
         stdio: "inherit",
-        env: { ...process.env, ...env, ERRORS_TO: outside },
+        env: { ...process.env, ...env },
       });
       child.on("error", reject);
       child.on("close", (exit, signal) => resolve(signal ? 1 : (exit ?? 1)));
     });
     let report: Report;
-    let errors: string[];
     try {
       report = JSON.parse(readFileSync(output, "utf8")) as Report;
-      errors = JSON.parse(readFileSync(outside, "utf8")) as string[];
     } catch {
       return { seconds: {}, tests: 0, failed: [], problem: `Vitest ended with ${code} and left no report` };
     }
-    return judge(files, report, code, errors);
+    return judge(files, report, code);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 }
 
-/** `errors` are those outside the tests: a run with one isn't trusted, also when a test failed beside it. */
-export function judge(files: string[], report: Report, code: number, errors: string[]): Ran {
+/** `code` is Vitest's own, and never that of a failed test (exitCodeReporter.ts). */
+export function judge(files: string[], report: Report, code: number): Ran {
   const results = report.testResults.map((result) => ({
     ...result,
     file: relative(ROOT, result.name).split(sep).join("/"),
@@ -88,10 +86,10 @@ export function judge(files: string[], report: Report, code: number, errors: str
   const problem =
     missing.length > 0
       ? `Vitest didn't run ${missing.join(", ")}`
-      : errors.length > 0
-        ? `an error outside the tests: ${errors.join("; ")}`
-        : code !== 0 && failed.length === 0
-          ? `every test passed, but Vitest ended with ${code}`
+      : code !== 0
+        ? `Vitest ended with ${code}: an error outside the tests, above`
+        : !report.success && failed.length === 0
+          ? "Vitest calls the run failed, and names no test that did"
           : undefined;
   return {
     seconds: Object.fromEntries(

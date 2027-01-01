@@ -195,7 +195,7 @@ Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-a
 | `scripts/check/pick.ts`, `rules.ts`  | Which tests can see a change, and what the map can't know                             |
 | `scripts/check/record.ts`, `recordSetup.ts`, `recording.ts` | Record which functions a test file ran (`RECORD_TESTS_TO`)     |
 | `scripts/check/testMap.ts`, `store.ts` | The map, and the ref it is kept in                                                   |
-| `scripts/check/vitest.ts`, `errorsReporter.ts` | Runs test files, and makes sure that each ran and nothing failed beside them; splits them over machines |
+| `scripts/check/vitest.ts`, `exitCodeReporter.ts` | Runs test files, and makes sure that each ran and nothing failed beside them; splits them over machines |
 | `scripts/check-copies.ts`            | Texts kept in two places                                                              |
 | `scripts/lint/plugin.ts`             | Our own lint rules; the import rules are in `.oxlintrc.json`                          |
 | `vitest.config.ts`                   | Every package's tests as one run                                                      |

@@ -1,12 +1,12 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { diff, type FileChange, parseDiff, ROOT, shiftLine } from "./git.ts";
 import { pick } from "./pick.ts";
 import { buildMap, packMap, type Recorded, unpackMap } from "./testMap.ts";
-import { judge, split } from "./vitest.ts";
+import { judge, split, vitest } from "./vitest.ts";
 
 // What decides which tests a change runs. A mistake here is quiet: the tests that would have failed never start.
 
@@ -232,16 +232,43 @@ describe("a run of tests", () => {
     assertionResults: [],
   });
 
-  it("isn't trusted when a file it was given didn't run, or Vitest ended badly with every test passing", () => {
-    const report = { numTotalTests: 1, testResults: [passed("a.test.ts")] };
-    expect(judge(["a.test.ts"], report, 0, []).problem).toBeUndefined();
-    expect(judge(["a.test.ts", "b.test.ts"], report, 0, []).problem).toContain("b.test.ts");
-    expect(judge(["a.test.ts"], report, 1, []).problem).toContain("ended with 1");
-    // A failed test gives the same exit code, and may pass when it runs again: the error must not go with it.
-    const failed = { numTotalTests: 1, testResults: [{ ...passed("a.test.ts"), status: "failed" }] };
-    expect(judge(["a.test.ts"], failed, 1, []).problem).toBeUndefined();
-    expect(judge(["a.test.ts"], failed, 1, ["lost"]).problem).toContain("lost");
+  it("isn't trusted when a file it was given didn't run, or anything went wrong besides its tests", () => {
+    const report = { success: true, numTotalTests: 1, testResults: [passed("a.test.ts")] };
+    expect(judge(["a.test.ts"], report, 0).problem).toBeUndefined();
+    expect(judge(["a.test.ts", "b.test.ts"], report, 0).problem).toContain("b.test.ts");
+    expect(judge(["a.test.ts"], { ...report, success: false }, 0).problem).toContain("names no test");
+    // A failed test may pass when it runs again: what went wrong beside it must not go with it.
+    const failed = { ...report, success: false, testResults: [{ ...passed("a.test.ts"), status: "failed" }] };
+    expect(judge(["a.test.ts"], failed, 0).problem).toBeUndefined();
+    expect(judge(["a.test.ts"], failed, 1).problem).toContain("outside the tests");
   });
+
+  it("gets an exit code from Vitest that no failed test sets, and everything else does", async () => {
+    const reporter = join(ROOT, "scripts/check/exitCodeReporter.ts").replaceAll("\\", "/");
+    const fails = `it("fails", () => expect(1).toBe(2));`;
+    const code = async (name: string, test: string, teardown = "") => {
+      const root = join(scratch, name);
+      mkdirSync(root);
+      writeFileSync(join(root, "a.test.ts"), test);
+      writeFileSync(join(root, "setup.ts"), `export default () => () => { ${teardown} };`);
+      writeFileSync(
+        join(root, "vitest.config.ts"),
+        `export default { test: { globals: true, globalSetup: "./setup.ts" } };`,
+      );
+      const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("VITEST")));
+      const child = spawn(process.execPath, [vitest(), "run", "--root", root, `--reporter=${reporter}`], { env });
+      return new Promise<number | null>((resolve) => child.on("close", resolve));
+    };
+    const codes = await Promise.all([
+      code("failed", fails),
+      code("closing", fails, `throw new Error("x");`),
+      code(
+        "between",
+        `${fails} it("leaves", () => { setTimeout(() => { throw new Error("x"); }); }); it("waits", () => new Promise((r) => setTimeout(r, 50)));`,
+      ),
+    ]);
+    expect(codes).toEqual([0, 1, 1]);
+  }, 60_000);
 
   it("gives every file to exactly one machine, and the heaviest to different ones", () => {
     const files = diff("HEAD", "HEAD").map(({ path }) => path);

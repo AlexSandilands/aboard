@@ -5,7 +5,7 @@
     ".": {
       "entry": [
         "scripts/check-copies.ts",
-        "scripts/check/errorsReporter.ts",
+        "scripts/check/exitCodeReporter.ts",
         "scripts/check/record.ts",
         "scripts/check/recordSetup.ts"
       ]
