@@ -23,6 +23,8 @@ const errorCode = async (res: Response) => ((await res.json()) as ApiErrorBody).
 describe("REST", () => {
   it("supports the plan → move → archive flow", async () => {
     const h = await setup();
+    const gated = await h.request(`/api/tasks/${h.task.id}/move`, { method: "POST", json: { status: "planned" } });
+    expect(gated.status).toBe(422);
     const planned = await h.request(`/api/tasks/${h.task.id}/plan`, {
       method: "PUT",
       json: { phases: [{ title: "One", steps: [{ title: "a" }] }] },
