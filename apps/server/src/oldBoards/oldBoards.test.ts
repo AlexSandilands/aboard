@@ -41,7 +41,7 @@ import {
   type OldBoardsView,
   type BoardFileHeader,
 } from "@repo/contracts";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, serviceConfigs } from "../config.ts";
 import { openDatabase, migrationNames } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
@@ -77,6 +77,8 @@ beforeEach(() => {
 afterEach(async () => {
   await stopServers();
   vi.restoreAllMocks();
+  // Before the folders go: Windows removes none with a file open, and `onTestFinished` runs only after this.
+  for (const db of databases.splice(0)) db.close();
   for (const dir of copies.splice(0)) await removeFolder(dir);
 });
 
@@ -356,6 +358,8 @@ beforeAll(() => {
 afterAll(() => removeFolder(written));
 /** The copies the running test has. */
 const copies: string[] = [];
+/** The databases it has open in them. */
+const databases: DatabaseSync[] = [];
 
 /** An old board server's data folder (`writeOldFolder`) of the test's own. Writing one takes longer than most tests here. */
 async function oldFolder(how: Parameters<typeof writeOldFolder>[0] = {}) {
@@ -687,7 +691,7 @@ describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT
     writeFileSync(join(old.dir, "boards", gone.id, "data.sqlite"), "not a database ".repeat(500));
     // The last change is only in the write-ahead log: the server stopped before folding it into the database.
     const live = new DatabaseSync(join(old.dir, "data.sqlite"));
-    onTestFinished(() => live.close());
+    databases.push(live);
     live.exec("PRAGMA wal_autocheckpoint = 0");
     live.prepare("UPDATE tasks SET title = 'Renamed last' WHERE id = ?").run(old.task.id);
     expect(existsSync(join(old.dir, "data.sqlite-wal"))).toBe(true);
