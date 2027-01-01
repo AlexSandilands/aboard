@@ -38,8 +38,12 @@ git("fetch", "--quiet", "--no-tags", "origin", `+HEAD:${main}`);
 const now = Date.now();
 
 const store = "refs/full-run/latest";
+const isOld = (seconds) => now - Number(seconds) * 1000 > SILENT_HOURS * HOUR;
 if (git("ls-remote", "origin", store) === "") {
-  print({ key: "silent:never", kind: "silent", what: "There is no result of any full run", url: "", failures: [] });
+  const began = git("log", "--format=%ct", "--diff-filter=A", main, "--", ".github/workflows/full-run.yml").trim();
+  if (began && isOld(began.split("\n")[0])) {
+    print({ key: "silent:never", kind: "silent", what: "No full run has left a result yet", url: "", failures: [] });
+  }
 } else {
   git("fetch", "--quiet", "--no-tags", "origin", `+${store}:${store}`);
   const state = JSON.parse(git("cat-file", "blob", `${store}:state.json`));
@@ -71,7 +75,7 @@ if (git("ls-remote", "origin", store) === "") {
 
   const unseen = git("log", "--format=%H %ct", main, "--not", ...ofMain.map(({ commit }) => commit)).trim();
   const oldest = unseen.split("\n").at(-1);
-  if (oldest && now - Number(oldest.split(" ")[1]) * 1000 > SILENT_HOURS * HOUR) {
+  if (oldest && isOld(oldest.split(" ")[1])) {
     const last = ofMain[0];
     print({
       key: `silent:${last?.commit.slice(0, 12) ?? "never"}:${last?.at ?? ""}`,

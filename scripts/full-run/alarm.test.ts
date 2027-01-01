@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { EMPTY, type Run, type State } from "./state.ts";
@@ -21,8 +21,13 @@ const git = (cwd: string, ...args: string[]) =>
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
 
 /** A commit on origin's main, merged that many hours ago. */
-function merge(hours: number): string {
+function merge(hours: number, file?: string): string {
   const at = ago(hours);
+  if (file) {
+    mkdirSync(dirname(join(origin, file)), { recursive: true });
+    writeFileSync(join(origin, file), "");
+    git(origin, "add", file);
+  }
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", at], {
     cwd: origin,
     env: { ...env, GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at },
@@ -115,7 +120,13 @@ it("says when the runs stop: main moved hours ago and nothing has judged it", ()
   expect(alarms()).toMatchObject([{ kind: "silent" }]);
 });
 
-it("says when no run has ever left a result", () => {
+it("says when no run has left a result hours after the workflow came", () => {
+  const workflow = ".github/workflows/full-run.yml";
+  expect(alarms()).toEqual([]);
+  merge(1, workflow);
+  expect(alarms()).toEqual([]);
+  git(origin, "reset", "-q", "--hard", "HEAD~1");
+  merge(4, workflow);
   expect(alarms()).toMatchObject([{ kind: "silent", key: "silent:never" }]);
 });
 
