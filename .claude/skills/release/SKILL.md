@@ -184,8 +184,10 @@ everyone has it. Change the steps above like this.
   ```
 
   If `main` has commits since that the user wants in the release, that's another rc first, not this.
-- **Step 3.** Look at that commit's full run instead of `main`'s. Its rc's release had to be green, so it should be,
-  unless a later run failed.
+- **Step 3.** Look at that commit's full run instead of `main`'s. It must be `success`. On `failure` or nothing, stop:
+  the rc can't be promoted, and the user needs a new rc from a green commit of `main`. Don't start a full run for an rc
+  from before the full run (`v0.17.0-rc.6` and older): it can't be checked, and publishing a release on its commit
+  would build and ship at once, as the old workflow in that commit has no check.
 - **Steps 4 to 7.** As for a normal release, with the rc's commit as `<sha>` and the last normal release as `<last>` and
   `previous_tag_name`: what `main` got after the rc counts for nothing here. Reuse the rc's Highlights (`gh release view v<next>-rc.<n> --json body -q .body`),
   adjusted for anything the later rcs fixed.

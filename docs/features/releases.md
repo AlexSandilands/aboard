@@ -118,8 +118,9 @@ pre-release** is ticked, with **Set as the latest release** unticked. The releas
 rc. Its notes are the same format; the app shows them to Insiders.
 
 To **promote** an rc once it has run well: draft the normal release, `v1.5.0`, targeting **the commit the last rc
-was built from** (`git rev-list -n 1 v1.5.0-rc.2`), not `main`, so what everyone gets is what Insiders ran. Untick
-**Set as a pre-release**, run the same check (`pnpm release:ready`) and publish. Every Insiders install moves on to it by itself, since `1.5.0-rc.2 < 1.5.0`.
+was built from** (`git rev-list -n 1 v1.5.0-rc.2`), not `main`, so what everyone gets is what Insiders ran. That commit
+needs a green **full run** status of its own; an rc without one [can't be promoted](#the-full-run-first), so cut a new
+rc. Untick **Set as a pre-release**, run the same check (`pnpm release:ready`) and publish only when it passes. Every Insiders install moves on to it by itself, since `1.5.0-rc.2 < 1.5.0`.
 Keep the rc releases: Insiders installs list them in their release notes, and a board still on an rc installs its
 runners from that rc's files until it updates.
 
@@ -165,7 +166,13 @@ built or published from a commit that isn't green, Windows included:
 | ------------------------------ | ------------ |
 | Green | The release goes on at once |
 | None, or red | Everything runs now, on that commit. Green: the release goes on. Red: it ends there, with nothing attached, pushed or updated |
-| None, and the commit is from before the full run | Red: nothing can check it |
+| None, and the commit is from before the full run | By hand, for its tag: refused, as nothing can check it. Published as a release: **nothing stops it**, see below |
+
+> [!WARNING]
+> Never publish a release on a commit from before the full run. GitHub runs the workflow file of the commit a release is
+> of, and the one in such a commit has no `full-run` job: it builds and ships at once, with nothing checked. Every rc up
+> to `v0.17.0-rc.6` is on one, so none of them can be promoted: cut a new rc from a green commit of `main` instead.
+> `pnpm release:ready` refuses such a draft, as its commit has no green status.
 
 This is the last guard, not the first: the release is on GitHub by then, with its notes, so [cut it](#cutting-a-release) from a
 commit that is green already. After a red one, rerun the failed jobs if it was luck. Else turn the release back into a

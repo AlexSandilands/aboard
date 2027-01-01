@@ -32,8 +32,9 @@ env:
 
 jobs:
   # Nothing is built before every test and check has passed on this exact commit, Windows included. A release is cut from
-  # a commit where the full run is green already, and then this ends at once. Else everything runs now, and a commit that
-  # can't be checked is refused (docs/features/releases.md#the-full-run-first).
+  # a commit where the full run is green already, and then this ends at once. Else everything runs now. GitHub takes this
+  # file from the release's own commit, so one from before this job ships unchecked: never release one
+  # (docs/features/releases.md#the-full-run-first).
   full-run:
     if: github.event.release.tag_name != 'pacman'
     uses: ./.github/workflows/full-run.yml
