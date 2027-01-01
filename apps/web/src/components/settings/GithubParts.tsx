@@ -8,6 +8,7 @@ import { useOffline } from "~/state/connection";
 import { ghRows, githubOutcome } from "./githubApp.logic";
 import type { GitHostRow } from "./integrations.logic";
 import { CommandSnippet, SettingsRow } from "./shell/settingsLayout";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** A link to GitHub, as a button: it opens there in a new tab. */
 export const GithubLink = ({ href, label }: { href: string; label: string }) => (
@@ -28,7 +29,7 @@ export function useGithubOutcome() {
   return [outcome, () => setOutcome(null)] as const;
 }
 
-function GhRow({ row, installed, id }: { row: GitHostRow; installed: boolean; id?: string }) {
+function GhRow({ row, installed, id }: { row: GitHostRow; installed: boolean; id?: SettingId }) {
   return (
     <SettingsRow
       id={id}

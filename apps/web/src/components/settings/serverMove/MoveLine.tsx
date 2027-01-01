@@ -35,6 +35,7 @@ import { PageLine } from "../cortex/PageLine";
 import { Callout, Hint } from "../fleet/parts";
 import { copy, Refusals } from "./moveParts";
 import { dayOf, moveActions, moveFraction } from "./serverMove.logic";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** The move the page follows: whether its window is open, and the address its owner allows it at while it waits. */
 export interface FollowedMove {
@@ -79,7 +80,7 @@ function MoveUnderWay({
   const asks = move.stage === "verifying" ? "Check and finish…" : move.stage === "on-hold" ? "See why…" : null;
   return (
     // The way back from allowing it on the new host links to `server.moves`.
-    <div id="server.moves" className="scroll-mt-4">
+    <div id={"server.moves" satisfies SettingId} className="scroll-mt-4">
       <PageLine
         id="server.moves.progress"
         role="status"

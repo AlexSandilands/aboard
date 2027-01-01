@@ -7,6 +7,7 @@ import { useOpenSettings } from "~/components/settings/shell/settingsNavigation"
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 import { cn } from "~/lib/utils";
 import { ModelPickerContent, type TypedRowsFor } from "./ModelPickerContent";
 import type { PickerIcon as PickerIconKind, PickerModel, PickerRow, PickerTab } from "./modelPicker.logic";
@@ -154,7 +155,7 @@ export function ModelPicker(props: ModelPickerProps) {
   const shared = {
     searchInputRef,
     onRequestClose: () => setOpen(false),
-    onOpenSettings: (target: string) => openSettings(target),
+    onOpenSettings: (target: SettingsTarget) => openSettings(target),
     ...(docked ? { docked, onFocusEffort: () => focusEffort("any") } : {}),
   };
   const mainModel = (): PickerModel => {

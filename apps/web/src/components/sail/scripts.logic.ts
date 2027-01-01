@@ -8,31 +8,31 @@ import {
 } from "@repo/contracts";
 
 /** The languages a script can be written in, with what each needs on this machine (the board checks when it runs). */
-export const SCRIPT_LANGUAGES: ReadonlyArray<{ value: CustomScriptLanguage; label: string; needs: string }> = [
-  {
-    value: "node",
+const LANGUAGES: Record<CustomScriptLanguage, { label: string; needs: string }> = {
+  node: {
     label: "Node.js",
     needs: "Always available: it runs on the board's own Node, so nothing to install.",
   },
-  {
-    value: "python",
+  python: {
     label: "Python",
     needs: "Needs Python 3 on the PATH (the py launcher on Windows). Runs isolated: no site packages.",
   },
-  {
-    value: "powershell",
+  powershell: {
     label: "PowerShell",
     needs: "Needs PowerShell 7 (pwsh) on the PATH, or Windows PowerShell on Windows.",
   },
-  {
-    value: "sh",
+  sh: {
     label: "sh",
     needs: "Needs sh on the PATH. On Windows that is Git for Windows' or WSL's, not PowerShell.",
   },
-];
+};
 
-export const scriptNeeds = (language: CustomScriptLanguage): string =>
-  SCRIPT_LANGUAGES.find((l) => l.value === language)?.needs ?? "";
+export const SCRIPT_LANGUAGES = (Object.keys(LANGUAGES) as CustomScriptLanguage[]).map((value) => ({
+  value,
+  ...LANGUAGES[value],
+}));
+
+export const scriptNeeds = (language: CustomScriptLanguage): string => LANGUAGES[language].needs;
 
 const EXTENSIONS: ReadonlyArray<readonly [RegExp, CustomScriptLanguage]> = [
   [/\.py$/i, "python"],

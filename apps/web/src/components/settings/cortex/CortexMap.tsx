@@ -35,6 +35,7 @@ import {
 } from "./mapLayout.logic";
 import { type Level, useMapCamera } from "./useMapCamera";
 import { orbScale, useMapSky } from "./useMapSky";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** A spot for the camera to put an element at; `grows` with the zoom, as the cards do. */
 const at = (x: number, y: number, grows = false) => ({
@@ -289,7 +290,7 @@ export function CortexMap({
       {layout.add ? (
         <div className="cortex-at" {...at(layout.add.x, layout.add.y, true)}>
           <button
-            id="server.fleet.add"
+            id={"server.fleet.add" satisfies SettingId}
             type="button"
             disabled={!onAdd}
             onClick={() => onAdd?.()}

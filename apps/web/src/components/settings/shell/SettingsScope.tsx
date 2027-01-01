@@ -28,6 +28,7 @@ import {
 import { useBoard } from "~/state/queries";
 import { useOpenSettings } from "./settingsNavigation";
 import { filterScopeOptions, pageProject, scopeProjects, usesScopeSearch } from "./settingsScope.logic";
+import type { SettingsTarget } from "./settingsIndex.logic";
 
 /** The `?project=` the settings URL carries, as asked for (it may name a project that is gone). */
 export function useScopeParam(): string | undefined {
@@ -68,7 +69,13 @@ export function useSettingsScope(): {
  * "Overridden in N projects" on a board-wide row some projects set for themselves: a link to that project's
  * overrides on the Projects page, or with several a menu of them.
  */
-export function OverriddenInProjects({ projects, target }: { projects: ReadonlyArray<Project>; target: string }) {
+export function OverriddenInProjects({
+  projects,
+  target,
+}: {
+  projects: ReadonlyArray<Project>;
+  target: SettingsTarget;
+}) {
   const openSettings = useOpenSettings();
   const open = (project: Project) => openSettings(target, { project: project.id });
   const label = `Overridden in ${projects.length === 1 ? "1 project" : `${projects.length} projects`}`;

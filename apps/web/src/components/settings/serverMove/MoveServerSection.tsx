@@ -42,6 +42,7 @@ import {
   type NewSignInKind,
   type SignInForm,
 } from "./serverMove.logic";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 // Settings › Cortex › Move server (docs/features/server-moves.md#from-the-owners-side): the whole Cortex, every board
 // with its devices and machines, to a joined machine or to an empty Cortex at its address, with a week to move back.
@@ -477,7 +478,7 @@ export function MoveServerSection({ onStarted }: { onStarted: (allowUrl: string 
   if (read !== "failed" && (read !== "known" || current.data?.move || current.data?.movedTo)) return null;
   const able = preview.data?.onThisComputer ? preview.data.machines.filter((m) => m.why === null) : [];
   return (
-    <div id="server.moves" className="scroll-mt-4">
+    <div id={"server.moves" satisfies SettingId} className="scroll-mt-4">
       <DetailSection title="Move server">
         {read === "failed" ? (
           <SettingsRow

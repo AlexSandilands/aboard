@@ -44,6 +44,7 @@ import { DetailBody, DetailHeader, DetailSection, SplitBack, SplitCard, SplitLis
 import { useSplitDetail } from "./useSplitScroll";
 import { RowStatus, T3Row } from "./T3Row";
 import { useLookAgain, useStandings } from "./useStandings";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** What the Providers section reads, so a change elsewhere doesn't re-render it. */
 export type ProvidersSettings = Pick<AppSettings, "providers" | "handoffMenus" | "t3LinkTarget" | "agentT3Threads">;
@@ -94,7 +95,7 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
   const switchTo = (id: ProviderId, enabled: boolean) =>
     update.mutate((current) => patchProvider(withProvider(current, id), id, { enabled }));
   return (
-    <section id="agents.providers" className="scroll-mt-4 space-y-2.5">
+    <section id={"agents.providers" satisfies SettingId} className="scroll-mt-4 space-y-2.5">
       <CardHeading
         title="Providers"
         headerAction={

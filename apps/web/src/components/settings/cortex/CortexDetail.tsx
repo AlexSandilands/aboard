@@ -16,6 +16,7 @@ import { Orb } from "./look";
 import { CortexUpdateSection } from "./CortexUpdateSection";
 import type { CortexHome } from "./machines.logic";
 import type { CortexServer } from "./useCortex";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 const timeZoneOf = (settings: AppSettings) => settings.timeZone;
 
@@ -73,7 +74,7 @@ export function CortexDetail({
           }
         />
         <EditingControls className="block">
-          <div id="board.time-zone" className="scroll-mt-4">
+          <div id={"board.time-zone" satisfies SettingId} className="scroll-mt-4">
             <SettingsRow
               id="board.time-zone.zone"
               title="Time zone"

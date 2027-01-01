@@ -31,14 +31,31 @@ export interface SectionLayout {
   collapsed: Partial<Record<SectionId, boolean>>;
 }
 
+// Where everything is by default, in the order it is shown: a block or section that isn't in these doesn't compile.
+const BLOCK_COLUMNS: Record<BlockId, SectionColumn> = {
+  description: "main",
+  plan: "main",
+  work: "rail",
+  settings: "rail",
+  history: "rail",
+};
+const ROW_GROUPS: Record<RowId, GroupId> = {
+  review: "work",
+  screenshots: "work",
+  sessions: "work",
+  links: "work",
+  relations: "work",
+  properties: "settings",
+  sail: "settings",
+  usage: "history",
+  logbook: "history",
+};
+const rowsOf = (group: GroupId) => (Object.keys(ROW_GROUPS) as RowId[]).filter((row) => ROW_GROUPS[row] === group);
+
 export const DEFAULT_LAYOUT: Readonly<SectionLayout> = {
-  blocks: ["description", "plan", "work", "settings", "history"],
-  columns: { description: "main", plan: "main", work: "rail", settings: "rail", history: "rail" },
-  rows: {
-    work: ["review", "screenshots", "sessions", "links", "relations"],
-    settings: ["properties", "sail"],
-    history: ["usage", "logbook"],
-  },
+  blocks: Object.keys(BLOCK_COLUMNS) as BlockId[],
+  columns: BLOCK_COLUMNS,
+  rows: { work: rowsOf("work"), settings: rowsOf("settings"), history: rowsOf("history") },
   hidden: [],
   collapsed: {},
 };

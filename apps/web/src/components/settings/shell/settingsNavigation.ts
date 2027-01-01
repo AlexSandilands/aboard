@@ -14,6 +14,7 @@ import {
   projectKept,
   providerOfTarget,
 } from "./settingsNav.logic";
+import type { SettingsTarget } from "./settingsIndex.logic";
 import { scopeSearch } from "./settingsScope.logic";
 
 /** History state for opening an editor sub-page from its list, so leaving it can step back instead. */
@@ -33,7 +34,7 @@ export function useOpenSettings() {
   const router = useRouter();
   return useCallback(
     (
-      target: string = FIRST_SETTINGS_PAGE,
+      target: SettingsTarget = FIRST_SETTINGS_PAGE,
       options: { project?: string | null; replace?: boolean; highlight?: boolean } = {},
     ) => {
       const { page, anchor } = parseSettingsTarget(target, options.project) ?? {

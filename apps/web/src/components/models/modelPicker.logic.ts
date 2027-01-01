@@ -4,6 +4,7 @@
 // Code's ModelPickerContent (MIT, see NOTICE).
 import type { AgentHarness } from "@repo/contracts";
 import { rankModelPickerSearch } from "./modelPickerSearch.logic";
+import type { SettingsTarget } from "~/components/settings/shell/settingsIndex.logic";
 
 /** The tab of choices that aren't one provider's model: inherit, the tiers, the custom models. */
 export const CHOICES_TAB = "choices";
@@ -37,7 +38,7 @@ export interface PickerTab {
    */
   warning: string | null;
   /** The settings target of the provider's own page, for the link under its list. */
-  settingsTarget: string | null;
+  settingsTarget: SettingsTarget | null;
   /** A model the list doesn't have can be typed and used on this provider. */
   typed: boolean;
 }

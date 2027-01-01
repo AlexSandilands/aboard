@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
 /** A line above the map and the list: something about the whole page, with the one thing to do about it. */
 export function PageLine({
@@ -10,7 +11,7 @@ export function PageLine({
   children,
   role,
 }: {
-  id?: string;
+  id?: SettingId;
   icon: ReactNode;
   title: ReactNode;
   line?: ReactNode;

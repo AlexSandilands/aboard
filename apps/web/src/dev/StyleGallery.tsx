@@ -699,7 +699,7 @@ export function StyleGallery() {
               />
             </SettingsSection>
             <FoldedSettingsSection
-              id="gallery.folded"
+              id="sail.limits.advanced"
               title="Folded section"
               summary="Inherit (Off by default)"
               control={<Switch size="sm" aria-label="Folded section" checked={false} onCheckedChange={() => {}} />}
