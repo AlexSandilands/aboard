@@ -69,6 +69,12 @@ describe("REST", () => {
 
   it("archives, trashes, restores and purges an epic with its tasks, and no other task", async () => {
     const h = await setup();
+    const trashedEpic = (): [string, string] => {
+      const other = h.services.tasks.createEpic({ projectId: h.project.id, title: "Other" }, [], "agent");
+      const within = h.services.tasks.create({ projectId: h.project.id, title: "Within", epicId: other.id });
+      h.services.tasks.delete([other.id], { withTasks: true }, "agent");
+      return [other.id, within.id];
+    };
     const epic = h.services.tasks.createEpic({ projectId: h.project.id, title: "Epic" }, [], "agent");
     const part = h.services.tasks.create({
       projectId: h.project.id,
@@ -99,10 +105,12 @@ describe("REST", () => {
     await h.request("/api/tasks/restore", { method: "POST", json: { tasks: both } });
     expect(h.services.tasks.summary(part.id).parent?.id).toBe(epic.id);
     expect(await remove()).toEqual(both);
-    // Named with the epic that takes it along, a task is no reason to refuse.
-    expect(
-      (await h.request("/api/tasks/trash/purge", { method: "POST", json: { tasks: [epic.id, part.id] } })).status,
-    ).toBe(204);
+    // The epic takes its task along, which is no reason to refuse when that is named too.
+    const purge = (tasks: string[]) => h.request("/api/tasks/trash/purge", { method: "POST", json: { tasks } });
+    expect((await purge([epic.id])).status).toBe(204);
+    expect(await ids("/api/tasks/trash")).toEqual([]);
+    const [second, inSecond] = trashedEpic();
+    expect((await purge([second, inSecond])).status).toBe(204);
     expect(await ids("/api/tasks/trash")).toEqual([]);
     expect(await ids("/api/tasks?includeArchived=true")).toEqual([h.task.id]);
   });
