@@ -102,9 +102,6 @@ export function relationCandidates<T extends RelatedTask>(
   return tasks.filter((t) => t.id !== taskId && !existing.has(t.id) && !loops.has(t.id));
 }
 
-/** The task at the far end of an edge from the focus. */
-export const farEnd = (edge: DependencyEdge): string => (edge.side === "blockers" ? edge.blockerId : edge.blockedId);
-
 /** How long after the focus or the board changes the lines keep looking for a focus card that isn't on the page. */
 export const FOCUS_RETRY_MS = 1000;
 

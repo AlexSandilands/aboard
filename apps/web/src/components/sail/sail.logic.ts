@@ -295,18 +295,6 @@ export function automationTitle(
   return automationTitleOf(automations, key);
 }
 
-/**
- * The runs of one scheduled agent (task-less, so never in a task's panel), newest first, as many as `limit`. A run that
- * left no answer still counts: its failure or its bad answer is part of the story.
- */
-export function scheduledAgentRuns(
-  runs: ReadonlyArray<SailRun> | undefined,
-  automationKey: string,
-  limit: number,
-): SailRun[] {
-  return (runs ?? []).filter((r) => r.automation === automationKey && !r.dryRun && r.taskId === null).slice(0, limit);
-}
-
 /** The summary and handover a scheduled agent run left, or null when it left none. */
 export function scheduledAnswerOf(run: Pick<SailRun, "output">): ScheduledAgentRunOutput | null {
   const parsed = ScheduledAgentRunOutput.safeParse(run.output);

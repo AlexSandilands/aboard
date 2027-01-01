@@ -41,10 +41,6 @@ export function whereScopes(board: BoardSnapshot | undefined, epicScope: boolean
 export const tableProjects = (scopes: WhereScopes, needsRepo: boolean): WhereScopes["projects"] =>
   needsRepo ? scopes.projects.filter((p) => p.id !== scopes.generalId) : scopes.projects;
 
-/** Whether any of the writes turns something on: refused by the server for an automation that is blocked. */
-export const turnsOn = (writes: ReadonlyArray<WhereWrite>): boolean =>
-  writes.some((w) => w.mode === "on" || w.mode === "preview");
-
 /** The scope a popover is for: one project, or one epic. */
 export type PopoverScope = { kind: "project"; id: string } | { kind: "epic"; id: string };
 
@@ -58,12 +54,6 @@ export function scopeState(input: WhereInput, scope: PopoverScope): WhereState |
   const project = epic && input.projects.find((p) => p.id === epic.projectId);
   if (!epic || !project) return null;
   return stateOf(epic.mode, projectState(input.board, project));
-}
-
-/** Whether the automation runs at this scope (in Preview too); null when the scope isn't in `input`. */
-export function scopeIsOn(input: WhereInput, scope: PopoverScope): boolean | null {
-  const state = scopeState(input, scope);
-  return state === null ? null : state !== "off";
 }
 
 /** The writes for switching the automation on or off at this scope: an override only where the scope above differs. */
