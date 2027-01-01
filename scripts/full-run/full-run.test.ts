@@ -142,7 +142,10 @@ describe("what the run remembers", () => {
   it("calls a test unsteady when it failed and then passed on the same commit", () => {
     const failure = part("windows", 1, { failures: ["windows: src/a.test.ts (is right)"] });
     const red = end(EMPTY, "one", { windows: { result: "failure" } }, [...results.slice(0, 2), failure]);
-    expect(end(red, "one").runs[0]).toMatchObject({ ok: true, unsteady: ["src/a.test.ts"] });
+    const passed = end(red, "one");
+    expect(passed.runs[0]).toMatchObject({ ok: true, unsteady: ["src/a.test.ts"] });
+    // The next day's run of that commit saw nothing fail.
+    expect(end(passed, "one").runs[0]).toMatchObject({ ok: true, unsteady: [] });
   });
 });
 

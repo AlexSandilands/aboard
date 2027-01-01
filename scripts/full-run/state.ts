@@ -47,6 +47,13 @@ export const EMPTY: State = {
 };
 export const KEEP_RUNS = 30;
 
+/** The runs of a commit that failed since it last passed, newest first. */
+export function failedRuns({ runs }: State, commit: string): Run[] {
+  const ofCommit = runs.filter((run) => run.commit === commit);
+  const passed = ofCommit.findIndex(({ ok }) => ok);
+  return passed === -1 ? ofCommit : ofCommit.slice(0, passed);
+}
+
 export function readState(text: string | null): State {
   if (!text) return EMPTY;
   const state = JSON.parse(text) as State;

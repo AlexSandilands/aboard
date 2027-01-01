@@ -77,8 +77,6 @@ commitlint checks every commit in the PR, not only its title.
   - `tests (1)` to `tests (4)`: the tests, when it isn't;
   - `check (ubuntu-latest)`: the required check. It always runs, and passes only when everything the change needed
     passed. The work behind it can be split another way without a required check changing its name.
-  - `check (windows-latest)`: a stand-in with the same result, until the live ruleset no longer asks for it
-    ([below](#renaming-a-ci-job)).
 - `.github/workflows/full-run.yml` runs everything on `main` every hour, on Linux and Windows. No PR waits for it; releases do
   ([checks](checks.md#the-full-run)). It is the only workflow on a schedule, and its last job the only one that may write
   commit statuses and `refs/full-run/latest`.
@@ -124,13 +122,13 @@ the `pull_request` workflows report (`name (matrix values)` for a matrix job) an
 one of them. When it fails, rename the check in `main.json` in the same PR and run `pnpm github:setup` once it
 has merged.
 
-To take a required check away, as with `check (windows-latest)` (#624), go in this order, so that no open PR waits for a
-check that never comes:
+To take a required check away, as with `check (windows-latest)` (#624, #633), go in this order, so that no open PR waits
+for a check that never comes:
 
-1. Merge a PR that takes the name out of `main.json` while a job of that name still reports. `ci.yml`'s
-   `check (windows-latest)` is that stand-in: it repeats the result of `check (ubuntu-latest)`.
+1. Merge a PR that takes the name out of `main.json` while a job of that name still reports: the old one, or a stand-in
+   that repeats the result of `check (ubuntu-latest)`.
 2. Run `pnpm github:setup`, which changes the live ruleset.
-3. Remove the stand-in job. An open PR whose checks ran before that isn't held up, as nothing asks for the name any more.
+3. Remove that job. An open PR whose checks ran before that isn't held up, as nothing asks for the name any more.
 
 ### In an emergency
 

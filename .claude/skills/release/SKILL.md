@@ -56,7 +56,13 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    gh release list --exclude-drafts --exclude-pre-releases --limit 20 --json tagName,isLatest
    ```
 
-   If a draft for the next version exists already, say so and ask whether to update it instead. Updating it means every
+   Then look for a draft that waits already; these are left out above, as nobody has them yet:
+
+   ```sh
+   gh release list --limit 30 --json tagName,isDraft -q '.[] | select(.isDraft) | .tagName'
+   ```
+
+   If there is one, of a release or an rc, say so and ask whether to update it instead. Updating it means every
    step below too: the commit is picked again, and step 9 points the draft at it.
 
 3. **Pick the commit, and check its full run.** The release is of one commit: the one `main` is at now. Keep its full
@@ -126,8 +132,14 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    gh release create v<next> --draft --target <sha> --title "<displayName> v<next>" --notes-file <file>
    ```
 
-   For a draft that exists already, `gh release edit v<next> --target <sha> --notes-file <file>`: without `--target` it
-   keeps the commit it had, or even `main`. Then check the draft itself; it has to say that it can be published:
+   A draft that waits already is edited by the tag it has, which needn't be the version it gets now:
+
+   ```sh
+   gh release edit <its tag> --tag v<next> --prerelease=false --target <sha> --title "<displayName> v<next>" --notes-file <file>
+   ```
+
+   An rc takes `--prerelease` instead. Without `--target` the draft keeps the commit it had, or even `main`. Then check the
+   draft itself; it has to say that it can be published:
 
    ```sh
    pnpm release:ready v<next>
@@ -152,7 +164,7 @@ everyone has it. Change the steps above like this.
 
 **Drafting an rc** (from `main`):
 
-- **Step 2.** The last *release* is found as before. Also list the rcs already out for the next version:
+- **Step 2.** The last *release* and any draft are found as before. Also list the rcs already out for the next version:
 
   ```sh
   gh release list --exclude-drafts --limit 30 --json tagName,isPrerelease -q '.[] | select(.isPrerelease) | .tagName'
@@ -176,7 +188,7 @@ everyone has it. Change the steps above like this.
 
 **Promoting an rc** to the normal release, once it has run well:
 
-- **Step 2.** Find the newest rc of the version (as above) and the commit it was built from. This is what the release
+- **Step 2.** Look for a draft as before. Find the newest rc of the version (as above) and the commit it was built from. This is what the release
   targets, not `main`, so what everyone gets is what Insiders ran:
 
   ```sh

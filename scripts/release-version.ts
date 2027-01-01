@@ -40,13 +40,13 @@ export function pacmanVersion(version: string): string {
   return version.replace(/-rc\.(\d+)$/, "rc$1");
 }
 
-/** Why the tag and GitHub's pre-release box disagree, or null when they agree. */
+/** Why the tag and GitHub's pre-release box disagree, and which box to tick, or null when they agree. */
 export function prereleaseMismatch(version: string, markedPrerelease: boolean): string | null {
   if (isPrerelease(version) && !markedPrerelease) {
-    return `v${version} is an Insiders build, but the release isn't marked as a pre-release, so it would reach everyone. Tick "Set as a pre-release" and run the workflow again.`;
+    return `v${version} is an Insiders build, but the release isn't marked as a pre-release, so it would reach everyone. Tick "Set as a pre-release".`;
   }
   if (!isPrerelease(version) && markedPrerelease) {
-    return `v${version} is a normal release, but it's marked as a pre-release, so only Insiders would get it. Untick "Set as a pre-release" (and tick "Set as the latest release") and run the workflow again.`;
+    return `v${version} is a normal release, but it's marked as a pre-release, so only Insiders would get it. Untick "Set as a pre-release" and tick "Set as the latest release".`;
   }
   return null;
 }
@@ -71,7 +71,7 @@ if (import.meta.main) {
     }
     const mismatch = prereleaseMismatch(version, values.prerelease === "true");
     if (mismatch) {
-      console.error(mismatch);
+      console.error(`${mismatch} Then run the workflow again.`);
       process.exit(1);
     }
   }
