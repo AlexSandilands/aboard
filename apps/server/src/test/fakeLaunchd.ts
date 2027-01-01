@@ -17,8 +17,6 @@ export function fakeLaunchd(options: {
   plist: string;
   /** How long the agent takes to end once it is asked to. */
   closeMs?: number;
-  /** Nobody is logged in at the Mac. */
-  noSession?: boolean;
   /** `launchctl <verb>` that fails. */
   fails?: string;
 }) {
@@ -66,7 +64,7 @@ export function fakeLaunchd(options: {
     settle();
     const [verb, at, path] = args;
     if (options.fails === verb) return no(1, "no answer");
-    if (verb === "print" && at === "gui/501") return options.noSession ? no(113, "Could not find domain") : ok();
+    if (verb === "print" && at === "gui/501") return ok();
     if (verb === "bootstrap") return load(path!);
     if (verb === "print-disabled") {
       return ok(`disabled services = {\n\t\t"${LAUNCHD_LABEL}" => ${disabled ? "disabled" : "enabled"}\n\t}`);

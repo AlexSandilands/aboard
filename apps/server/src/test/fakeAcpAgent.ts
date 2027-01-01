@@ -45,8 +45,6 @@ export interface FakeAcpPlan {
   badModel?: string;
   /** One list of actions per session/prompt; a prompt past the last gets an empty turn. */
   turns: FakeAcpAction[][];
-  /** How each turn ends; end_turn by default. */
-  stopReasons?: string[];
   /** What each turn's result reports using, as agy's `usage` (fixture acp-usage-two-turns.jsonl); none when unset. */
   usage?: Array<Record<string, number> | null>;
   /** session/new's `models.currentModelId`, as agy reports the model a session starts on. */
@@ -150,7 +148,7 @@ process.stdin.on("data", async (d) => {
     } else if (m.method === "session/set_config_option") send({ id: m.id, result: { configOptions: [] } });
     else if (m.method === "session/prompt") {
       const i = turn++;
-      const stop = (await runTurn(plan.turns[i] ?? [])) ?? plan.stopReasons?.[i] ?? "end_turn";
+      const stop = (await runTurn(plan.turns[i] ?? [])) ?? "end_turn";
       const usage = plan.usage?.[i];
       send({ id: m.id, result: { stopReason: stop, ...(usage ? { usage } : {}) } });
     } else send({ id: m.id, error: { code: -32601, message: "Method not found" } });
