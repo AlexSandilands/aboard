@@ -101,7 +101,7 @@ const map = unpackMap(
         ran("apps/server/src/first", { source: [FIRST] }),
         ran("apps/server/src/second", { source: [SECOND] }),
         ran("apps/server/src/user", { user: [[2, 4]] }),
-        ran("apps/server/src/reads", {}, ["apps/server/src/config.json", "docs"]),
+        ran("apps/server/src/reads", {}, ["apps/server/src/config.json", "notes"]),
         ran("apps/server/src/wide", { source: [FIRST, SECOND], user: [[2, 4]] }),
         ran("apps/server/src/source", {}),
         ran("apps/web/src/alone", {}),
