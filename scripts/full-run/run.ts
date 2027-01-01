@@ -6,7 +6,7 @@
  * A file that fails runs once more, by itself in a fresh process. If it passes then, the run goes on, and the file is
  * reported as unsteady, so that it can't hide.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runTests } from "../check/vitest.ts";
 
@@ -33,8 +33,13 @@ if (!files?.length) throw new Error(`The plan has no part ${number} for ${system
 
 mkdirSync(folder, { recursive: true });
 // The test map is recorded on Linux, where pull requests use it.
-const first = await runTests(files, system === "linux" ? { RECORD_TESTS_TO: resolve(folder, "recorded") } : {});
+const recorded = resolve(folder, "recorded");
+const first = await runTests(files, system === "linux" ? { RECORD_TESTS_TO: recorded } : {});
 const failures: string[] = first.problem ? [`${system}: ${first.problem}`] : [];
+// The recorder clears its raw notes once they are in the map. Vitest's exit code says that it failed, but a failed test
+// gives the same one.
+if (existsSync(recorded) && readdirSync(recorded).some((name) => name.startsWith("raw-")))
+  failures.push(`${system}: the test map wasn't recorded, above`);
 const unsteady: string[] = [];
 const describe = ({ file, names }: { file: string; names: string[] }) =>
   `${system}: ${file}${names.length > 0 ? ` (${names.join("; ")})` : ""}`;
