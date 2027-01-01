@@ -333,7 +333,7 @@ function HandoffEditor({
         />
         <SettingsRow
           title="Starts"
-          description="What a click on it starts."
+          description="The app that opens with the task"
           control={
             <EditingControls>
               <Select
@@ -404,7 +404,7 @@ function HandoffEditor({
             description={
               handoff.skipDialog
                 ? `A click starts it straight away, on ${picksModel ? "the model below" : "the task's own model"}.${harness ? "" : " Access never goes above T3 Code's default."}`
-                : "A click opens the launch dialog with all of this filled in, to change before sending."
+                : "Off, you can change things before it starts"
             }
             control={
               <Switch
@@ -443,7 +443,7 @@ function HandoffEditor({
           ) : null}
           <SettingsRow
             title="Show on"
-            description="The projects whose tasks offer it."
+            description="Only tasks in these projects offer it"
             control={
               <ProjectsPicker
                 value={handoff.projectIds}

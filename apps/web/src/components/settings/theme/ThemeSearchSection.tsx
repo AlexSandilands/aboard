@@ -220,7 +220,7 @@ export function ThemeSearchSection({
         <h3 className="text-sm font-medium" id="theme-search-heading">
           Search community themes
         </h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">Find open-source themes from Open VSX.</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">From Open VSX</p>
       </div>
       <InputGroup>
         <InputGroupAddon>{isSearching ? <Spinner aria-hidden /> : <SearchIcon aria-hidden />}</InputGroupAddon>

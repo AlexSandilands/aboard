@@ -159,12 +159,12 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
       />
       <SettingsRow
         title="Colour"
-        description="Marks its tasks on the board, and its Sail runs and usage."
+        description="Shown on its tasks, Sail runs and usage"
         control={<ColorPicker machine={machine} onPick={(color) => save({ color })} />}
       />
       <SettingsRow
         title="Note"
-        description="What it's good for. You and your agents see it when picking a machine."
+        description="Agents see it when picking a machine"
         control={
           <BlurInput
             spellCheck

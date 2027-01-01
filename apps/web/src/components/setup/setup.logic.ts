@@ -132,10 +132,10 @@ export const suggestsSetup = (guide: SetupGuide, status: SetupStatus | undefined
 export const opensItself = (guide: SetupGuide, status: SetupStatus | undefined): boolean =>
   !guide.opened && guide.path === null && status?.agents === "missing" && status.projects === "missing";
 
-/** The Setup guide row in Settings: its button and what it says. */
-export function guideRow(guide: SetupGuide, status: SetupStatus | undefined): { button: string; text: string } {
+/** The Setup guide row in Settings: its button and where the guide stands, null before it has started. */
+export function guideRow(guide: SetupGuide, status: SetupStatus | undefined): { button: string; text: string | null } {
   if (guide.path === null) {
-    return { button: "Start", text: "A few short steps, from connecting your agents to your first task." };
+    return { button: "Start", text: null };
   }
   if (!status) return { button: "Open", text: "Set up your agents, GitHub and projects, step by step." };
   const steps = stepsOf(guide.path, status);

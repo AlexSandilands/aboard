@@ -76,8 +76,9 @@ export function SettingsNote({ children }: { children: ReactNode }) {
 }
 
 /**
- * One setting: title + one short description on the left, the control on the right (stacked on
- * narrow widths). Detail that matters goes in `info` (an info button beside the title) and status
+ * One setting: title on the left, the control on the right (stacked on narrow widths). `description` is a short
+ * line that adds something the title doesn't, in every row of the group or in none (docs/reference/style.md, "Text earns
+ * its place"). Detail that matters goes in `info` (an info button beside the title) and status
  * details in `status` (a compact line under the description). `children` render full-width below,
  * e.g. an inline folder browser.
  * Controls use `size="sm"` buttons/inputs/selects, per T3's settings tiers.

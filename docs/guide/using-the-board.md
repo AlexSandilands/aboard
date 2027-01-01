@@ -264,7 +264,7 @@ The pin button in the lane's header keeps it under the column headers while you 
 past the top, a pinned lane shows each card on one line (number, project, title and whether it has a PR, is blocked or
 needs you), takes at most a share of the window and scrolls inside itself past that, so it doesn't push the rest of
 the board out of view; scroll back to the top and it returns to normal. Choose how much of the window it may take
-(Small 20%, Medium 30%, Large 45%) under **Pinned lane height** in Settings → General.
+(Small 20%, Medium 30%, Large 45%) under **Pinned priority lane height** in Settings → General.
 
 To see only what is in progress, tick **In progress, all projects** under **Show** in the [filters](#filters-and-saved-views).
 
@@ -509,7 +509,7 @@ The window's **×** closes the task. Some Linux desktops take Alt+click for movi
 there.
 
 The window grows out of the side panel when that is open and out of the task's card otherwise, and shrinks back the
-same way. To have it fade in place instead, turn off **Zoom windows from their source** in Settings → Appearance.
+same way. To have it fade in place instead, turn off **Zoom the task window from its card** in Settings → Appearance.
 
 ## The task's page
 

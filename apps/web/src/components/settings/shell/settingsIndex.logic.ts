@@ -18,6 +18,8 @@ import {
   OFFERED_PROVIDERS,
   OPERATIONS,
   PROVIDERS,
+  PR_POLL_INTERVAL_MS,
+  everyInterval,
   type NotificationSwitch,
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, operationTarget } from "~/components/models/operations.logic";
@@ -171,9 +173,9 @@ const WRITTEN = [
   ),
   draft(
     "board.appearance.window-zoom",
-    "Zoom windows from their source",
+    "Zoom the task window from its card",
     "Grow the task window out of the task's card or the side panel, and shrink it back when it closes. Off, it fades in place.",
-    ["motion", "animation", "zoom", "task window", "expand", "grow", "shrink", "fade"],
+    ["zoom windows from their source", "motion", "animation", "zoom", "expand", "grow", "shrink", "fade", "dock"],
   ),
   draft(
     "board.appearance.interface-font",
@@ -195,9 +197,9 @@ const WRITTEN = [
   ]),
   draft(
     "board.appearance.pinned-lane-height",
-    "Pinned lane height",
+    "Pinned priority lane height",
     "The most of the window the priority lane takes while it is pinned and the board is scrolled. It scrolls inside itself past that.",
-    ["pin", "sticky", "priority", "max height", "small", "medium", "large", "size"],
+    ["pinned lane height", "pin", "sticky", "max height", "small", "medium", "large", "size"],
   ),
   draft(
     "board.appearance.merge-on-cards",
@@ -485,7 +487,7 @@ const WRITTEN = [
   draft(
     "integrations.github.poll-prs",
     "Keep pull requests up to date",
-    "Checks the state, checks and reviews of linked pull requests every 2 minutes.",
+    `Checks the state, checks and reviews of linked pull requests every ${everyInterval(PR_POLL_INTERVAL_MS)}.`,
     ["poll pr status", "pull requests", "refresh", "checks", "enterprise", "polling"],
   ),
   draft(

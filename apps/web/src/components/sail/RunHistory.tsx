@@ -118,11 +118,6 @@ export function RunHistory({
 
   return (
     <div className="flex flex-col gap-3 px-3 sm:px-4">
-      <p className="max-w-xl text-xs text-muted-foreground">
-        {title ? `Every ${title} run` : "Every run of every automation"}, newest first. Open a run for its output,
-        handover and thread.
-      </p>
-
       <FilterBar
         search={search}
         projects={projects}

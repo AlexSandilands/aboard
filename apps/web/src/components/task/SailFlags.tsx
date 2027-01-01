@@ -1,5 +1,4 @@
 import {
-  CHECK_CHOICES,
   checkChoice,
   overrideValue,
   SAIL_MERGE_EPIC_PRS,
@@ -23,6 +22,7 @@ import { automationUpdate, mayState, type AutomationChange } from "./automation.
 import { gateNotice } from "~/components/sail/gate.logic";
 import { PartHeading, QUIET_CONTROL, SettingRow, valueInk, WarningLine } from "~/components/shared/OneRow";
 import { CHECK_WITH_ME, CHECK_WITH_ME_INFO, CheckWithMeSelect } from "./CheckWithMe";
+import { checkDetail } from "./checkWithMe.logic";
 import { useRemoveTaskLink } from "./LinksSection";
 import { notStartingHelp } from "./notStarting.logic";
 import { PrReviewersControl } from "./PrReviewersControl";
@@ -97,7 +97,7 @@ export function SailFlags({ task, notStarting }: { task: TaskDetail; notStarting
       <SettingRow
         name={CHECK_WITH_ME}
         info={CHECK_WITH_ME_INFO}
-        detail={CHECK_CHOICES[checkChoice(task)].hint}
+        detail={checkDetail(checkChoice(task))}
         below={
           blocker || asks.length > 0 ? (
             <span className="flex flex-col gap-1.5">

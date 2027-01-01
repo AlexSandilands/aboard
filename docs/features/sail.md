@@ -3506,7 +3506,7 @@ task panel's [Sail section](board-layout.md#the-sail-section)) is in [board-layo
     week (`previewHint`), **See them** (its run history) and **Turn on**; **What it does**, one sentence read from its
     effective config (`automationSentence`; a custom automation's from its trigger and action) with **All runs**, and
     the **Mode · for all projects** row, Off · Preview · On, saying what the mode does (`modeDescription`; with a check
-    script, that it still runs for real; on a server with several boards, that it is for the projects of every board; in
+    script, that it still runs for real; on a server with several boards, once it does real work, that it is for the projects of every board; in
     Preview, where another board's projects have it On; when mixed, "**Off, except where a project sets its own.** On in
     5 projects." (a project only in Preview is named as Preview) with a **Turn off everywhere** link, **Turn off on this
     board** when another board's projects have it on too); **Where it runs** (`WhereItRuns`), the shared `ProjectTable`: a Stacked header row, **All projects**, over one row

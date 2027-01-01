@@ -1,7 +1,6 @@
 import {
   approvingFrom,
   taskLabel,
-  AGENT_HARNESSES,
   customHandoffLabel,
   customHandoffModel,
   renderCustomHandoffPrompt,
@@ -292,8 +291,6 @@ function Composer({
   const images = useLaunchImages();
   const [permissions, setPermissions] = usePickedPermissions(harness);
   const cli = options?.clis.find((c) => c.harness === harness);
-  // Codex can't be given a session id: the board can't link it, and its prompt asks it to link itself.
-  const selfLinks = !AGENT_HARNESSES[harness].presetSessionId;
 
   // A fix works on the PR's own branch, in a worktree of its own: there is no checkout to run it in.
   const workspace = !ready
@@ -454,16 +451,9 @@ function Composer({
         status={moveLine}
         move={move}
         info={
-          options ? (
-            <>
-              {options.machine
-                ? `Runs on ${options.machine.name}: it starts in tmux there, so it keeps going when this terminal closes. `
-                : null}
-              {selfLinks
-                ? ` ${harnessLabel(harness)} picks its own session id, so the session links itself to the task once it starts.`
-                : null}
-            </>
-          ) : undefined
+          options?.machine
+            ? `Runs on ${options.machine.name}: it starts in tmux there, so it keeps going when this terminal closes.`
+            : undefined
         }
       >
         {!ready ? (

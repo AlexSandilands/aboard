@@ -20,15 +20,7 @@ import {
 } from "./projectIconOptions";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "~/components/ui/dialog";
+import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
@@ -189,7 +181,6 @@ export function ProjectIconPickerDialog({
       <DialogPopup className="w-full sm:w-[32rem]" onPaste={onPaste} onDragOver={onDragOver} onDrop={onDrop}>
         <DialogHeader>
           <DialogTitle>Choose project icon</DialogTitle>
-          <DialogDescription>Choose an icon, emoji, monogram, or image.</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex min-h-0 flex-col">
           <ToggleGroup

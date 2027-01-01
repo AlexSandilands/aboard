@@ -1,9 +1,10 @@
-import { CHECK_CHOICES, checkChoice, taskLabel, type TaskSummary } from "@repo/contracts";
+import { checkChoice, taskLabel, type TaskSummary } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { SailIcon, SailLitIcon } from "~/components/sail/SailIcon";
 import { automationUpdate, type AutomationChange } from "~/components/task/automation.logic";
 import { CHECK_WITH_ME, CheckWithMeSelect } from "~/components/task/CheckWithMe";
+import { checkDetail } from "~/components/task/checkWithMe.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -86,7 +87,7 @@ function AutomationSettings({ task }: { task: TaskSummary }) {
           onCheckedChange={(on) => change({ setting: "may", flag: "start", on })}
         />
       </Setting>
-      <Setting name={CHECK_WITH_ME} hint={CHECK_CHOICES[checkChoice(task)].hint}>
+      <Setting name={CHECK_WITH_ME} hint={checkDetail(checkChoice(task))}>
         <CheckWithMeSelect task={task} onChange={(choice) => change({ setting: "check", choice })} />
       </Setting>
     </div>

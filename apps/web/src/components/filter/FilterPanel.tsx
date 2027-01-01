@@ -285,10 +285,7 @@ function Choices({ category, field }: { category: CategoryId; field: FilterField
   return (
     <>
       {category === "label" && choices.length > 0 ? (
-        <div className="flex items-center gap-2 ps-2 pb-1.5">
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            Most used first<span className="max-md:hidden">. Type to find one.</span>
-          </span>
+        <div className="flex justify-end pb-1.5">
           <ToggleGroup
             aria-label="What a click on a label does"
             value={[without ? "without" : "any"]}

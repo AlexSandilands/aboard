@@ -136,7 +136,7 @@ lists (Codex's `codex-auto-review`) stay unpriced.
 Past usage is repriced at the current prices whenever it's read: a price change or a new fetch applies to
 old rows too. A model with no price shows its tokens and "no price", never $0. The UI marks estimates with `~` and
 calls them API-equivalent: a subscription may cost less. A cost a run reported itself is shown as reported, without
-the `~`. The panel's and the stats page's footnotes say where the prices came from (`TaskUsage.prices`,
+the `~`. The panel's footnote and the stats page's info button say where the prices came from (`TaskUsage.prices`,
 `StatsResponse.prices`: source, date and status).
 
 #### LiteLLM's price list

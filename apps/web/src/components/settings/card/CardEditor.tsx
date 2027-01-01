@@ -704,13 +704,10 @@ function SelectedBar() {
   if (!item) {
     return (
       <p className="min-h-9 text-xs text-muted-foreground">
-        <span className="pointer-coarse:hidden">
-          Drag a part to move it, or take it off with its ×. Click a space to fill the line.
-        </span>
         <span className="hidden pointer-coarse:inline">
           Hold a part to drag it, or tap it to take it off. Tap a space to fill the line.
         </span>{" "}
-        This card has every part at once; on the board one shows only when the task has it.
+        On the board, a part shows only when the task has it
       </p>
     );
   }

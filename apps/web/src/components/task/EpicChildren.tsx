@@ -78,9 +78,7 @@ export function EpicChildren({
           </div>
         ) : null}
         {groups.length === 0 ? (
-          <p className="px-3 py-3 text-xs text-muted-foreground sm:px-4">
-            No tasks yet. Add one here, or set a task&apos;s epic from its panel or over MCP.
-          </p>
+          <p className="px-3 py-3 text-xs text-muted-foreground sm:px-4">No tasks yet</p>
         ) : (
           groups.map(({ status, tasks }) => (
             <section key={status} aria-label={STATUS_LABEL[status]} className="px-3 pt-2 pb-1.5 sm:px-4">

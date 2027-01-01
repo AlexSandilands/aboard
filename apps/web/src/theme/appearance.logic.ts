@@ -27,7 +27,7 @@ export interface AppearancePrefs {
    */
   boardMotion: BoardMotion;
   /**
-   * Zoom windows from their source: the task window grows out of the task's card or the docked panel and shrinks back
+   * Zoom the task window from its card: the task window grows out of the task's card or the docked panel and shrinks back
    * into it. Off, it fades in place. It follows Panel animations, so it is off with those too.
    */
   windowZoom: boolean;

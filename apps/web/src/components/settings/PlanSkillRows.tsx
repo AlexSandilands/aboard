@@ -16,7 +16,7 @@ export function PlanSkillRow({ settings }: { settings: AppSettings }) {
     <SettingsRow
       id="tasks.planning.skill"
       title="Planning skill"
-      description="What a Plan tasks… session follows to plan the tasks you picked."
+      description="Used when you pick Plan tasks…"
       info="Skills installed for Claude Code, Copilot, Codex or Antigravity are listed. A project can pick one of its own under Projects."
       status={
         overriding.length > 0 ? (
@@ -49,7 +49,7 @@ export function ProjectPlanSkillRow({ project, settings }: { project: Project; s
     <SettingsRow
       id="project.overrides.plan-skill"
       title="Planning skill"
-      description="What a Plan tasks… session in this project follows."
+      description="Used when you plan this project's tasks"
       info="The project's own skills (in its .claude/skills, .github/skills or .agents/skills folders) are listed first."
       override={
         project.planSkill

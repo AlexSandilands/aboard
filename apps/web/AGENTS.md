@@ -31,6 +31,9 @@ React 19, Vite, Tailwind v4, Base UI, TanStack Query + zustand, TanStack Router.
 - `components/ui/*` are primitives ported from T3 Code (MIT, see `NOTICE`). Keep diffs from upstream
   small. [docs/reference/style.md](../../docs/reference/style.md) maps where the styles come from.
   `/__gallery` (dev only, `dev/StyleGallery.tsx`) shows every primitive.
+- **Text earns its place.** A line beside a name or a control has to add something they don't already say, and the settings
+  of a group all have a line or none do. Read [the rule](../../docs/reference/style.md#text-earns-its-place) before you
+  add any text to the screen.
 - What opens over the board (Settings, Stats, an editor) is a script of its own, loaded when first used. The build fails
   when the first download passes `FIRST_DOWNLOAD_KB` (`vite.config.ts`;
   [what loads when](../../docs/features/board-layout.md#what-loads-when)). `packages/contracts` says it has no

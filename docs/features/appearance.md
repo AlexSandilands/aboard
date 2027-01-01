@@ -203,7 +203,7 @@ These are prefs in the `useAppearance` store (`state/ui.ts`, persisted under `ap
 | Glass opacity    | 40–100 %    | 80 %    | `--glass-opacity`; at 100 % also `--glass-blur: 0px`                                              |
 | Panel animations | 0–400 ms    | 150 ms  | `--panel-animation-duration`, `--slide-duration` and `data-panel-animations` (`false` under reduced motion) |
 | Smooth board motion | on / off | on    | `data-board-motion`: `snapshot` or `reflow` ([Snapshot motion](#snapshot-motion))                  |
-| Zoom windows from their source | on / off | on | `data-window-zoom`: the task window grows out of its card or the panel ([Window zoom](#window-zoom)) |
+| Zoom the task window from its card | on / off | on | `data-window-zoom`: the task window grows out of its card or the panel ([Window zoom](#window-zoom)) |
 | Interface font   | name; 12–20 px | system, 16 px | `--font-sans`; the size is the root font size, so every rem scales                         |
 | Monospace font   | name        | system  | `--font-mono`                                                                                     |
 
@@ -371,7 +371,7 @@ seed on an Intel Arc laptop it counted 698 light frames over ten opens and close
 
 ### Window zoom
 
-**Zoom windows from their source** (`windowZoom`, on by default; board task #158) makes the
+**Zoom the task window from its card** (`windowZoom`, on by default; board task #158) makes the
 [task window](board-layout.md#the-task-window) grow out of where it was opened from and shrink back when it leaves.
 Only the task window: Settings and Stats have no source and keep the fade. The code is `lib/windowZoom.ts` and
 `windowZoom.logic.ts`; `AppRouteModal` takes it as its `zoom` prop.

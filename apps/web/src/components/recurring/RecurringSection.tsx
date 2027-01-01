@@ -130,7 +130,6 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
       {withAdd ? (
         <SettingsRow
           title="Add a rule"
-          description={`Makes a task in ${project.title} on a schedule.`}
           control={
             <Button size="xs" variant="outline" onClick={() => onEdit("new")}>
               <PlusIcon />

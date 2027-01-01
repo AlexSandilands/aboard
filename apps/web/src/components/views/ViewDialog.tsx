@@ -4,7 +4,6 @@ import { Button } from "~/components/ui/button";
 import {
   Dialog,
   DialogClose,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -61,11 +60,6 @@ function ViewForm({
     <form onSubmit={submit}>
       <DialogHeader>
         <DialogTitle>{renaming ? "Rename view" : "Save view"}</DialogTitle>
-        <DialogDescription>
-          {renaming
-            ? "Only the name changes."
-            : "Saves the board's filters as they are now. Pick the view in the sidebar to bring them back."}
-        </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <Input

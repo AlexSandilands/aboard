@@ -122,17 +122,21 @@ export function PlacesSection({
   const folderProjects = new Set((board?.projects ?? []).filter((p) => p.onMachine).map((p) => p.id));
   const rows = placesOf(places.data ?? [], automation.key, whereScopes(board, false)?.projects ?? [], folderProjects);
   const scheduled = custom?.trigger.kind === "schedule";
+  // A custom automation's line stays under its rows; a built-in one's is behind the heading's info button, so with no
+  // rows there is nothing to show.
+  const line = places.error ? places.error.message : custom ? info : null;
+  if (rows.length === 0 && !scheduled && !line) return null;
   return (
-    <DetailSection title="Runs on">
+    <DetailSection title="Runs on" info={custom ? undefined : info}>
       {scheduled ? <ScheduleMachine custom={custom} /> : null}
       {rows.map(({ place, title, pickable }) => {
-        const line = placeLine(place, custom);
+        const runsOn = placeLine(place, custom);
         return (
           <SettingsRow
             key={place.projectId}
             title={title}
             description={
-              <span className={line.tone === "warning" ? "text-warning-foreground" : undefined}>{line.text}</span>
+              <span className={runsOn.tone === "warning" ? "text-warning-foreground" : undefined}>{runsOn.text}</span>
             }
             control={
               !pickable ? undefined : automation.key === SAIL_ORCHESTRATE ? (
@@ -156,7 +160,7 @@ export function PlacesSection({
           />
         );
       })}
-      <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">{places.error ? places.error.message : info}</p>
+      {line ? <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">{line}</p> : null}
     </DetailSection>
   );
 }

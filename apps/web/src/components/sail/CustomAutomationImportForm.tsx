@@ -183,10 +183,7 @@ export function CustomAutomationImportForm({
     <>
       <EditorHeader>
         <EditorTitle>Import an automation</EditorTitle>
-        <p className="text-sm text-muted-foreground">
-          Pick a file someone shared. You read what it would run, fill in its inputs and the tools it needs, and choose
-          where it applies. It comes in in Preview, recording what it would do, unless you choose On.
-        </p>
+        <p className="text-sm text-muted-foreground">Starts in Preview unless you choose On</p>
       </EditorHeader>
       <EditorPanel className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">

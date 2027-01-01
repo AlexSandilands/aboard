@@ -16,7 +16,7 @@ export function IssueImportSection({ settings }: { settings: AppSettings }) {
       <SettingsRow
         id="tasks.new-tasks.import-enabled"
         title="Fill in imported tasks"
-        description="Paste an issue's address as a new task, and an agent writes its title, description and labels."
+        description="An agent fills in a task when you paste an issue's address"
         info="Works for GitHub issues, milestones (which become epics) and the issue trackers above. With this off, a GitHub issue comes in as written and a tracker's can't be imported."
         control={
           <Switch

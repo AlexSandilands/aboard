@@ -63,13 +63,7 @@ export function NoMatches() {
         <EmptyTitle className="[overflow-wrap:anywhere]">
           {words && terms.length === 0 ? `No tasks match “${words}”` : "No tasks match the filters"}
         </EmptyTitle>
-        {ways.one.length > 0 ? (
-          <EmptyDescription>Take one off:</EmptyDescription>
-        ) : words && terms.length === 0 ? (
-          <EmptyDescription>
-            Search looks at titles, numbers, tickets, labels and descriptions, for tasks that have every word.
-          </EmptyDescription>
-        ) : null}
+        {ways.one.length > 0 ? <EmptyDescription>Take one off:</EmptyDescription> : null}
       </EmptyHeader>
       <EmptyContent>
         {unknown ? (

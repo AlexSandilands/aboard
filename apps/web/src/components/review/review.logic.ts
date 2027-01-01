@@ -74,16 +74,6 @@ export function reviewControls(
   };
 }
 
-/** What the section says before the first round of either kind. */
-export function notReviewedText(autoReviewOn: boolean, held: boolean): string {
-  const local = autoReviewOn
-    ? "A local round opens when the task moves to Review."
-    : held
-      ? "Turn auto-review on, or run a local review now."
-      : "Turn auto-review on, or run a local review once a machine has the task.";
-  return `Not reviewed yet. ${local} Sail's reviews of the pull request show here too.`;
-}
-
 // ── Skill picker ─────────────────────────────────────────────────────────
 
 /**

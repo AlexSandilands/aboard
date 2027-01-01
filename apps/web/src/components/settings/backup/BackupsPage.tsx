@@ -207,7 +207,7 @@ function WhereItGoes({ backups: { bucket, repository }, onOpen }: { backups: Bac
         <SettingsRow
           id="board.data.backup-github"
           title="GitHub"
-          description="A private repository of yours. You can go back to any earlier day."
+          description="You can go back to any earlier day"
           // Without a bucket either, the status above has the button.
           control={
             bucket ? (
@@ -243,7 +243,7 @@ function RestoreAndDownload({ connected, onRestore }: { connected: boolean; onRe
       <SettingsRow
         id="board.data.download-all"
         title="Download everything"
-        description="Every board in one file, to keep yourself. Anyone with it can read every task."
+        description="Anyone with the file can read every task"
         status={boards ? leftOutLine(boards.boards) : null}
         control={
           <Button

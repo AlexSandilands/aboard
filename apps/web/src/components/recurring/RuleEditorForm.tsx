@@ -97,7 +97,6 @@ export function RuleEditorForm({
             aria-label="Task details"
             className="min-h-28"
             value={form.details}
-            placeholder="What to do, for you or the agent that picks it up."
             onChange={(event) => patch({ details: event.currentTarget.value })}
           />
         </Field>
