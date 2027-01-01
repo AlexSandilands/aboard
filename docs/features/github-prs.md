@@ -204,7 +204,7 @@ minute to report.
 ### Required checks that haven't reported
 
 GitHub lists a check on a commit only once it was created. A job that waits for others (this repository's `check
-(windows-latest)`) isn't there until they finish, so the listed checks alone would read `passing` too early. A check the
+(ubuntu-latest)`) isn't there until they finish, so the listed checks alone would read `passing` too early. A check the
 base branch requires that isn't listed counts as `pending`, as GitHub's merge box says "Expected"; a required check that
 failed still wins (`integrations/git/githubRequiredChecks.ts`).
 

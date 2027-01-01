@@ -534,7 +534,7 @@ taking over root's volume, copying to the bucket, coming back on an empty volume
 earlier time, several boards and a bucket from before there were several, and backing up two boards over SSH to a git server that stands in for GitHub.
 At its end it runs `cortex-image-update-test.sh`, which can be run alone in the same way: it makes releases and images of this checkout
 under other versions, and [updates](#cortex-updating-itself) from one to the next, with a volume, a bucket, a connected runner, and a kill at every stage.
-`.github/workflows/cortex-image.yml` does both on a PR that touches the image, or the command line, which each release has in it.
+[The full run](checks.md#the-full-run) does both on `main` when what goes into the image changed, and at least once a day. No pull request does, so run them by hand for a risky change.
 
 The container starts `src/entrypoint.ts`, which
 

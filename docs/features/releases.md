@@ -11,16 +11,16 @@ get, so it runs on real machines before everyone has it ([below](#insiders-pre-r
 ### Cutting a release
 
 The quick way is the repo's **release skill** (`.claude/skills/release/SKILL.md`): ask an agent in this repo to draft
-the next release. It finds the last release, checks that CI passed on the commit `main` is at (and stops to ask
-if it failed, was cancelled or hasn't finished), suggests the version by the rules below, writes the notes in the
+the next release. It finds the last release, checks that the [full run](checks.md#the-full-run) passed on the commit `main` is at (and stops to ask
+if it failed), suggests the version by the rules below, writes the notes in the
 format [below](#release-notes) and creates a **draft** release; you read it on GitHub and publish it. It never
 publishes.
 
 By hand:
 
-1. Check that the latest **CI** run on `main` is green (**Actions → CI**, branch `main`). The release builds whatever
-   `main` is when you publish, so if `main` moved after you drafted, check the newer commit again before **Publish
-   release**.
+1. Look at the **full run** status of the newest commit on `main` (the mark beside it in the commit list, or **Actions →
+   Full run**). Red: fix that first, as the release would stop there. None yet: the release runs it first, which takes a few minutes longer.
+   The release builds whatever `main` is when you publish.
 2. On GitHub, **Releases → Draft a new release**.
 3. **Choose a tag** and type the next version, `vMAJOR.MINOR.PATCH`: `v1.4.2`. Target `main`. Which number to
    raise, from the last release:
@@ -150,9 +150,23 @@ The first releases, `v0.1.0` to `v0.8.0`, were published with date tags (`v2026.
 renamed afterwards; their files still carry the date version
 ([Switching from date versions](#switching-from-date-versions)).
 
+### The full run first
+
+The first job, `full-run`, calls [the full run](checks.md#the-full-run) for the commit the tag names. Every other job waits for it, so nothing is
+built or published from a commit that isn't green, Windows included:
+
+| The commit's `full run` status | What happens |
+| ------------------------------ | ------------ |
+| Green | The release goes on at once |
+| None, or red | Everything runs now, on that commit. Green: the release goes on. Red: it ends there, with nothing attached, pushed or updated |
+
+After a red one, rerun the failed jobs if it was luck. Else fix `main` and publish the next version: a release tag can't be moved
+([the tags ruleset](github-setup.md#the-release-tags-ruleset)). Rebuilding an older release by hand works the same way; a tag from
+before the full run has none, and is built with a notice.
+
 ### The workflow
 
-`version` runs first, on `ubuntu-latest`: it reads whether GitHub marks the release as a pre-release and runs
+`version` comes next, on `ubuntu-latest`: it reads whether GitHub marks the release as a pre-release and runs
 `release-version.ts <tag> --prerelease <true|false>`, which refuses a tag that disagrees with it
 ([Insiders pre-releases](#insiders-pre-releases)). Everything else waits on it, so a mismatch builds nothing. It
 passes the version and the pre-release flag on to the later jobs.
@@ -203,8 +217,6 @@ Once `package` has finished, `pacman` and `aur` update the Arch packages from th
 skipping with a notice when its secret is missing. `aur` doesn't run for a pre-release. The release itself is unaffected either way. They download that
 tarball by its full name, `aboard-<version>-linux-x64.tar.gz`: the server's tarball for the same platform ends the
 same way.
-
-The release doesn't run `pnpm check`: CI already ran it on the commit when it reached `main`.
 
 To rebuild a release's files, for example after a runner failure: **Actions → Release → Run workflow** with
 its tag. Uploads replace files of the same name. The pacman job won't move either package back to an older
@@ -315,7 +327,7 @@ argument it takes, and it reads no environment variables. In order:
 A second run finds its own file and `Include` line and changes nothing.
 
 The script is a file users download by itself, so the repo name, the GitHub URL and the fingerprint are written
-into it. `scripts/install-arch.test.ts` holds the first two to `package.json`, and the container test holds the
+into it. `scripts/check-copies.ts` (in `pnpm check`) holds the first two to `package.json`, and the container test holds the
 fingerprint to the key file. After replacing the signing key, change `key_fingerprint` in the script and the
 fingerprints in `docs/guide/arch-linux.md` in the same PR, and publish a release as soon as it merges: the script fetches the key
 from `main` but is itself the copy from the last release, so until then it refuses the new key and new installs
@@ -483,6 +495,7 @@ set `brandEnv("RELEASE_URL")` to the new one's `file:` address for the service. 
 | File                                 | What it does                                                                     |
 | ------------------------------------ | -------------------------------------------------------------------------------- |
 | `.github/workflows/release.yml`      | Packages on Windows, macOS and Linux, uploads to the release, updates pacman and the AUR |
+| `.github/workflows/full-run.yml`     | Every test and check on the release's commit, before anything else               |
 | `.github/release.yml`                | How GitHub groups the generated notes                                            |
 | `.claude/skills/release/SKILL.md`    | Drafts the next release, with its notes, for the user to publish                 |
 | `.github/scripts/pacman-repo.sh`     | Builds and signs the pacman repo's package and database                          |
@@ -491,7 +504,7 @@ set `brandEnv("RELEASE_URL")` to the new one's `file:` address for the service. 
 | `.github/scripts/install-arch-test.sh` | Runs the install script in a throwaway Arch container                          |
 | `.github/scripts/pacman-repo-test.sh` | Runs `pacman-repo.sh` through rcs and releases, and installs from the result    |
 | `.github/workflows/arch-install.yml` | Shellcheck and the container test, when those scripts change                     |
-| `scripts/install-arch.test.ts`       | Holds the script's repo name and URLs to `package.json`                          |
+| `scripts/check-copies.ts`            | Holds the script's repo name and URLs to `package.json`                          |
 | `scripts/release-version.ts`         | Checks the tag (and that it agrees with the pre-release box), stamps the version into `package.json`, gives pacman's form |
 | `packages/contracts/src/insiders.ts` | The Insiders package's name and the marker it writes, shared by the packaging and the app |
 | `packages/contracts/src/releases.ts` | Reads GitHub's list of releases, for the desktop app and Cortex                   |

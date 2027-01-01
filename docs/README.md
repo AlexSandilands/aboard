@@ -87,6 +87,7 @@ files under each app.
 - [Issue import](features/issue-import.md): a task from a ticket or a GitHub issue URL, filled in by Claude Code
 - [Agent hand-off](features/agent-handoff.md): copy a prompt, or start a T3 Code thread
 - [Agent sessions](features/agent-sessions.md): linked Claude Code, Codex and Copilot CLI sessions, their status, resuming them in a terminal
+- [Checks and tests](features/checks.md): `pnpm check`, which tests run for a change, the hourly full run on main, when to write a test
 - [Local review](features/local-review.md): the review loop before a PR
 - [Desktop app](features/desktop.md): the Electron shell
 - [Releases](features/releases.md): cutting a release (by hand or with the release skill), the release notes format the desktop app reads, the installers and the pacman repo CI builds for it
@@ -169,6 +170,7 @@ files under each app.
 - [0060 The image starts a newer release from its volume, so a hosted Cortex updates itself too](decisions/0060-the-image-starts-a-release-from-its-volume.md)
 - [0061 One list of commands behind the CLI and MCP, and a yes on the board for the riskiest](decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md)
 - [0062 The desktop app takes a few commands, on a socket only its user can open](decisions/0062-the-desktop-app-takes-commands-on-a-socket-of-the-user.md)
+- [0063 Pull requests run what they affect, and main runs everything every hour](decisions/0063-pull-requests-run-what-they-affect-and-main-runs-everything.md)
 
 ### Reference
 

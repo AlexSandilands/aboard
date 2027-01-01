@@ -59,33 +59,24 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    If a draft for the next version exists already, say so and ask whether to update it instead
    (`gh release edit <tag> --notes-file`).
 
-3. **Check CI on main.** The draft targets `main`, so the build is of whatever commit `main` is at. Find that commit
-   and its CI run:
+3. **Check the full run on main.** The draft targets `main`, so the build is of whatever commit `main` is at. Its
+   `full run` status says whether every test and check passed on it, Windows included (docs/features/checks.md):
 
    ```sh
    git fetch origin main && git rev-parse origin/main
-   gh run list --workflow CI --branch main --commit "$(git rev-parse origin/main)" \
-     --json status,conclusion,databaseId,url
+   gh api "repos/{owner}/{repo}/commits/$(git rev-parse origin/main)/statuses" \
+     -q 'map(select(.context == "full run"))[0] | .state, .description, .target_url'
    ```
 
-   `--commit` matches only the full sha: a short one, or an empty one, lists the wrong runs or none. Keep the full
-   sha for step 9; the short one is only for showing to the user.
+   Keep the full sha for step 9; the short one is only for showing to the user.
 
-   - **`completed` and `success`:** carry on, and say so in step 8.
-   - **`completed` and `failure`:** stop. Name the failed jobs and tests, then ask whether to wait for a rerun or a
-     fix. Don't draft on red unless the user says so.
-
-     ```sh
-     gh run view <databaseId> --json jobs -q '.jobs[] | select(.conclusion == "failure") | .name'
-     gh run view <databaseId> --log-failed | grep -E 'FAIL|AssertionError'
-     ```
-
-   - **`queued` or `in_progress`, or no run yet:** say so and carry on writing the notes; step 9 checks again
-     before creating anything.
-   - **`cancelled`:** CI cancels a run when a newer push to `main` supersedes it, so fetch again: if `main` has
-     moved, check the new commit. If it hasn't, the run was cancelled by hand: say so and ask whether to rerun it
-     (`gh run rerun <databaseId>`) and wait, or go ahead.
-   - **Any other conclusion:** it didn't pass. Say so and ask, as for a failure.
+   - **`success`:** carry on, and say so in step 8.
+   - **`failure`:** stop. Name what failed (the description and the run at the URL say), then ask whether to wait for
+     a fix. A release of this commit would run everything again and stop there, so don't draft on red unless the user
+     says so.
+   - **Nothing:** no full run has judged this commit yet. It starts within the hour. Offer to start it now (`gh workflow run
+     full-run.yml --ref main`) and carry on writing the notes; step 9 looks again. Without one, the release itself runs
+     everything first, which takes a few minutes longer.
 
 4. **List what merged since.** PR titles follow Conventional Commits:
 
@@ -121,12 +112,12 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
      try."), not an empty section.
 
 8. **Show the whole body to the user** (both parts, as it will be published) with the version and why, and where
-   CI stands: "CI passed on `<short sha>`", or that it is still running. Ask for changes. Don't create anything
+   `main` stands: "The full run passed on `<short sha>`", or that there is none yet. Ask for changes. Don't create anything
    until they approve.
 
-9. **Create the draft.** First check CI again if step 3 wasn't a pass or `origin/main` has moved since (fetch and
-   compare the full sha): run step 3's commands for the commit `main` is at now. Go on on `success`, or when the
-   user has already said to go ahead on this commit's result; on anything else, stop and ask, as in step 3. Then
+9. **Create the draft.** First check the full run again if step 3 wasn't a pass or `origin/main` has moved since (fetch and
+   compare the full sha): run step 3's commands for the commit `main` is at now. Go on on `success`, with no status yet (say that the
+   release will run everything first), or when the user has already said to go ahead; on `failure`, stop and ask. Then
    create it from a file in your scratchpad:
 
    ```sh
@@ -138,7 +129,8 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
 10. **Hand over** the draft's URL (`gh release view v<next> --json url -q .url`) and what's left to the user: read it
    on GitHub, tick **Set as the latest release**, and **Publish release**. Publishing creates the tag and starts the
    build. Say that the draft targets `main`, not a fixed commit: publishing builds whatever `main` is then, so if
-   `main` moves before they publish, they should check that commit's CI first.
+   `main` moves before they publish, the newer commit is released. Nothing is built before every test has passed on
+   that commit, so a red one ends the release's workflow with nothing published.
 
 ## Insiders pre-releases
 
@@ -180,7 +172,7 @@ everyone has it. Change the steps above like this.
   ```
 
   If `main` has commits since that the user wants in the release, that's another rc first, not this.
-- **Step 3.** Check CI on that commit instead of on `main`'s.
+- **Step 3.** Look at that commit's full run instead of `main`'s. Its rc's release had to be green, so it should be.
 - **Steps 4 to 7.** As for a normal release, with `previous_tag_name` the last normal release and
   `target_commitish` the rc's commit. Reuse the rc's Highlights (`gh release view v<next>-rc.<n> --json body -q .body`),
   adjusted for anything the later rcs fixed.
@@ -198,8 +190,8 @@ everyone has it. Change the steps above like this.
 
 - Never publish, never `git push` a tag, never use `--latest` or edit a published release: publishing is the
   user's step, and it ships the app.
-- Never create the draft while CI on the commit `main` is at has failed, was cancelled or hasn't finished, unless
-  the user says to go ahead anyway.
+- Never create the draft while the full run of the commit `main` is at is red, unless the user says to go ahead
+  anyway.
 - The tag is `v` and three numbers, or `v` and three numbers and `-rc.N` for an Insiders pre-release, nothing else
   (scripts/release-version.ts refuses anything else, and refuses an rc not marked as a pre-release, or the reverse).
 - An rc is always drafted with `--prerelease`, and a normal release never is: a published rc that isn't marked

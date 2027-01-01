@@ -1,6 +1,6 @@
 # Git hooks. Installed by `pnpm install` (root `prepare` script). Skip once with `LEFTHOOK=0 git commit ...`.
-# Only fast commit-time checks live here. CI runs `pnpm check` (typecheck, test, knip, ...) and commitlint
-# on every PR, so there is no pre-push hook; run `pnpm check` yourself before pushing.
+# Only fast commit-time checks live here. CI runs `pnpm check` (types, unused code, the tests a change can affect, ...) and
+# commitlint on every PR, so there is no pre-push hook; run `pnpm check` yourself before pushing.
 
 # The format and lint jobs call the tools in node_modules/.bin directly, not through `pnpm exec`. Lefthook splits
 # {staged_files} into chunks that fit the OS limit, but on Windows `pnpm exec` goes through pnpm.cmd and cmd.exe
