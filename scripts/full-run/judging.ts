@@ -1,5 +1,5 @@
 import type { PartResult } from "./run.ts";
-import { KEEP_RUNS, type Red, type State } from "./state.ts";
+import { failedRuns, KEEP_RUNS, type Red, type State } from "./state.ts";
 
 /** How each job of the workflow ended, by its id: what `toJSON(needs)` gives. */
 export type Needs = Record<string, { result: string; outputs?: Record<string, string> }>;
@@ -111,8 +111,9 @@ export function nextState(state: State, ended: Ended): State {
   const here = { commit, at };
   const { ok, failures } = verdict;
   const ahead = takesOver(commit, state.green?.commit ?? null, history);
-  // Red and then green on the same commit is luck too, even when the rerun within a run didn't help.
-  const before = ok ? state.runs.filter((run) => run.commit === commit && !run.ok).flatMap((run) => run.failures) : [];
+  // Red and then green on the same commit is luck too, even when the rerun within a run didn't help. Said once: the
+  // daily run goes over the commit again.
+  const before = ok ? failedRuns(state, commit).flatMap((run) => run.failures) : [];
   const lucky = before.flatMap((failure) => /^(?:linux|windows): (\S+\.test\.tsx?)/.exec(failure)?.[1] ?? []);
   const unsteady = [...new Set([...verdict.unsteady, ...lucky])].sort();
   const seconds = (system: PartResult["system"]) => {

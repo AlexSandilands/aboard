@@ -1,4 +1,4 @@
-import type { State } from "./state.ts";
+import { failedRuns, type State } from "./state.ts";
 
 /**
  * What the Cortex image and its tests are made of: a change to one of these builds it again. A path ending in `/` is a
@@ -73,10 +73,8 @@ export function planRun({ commit, event, state, green, now, changedSince }: Plan
   // and a release's run, which builds no Mac app, may have been the one that made it green.
   const due = event === "schedule" && (stale(state.image) || stale(state.mac));
   if (green && !due) return { ...nothing, why: "this commit passed the full run already" };
-  // Newest first. A green run in between starts the count again, or the daily builds would stop for good.
-  const runs = state.runs.filter((run) => run.commit === commit);
-  const passed = runs.findIndex(({ ok }) => ok);
-  const failed = passed === -1 ? runs.length : passed;
+  // A green run in between starts the count again, or the daily builds would stop for good.
+  const failed = failedRuns(state, commit).length;
   if (event === "schedule" && failed >= TRIES) {
     return { ...nothing, why: `this commit failed ${failed} full runs, and main hasn't moved since` };
   }
