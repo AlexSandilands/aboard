@@ -6,8 +6,16 @@ import { CallNotSentError, TOO_LATE } from "./cortexLink.ts";
 import type { FolderGate } from "./folderReads.ts";
 import { expandHome, openProjectFolder } from "./projectFolders.ts";
 
-/** The arguments of any tool that name a folder on this machine. */
-const FOLDER_ARGUMENTS = ["workspacePath", "moveToWorkspacePath"] as const;
+/** The arguments of any tool that name a folder on this machine, and what each becomes on Cortex. */
+export interface FolderArgument {
+  folder: string;
+  projectId: string;
+  repository: string;
+}
+export const FOLDER_ARGUMENTS: readonly FolderArgument[] = [
+  { folder: "workspacePath", projectId: "projectId", repository: "repository" },
+  { folder: "moveToWorkspacePath", projectId: "moveToProjectId", repository: "moveToRepository" },
+];
 
 /**
  * A call's arguments with `~` in the folders they name as this machine's home folder: the board shows a checkout as
@@ -15,7 +23,7 @@ const FOLDER_ARGUMENTS = ["workspacePath", "moveToWorkspacePath"] as const;
  */
 export function withHomeFolders(args: Record<string, unknown>): Record<string, unknown> {
   const out = { ...args };
-  for (const name of FOLDER_ARGUMENTS) {
+  for (const { folder: name } of FOLDER_ARGUMENTS) {
     const path = out[name];
     if (typeof path === "string" && path.trim().startsWith("~")) out[name] = expandHome(path, homedir());
   }

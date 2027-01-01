@@ -6,7 +6,7 @@ import type { ZodRawShape } from "zod";
 import { CortexUnreachableError, beforeTheCall, unanswered, type CortexLink } from "../fleet/runner/cortexLink.ts";
 import type { AgentBoards } from "../fleet/runner/agentBoards.ts";
 import { askHeld, askInTime, callSignal } from "../fleet/runner/heldAsk.ts";
-import { namedFolder, withHomeFolders } from "../fleet/runner/namedFolder.ts";
+import { FOLDER_ARGUMENTS, type FolderArgument, namedFolder, withHomeFolders } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../imageFile.ts";
 import { READ_TOOLS, boardField, endedWith } from "./boardRouting.ts";
@@ -72,17 +72,6 @@ interface Prepared {
   /** The `origin` read for each folder the arguments now name, which Cortex records as the folder's remote. */
   origins: Record<string, string>;
 }
-
-/** The arguments that name a folder on this machine, and what each becomes on Cortex. */
-interface FolderArgument {
-  folder: string;
-  projectId: string;
-  repository: string;
-}
-const FOLDER_ARGUMENTS: readonly FolderArgument[] = [
-  { folder: "workspacePath", projectId: "projectId", repository: "repository" },
-  { folder: "moveToWorkspacePath", projectId: "moveToProjectId", repository: "moveToRepository" },
-];
 
 /**
  * Wraps every tool registered on `server` after this call, for a runner: each call is passed on to the Cortex it works

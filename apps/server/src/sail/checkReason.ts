@@ -19,6 +19,15 @@ const STACK_LINE = /^\s+at /;
 /** What may follow an error's message as Node prints it: its stack and its fields, a cause among them. */
 const AFTER_MESSAGE = /^(?:\s|\}|$)/;
 
+/**
+ * git, gh or ssh failing as Node and Python report it when they only know how it exited: what it said itself went
+ * straight to stderr, above. Only these, as another command may have failed in silence below an old warning.
+ */
+const ONLY_EXITED =
+  /^(?:Error: Command failed: |(?:subprocess\.)?CalledProcessError: Command '(?:\[')?)(?:\S*\/)?(?:git|gh|ssh)\b/;
+/** What comes before an error's message: the place and code Node shows, and Python's traceback. */
+const BEFORE_MESSAGE = /^(?:\s|$|\S+:\d+$|Traceback \(most recent call last\):)/;
+
 const clip = (line: string): string => (line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)}…` : line);
 
 /** The lines of the error that ended the script, oldest first. */
@@ -26,23 +35,34 @@ function lastError(lines: readonly string[]): string[] {
   let end = lines.length - 1;
   while (end > 0 && AFTER_MESSAGE.test(lines[end]!)) end -= 1;
   const after = lines.slice(end + 1);
+  const lastSaid = (until: number): string[] => {
+    let start = until;
+    while (start > 0 && GOES_ON.test(lines[start]!)) start -= 1;
+    return lines.slice(start, until + 1);
+  };
+  const withOutput = (head: number, message: string[]): string[] => {
+    if (message.length > 1 || !ONLY_EXITED.test(message[0]!)) return message;
+    let before = head - 1;
+    while (before >= 0 && BEFORE_MESSAGE.test(lines[before]!)) before -= 1;
+    return before < 0 ? message : [...lastSaid(before), ...message];
+  };
   if (after.some((line) => STACK_LINE.test(line))) {
     let head = end;
     while (head > 0 && !ERROR_HEAD.test(lines[head]!) && !STACK_LINE.test(lines[head]!)) head -= 1;
     const cause = after.map((line) => /^\s+\[cause\]: (.+?)(?: \{)?$/.exec(line)?.[1]).find(Boolean);
     const message = ERROR_HEAD.test(lines[head]!) ? lines.slice(head, end + 1) : [lines[end]!];
-    return cause ? [...message, `Caused by: ${cause}`] : message;
+    return cause ? [...message, `Caused by: ${cause}`] : withOutput(head, message);
   }
-  let start = lines.length - 1;
-  while (start > 0 && GOES_ON.test(lines[start]!)) start -= 1;
-  return lines.slice(start);
+  const said = lastSaid(lines.length - 1);
+  return withOutput(lines.length - said.length, said);
 }
 
 /** What a failed check said was wrong, in a few lines; null when it said nothing. */
 export function checkReason(stderr: string): string | null {
   const lines = scrub(stripVTControlCharacters(stderr))
     .split(/\r?\n/)
-    .map((line) => line.trimEnd())
+    // An error nobody caught at a module's top level is printed in brackets.
+    .map((line) => line.trimEnd().replace(/^\[([\w$.]*Error\b.*)\](?: \{)?$/, "$1"))
     .filter((line) => !/^Node\.js v\d/.test(line));
   while (lines.at(-1) === "") lines.pop();
   if (lines.length === 0) return null;

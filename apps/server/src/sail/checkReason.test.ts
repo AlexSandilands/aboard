@@ -28,6 +28,21 @@ describe("why a check script failed", () => {
       ),
       "TypeError: fetch failed\nCaused by: Error: getaddrinfo ENOTFOUND api.github.com",
     ],
+    [
+      "the cause of an error at a module's top level",
+      "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\n[TypeError: fetch failed] {\n  [cause]: Error: getaddrinfo ENOTFOUND api.github.com\n      at lookup (node:dns:1:1) {\n    code: 'ENOTFOUND'\n  }\n}\n\nNode.js v24.1.0\n",
+      "TypeError: fetch failed\nCaused by: Error: getaddrinfo ENOTFOUND api.github.com",
+    ],
+    [
+      "what git said itself, above Node's error",
+      `${DOWN}\n${uncaught("Error: Command failed: git fetch", " {\n  status: 128,\n  stderr: null\n}")}`,
+      `${DOWN}\nError: Command failed: git fetch`,
+    ],
+    [
+      "what ssh said itself, above Python's error",
+      `${SSH_DOWN}\n${SSH_ADVICE}\nTraceback (most recent call last):\n  File "check.py", line 3, in <module>\n    run()\nsubprocess.CalledProcessError: Command '['git', 'fetch']' returned non-zero exit status 128.\n`,
+      SSH_DOWN,
+    ],
   ])("is %s, which passes by itself", (_what, stderr, said) => {
     expect(checkReason(stderr)).toContain(said);
     expect(isPassingError(`The check exited with 1: ${checkReason(stderr)}`)).toBe(true);
@@ -38,6 +53,11 @@ describe("why a check script failed", () => {
       "a fault after a network warning",
       `${DOWN}\n${uncaught("TypeError: x is undefined")}`,
       "TypeError: x is undefined",
+    ],
+    [
+      "another command that failed after a network warning",
+      `${DOWN}\n${uncaught("Error: Command failed: node build.js")}`,
+      "Error: Command failed: node build.js",
     ],
     ["a last line after a network warning", `Error: ${DOWN}\nNo token is set\n`, "No token is set"],
     [
