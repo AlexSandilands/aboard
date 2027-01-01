@@ -79,10 +79,6 @@ export type DriverCapability = z.infer<typeof DriverCapability>;
 export type CapabilityGrade = boolean | { relaxed: string };
 export type DriverCapabilities = Record<DriverCapability, CapabilityGrade>;
 
-/** "yes", "relaxed" or "no", for the docs table and tests. */
-export const gradeName = (grade: CapabilityGrade): "yes" | "relaxed" | "no" =>
-  typeof grade === "object" ? "relaxed" : grade ? "yes" : "no";
-
 const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
   outputSchema: false,
   readOnly: false,

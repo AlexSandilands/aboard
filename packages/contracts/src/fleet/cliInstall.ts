@@ -7,7 +7,6 @@ import {
   SERVER_LAUNCHER_NAME,
   platformLines,
   serverReleaseBaseUrl,
-  shellWord,
 } from "./runnerInstall.ts";
 
 // The command line on a computer without a runner (docs/features/cli.md#getting-it). One with a runner has it already:
@@ -17,13 +16,6 @@ export const CLI_INSTALL_SCRIPT = "install-cli.sh";
 
 /** The command line as one file, for a computer with Node and no tarball of its own: Windows, say. */
 export const CLI_FILE = `${CLI_LAUNCHER_NAME}-cli.mjs`;
-
-/** The line that installs the command line, or updates it. */
-export function cliInstallCommand(version: string, baseUrl?: string | null): string {
-  const base = baseUrl || serverReleaseBaseUrl(version) || "<release URL>";
-  const args = baseUrl ? ` -s -- --base-url ${shellWord(baseUrl)}` : "";
-  return `curl -fsSL ${shellWord(`${base}/${CLI_INSTALL_SCRIPT}`)} | sh${args}`;
-}
 
 /**
  * `install-cli.sh` for `version`: puts `~/.local/bin/<id>` on this computer, with a Node of its own beside it. Where a

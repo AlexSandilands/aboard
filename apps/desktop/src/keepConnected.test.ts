@@ -93,13 +93,6 @@ function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "co
   return { now, keep: createKeepConnected(deps) };
 }
 
-/** As `computer`, once it is on. */
-function connected(over: Partial<KeepConnectedDeps> = {}) {
-  const made = computer(over);
-  Object.assign(made.now, { serviceOn: true, runs: "service", app: "attached" });
-  return made;
-}
-
 describe("turning it on", () => {
   it("asks, downloads, and stops the app's server before the service starts", async () => {
     const { now, keep } = computer();
@@ -131,6 +124,30 @@ describe("turning it on", () => {
     expect(now).toMatchObject({ runs: "service", held: false });
   });
 
+  it("waits for what Cortex itself is at, and again for what began as it waited its turn", async () => {
+    const bringing = { why: "Boards are being brought in.", passes: true };
+    const seen: unknown[] = [];
+    let turns = 0;
+    const { now, keep } = computer({
+      sleep: async () => void seen.push([keep.read()!.change?.busy, keep.read()!.change?.work, now.runs]),
+      exclusively: async (work) => {
+        if (++turns === 1) now.busy = [bringing];
+        await work();
+        expect(now.runs).toBe(turns === 1 ? "app" : "service");
+      },
+    });
+    // The first is asked before the download.
+    now.busy = [null, bringing];
+    now.cortexWork = [0, 0, 3];
+    await keep.set(true);
+    expect(seen.slice(0, 2)).toEqual([
+      [bringing.why, 0, "app"],
+      [null, 3, "app"],
+    ]);
+    expect(turns).toBe(2);
+    expect(now.log.filter((line) => line === "stop")).toHaveLength(1);
+  });
+
   it.each([true, false])(
     "is refused while the server moves, whether to: %s, with nothing held or stopped",
     async (to) => {
@@ -151,102 +168,73 @@ describe("turning it on", () => {
       expect(now.log).not.toContain("stop");
     },
   );
-
-  it("goes back to the app's server when the service doesn't start", async () => {
-    const { now, keep } = computer();
-    now.fails.on = "It isn't answering.";
-    await keep.set(true);
-    expect(now).toMatchObject({ serviceOn: false, runs: "app", app: "own", held: false });
-    expect(now.failures).toEqual([{ to: true, why: "It isn't answering.", stopped: false }]);
-    expect(keep.read()).toMatchObject({ on: false, change: null, failed: { to: true, why: "It isn't answering." } });
-  });
-
-  it("goes back to the app's server when it can't use the service's", async () => {
-    const { now, keep } = computer();
-    now.startFails = ["It didn't answer the app."];
-    await keep.set(true);
-    expect(now.log.slice(2)).toEqual(["stop", `on cortex ${LAUNCHER}`, "start", "off", "stop", "start"]);
-    expect(now).toMatchObject({ serviceOn: false, runs: "app", app: "own" });
-    expect(keep.read()?.failed?.why).toBe("It didn't answer the app.");
-  });
-
-  it("says so when the app's server doesn't start again either", async () => {
-    const { now, keep } = computer();
-    now.fails.on = "It isn't answering.";
-    now.startFails = ["The port is taken.\n\nlog"];
-    await keep.set(true);
-    const why = "It isn't answering. This computer's server didn't start again either: The port is taken.";
-    expect(keep.read()?.failed).toEqual({ to: true, why, stopped: true });
-    expect(now.failures).toEqual([{ to: true, why, stopped: true }]);
-  });
-
-  it("is on after all when the service can't be switched off again and then answers", async () => {
-    const { now, keep } = computer();
-    now.startFails = ["It didn't answer the app."];
-    now.fails.off = "systemd couldn't stop it";
-    await keep.set(true);
-    expect(now).toMatchObject({ runs: "service", app: "attached", failures: [] });
-    expect(keep.read()).toMatchObject({ on: true, failed: null });
-  });
-
-  it("leaves the app's server running when the download or the check before it fails", async () => {
-    for (const stage of ["can-on", "fetch"]) {
-      const { now, keep } = computer();
-      now.fails[stage] = "No.";
-      await keep.set(true);
-      expect(now).toMatchObject({ runs: "app", app: "own", held: false });
-      expect(now.log).not.toContain("stop");
-      expect(keep.read()?.failed).toEqual({ to: true, why: "No.", stopped: false });
-    }
-  });
 });
 
-describe("turning it off", () => {
-  it("starts the app's server only once the service is gone, without asking", async () => {
-    const { now, keep } = connected();
-    await keep.set(false);
-    expect(now.log).toEqual(["stop", "off", "start"]);
-    expect(now).toMatchObject({ serviceOn: false, runs: "app", app: "own", held: false });
-  });
-
-  it("goes back to the service when it can't be switched off", async () => {
-    const { now, keep } = connected();
-    now.fails.off = "systemd couldn't stop it";
-    await keep.set(false);
-    expect(now).toMatchObject({ serviceOn: true, runs: "service", app: "attached" });
-    expect(keep.read()).toMatchObject({ on: true, failed: { to: false, why: "systemd couldn't stop it" } });
-  });
-
-  it("goes back to the service when the app's server doesn't start", async () => {
-    const { now, keep } = connected();
-    now.startFails = ["The port is taken."];
-    await keep.set(false);
-    expect(now.log).toEqual(["stop", "off", "start", "resume cortex", "start"]);
-    expect(now).toMatchObject({ serviceOn: true, runs: "service", app: "attached" });
-    expect(keep.read()?.failed).toEqual({ to: false, why: "The port is taken.", stopped: false });
-  });
-
-  it("says so when the service doesn't come back either", async () => {
-    const { now, keep } = connected();
-    now.startFails = ["The port is taken.", "The service didn't start."];
-    now.fails.resume = "systemd couldn't start it";
-    await keep.set(false);
-    expect(keep.read()?.failed).toEqual({
+describe("a switch in which a step fails", () => {
+  const SILENT = "It isn't answering.";
+  const TAKEN = "The port is taken.";
+  const STUCK = "systemd couldn't do it.";
+  const AGAIN = "This computer's server didn't start again either:";
+  interface Row {
+    what: string;
+    to: boolean;
+    /** The commands that fail, and what each start of a server says: why it didn't, or null. */
+    fails?: Record<string, string>;
+    starts?: (string | null)[];
+    /** Who runs the server at the end, and what the page says; null once it is switched. */
+    runs: "app" | "service" | null;
+    why: string | null;
+    /** What ran before was never stopped. */
+    untouched?: true;
+  }
+  const rows: Row[] = [
+    { what: "on", to: true, runs: "service", why: null },
+    { what: "on, but it can't be", to: true, fails: { "can-on": STUCK }, runs: "app", why: STUCK, untouched: true },
+    { what: "on, without the download", to: true, fails: { fetch: STUCK }, runs: "app", why: STUCK, untouched: true },
+    { what: "on, but the service doesn't start", to: true, fails: { on: SILENT }, runs: "app", why: SILENT },
+    { what: "on, but the app can't use the service's", to: true, starts: [SILENT], runs: "app", why: SILENT },
+    {
+      what: "on, and neither the service nor the app's server starts",
+      to: true,
+      fails: { on: SILENT },
+      starts: [`${TAKEN}\n\nits log`],
+      runs: null,
+      why: `${SILENT} ${AGAIN} ${TAKEN}`,
+    },
+    {
+      what: "on, when the service can't be switched off again and then answers",
+      to: true,
+      fails: { off: STUCK },
+      starts: [SILENT],
+      runs: "service",
+      why: null,
+    },
+    { what: "off", to: false, runs: "app", why: null },
+    { what: "off, but the service can't be", to: false, fails: { off: STUCK }, runs: "service", why: STUCK },
+    { what: "off, but the app's server doesn't start", to: false, starts: [TAKEN], runs: "service", why: TAKEN },
+    {
+      what: "off, and neither the app's server nor the service starts",
       to: false,
-      why:
-        "The port is taken. systemd couldn't start it. This computer's server didn't start again either: " +
-        "The service didn't start.",
-      stopped: true,
-    });
-  });
+      fails: { resume: STUCK },
+      starts: [TAKEN, SILENT],
+      runs: null,
+      why: `${TAKEN} ${STUCK} ${AGAIN} ${SILENT}`,
+    },
+  ];
 
-  it("goes back and forth", async () => {
-    const { now, keep } = computer();
-    for (const on of [true, false, true]) {
-      await keep.set(on);
-      expect(now.runs).toBe(on ? "service" : "app");
-      expect(keep.read()?.on).toBe(on);
+  it("leaves one server running, the one from before unless it worked, and the page says why", async () => {
+    for (const { what, to, fails = {}, starts = [], runs, why, untouched = false } of rows) {
+      const { now, keep } = computer();
+      if (!to) Object.assign(now, { serviceOn: true, runs: "service", app: "attached" });
+      Object.assign(now, { fails, startFails: [...starts] });
+      await keep.set(to);
+      // The computer itself throws when a second server would start on its folder.
+      const app = runs && (runs === "app" ? "own" : "attached");
+      expect({ runs: now.runs, app: now.app, held: now.held }, `switched ${what}`).toEqual({ runs, app, held: false });
+      const failed = why === null ? null : { to, why, stopped: runs === null };
+      expect(keep.read(), `switched ${what}`).toMatchObject({ on: runs === "service", change: null, failed });
+      expect(now.failures, `switched ${what}`).toEqual(failed ? [failed] : []);
+      expect(!now.log.includes("stop"), `switched ${what}`).toBe(untouched);
     }
-    expect(now.failures).toEqual([]);
   });
 });

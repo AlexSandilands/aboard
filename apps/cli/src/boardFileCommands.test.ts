@@ -147,19 +147,35 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(readFileSync(join(t.home, "it.boards"), "utf8")).toBe("mine");
   });
 
-  it("has an agent's export wait, and gives the file to that agent alone", async () => {
+  it("gives an agent's export to that agent alone, with only the boards the yes named", async () => {
     const { s } = await cortexWithTask();
     const t = terminal(s);
     t.cli.env[AGENT] = "11111111-1111-4111-8111-111111111111";
-    const saving = t.type("boards", "export", "--all", "-o", "all.boards");
-    const asked = await answer(s);
-    const { exit, said } = await saving;
-    expect(exit).toBe(0);
-    expect(existsSync(join(t.home, "all.boards"))).toBe(true);
-    const claim = new RegExp(`Request ${asked.id}\\.([\\w-]+)\\.`).exec(said)![1]!;
+    const isSaved = (name: string) => existsSync(join(t.home, name));
+    // A board that came while it waited isn't one the user said yes to.
+    const early = t.type("boards", "export", "--all", "-o", "early.boards");
+    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1), SERVER_WAIT);
+    await s.add("Private");
+    await answer(s);
+    expect(await early).toMatchObject({ exit: 1, said: expect.stringContaining("changed since this was asked") });
+    expect(isSaved("early.boards")).toBe(false);
 
-    const handle = `${asked.id}.${claim}`;
-    const get = async (cli: TestCli, query = "", shows = claim) =>
+    const saving = t.type("boards", "export", "--all", "-o", "both.boards");
+    const asked = await answer(s);
+    expect(asked.question!.facts[0]!.value).toContain("Private");
+    const { exit, said } = await saving;
+    expect([exit, isSaved("both.boards")]).toEqual([0, true]);
+    const [, handle, claim] = new RegExp(`Request (${asked.id}\\.([\\w-]+))\\.`).exec(said)!;
+
+    // Picked up later, by the id it printed: as it was at the yes.
+    await s.add("Secret");
+    const later = await t.type("requests", "wait", handle!, "-o", "later.boards");
+    expect([later.exit, later.out]).toEqual([0, expect.not.stringContaining("Secret")]);
+    const file = readFileSync(join(t.home, "later.boards"), "utf8");
+    expect(file).toContain("Private");
+    expect(file).not.toContain("Secret");
+
+    const get = async (cli: TestCli, query = "", shows = claim!) =>
       (
         await cli.cli.fetch(`${s.server.url}/api/commands/${asked.id}/file${query}`, {
           headers: { authorization: `Bearer ${cli.cli.env[brandEnv("KEY")]}`, [COMMAND_CLAIM_HEADER]: shows },
@@ -170,38 +186,9 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(await get(t, "?agent=codex", "guessed")).toBe(404);
     const other = await t.type("requests", "wait", asked.id, "-o", "other.boards");
     expect(other).toMatchObject({ exit: 1, said: expect.stringContaining("the longer id that its command printed") });
-    expect(existsSync(join(t.home, "other.boards"))).toBe(false);
+    expect(isSaved("other.boards")).toBe(false);
     // Another computer's agent, and the owner's own terminal, ran no such command.
     expect([await get(terminal(s), "?agent=claude-code"), await get(t)]).toEqual([404, 404]);
-
-    // Picked up later, by the id it printed.
-    const later = await t.type("requests", "wait", handle, "-o", "later.boards");
-    expect([later.exit, existsSync(join(t.home, "later.boards"))]).toEqual([0, true]);
-  });
-
-  it("puts only the boards the yes named in the file, whatever came since", async () => {
-    const { s } = await cortexWithTask();
-    const t = terminal(s);
-    t.cli.env[AGENT] = "11111111-1111-4111-8111-111111111111";
-    const early = t.type("boards", "export", "--all", "-o", "early.boards");
-    await vi.waitFor(() => expect(s.host.commands.waiting()).toHaveLength(1), SERVER_WAIT);
-    await s.add("Private");
-    await answer(s);
-    expect(await early).toMatchObject({ exit: 1, said: expect.stringContaining("changed since this was asked") });
-    expect(existsSync(join(t.home, "early.boards"))).toBe(false);
-
-    const saving = t.type("boards", "export", "--all", "-o", "both.boards");
-    const asked = await answer(s);
-    expect(asked.question!.facts[0]!.value).toContain("Private");
-    const { said } = await saving;
-    const handle = /Request (\S+)\.$/m.exec(said)![1]!;
-    expect(handle.startsWith(`${asked.id}.`)).toBe(true);
-    await s.add("Secret");
-    const later = await t.type("requests", "wait", handle, "-o", "later.boards");
-    expect([later.exit, later.out]).toEqual([0, expect.not.stringContaining("Secret")]);
-    const file = readFileSync(join(t.home, "later.boards"), "utf8");
-    expect(file).toContain("Private");
-    expect(file).not.toContain("Secret");
   });
 
   it("refuses what is no board file before it is sent, and keeps nothing of one that got a no", async () => {

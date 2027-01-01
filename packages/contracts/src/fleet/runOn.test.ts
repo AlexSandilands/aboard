@@ -1,40 +1,53 @@
 import { describe, expect, it } from "vitest";
-import { ANY_MACHINE, RUN_HERE, listAllows, resolveRunOn } from "./runOn.ts";
+import { ANY_MACHINE, RUN_HERE, listAllows, movesForCode, resolveRunOn } from "./runOn.ts";
 
-const known = (id: string) => id === "engine" || id === "mini";
+describe("where a task runs", () => {
+  const known = (id: string) => id === "engine" || id === "mini";
 
-describe("resolveRunOn", () => {
-  it("takes the task's own choice first", () => {
-    expect(resolveRunOn("mini", "engine", known)).toEqual({ machineId: "mini", source: "task", any: false });
-    expect(resolveRunOn(RUN_HERE, "engine", known)).toEqual({ machineId: null, source: "task", any: false });
+  it("is the first choice of the task, its epic and its project, and here with none", () => {
+    const here = null;
+    const any = "any";
+    const rows: Array<[task: string | null, epic: string | null, project: string | null, string | null, string]> = [
+      ["mini", "engine", "engine", "mini", "task"],
+      [RUN_HERE, "mini", "engine", here, "task"],
+      [ANY_MACHINE, "mini", "engine", any, "task"],
+      [null, "mini", "engine", "mini", "epic"],
+      [null, ANY_MACHINE, "engine", any, "epic"],
+      // An epic never asks for this machine.
+      [null, RUN_HERE, "engine", "engine", "project"],
+      [null, null, "engine", "engine", "project"],
+      [null, null, RUN_HERE, here, "project"],
+      [null, null, ANY_MACHINE, any, "project"],
+      [null, null, null, here, "board"],
+    ];
+    const resolved = rows.map(([task, epic, project]) => {
+      const { machineId, any: isAny, source } = resolveRunOn(task, project, known, epic);
+      // Any machine has none until the board picks one.
+      expect(isAny && machineId).not.toBeTruthy();
+      return [task, epic, project, isAny ? any : machineId, source];
+    });
+    expect(resolved).toEqual(rows);
   });
 
-  it("follows the project's default when the task has none", () => {
-    expect(resolveRunOn(null, "engine", known)).toEqual({ machineId: "engine", source: "project", any: false });
-    expect(resolveRunOn(undefined, RUN_HERE, known)).toEqual({ machineId: null, source: "project", any: false });
-  });
-
-  it("takes the epic's choice before the project's, and never this machine from it", () => {
-    expect(resolveRunOn(null, "engine", known, "mini")).toEqual({ machineId: "mini", source: "epic", any: false });
-    expect(resolveRunOn("engine", "engine", known, ANY_MACHINE)).toMatchObject({ machineId: "engine", source: "task" });
-    expect(resolveRunOn(null, "engine", known, RUN_HERE)).toMatchObject({ machineId: "engine", source: "project" });
-  });
-
-  it("says Any machine, with no machine until the board picks one", () => {
-    expect(resolveRunOn(ANY_MACHINE, "engine", known)).toEqual({ machineId: null, source: "task", any: true });
-    expect(resolveRunOn(null, ANY_MACHINE, known, null)).toEqual({ machineId: null, source: "project", any: true });
+  it("is only a machine on its list, or any but those on it", () => {
+    const ids = ["a"];
+    const allowed = (list: Parameters<typeof listAllows>[0]) =>
+      ["a", "b", "added later"].filter((id) => listAllows(list, id));
+    expect(allowed({ mode: "only", ids })).toEqual(["a"]);
+    expect(allowed({ mode: "except", ids })).toEqual(["b", "added later"]);
+    expect(allowed(undefined)).toEqual(["a", "b", "added later"]);
   });
 });
 
-describe("a list of machines (ADR 0054)", () => {
-  const only = (...ids: string[]) => ({ mode: "only" as const, ids });
-  const except = (...ids: string[]) => ({ mode: "except" as const, ids });
-
-  it("lets only its machines take the task, or any but them", () => {
-    expect(listAllows(only("a"), "a")).toBe(true);
-    expect(listAllows(only("a"), "b")).toBe(false);
-    expect(listAllows(except("a"), "a")).toBe(false);
-    expect(listAllows(except("a"), "added later")).toBe(true);
-    expect(listAllows(undefined, "a")).toBe(true);
+describe("movesForCode (#234)", () => {
+  it("moves a started code task, or one a machine holds, for a session that writes code", () => {
+    expect(movesForCode({ status: "in_progress" })).toBe(true);
+    expect(movesForCode({ status: "review" })).toBe(true);
+    expect(movesForCode({ status: "backlog", hold: { machineId: "engine" } })).toBe(true);
+    // Before it starts, Run on picks the machine.
+    expect(movesForCode({ status: "planned" })).toBe(false);
+    expect(movesForCode({ status: "in_progress", kind: "epic" })).toBe(false);
+    expect(movesForCode({ status: "in_progress", manual: true })).toBe(false);
+    expect(movesForCode({ status: "done", archivedAt: "2026-11-01T00:00:00Z" })).toBe(false);
   });
 });

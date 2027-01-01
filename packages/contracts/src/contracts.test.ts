@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  awaitingBranchMerge,
   deriveAttention,
+  deriveEpicStatus,
   sessionHealth,
   isRunningSession,
   type AgentSessionStatus,
@@ -231,10 +233,20 @@ describe("epicBranchMerge", () => {
     const open = epicBranchMerge(epic, [pr("draft", branch, 4)]);
     expect(open).toEqual({ merged: false, by: null, pr: { host: "github.com", repo: "o/r", number: 4 } });
     expect(epicBranchMerge(epic, [pr("merged", branch, 4)])).toEqual({ merged: true, by: "pr", pr: open!.pr });
+    // Nor does it count when another branch's merged, or its own was closed.
+    expect(epicBranchMerge(epic, [pr("merged", "task/9", 2), pr("closed", branch, 3)])?.merged).toBe(false);
     // A fork's branch of the same name isn't the epic's.
     const fork = pr("merged", branch, 5) as Extract<TaskLink, { kind: "pr" }>;
     fork.snapshot!.isCrossRepository = true;
     expect(epicBranchMerge(epic, [fork])).toEqual({ merged: false, by: null, pr: null });
+  });
+
+  it("keeps an epic in Review while its tasks are done and its branch isn't merged", () => {
+    const rollup = { total: 2, done: 2, byStatus: { backlog: 0, planned: 0, in_progress: 0, review: 0, done: 2 } };
+    const waits = (merged: boolean, resolution: "wont_do" | null = null) =>
+      awaitingBranchMerge({ integrationMerge: { merged, by: null, pr: null }, rollup, resolution });
+    expect([waits(false), waits(true), waits(false, "wont_do")]).toEqual([true, false, false]);
+    expect([deriveEpicStatus(rollup, true), deriveEpicStatus(rollup)]).toEqual(["review", "done"]);
   });
 
   describe("on a branch that existed already", () => {

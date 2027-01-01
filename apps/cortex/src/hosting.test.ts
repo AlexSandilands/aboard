@@ -97,28 +97,30 @@ describe("boardsToRestore", () => {
     dataDir = mkdtempSync(join(tmpdir(), "cortex-restore-"));
   });
   afterEach(() => rmSync(dataDir, { recursive: true, force: true }));
-  const list = (sql: string) => {
-    const db = new DatabaseSync(join(dataDir, "server.sqlite"));
-    db.exec(`CREATE TABLE boards (id TEXT, name TEXT, created_at TEXT, archived_at TEXT, is_first INTEGER); ${sql}`);
-    db.close();
-  };
 
-  it("is the one board of a bucket from before there was a list", () => {
-    expect(boardsToRestore(dataDir)).toEqual([{ id: "", first: true, name: null }]);
-  });
-
-  it("is every board on the list, archived ones too", () => {
-    list(`INSERT INTO boards VALUES
-      ('bbbbbbbb', 'Old work', '2026-01-02', '2026-03-01', 0), ('aaaaaaaa', 'Main', '2026-01-03', NULL, 1)`);
-    expect(boardsToRestore(dataDir)).toEqual([
-      { id: "aaaaaaaa", first: true, name: "Main", archived: false, held: false },
-      { id: "bbbbbbbb", first: false, name: "Old work", archived: true, held: false },
-    ]);
-  });
-
-  it("leaves out a first board that was deleted", () => {
-    list("INSERT INTO boards VALUES ('bbbbbbbb', 'Work', '2026-01-02', NULL, 0)");
-    expect(boardsToRestore(dataDir).map((board) => board.first)).toEqual([false]);
+  it("is every board on the list, archived ones too, and the one of a bucket from before there was a list", () => {
+    const main = "('aaaaaaaa', 'Main', '2026-01-03', NULL, 1)";
+    const old = "('bbbbbbbb', 'Old work', '2026-01-02', '2026-03-01', 0)";
+    const later = { id: "bbbbbbbb", first: false, name: "Old work", archived: true, held: false };
+    const rows = [
+      { what: "no list", boards: null, back: [{ id: "", first: true, name: null }] },
+      {
+        what: "a list",
+        boards: [old, main],
+        back: [{ id: "aaaaaaaa", first: true, name: "Main", archived: false, held: false }, later],
+      },
+      { what: "a deleted first board", boards: [old], back: [later] },
+    ];
+    for (const { what, boards, back } of rows) {
+      const dir = mkdtempSync(join(dataDir, "row-"));
+      if (boards) {
+        const db = new DatabaseSync(join(dir, "server.sqlite"));
+        db.exec(`CREATE TABLE boards (id TEXT, name TEXT, created_at TEXT, archived_at TEXT, is_first INTEGER);
+          INSERT INTO boards VALUES ${boards.join(", ")}`);
+        db.close();
+      }
+      expect(boardsToRestore(dir), `with ${what}`).toEqual(back);
+    }
   });
 
   it("throws for a list that can't be read, so nothing starts over it", () => {

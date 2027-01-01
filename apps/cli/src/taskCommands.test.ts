@@ -349,48 +349,43 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
     ]);
   });
 
-  it("send no login that is in a repository's URL", async () => {
+  it("send and keep no login that is in a repository's URL, typed or the folder's", async () => {
     const { s, services, t } = await setup(false);
     const sent: string[] = [];
+    const said: string[] = [];
     const real = t.cli.fetch;
     t.cli.fetch = async (url, init) => {
       if (typeof init?.body === "string") sent.push(init.body);
       return real(url, init);
+    };
+    const exitOf = async (...words: string[]) => {
+      const done = await t.type(...words);
+      said.push(done.out, done.said);
+      return done.exit;
     };
     const url = (path: string) => `https://me:t0ken@github.com/acme/${path}.git`;
-    expect((await t.type("projects", "add", url("new"))).exit).toBe(0);
-    expect((await t.type("tasks", "add", "One", "--project", url("app"))).exit).toBe(0);
-    expect((await t.type("tasks", "edit", "1", "--project", url("new"))).exit).toBe(0);
-    expect((await t.type("automations", "draft", "--file", "auto.json", "--project", url("app"))).exit).toBe(0);
-    const lost = await t.type("tasks", "add", "Two", "--project", url("gone"));
-    expect(lost).toMatchObject({ exit: 1, said: expect.stringContaining("no project https://github.com/acme/gone") });
-    expect(services.projects.list().map((p) => p.repository)).toContain("github.com/acme/new");
-    expect(sent.length).toBeGreaterThanOrEqual(5);
-    const kept = JSON.stringify(s.host.commands.history({ limit: 50 }, OWNER));
-    expect(kept).toContain("https://github.com/acme/new.git");
-    for (const text of [...sent, kept, lost.said]) expect(text).not.toContain("t0ken");
-  });
-
-  it("send no part of a password that is in the folder's remote, with an @ in it too", async () => {
-    const { s, services, t } = await setup(false);
+    expect(await exitOf("projects", "add", url("new"))).toBe(0);
+    expect(await exitOf("tasks", "add", "One", "--project", url("app"))).toBe(0);
+    expect(await exitOf("tasks", "edit", "1", "--project", url("new"))).toBe(0);
+    expect(await exitOf("automations", "draft", "--file", "auto.json", "--project", url("app"))).toBe(0);
+    expect(await exitOf("tasks", "add", "Two", "--project", url("gone"))).toBe(1);
+    expect(said.at(-1)).toContain("no project https://github.com/acme/gone");
+    // Of a password with an @ in it, no part either.
     t.cli.gitOrigin = async () => "https://me:pass@w0rd@github.com/acme/fresh.git";
-    const sent: string[] = [];
-    const real = t.cli.fetch;
-    t.cli.fetch = async (url, init) => {
-      if (typeof init?.body === "string") sent.push(init.body);
-      return real(url, init);
-    };
-    expect((await t.type("projects", "add")).exit).toBe(0);
-    const failed = await t.type("tasks", "add", "One", "--epic", "99");
-    expect(failed.exit).toBe(1);
-    expect(services.projects.list().map((p) => p.repository)).toContain("github.com/acme/fresh");
+    expect(await exitOf("projects", "add")).toBe(0);
+    expect(await exitOf("tasks", "add", "One", "--epic", "99")).toBe(1);
+
+    const repositories = services.projects.list().map((p) => p.repository);
+    expect(repositories).toEqual(expect.arrayContaining(["github.com/acme/new", "github.com/acme/fresh"]));
+    expect(sent.length).toBeGreaterThanOrEqual(7);
     const runs = s.host.commands.history({ limit: 50 }, OWNER);
-    expect(runs.map((run) => [run.command, run.state, run.args.repository])).toEqual([
+    expect(runs.slice(0, 2).map((run) => [run.command, run.state, run.args.repository])).toEqual([
       ["tasks add", "failed", "github.com/acme/fresh"],
       ["projects add", "done", "github.com/acme/fresh"],
     ]);
-    expect(sent).toHaveLength(2);
-    for (const text of [...sent, JSON.stringify(runs), failed.said]) expect(text).not.toMatch(/pass|w0rd/);
+    const kept = JSON.stringify(runs);
+    expect(kept).toContain("https://github.com/acme/new.git");
+    for (const text of [...sent, ...said, kept]) expect(text).not.toMatch(/t0ken|pass|w0rd/);
   });
 
   it("are all in that walk", () => {

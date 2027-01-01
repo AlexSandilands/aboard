@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type SailRun } from "./sail.ts";
+import { BOARD_RESTARTED_ERROR, type SailRun } from "./sail.ts";
 import { failureStreak } from "./sailHealth.ts";
 
 const run = (over: Partial<SailRun> = {}): SailRun => ({
@@ -40,5 +40,17 @@ describe("failureStreak", () => {
       run({ id: "r1", status: "failed" }),
     ];
     expect(failureStreak(runs)).toEqual({ count: 2, last: "boom", passing: false });
+  });
+
+  it("neither counts nor stops at skips, dry runs and board restarts", () => {
+    const runs = [
+      run({ id: "r3", status: "failed", error: "a" }),
+      run({ status: "skipped", deferred: "head_moved" }),
+      run({ id: "restarted", status: "failed", error: `${BOARD_RESTARTED_ERROR} while this run was going` }),
+      run({ dryRun: true }),
+      run({ id: "r2", status: "failed", error: "b" }),
+      run({ id: "r1", status: "failed", error: "c" }),
+    ];
+    expect(failureStreak(runs)).toEqual({ count: 3, last: "a", passing: false });
   });
 });

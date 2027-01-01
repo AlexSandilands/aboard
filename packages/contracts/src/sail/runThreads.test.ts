@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { JUST_STARTED_MS, liveAgentLinks, implementingThread, type AgentHandoff } from "./runThreads.ts";
+import {
+  AGENT_WAIT_CEILING_MS,
+  agentAtWorkOn,
+  JUST_STARTED_MS,
+  liveAgentLinks,
+  implementingThread,
+  PR_SETTLE_MS,
+  prAgentWait,
+  type AgentHandoff,
+} from "./runThreads.ts";
 import type { T3ThreadSnapshot, TaskLink } from "../schemas.ts";
 import { type AgentHarness, type AgentSessionSnapshot } from "../providers/agentSessions.ts";
 
@@ -77,6 +86,42 @@ function session(id: string, status: "busy" | "idle" | "running"): TaskLink {
     snapshot: { status, inApp: false },
   };
 }
+
+describe("agentAtWorkOn", () => {
+  it("is a busy thread or session, so no second agent starts, and no follow-up, settled or idle one", () => {
+    const working = { snapshot: { status: "working" as const } };
+    const resting = [
+      thread("ask", { role: "followup", ...working }),
+      thread("old", { snapshot: { status: "working", settled: true } }),
+      session("b", "idle"),
+      session("c", "running"),
+    ];
+    const atWork = (...links: TaskLink[]) => agentAtWorkOn({ links: [...links, ...resting] }, NOW)?.id ?? null;
+    expect([atWork(thread("impl", working)), atWork(session("a", "busy")), atWork()]).toEqual([
+      "link-impl",
+      "session-a",
+      null,
+    ]);
+  });
+});
+
+describe("prAgentWait", () => {
+  it("lets a PR's head settle, then waits for a busy agent, but not for ever", () => {
+    const wait = (sinceHead: number, ...links: TaskLink[]) =>
+      prAgentWait({
+        task: { links, status: "review", review: null },
+        autoReview: false,
+        runs: [],
+        headSince: NOW - sinceHead,
+        now: NOW,
+      });
+    expect(wait(PR_SETTLE_MS - 1)).toEqual({ until: NOW + 1 });
+    expect(wait(PR_SETTLE_MS)).toBeNull();
+    const busy = session("a", "busy");
+    expect(wait(PR_SETTLE_MS, busy)).toEqual({ until: NOW - PR_SETTLE_MS + AGENT_WAIT_CEILING_MS });
+    expect(wait(AGENT_WAIT_CEILING_MS, busy)).toBeNull();
+  });
+});
 
 describe("liveAgentLinks: a planning chat whose turn is over", () => {
   const LINKED = "2026-11-03T08:00:00Z";

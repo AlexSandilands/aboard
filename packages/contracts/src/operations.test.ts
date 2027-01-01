@@ -227,6 +227,9 @@ describe("resolveOperationModel: picking a provider", () => {
   });
 
   it("refuses, with the reason, when no provider can run it", () => {
+    // One that is switched off is as good as not added.
+    const off = settings({ providers: [{ id: "claude-code", enabled: false }] });
+    expect(resolveOperationModel("ask", {}, off).ok).toBe(false);
     expect(resolveOperationModel("ask", {}, settings({ providers: on("copilot-cli") }))).toEqual({
       ok: false,
       reason:
