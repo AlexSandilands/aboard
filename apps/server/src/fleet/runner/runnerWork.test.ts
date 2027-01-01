@@ -96,15 +96,7 @@ function setup(blocker: string | null = null) {
 }
 
 describe("a run on a machine", () => {
-  it("nudges the task's thread when it is in this machine's T3 Code", async () => {
-    const { sent, start, thread } = setup();
-    thread("engine-env");
-    const { result } = await start({ kind: "nudge", workspace: { branch: "feat/x" }, expectHead: "abc" });
-    expect(sent[0]).toMatchObject({ kind: "nudge" });
-    expect(result).toMatchObject({ runner: "t3", threadUrl: "nudged" });
-  });
-
-  it("starts afresh from the PR's branch when the task's thread is in another T3 Code", async () => {
+  it("starts afresh from the PR's branch when the task's thread is in another T3 Code, and not with no branch named", async () => {
     const { sent, start, thread } = setup();
     // The board's own T3 Code, where the task's thread was started before it was handed over.
     thread("board-env");
@@ -117,6 +109,9 @@ describe("a run on a machine", () => {
     });
     expect(result.threadUrl).toBe("t3code://threads/engine-env/new");
     expect(patches[0]?.detail).toBe("Started afresh on engine: the task's T3 Code thread is in another T3 Code.");
+
+    await expect(start({ kind: "nudge" })).rejects.toThrow("nothing names a branch");
+    expect(sent).toHaveLength(1);
   });
 
   it("nudges its own thread while its T3 Code is down or lacks the project, never starting a second agent", async () => {
@@ -139,12 +134,6 @@ describe("a run on a machine", () => {
     await unmapped.start({ kind: "nudge", workspace: { branch: "feat/x" }, expectHead: "abc" });
     expect(unmapped.sent).toMatchObject([{ kind: "nudge" }]);
   });
-
-  it("refuses a nudge it can't deliver that names no branch to start afresh on", async () => {
-    const { sent, start } = setup();
-    await expect(start({ kind: "nudge" })).rejects.toThrow("nothing names a branch");
-    expect(sent).toEqual([]);
-  });
 });
 
 describe("isOwnThread", () => {
@@ -154,17 +143,14 @@ describe("isOwnThread", () => {
     >[0];
   const engine = { id: "engine-id", name: "engine" };
 
-  it("knows a thread this machine started by its machine, even while its T3 Code is down", () => {
+  it("goes by the machine that started it and the environment, and by the environment alone where no machine is named", () => {
     expect(isOwnThread(link("env-engine", engine), "engine-id", "env-engine")).toBe(true);
-    // Not detected: no environment to compare, but the thread names this machine.
+    // Its T3 Code is down: no environment to compare, but the thread names this machine.
     expect(isOwnThread(link("env-engine", engine), "engine-id", null)).toBe(true);
     expect(isOwnThread(link("env-other", { id: "other", name: "devbox" }), "engine-id", "env-other")).toBe(false);
     // Its T3 Code was set up again since: the old environment's thread can't be messaged.
     expect(isOwnThread(link("env-old", engine), "engine-id", "env-engine")).toBe(false);
-  });
 
-  it("takes a thread naming no machine as its own only in the environment its T3 Code reports", () => {
-    // A board's own runner shares the board's T3 Code, whose threads name no machine.
     expect(isOwnThread(link("env-board"), "engine-id", "env-board")).toBe(true);
     expect(isOwnThread(link("env-board"), "engine-id", "env-engine")).toBe(false);
     expect(isOwnThread(link("env-board"), "engine-id", null)).toBe(false);

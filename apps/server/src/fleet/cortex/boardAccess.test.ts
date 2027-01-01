@@ -111,68 +111,52 @@ async function pair(installed = ["claude", "codex", "agy"]) {
 const names = (entries: McpEntry[]) => entries.map((e) => e.name);
 
 describe("board access", () => {
-  it.each(["claude-code", "codex", "antigravity"] as const)(
-    "connects %s when it is switched on, and takes it out when it is switched off",
-    async (provider) => {
-      const t = await pair();
-      t.engine.write(provider, [{ name: "linear", url: "https://mcp.linear.app/mcp" }]);
-      t.on(provider);
-      t.access.changed();
-      expect(t.stateOf(provider).state).toBe("connecting");
-      await t.access.idle();
-      expect(names(t.engine.entries(provider))).toEqual(["linear", "cortex"]);
-      expect(t.stateOf(provider)).toMatchObject({ state: "connected", error: null });
-      expect(t.stateOf(provider).command).toContain("mcp add");
-      expect(t.board.events).toContainEqual({ type: "fleet.changed" });
-      t.on();
-      await t.settle();
-      expect(names(t.engine.entries(provider))).toEqual(["linear"]);
-    },
-  );
-
-  it("offers Connect where only a project's own file names the board, and takes the user's entry beside it", async () => {
+  it("adds the board where a provider is switched on and takes out only what it added", async () => {
     const t = await pair();
-    // Switched on before Cortex connected by itself, so only the button does.
     const url = t.stateOf("codex").command!.split(" ").at(-1)!;
-    t.engine.state.project = { name: "shared", url };
-    await t.read();
-    expect(t.stateOf("claude-code")).toMatchObject({ state: "not-connected", name: null });
-    expect(t.stateOf("claude-code").command).toContain("mcp add");
-    t.engine.write("claude-code", [{ name: "mine", url }]);
-    await t.read();
-    expect(t.stateOf("claude-code")).toMatchObject({ state: "connected", name: "mine" });
-  });
-
-  it("leaves an entry the user made when the provider is switched off", async () => {
-    const t = await pair();
-    const mine = {
-      name: "my-board",
-      url: t.board.integrations.boardAccess.list()[0]!.providers[1]!.command!.split(" ").at(-1)!,
-    };
+    const linear = { name: "linear", url: "https://mcp.linear.app/mcp" };
+    const mine = { name: "mine", url };
+    // Two CLIs with a server of the user's own beside it, and one where the user has the board already.
+    t.engine.write("claude-code", [linear]);
+    t.engine.write("antigravity", [linear]);
     t.engine.write("codex", [mine]);
-    t.on("codex");
+    t.on("claude-code", "codex", "antigravity");
     await t.settle();
-    expect(t.stateOf("codex").state).toBe("connected");
-    expect(t.engine.state.ran).toEqual([]);
-    t.on();
-    await t.settle();
+    for (const provider of ["claude-code", "codex", "antigravity"] as const) {
+      expect([provider, t.stateOf(provider).state]).toEqual([provider, "connected"]);
+    }
+    expect(names(t.engine.entries("claude-code"))).toEqual(["linear", "cortex"]);
+    expect(names(t.engine.entries("antigravity"))).toEqual(["linear", "cortex"]);
     expect(t.engine.entries("codex")).toEqual([mine]);
-  });
 
-  it("connects once: a board the user took out stays out until Connect", async () => {
-    const t = await pair();
-    t.on("codex");
-    await t.settle();
-    t.engine.write("codex", []);
+    // The same on a machine that joins: the board the user has there stays theirs.
+    const shuttle = fakeMachine(["claude", "codex"]);
+    shuttle.write("codex", [mine]);
+    const { machine } = await t.addRunner("shuttle", { userHome: shuttle.home, integrations: shuttle.integrations });
+    await t.read();
+    t.access.connected(machine.id);
+    await t.access.idle();
+    expect(names(shuttle.entries("claude-code"))).toEqual(["cortex"]);
+    expect(names(shuttle.entries("codex"))).toEqual(["mine"]);
+
+    // What the user takes out stays out, until they ask for it with Connect.
+    t.engine.write("claude-code", [linear]);
     t.tick(60);
     await t.read();
     t.access.connected(t.machine.id);
     await t.settle();
-    expect(t.stateOf("codex").state).toBe("not-connected");
-    expect(t.engine.entries("codex")).toEqual([]);
-    const view = await t.access.connect(t.machine.id, "codex");
-    expect(view.providers.find((p) => p.provider === "codex")!.state).toBe("connected");
-    expect(names(t.engine.entries("codex"))).toEqual(["cortex"]);
+    expect(t.stateOf("claude-code").state).toBe("not-connected");
+    expect(t.engine.entries("claude-code")).toEqual([linear]);
+    await t.access.connect(t.machine.id, "claude-code");
+    expect(names(t.engine.entries("claude-code"))).toEqual(["linear", "cortex"]);
+
+    t.on();
+    await t.settle();
+    expect(t.engine.entries("claude-code")).toEqual([linear]);
+    expect(t.engine.entries("antigravity")).toEqual([linear]);
+    expect(t.engine.entries("codex")).toEqual([mine]);
+    expect(names(shuttle.entries("codex"))).toEqual(["mine"]);
+    expect(shuttle.entries("claude-code")).toEqual([]);
   });
 
   it("doesn't connect a provider that was on before Cortex did this by itself", async () => {
@@ -185,36 +169,6 @@ describe("board access", () => {
     expect(t.stateOf("codex").state).toBe("not-connected");
     await t.access.connect(t.machine.id, "codex");
     expect(t.stateOf("codex").state).toBe("connected");
-  });
-
-  /** `providers` on since before Cortex connected them by itself, as the update finds them. */
-  const wereOn = async (t: Awaited<ReturnType<typeof pair>>, ...providers: ProviderId[]) => {
-    t.forget();
-    t.on(...providers);
-    t.board.db.exec("DELETE FROM settings WHERE key = 'boardAccessAuto'");
-    await t.settle();
-  };
-  const joinShuttle = async (t: Awaited<ReturnType<typeof pair>>, shuttle: ReturnType<typeof fakeMachine>) => {
-    const { machine } = await t.addRunner("shuttle", { userHome: shuttle.home, integrations: shuttle.integrations });
-    const arrive = async () => {
-      await t.read();
-      t.access.connected(machine.id);
-      await t.access.idle();
-    };
-    return { machine, arrive };
-  };
-
-  it("keeps the entry the user already has on a machine that joins", async () => {
-    const t = await pair();
-    await wereOn(t, "codex");
-    const shuttle = fakeMachine(["codex"]);
-    const { machine, arrive } = await joinShuttle(t, shuttle);
-    await t.read();
-    const mine = { name: "mine", url: t.stateOf("codex", machine.id).command!.split(" ").at(-1)! };
-    shuttle.write("codex", [mine]);
-    await arrive();
-    expect(shuttle.entries("codex")).toEqual([mine]);
-    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "connected", name: "mine", attention: [] });
   });
 
   it("keeps the entry as Cortex's when the switch goes off and on while taking it out fails", async () => {

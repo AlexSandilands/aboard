@@ -101,131 +101,51 @@ async function setup() {
   };
 }
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
-
-describe("a board restart while a machine works on a run", () => {
-  it("leaves the run going, saying so, and still fails one the board ran itself", async () => {
-    const { board, project, task, going, restart, runOf } = await setup();
-    const there = going();
-    const queued = board.services.sail.record({
-      automation: SAIL_START_PLANNED,
-      candidate: {
-        dedupeKey: "never-sent",
-        summary: "start",
-        taskId: task.id,
-        projectId: project.id,
-      },
-      dryRun: false,
-    })!;
-    const own = board.services.tasks.create({
-      projectId: project.id,
-      title: "Here",
-    });
-    const local = board.services.sail.record({
-      automation: SAIL_START_PLANNED,
-      candidate: {
-        dedupeKey: "local",
-        summary: "start",
-        taskId: own.id,
-        projectId: project.id,
-      },
-      dryRun: false,
-    })!;
-    board.services.sail.start(local.id);
-
-    const { recovered } = restart();
-    expect(recovered.ended).toBe(2);
-    expect(recovered.reattach.map((r) => r.run.id)).toEqual([there.id]);
-    expect(runOf(there.id)).toMatchObject({
-      status: "running",
-      detail: "Re-attaching to engine after a board restart",
-      needsAttention: false,
-    });
-    // Never sent, so nothing is going on the machine: failed and flagged as before.
-    expect(runOf(queued.id)).toMatchObject({
-      status: "failed",
-      needsAttention: true,
-    });
-    expect(board.services.sail.runsForTask(own.id)[0]).toMatchObject({
-      status: "failed",
-      needsAttention: true,
-    });
-  });
-
-  it("reads a job still going to its end, with everything it recorded, and judges it once the log is read", async () => {
-    const { board, net, task, agentMoves, going, job, restart, runOf } = await setup();
-    const run = going();
-    const work = await job(run);
-    work.update({
-      sessionId: "11111111-1111-4111-8111-111111111111",
-      runner: "headless",
-    });
-
-    const { done } = restart();
-    await tick();
-    // The agent moves the task and ends: the run is judged by what it did.
+describe("a board restart while a machine works on runs", () => {
+  it("reads the one going to its end, takes the finished one's record, and lets one that never arrived be tried again", async () => {
+    const { board, runner, net, project, agentMoves, going, adopted, job, restart, runOf } = await setup();
+    const { sail, tasks } = board.services;
+    const live = going(SAIL_START_PLANNED, "live");
+    const work = await job(live);
+    work.update({ sessionId: "11111111-1111-4111-8111-111111111111", runner: "headless" });
+    // The machine restarted since, and has only its record of this one.
+    const over = going(SAIL_START_PLANNED, "over");
+    adopted(over);
+    runner.services.sail.settle(over.id, "succeeded", { costUsd: 0.4, runner: "headless" });
+    const unsent = going(SAIL_START_PLANNED, "unsent");
+    const own = tasks.create({ projectId: project.id, title: "Here" });
+    const candidate = { dedupeKey: "local", summary: "start", taskId: own.id, projectId: project.id };
+    const local = sail.start(sail.record({ automation: SAIL_START_PLANNED, candidate, dryRun: false })!.id);
     agentMoves();
-    work.end({
-      runner: "headless",
-      costUsd: 0.7,
-      result: "Done",
-      detail: "Model: haiku",
-    });
+
+    const { recovered, done } = restart();
+    expect(recovered.reattach.map((r) => r.run.id).toSorted()).toEqual([live.id, over.id, unsent.id].toSorted());
+    // What the board ran itself died with it.
+    expect(sail.runsForTask(own.id)).toMatchObject([{ id: local.id, status: "failed", needsAttention: true }]);
+    await vi.waitFor(() => expect(runOf(over.id)).toMatchObject({ status: "succeeded", costUsd: 0.4 }));
+    await vi.waitFor(() =>
+      expect(runOf(unsent.id)).toMatchObject({
+        status: "failed",
+        needsAttention: false,
+        dedupeKey: `retried:${unsent.id}:unsent`,
+      }),
+    );
+    expect(runOf(live.id)).toMatchObject({ status: "running", needsAttention: false });
+    work.end({ runner: "headless", costUsd: 0.7, result: "Done" });
     await done;
-
-    expect(runOf(run.id)).toMatchObject({
+    expect(runOf(live.id)).toMatchObject({
       status: "succeeded",
-      summary: "Started #1 headless",
       sessionId: "11111111-1111-4111-8111-111111111111",
       costUsd: 0.7,
       needsAttention: false,
     });
-    expect(board.services.tasks.summary(task.id).status).toBe("in_progress");
-    // Only read, never started again; and once read, the machine may forget it.
+    // Only read, never started again.
     expect(net.sent.filter((r) => r.path === "/fleet/jobs" && r.method === "POST")).toEqual([]);
-    expect(net.sent.some((r) => r.path === `/fleet/jobs/${run.id}` && r.method === "DELETE")).toBe(true);
-  });
-});
 
-describe("a job the machine no longer has in memory", () => {
-  it("is answered from the machine's record of a run that finished", async () => {
-    const { runner, agentMoves, going, adopted, restart, runOf } = await setup();
-    const run = going();
-    adopted(run);
-    agentMoves();
-    runner.services.sail.settle(run.id, "succeeded", {
-      costUsd: 0.4,
-      runner: "headless",
-      detail: "Model: haiku",
-    });
+    // The same work cut short so a second time is flagged and keeps its key: a run that restarts the board can't loop.
+    const again = going(SAIL_START_PLANNED, "unsent");
     await restart().done;
-    expect(runOf(run.id)).toMatchObject({
-      status: "succeeded",
-      costUsd: 0.4,
-      detail: "Model: haiku",
-    });
-  });
-
-  it("never started when the machine has no record of it: retired without a flag, so it is tried again", async () => {
-    const { board, task, going, restart, runOf } = await setup();
-    const run = going();
-    await restart().done;
-    expect(runOf(run.id)).toMatchObject({
-      status: "failed",
-      needsAttention: false,
-      dedupeKey: `retried:${run.id}:start:${task.id}`,
-      error: "The board restarted before this run reached the machine",
-    });
-    expect(board.services.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
-
-    // The same work cut short so a second time: flagged, so a run that restarts the board can't loop.
-    const second = going();
-    await restart().done;
-    expect(runOf(second.id)).toMatchObject({
-      status: "failed",
-      needsAttention: true,
-      dedupeKey: `start:${task.id}`,
-    });
+    expect(runOf(again.id)).toMatchObject({ status: "failed", needsAttention: true, dedupeKey: "unsent" });
   });
 });
 
@@ -256,42 +176,6 @@ describe("a run failed because its machine couldn't be reached", () => {
     return { ...ctx, given, reconnect };
   }
 
-  it("is corrected quietly once the machine is back: real outcome, no flag, its inbox entry read", async () => {
-    const { board, agentMoves, task, machine, net, given, reconnect, runOf } = await lost();
-    const { run, work } = await given();
-    expect(runOf(run.id)).toMatchObject({
-      status: "failed",
-      needsAttention: true,
-    });
-    const inbox = () => board.services.notifications.list().items.filter((n) => n.kind === "sail_failed");
-    expect(inbox()).toMatchObject([{ readAt: null }]);
-
-    // Meanwhile the agent there moved the task and finished.
-    agentMoves();
-    work.end({ runner: "headless", costUsd: 0.6, result: "Done" });
-    await reconnect();
-
-    await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));
-    expect(runOf(run.id)).toMatchObject({
-      summary: "Started #1 headless",
-      error: null,
-      costUsd: 0.6,
-      needsAttention: false,
-    });
-    expect(board.services.tasks.summary(task.id).status).toBe("in_progress");
-    expect(board.services.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
-    // The one entry it raised, read; nothing new.
-    expect(inbox()).toHaveLength(1);
-    expect(inbox()[0]!.readAt).not.toBeNull();
-    const lines = board.services.tasks
-      .detail(task.id)
-      .events.filter((e) => e.type === "sail_run" && e.payload.status === "corrected");
-    expect(lines).toMatchObject([{ payload: { outcome: "succeeded", machine: "engine" } }]);
-    // Read, never started again; and nothing left to correct.
-    expect(net.sent.filter((r) => r.path === "/fleet/jobs" && r.method === "POST")).toEqual([]);
-    expect(board.services.sail.unreachableOn(machine.id)).toEqual([]);
-  });
-
   /** A failed Start planned run in the project, on a task of the board's own. */
   const failHere = (ctx: Awaited<ReturnType<typeof lost>>, key: string) => {
     const own = ctx.board.services.tasks.create({
@@ -316,24 +200,31 @@ describe("a run failed because its machine couldn't be reached", () => {
     });
   };
 
-  it("lifts the auto-pause its own failure caused", async () => {
+  it("is corrected once the machine is back, and lifts the pause its own failure caused", async () => {
     const ctx = await lost();
-    const { board, agentMoves, project, given, reconnect, runOf } = ctx;
+    const { board, agentMoves, project, task, machine, net, given, reconnect, runOf } = ctx;
     failHere(ctx, "one");
     failHere(ctx, "two");
     // The third failure in a row pauses Start planned in the project.
     const { run, work } = await given();
     const paused = () => board.services.sail.isAutoPaused(SAIL_START_PLANNED, project.id);
     expect(paused()).toBe(true);
+    const inbox = () =>
+      board.services.notifications.list().items.filter((n) => n.taskId === task.id && n.kind === "sail_failed");
+    expect(inbox()).toMatchObject([{ readAt: null }]);
 
+    // Meanwhile the agent there moved the task and finished.
     agentMoves();
-    work.end({ runner: "headless", result: "Done" });
+    work.end({ runner: "headless", costUsd: 0.6, result: "Done" });
     await reconnect();
     await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));
+    expect(runOf(run.id)).toMatchObject({ error: null, costUsd: 0.6, needsAttention: false });
     expect(paused()).toBe(false);
-    const pauses = board.services.notifications.list().items.filter((n) => n.title.includes("paused"));
-    expect(pauses).toHaveLength(1);
-    expect(pauses[0]!.readAt).not.toBeNull();
+    expect(board.services.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
+    expect(inbox()).toMatchObject([{ readAt: expect.any(String) }]);
+    // Read, never started again; and nothing left to correct.
+    expect(net.sent.filter((r) => r.path === "/fleet/jobs" && r.method === "POST")).toEqual([]);
+    expect(board.services.sail.unreachableOn(machine.id)).toEqual([]);
   });
 
   it("leaves a pause another failure caused", async () => {

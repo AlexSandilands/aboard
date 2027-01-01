@@ -117,55 +117,52 @@ describe("a target branch origin no longer has", () => {
 });
 
 describe("a machine from before target branches", () => {
-  it("isn't given one with a target, by Sail, by hand or on Any machine, and says why; once updated, it is", async () => {
-    const { board, machine, s, agents, task, say, passes, handOver } = await setup();
-    const made = task("develop");
-    asOwner(() => s.tasks.update(made.id, { sail: true }, "user"));
+  it("is given no task with a target, whoever set it, nor a start of one it has, and says why; once updated, it is", async () => {
+    const { board, machine, project, s, agents, task, say, passes, handOver } = await setup();
+    const why = `${machine.name} needs an update first: ${NEEDS_UPDATE}`;
+    const own = task("develop");
+    // Held since before it had a target.
+    const held = task(null);
+    await handOver(held.id);
+    asOwner(() => s.tasks.update(held.id, { targetBranch: "develop" }, "user", { byUser: true }));
+    asOwner(() => s.approvals.approve(held.id, s.tasks.summary(held.id).gate?.version ?? ""));
+    for (const { id } of [own, held]) asOwner(() => s.tasks.update(id, { sail: true }, "user"));
     await passes();
     expect(agents).toEqual([]);
     // Not recorded as a start that failed: it waits for the update.
-    expect(s.sail.runsForTask(made.id, 10)).toEqual([]);
-    await expect(handOver(made.id)).rejects.toThrow(`${machine.name} needs an update first: ${NEEDS_UPDATE}`);
-    expect(pickFor(s, board.integrations.fleet, made.id, new Date())).toMatchObject({
+    expect(s.sail.runsForTask(own.id, 10)).toEqual([]);
+    await expect(handOver(own.id)).rejects.toThrow(why);
+    expect(pickFor(s, board.integrations.fleet, own.id, new Date())).toMatchObject({
       machineId: null,
       reason: expect.stringContaining(NEEDS_UPDATE),
     });
-
-    await say(true);
-    await passes();
-    expect(agents.map((a) => a.carriedTask?.targetBranch)).toEqual(["develop"]);
-  });
-
-  it("goes by the project's default and an epic's existing branch too, and not by a branch the board made", async () => {
-    const { s, project, task, handOver } = await setup();
-    const epic = asOwner(() => s.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [], "user"));
-    const child = task(null);
-    asOwner(() => s.tasks.update(child.id, { epicId: epic.id }, "user"));
-    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
-    await expect(handOver(child.id)).rejects.toThrow(NEEDS_UPDATE);
-    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "epic/1-checkout", "user", { byUser: true }));
-    await handOver(child.id);
-
-    const plain = task(null);
-    asOwner(() => s.projects.update(project.id, { targetBranch: "develop" }));
-    await expect(handOver(plain.id)).rejects.toThrow(NEEDS_UPDATE);
-  });
-
-  it("is sent nothing for a task it already has, once the task gets a target", async () => {
-    const { board, s, agents, machine, task, passes, handOver } = await setup();
-    const made = task(null);
-    await handOver(made.id);
-    asOwner(() => s.tasks.update(made.id, { targetBranch: "develop", sail: true }, "user", { byUser: true }));
-    asOwner(() => s.approvals.approve(made.id, s.tasks.summary(made.id).gate?.version ?? ""));
-    await passes();
-    expect(agents).toEqual([]);
-    const refused = asOwner(() =>
+    const byHand = asOwner(() =>
       board.integrations.startSession(
-        made.id,
+        held.id,
         { harness: "claude-code", mode: "work", prompt: "Go", model: null, workspace: { mode: "current" } },
         "user",
       ),
     );
-    await expect(refused).rejects.toThrow(`${machine.name} needs an update first: ${NEEDS_UPDATE}`);
+    await expect(byHand).rejects.toThrow(why);
+
+    // An epic's branch that was there before it is a target too, and one the board made isn't.
+    const epic = asOwner(() => s.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [], "user"));
+    const child = task(null);
+    asOwner(() => s.tasks.update(child.id, { epicId: epic.id }, "user"));
+    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
+    await expect(handOver(child.id)).rejects.toThrow(why);
+    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "epic/1-checkout", "user", { byUser: true }));
+    await handOver(child.id);
+
+    // As is the project's default.
+    const plain = task(null);
+    asOwner(() => s.projects.update(project.id, { targetBranch: "develop" }));
+    await expect(handOver(plain.id)).rejects.toThrow(why);
+
+    await say(true);
+    await passes();
+    await passes();
+    expect(new Set(agents.map((a) => a.carriedTask?.id))).toEqual(new Set([own.id, held.id]));
+    expect(agents.map((a) => a.carriedTask?.targetBranch)).toEqual(["develop", "develop"]);
   });
 });

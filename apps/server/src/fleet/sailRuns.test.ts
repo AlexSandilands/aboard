@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
 import { wouldStart } from "../sail/capacity.ts";
 import type { Runner, RunnerRequest } from "../sail/types.ts";
 import type { ScriptRequest } from "../integrations/scriptRunner.ts";
@@ -282,7 +283,7 @@ describe("Start planned on a machine", () => {
       expect(did.agents).toHaveLength(2);
     });
 
-    it("doesn't take the launch-time idle of a machine's thread for its agent being done", async () => {
+    it("goes by what each thread said since its launch ended, the first one's too after many more", async () => {
       const { s, machine, did, hold, later, sailTask, board, passes } = await setup();
       asOwner(() => s.sail.setMachineLimits(machine.id, { maxConcurrent: 3 }));
       hold.threads = true;
@@ -290,8 +291,8 @@ describe("Start planned on a machine", () => {
       hold.agent = new Promise((resolve) => (release = resolve));
       const made = await sailTask();
       const pass = board.integrations.sailSettled();
-      await vi.waitFor(() => expect(did.agents).toHaveLength(1));
-      await vi.waitFor(() => report(s, made.id, 1, "idle"));
+      await vi.waitFor(() => expect(did.agents).toHaveLength(1), SERVER_WAIT);
+      await vi.waitFor(() => report(s, made.id, 1, "idle"), SERVER_WAIT);
       // The machine saw the new thread idle while the launch was still going; nothing since.
       later(1);
       release();
@@ -300,28 +301,17 @@ describe("Start planned on a machine", () => {
       reenter(s, made.id, later);
       await passes();
       expect(did.agents).toHaveLength(1);
-      // Its word after the launch ended counts.
-      report(s, made.id, 1, "idle");
-      await passes();
-      expect(did.agents).toHaveLength(2);
-    });
 
-    it("sees the first thread at work again however many starts came after it", async () => {
-      const { s, machine, did, hold, later, sailTask, passes } = await setup();
-      asOwner(() => s.sail.setMachineLimits(machine.id, { maxConcurrent: 3 }));
-      hold.threads = true;
-      const made = await sailTask();
-      await passes();
-      for (let n = 1; n <= 6; n++) {
-        expect(did.agents).toHaveLength(n);
-        later(1);
+      // Its word after the launch ended counts, as each later one's.
+      for (let n = 1; n <= 5; n++) {
         report(s, made.id, n, "idle");
-        if (n === 6) break;
-        reenter(s, made.id, later);
         await passes();
+        expect(did.agents).toHaveLength(n + 1);
+        later(1);
+        reenter(s, made.id, later);
       }
+      report(s, made.id, 6, "idle");
       report(s, made.id, 1, "working");
-      reenter(s, made.id, later);
       await passes();
       expect(did.agents).toHaveLength(6);
       later(1);
@@ -332,15 +322,17 @@ describe("Start planned on a machine", () => {
   });
 
   describe("never beside another agent run going on the task, or a session not read as ended", () => {
-    it("counts any other agent run of the task, before it links anything, and no run that starts no agent", async () => {
-      const { s, did, sailTask, passes } = await setup();
+    it("counts any other agent run of the task, by what it started as, and no run that starts no agent", async () => {
+      const { s, did, sailTask, passes, automation } = await setup();
+      const look = automation("Look", HOURLY, AGENT);
       const made = await sailTask();
+      const startable = () => wouldStart(s, s.tasks.summary(made.id));
       let runs = 0;
       /** A run going on the task, recorded as the engine records it: with whether its automation starts an agent. */
-      const going = (automation: string, startsAgent = true) =>
+      const going = (key: string, startsAgent = true) =>
         s.sail.start(
           s.sail.record({
-            automation,
+            automation: key,
             candidate: { dedupeKey: `other:${++runs}`, summary: "Other", taskId: made.id, projectId: made.projectId },
             dryRun: false,
             startsAgent,
@@ -349,64 +341,36 @@ describe("Start planned on a machine", () => {
       const done = (id: string) => s.sail.finish(id, { status: "succeeded", summary: "Done" });
       // Archiving starts no agent.
       going(SAIL_AUTO_ARCHIVE, false);
-      expect(wouldStart(s, s.tasks.summary(made.id))).toBe(true);
+      expect(startable()).toBe(true);
       // Fix PRs, Unstick and an automation the board no longer knows (a custom one deleted since) all may have one.
-      for (const automation of [SAIL_FIX_PRS, SAIL_UNSTICK, customAutomationKey("gone")]) {
-        const run = going(automation);
-        expect(wouldStart(s, s.tasks.summary(made.id))).toBe(false);
+      for (const key of [SAIL_FIX_PRS, SAIL_UNSTICK, customAutomationKey("gone")]) {
+        const run = going(key);
+        expect([key, startable()]).toEqual([key, false]);
         done(run.id);
       }
-      const fixing = going(SAIL_FIX_PRS);
-      await passes();
-      expect(did.agents).toHaveLength(0);
-      done(fixing.id);
-      await passes();
-      expect(did.agents).toHaveLength(1);
-    });
-
-    it("goes by what a run started as, not by its automation as it reads now", async () => {
-      const { s, did, sailTask, passes, automation } = await setup();
-      const key = automation("Look", HOURLY, AGENT);
-      const made = await sailTask();
-      const run = s.sail.start(
-        s.sail.record({
-          automation: key,
-          candidate: { dedupeKey: "look:1", summary: "Look", taskId: made.id, projectId: made.projectId },
-          dryRun: false,
-        })!.id,
-      );
-      // Its agent is still at work when the owner turns the automation into a shell command.
+      // An agent is still at work when the owner turns its automation into a shell command.
+      const looking = going(look);
       asOwner(() =>
-        s.customAutomations.update(customAutomationId(key)!, {
+        s.customAutomations.update(customAutomationId(look)!, {
           action: CustomAction.parse({ kind: "shell", command: "echo hello" }),
         }),
       );
-      expect(wouldStart(s, s.tasks.summary(made.id))).toBe(false);
       await passes();
-      expect(did.agents).toHaveLength(0);
-      s.sail.finish(run.id, { status: "succeeded", summary: "Done" });
-      await passes();
-      expect(did.agents).toHaveLength(1);
-    });
+      expect([startable(), did.agents.length]).toEqual([false, 0]);
+      done(looking.id);
 
-    it("counts a linked session that is unknown, unreadable or idle, and not one read as ended", async () => {
-      const { s, did, sailTask, passes } = await setup();
-      const made = await sailTask();
+      // Nor beside a session it was linked to, until that is read as ended.
       const link = s.links.add(
         made.id,
         { agentSession: { harness: "claude-code", sessionId: "11111111-1111-4111-8111-111111111111", cwd: "/w" } },
         "agent",
       );
       const read = (status: AgentSessionStatus) => s.links.setSnapshot(link.id, { status, inApp: false });
-      const startable = () => wouldStart(s, s.tasks.summary(made.id));
       expect(startable()).toBe(false);
-      for (const status of ["unknown", "idle", "busy", "running"] as const) {
-        read(status);
-        expect({ status, startable: startable() }).toEqual({ status, startable: false });
-      }
-      for (const status of ["not_running", "finished", "failed"] as const) {
-        read(status);
-        expect({ status, startable: startable() }).toEqual({ status, startable: true });
+      const ended = { unknown: false, idle: false, busy: false, running: false, not_running: true, finished: true };
+      for (const [status, free] of Object.entries({ ...ended, failed: true })) {
+        read(status as AgentSessionStatus);
+        expect({ status, startable: startable() }).toEqual({ status, startable: free });
       }
       read("unknown");
       await passes();
@@ -426,47 +390,40 @@ describe("Start planned on a machine", () => {
 });
 
 describe("a custom automation on a machine", () => {
-  it("gives a held task's script the task's real folder", async () => {
-    const { s, machine, did, automation, later, task, passes, board } = await setup();
-    automation(
-      "Tell",
-      { kind: "status_change", to: "in_progress", from: null },
-      CustomAction.parse({ kind: "script", ...CHECK }),
+  it("runs each script in its project's folder there, and tells it that folder", async () => {
+    const { s, machine, did, automation, later, task, passes, board, runner } = await setup();
+    const folder = temp("folder-project-");
+    const app = runner.services.projects.list()[0]!.workspaceRoot;
+    const notes = asOwner(() => s.projects.create({ onMachine: { machineId: machine.id, folder } }));
+    const script = CustomAction.parse({ kind: "script", ...CHECK });
+    const ranIn = () =>
+      did.scripts.splice(0).map((r) => {
+        // What it is told is the folder it runs in, not the null Cortex has for a project with no checkout.
+        expect((r.context as { project: { path: string | null } }).project.path).toBe(r.cwd);
+        expect(r.env[customEnvName("PROJECT_PATH")]).toBe(r.cwd);
+        return r.cwd;
+      });
+
+    const tried = await asOwner(() =>
+      s.customAutomations.testScript({ projectId: notes.id, script: CHECK, role: "action", name: "Draft" } as never),
     );
+    expect(tried.exitCode).toBe(0);
+    expect(ranIn()).toEqual([folder]);
+
+    automation("Tell", { kind: "status_change", to: "in_progress", from: null }, script);
     const made = task("Build it");
     await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
     later(1);
     asOwner(() => s.tasks.move(made.id, { status: "in_progress" }, "user"));
     await passes();
-    const script = did.scripts[0]!;
-    expect(script.cwd).toBeTruthy();
-    expect((script.context as { project: { path: string | null } }).project.path).toBe(script.cwd);
-  });
+    expect(ranIn()).toEqual([app]);
 
-  it("tests a script in a folder project's folder on its machine", async () => {
-    const { s, machine, did } = await setup();
-    const folder = temp("folder-project-");
-    const notes = asOwner(() => s.projects.create({ onMachine: { machineId: machine.id, folder } }));
-    const answer = await asOwner(() =>
-      s.customAutomations.testScript({ projectId: notes.id, script: CHECK, role: "action", name: "Draft" } as never),
-    );
-    expect(answer.exitCode).toBe(0);
-    const script = did.scripts[0]!;
-    expect(script.cwd).toBe(folder);
-    // What it is told of its folder is the folder it runs in, not the null Cortex has for a project with no checkout.
-    expect((script.context as { project: { path: string | null } }).project.path).toBe(folder);
-    expect(script.env[customEnvName("PROJECT_PATH")]).toBe(folder);
-  });
-
-  it("tells a scheduled script in a folder project the folder it runs in", async () => {
-    const { s, machine, did, automation, later, passes } = await setup();
-    const folder = temp("folder-project-");
-    asOwner(() => s.projects.create({ onMachine: { machineId: machine.id, folder } }));
-    automation("Draft", HOURLY, CustomAction.parse({ kind: "script", ...CHECK }));
+    // On a schedule, in every project.
+    automation("Draft", HOURLY, script);
     later(61);
     await passes();
-    const script = did.scripts.find((r) => r.cwd === folder);
-    expect(script).toBeDefined();
-    expect((script!.context as { project: { path: string | null } }).project.path).toBe(folder);
+    const ran = ranIn();
+    expect(ran).toHaveLength(2);
+    expect(new Set(ran)).toEqual(new Set([app, folder]));
   });
 });

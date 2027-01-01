@@ -2,7 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LINK_STATUS_MAX, type T3ThreadSnapshot, type TaskLink } from "@repo/contracts";
+import {
+  type AgentSessionStatus,
+  LINK_STATUS_MAX,
+  type LinkStatusReply,
+  type T3ThreadSnapshot,
+  type TaskLink,
+} from "@repo/contracts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 import { liveAgent } from "../sail/liveAgent.ts";
@@ -88,280 +94,167 @@ async function setup() {
 }
 
 describe("a planning chat on a machine that doesn't hold its Planned task", () => {
-  it("is read by the machine its link names, so the board learns that its turn is over", async () => {
-    const { board, planned, linkSession, says, statusOf, read } = await setup();
+  it("is read by the machine its link names, and holds its task while it works or its machine's answers fail", async () => {
+    const { board, runner, planned, linkSession, says, statusOf, read } = await setup();
     const task = planned();
-    expect(board.services.tasks.summary(task.id)).toMatchObject({ status: "planned" });
     expect(board.services.holds.get(task.id)).toBeNull();
     const link = linkSession(task.id);
+    const live = async () => {
+      later();
+      await read();
+      return liveAgent(board.services, task.id);
+    };
     says("busy");
-    await read();
-    expect(statusOf(link)).toBe("busy");
+    expect(await live()).toContain("is still working");
     says("idle");
-    await read();
+    expect(await live()).toBeNull();
     expect(statusOf(link)).toBe("idle");
+    const status = vi.spyOn(runner.integrations, "linkStatus").mockRejectedValueOnce(new Error("boom"));
+    expect(await live()).toContain("may still be at work");
+    expect(status).toHaveBeenCalledOnce();
+    expect(await live()).toBeNull();
   });
 
+  /** A planning chat linked by its thread, and by a session beside it; `now` reads what the machine then answers. */
+  const chat = async (harness: "claude-code" | "antigravity", withSession = true) => {
+    const pair = await setup();
+    const { board, runner, planned, engine, linkSession, read } = pair;
+    const task = planned();
+    board.services.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "t", machine: engine } }, harness);
+    const session = withSession ? linkSession(task.id) : null;
+    const says = vi.spyOn(runner.integrations, "linkStatus");
+    const thread = (over: Partial<T3ThreadSnapshot> = {}) => [
+      { threadId: "t", snapshot: { title: "Planning", status: "done" as const, harness, ...over } },
+    ];
+    const sessionIs = (status: AgentSessionStatus, inApp: boolean) =>
+      withSession ? [{ sessionId: SESSION, snapshot: { status, inApp } }] : [];
+    /** What Start planned is told once the machine answered `reply`, or failed to. */
+    const now = async (reply: LinkStatusReply | Error) => {
+      if (reply instanceof Error) says.mockRejectedValue(reply);
+      else says.mockResolvedValue(reply);
+      later();
+      await read();
+      return liveAgent(board.services, task.id);
+    };
+    return { ...pair, task, session, thread, sessionIs, now };
+  };
+
   it.each([
-    ["removed", "unheld", "idle"],
-    ["replaced", "unheld", "idle"],
-    ["removed", "held", "idle"],
-    ["replaced", "held", "running"],
-    ["removed", "unheld", "running"],
-  ] as const)(
-    "still holds its task when its machine is %s while its T3 thread works, on a task that is %s, beside a finished chat whose session says %s",
-    async (how, whose, says) => {
+    ["by itself", false],
+    ["beside an idle session", true],
+  ])(
+    "holds its task by its thread %s while that can't be read, until it is read again",
+    async (_beside, withSession) => {
+      const { thread, sessionIs, now } = await chat("antigravity", withSession);
+      const sessions = sessionIs("idle", false);
+      const over = { sessions, threads: thread(), environmentId: "env" };
+      const working = { ...over, threads: thread({ status: "working" }) };
+      expect(await now(over)).toBeNull();
+      const unread: Array<[why: string, reply: LinkStatusReply | Error]> = [
+        ["its T3 Code can't be asked", { sessions, threads: [], threadsUnread: true }],
+        ["another T3 Code answers there", { sessions, threads: [], environmentId: "other" }],
+        ["an older runner leaves the thread out", { sessions, threads: [] }],
+        ["the whole answer fails", new Error("boom")],
+      ];
+      for (const [why, reply] of unread) {
+        expect(await now(reply), `while ${why}`).toContain('thread "Planning" on engine may still be at work');
+        // It had gone on working meanwhile, and that word stands while it can't be read again.
+        expect(await now(working), `after ${why}`).toContain("is still working");
+        expect(await now(reply), `while ${why}, last read working`).toContain("is still working");
+        expect(await now(over), `after ${why}`).toBeNull();
+      }
+    },
+  );
+
+  it("holds its task by its session while that can't be read, though its thread was done", async () => {
+    const { board, session, thread, sessionIs, now } = await chat("claude-code");
+    const mayBe = "Claude Code session on engine may still be at work";
+    for (const status of ["idle", "running", "not_running"] as const) {
+      const sessions = sessionIs(status, true);
+      const settled = { sessions, threads: thread({ settled: true }), environmentId: "env" };
+      const done = { ...settled, threads: thread() };
+      expect(await now(settled), `last read ${status}`).toBeNull();
+      expect(await now(new Error("boom")), `${status}, then no answer`).toContain(mayBe);
+      expect(board.services.links.get(session!.id)).toMatchObject({ snapshot: { status: "unknown" } });
+      // The user had resumed it in a terminal.
+      expect(await now({ ...settled, sessions: sessionIs("busy", false) })).toContain("is still working");
+      expect(await now(done), `${status}, read again`).toBeNull();
+      expect(await now({ ...done, sessions: [] }), `${status}, then left out`).toContain(mayBe);
+      expect(await now(done)).toBeNull();
+    }
+    // Open, which only its thread could say more of.
+    const open = { sessions: sessionIs("running", true), threads: [], threadsUnread: true };
+    expect(await now(open)).toContain("may still be at work");
+  });
+
+  it("leaves its task free by a thread that was over, once that is settled, archived, gone or on a machine that is away", async () => {
+    const { thread, net, now } = await chat("antigravity", false);
+    const unread = { sessions: [], threads: [], threadsUnread: true };
+    for (const over of [{ settled: true }, { archived: true }]) {
+      expect(await now({ sessions: [], threads: thread(over), environmentId: "env" })).toBeNull();
+      expect(await now(unread), `unread, last ${Object.keys(over).join()}`).toBeNull();
+    }
+    expect(await now({ sessions: [], threads: thread(), environmentId: "env" })).toBeNull();
+    expect(await now({ sessions: [], threads: [], environmentId: "env" }), "gone from its T3 Code").toBeNull();
+    expect(await now({ sessions: [], threads: thread(), environmentId: "env" })).toBeNull();
+    net.up = false;
+    expect(await now(unread), "its machine is away").toBeNull();
+  });
+
+  it.each(["removed", "replaced"] as const)(
+    "goes on holding its task once its machine is %s, unless its thread was read as over",
+    async (how) => {
       const { board, runner, machine, planned, engine, linkSession, read } = await setup();
-      const { links, holds, tasks, fleet } = board.services;
-      const thread = (id: string, taskId: string) =>
-        links.add(taskId, { t3Thread: { environmentId: "env", threadId: id, machine: engine } }, "claude");
-      const [working, over] = [planned(), planned()];
-      const works = thread("works", working.id);
-      const done = thread("done", over.id);
+      const { links, holds, fleet } = board.services;
+      const chatOf = (threadId: string) => {
+        const task = planned();
+        const ref = { environmentId: "env", threadId, machine: engine };
+        return { task, link: links.add(task.id, { t3Thread: ref }, "claude") };
+      };
+      const [works, held, unread, over] = [chatOf("works"), chatOf("held"), chatOf("unread"), chatOf("over")];
+      holds.place(held.task.id, machine.id, "user");
       // The chat's own session, which says no more than its thread does.
-      const own = linkSession(over.id);
-      vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
-        sessions: [{ sessionId: SESSION, snapshot: { status: says, inApp: true } }],
-        threads: [
-          { threadId: "works", snapshot: { title: "Planning", status: "working" } },
-          { threadId: "done", snapshot: { title: "Planned", status: "done", harness: "claude-code" } },
-        ],
+      const own = linkSession(over.task.id);
+      const thread = (threadId: string, status: "working" | "done") => ({
+        threadId,
+        snapshot: { title: "Planning", status, harness: "claude-code" as const },
       });
-      if (whose === "held") for (const t of [working, over]) holds.place(t.id, machine.id, "user");
+      const live = ({ task }: { task: { id: string } }) => liveAgent(board.services, task.id);
+      const says = vi.spyOn(runner.integrations, "linkStatus");
+      const sessions = [{ sessionId: SESSION, snapshot: { status: "running" as const, inApp: true } }];
+      const threads = [thread("works", "working"), thread("held", "working"), thread("over", "done")];
+      says.mockResolvedValue({ sessions, threads: [...threads, thread("unread", "done")] });
       // Long enough after they were linked for a session's idle to count.
       later();
       await read();
-      expect(liveAgent(board.services, working.id)).toContain("is still working");
-      expect(liveAgent(board.services, over.id)).toBeNull();
+      expect([live(unread), live(over)]).toEqual([null, null]);
+      says.mockResolvedValue({ sessions, threads });
+      later();
+      await read();
+      // Taken back while its thread worked, and the machine didn't answer since.
+      const takenBack = chatOf("taken back");
+      holds.place(takenBack.task.id, machine.id, "user");
+      later();
+      links.setSnapshot(takenBack.link.id, { title: "Planning", status: "working" });
+      holds.unplace(takenBack.task.id, "user", { forced: true });
+
       if (how === "removed") await board.integrations.fleet.remove(machine.id);
       else holds.forgetInstall(fleet.get(machine.id));
       // Shown as idle, as nothing reads it again, but the task waits: the thread was never told to stop.
-      expect(links.get(works.id)).toMatchObject({ snapshot: { status: "idle" }, syncedAt: null });
+      expect(links.get(works.link.id)).toMatchObject({ snapshot: { status: "idle" }, syncedAt: null });
+      const unlink = how === "removed" ? "(unlink it if it is done)" : "settle, archive or unlink";
+      for (const [which, one] of Object.entries({ works, held, unread, takenBack })) {
+        expect(live(one), `the chat ${which}`).toContain("may still be at work");
+        expect(live(one), `the chat ${which}`).toContain(unlink);
+      }
+      expect(live(over)).toBeNull();
+      expect(links.get(over.link.id)).toMatchObject({ snapshot: { status: "done" } });
       // One that only said it was open would say so for good, and keep the server from moving.
-      expect(links.get(own.id)).toMatchObject({
-        snapshot: { status: "idle", inApp: true },
-        ...(says === "running" ? { syncedAt: null } : {}),
-      });
-      expect(liveAgent(board.services, working.id)).toContain(
-        how === "removed" ? "(unlink it if it is done)" : "settle, archive or unlink",
-      );
-      expect(liveAgent(board.services, working.id)).toContain("may still be at work");
-      expect(liveAgent(board.services, over.id)).toBeNull();
-      expect(tasks.summary(over.id).links.find((l) => l.id === done.id)).toMatchObject({
-        snapshot: { status: "done" },
-      });
-      asOwner(() => links.remove(works.id, "user"));
-      expect(liveAgent(board.services, working.id)).toBeNull();
+      expect(links.get(own.id)).toMatchObject({ snapshot: { status: "idle", inApp: true }, syncedAt: null });
+      asOwner(() => links.remove(works.link.id, "user"));
+      expect(live(works)).toBeNull();
     },
   );
-
-  /** A chat that was over, and which the user went on in while its T3 Code can't be asked: only its thread could say so. */
-  const wentOnUnread = async () => {
-    const pair = await setup();
-    const { board, runner, planned, engine, linkSession, read } = pair;
-    const task = planned();
-    board.services.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "t", machine: engine } }, "claude");
-    linkSession(task.id);
-    const says = vi.spyOn(runner.integrations, "linkStatus");
-    const sessions = [{ sessionId: SESSION, snapshot: { status: "running" as const, inApp: true } }];
-    const threads = [
-      { threadId: "t", snapshot: { title: "Planning", status: "done" as const, harness: "claude-code" as const } },
-    ];
-    const threadsRead = (can: boolean) =>
-      says.mockResolvedValue(can ? { sessions, threads } : { sessions, threads: [], threadsUnread: true });
-    threadsRead(true);
-    later();
-    await read();
-    expect(liveAgent(board.services, task.id)).toBeNull();
-    threadsRead(false);
-    later();
-    await read();
-    expect(liveAgent(board.services, task.id)).toContain("may still be at work");
-    return { ...pair, task, threadsRead };
-  };
-
-  it("holds its task while T3 Code can't be asked and its session is open, until the thread is read again", async () => {
-    const { board, read, task, threadsRead } = await wentOnUnread();
-    threadsRead(true);
-    await read();
-    expect(liveAgent(board.services, task.id)).toBeNull();
-  });
-
-  it("goes on holding its task when the machine is removed while T3 Code can't be asked", async () => {
-    const { board, machine, task } = await wentOnUnread();
-    await board.integrations.fleet.remove(machine.id);
-    expect(liveAgent(board.services, task.id)).toContain("(unlink it if it is done)");
-  });
-
-  /** A planning chat linked by its thread, beside a session at its prompt or not, both read as over; and its machine's answers. */
-  const chatOver = async (withSession: boolean) => {
-    const pair = await setup();
-    const { board, runner, planned, engine, linkSession, read } = pair;
-    const task = planned();
-    const link = board.services.links.add(
-      task.id,
-      { t3Thread: { environmentId: "env", threadId: "t", machine: engine } },
-      "antigravity",
-    );
-    if (withSession) linkSession(task.id);
-    const says = vi.spyOn(runner.integrations, "linkStatus");
-    const sessions = withSession ? [{ sessionId: SESSION, snapshot: { status: "idle" as const, inApp: false } }] : [];
-    const threadIs = (over: Partial<T3ThreadSnapshot> = {}) =>
-      says.mockResolvedValue({
-        sessions,
-        threads: [{ threadId: "t", snapshot: { title: "Planning", status: "done", harness: "antigravity", ...over } }],
-        environmentId: "env",
-      });
-    const readLater = async () => {
-      later();
-      await read();
-    };
-    threadIs();
-    await readLater();
-    expect(liveAgent(board.services, task.id)).toBeNull();
-    const syncedAt = () => board.services.links.get(link.id).syncedAt;
-    return { ...pair, task, link, says, sessions, threadIs, readLater, syncedAt };
-  };
-  type Answers = Awaited<ReturnType<typeof chatOver>>;
-
-  /** The ways a machine that is connected fails to say what a thread does. */
-  const UNREAD: Array<[string, (chat: Answers) => void]> = [
-    [
-      "its T3 Code can't be asked",
-      ({ says, sessions }) => says.mockResolvedValue({ sessions, threads: [], threadsUnread: true }),
-    ],
-    [
-      "another T3 Code answers there",
-      ({ says, sessions }) => says.mockResolvedValue({ sessions, threads: [], environmentId: "other" }),
-    ],
-    [
-      "an older runner leaves the thread out",
-      ({ says, sessions }) => says.mockResolvedValue({ sessions, threads: [] }),
-    ],
-    ["the whole answer fails", ({ says }) => says.mockRejectedValue(new Error("boom"))],
-  ];
-
-  it.each(
-    UNREAD.flatMap(([why, unread]) => [
-      { why, unread, beside: "by itself", withSession: false },
-      { why, unread, beside: "beside an idle session", withSession: true },
-    ]),
-  )("holds its task by its thread $beside while $why, until the thread is read again", async (c) => {
-    const chat = await chatOver(c.withSession);
-    const { board, task, threadIs, readLater } = chat;
-    c.unread(chat);
-    await readLater();
-    expect(liveAgent(board.services, task.id)).toContain('thread "Planning" on engine may still be at work');
-    // It had gone on working meanwhile.
-    threadIs({ status: "working" });
-    await readLater();
-    expect(liveAgent(board.services, task.id)).toContain("is still working");
-    c.unread(chat);
-    await readLater();
-    expect(liveAgent(board.services, task.id)).toContain("is still working");
-    threadIs();
-    await readLater();
-    expect(liveAgent(board.services, task.id)).toBeNull();
-  });
-
-  it("holds its task by a session alone while its machine's answers fail", async () => {
-    const { board, planned, linkSession, says, read, runner } = await setup();
-    const task = planned();
-    linkSession(task.id);
-    says("idle");
-    later();
-    await read();
-    expect(liveAgent(board.services, task.id)).toBeNull();
-    const status = vi.spyOn(runner.integrations, "linkStatus").mockRejectedValueOnce(new Error("boom"));
-    later();
-    await read();
-    expect(liveAgent(board.services, task.id)).toContain("may still be at work");
-    expect(status).toHaveBeenCalledOnce();
-    later();
-    await read();
-    expect(liveAgent(board.services, task.id)).toBeNull();
-  });
-
-  describe.each(["idle", "running", "not_running"] as const)("whose session in T3 Code last read %s", (status) => {
-    const wentOn = async (over: Partial<T3ThreadSnapshot>) => {
-      const { board, runner, planned, engine, linkSession, read } = await setup();
-      const task = planned();
-      board.services.links.add(
-        task.id,
-        { t3Thread: { environmentId: "env", threadId: "t", machine: engine } },
-        "claude",
-      );
-      const session = linkSession(task.id);
-      const says = vi.spyOn(runner.integrations, "linkStatus");
-      const threads = [
-        {
-          threadId: "t",
-          snapshot: { title: "Planning", status: "done" as const, harness: "claude-code" as const, ...over },
-        },
-      ];
-      const sessionIs = (now: "idle" | "running" | "not_running" | "busy", inApp = true) =>
-        says.mockResolvedValue({
-          sessions: [{ sessionId: SESSION, snapshot: { status: now, inApp } }],
-          threads,
-          environmentId: "env",
-        });
-      const readLater = async () => {
-        later();
-        await read();
-        return liveAgent(board.services, task.id);
-      };
-      sessionIs(status);
-      expect(await readLater()).toBeNull();
-      const linkNow = () => board.services.links.get(session.id);
-      return { says, threads, sessionIs, readLater, linkNow };
-    };
-
-    it("holds its task beside a settled thread while the whole answer fails", async () => {
-      const { says, sessionIs, readLater, linkNow } = await wentOn({ settled: true });
-      says.mockRejectedValue(new Error("boom"));
-      expect(await readLater()).toContain("Claude Code session on engine may still be at work");
-      expect(linkNow()).toMatchObject({ snapshot: { status: "unknown" } });
-      // The user had resumed it in a terminal.
-      sessionIs("busy", false);
-      expect(await readLater()).toContain("is still working");
-      sessionIs(status);
-      expect(await readLater()).toBeNull();
-    });
-
-    it("holds its task beside a done thread that is read while the session is left out", async () => {
-      const { says, threads, sessionIs, readLater } = await wentOn({});
-      says.mockResolvedValue({ sessions: [], threads, environmentId: "env" });
-      expect(await readLater()).toContain("Claude Code session on engine may still be at work");
-      sessionIs(status);
-      expect(await readLater()).toBeNull();
-    });
-  });
-
-  it.each([{ settled: true }, { archived: true }])(
-    "leaves a thread that is %o done while its T3 Code can't be asked",
-    async (over) => {
-      const chat = await chatOver(false);
-      chat.threadIs(over);
-      await chat.readLater();
-      UNREAD[0]![1](chat);
-      await chat.readLater();
-      expect(liveAgent(chat.board.services, chat.task.id)).toBeNull();
-    },
-  );
-
-  it("keeps the last word of a thread its T3 Code no longer has", async () => {
-    const { board, task, says, readLater } = await chatOver(false);
-    says.mockResolvedValue({ sessions: [], threads: [], environmentId: "env" });
-    await readLater();
-    expect(liveAgent(board.services, task.id)).toBeNull();
-  });
-
-  it("keeps the last word of a thread on a machine that went away", async () => {
-    const { board, task, net, readLater } = await chatOver(false);
-    net.up = false;
-    await readLater();
-    expect(liveAgent(board.services, task.id)).toBeNull();
-  });
 
   it("lets a thread speak for a session that is asked about in a later page", async () => {
     const { board, runner, planned, engine, linkSession, read } = await setup();
@@ -418,18 +311,5 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
     threadIs("done");
     await read();
     expect(liveAgent(board.services, task.id)).toBeNull();
-  });
-
-  it("holds a task taken back from a machine that is removed before it answers", async () => {
-    const { board, machine, planned, engine } = await setup();
-    const { links, holds } = board.services;
-    const task = planned();
-    const link = links.add(task.id, { t3Thread: { environmentId: "env", threadId: "t", machine: engine } }, "claude");
-    holds.place(task.id, machine.id, "user");
-    later();
-    links.setSnapshot(link.id, { title: "Planning", status: "working" });
-    holds.unplace(task.id, "user", { forced: true });
-    await board.integrations.fleet.remove(machine.id);
-    expect(liveAgent(board.services, task.id)).toContain("may still be at work");
   });
 });

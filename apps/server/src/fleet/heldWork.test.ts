@@ -11,7 +11,7 @@ type HeadlessRequest = Parameters<RunHeadless>[0];
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { removeFolder } from "../test/removeFolder.ts";
 import { asOwner } from "../test/signIn.ts";
-import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT, SERVER_WAIT } from "../test/timeouts.ts";
+import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
 
 const stops: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -113,62 +113,17 @@ describe("review rounds of a Cortex task on a machine", { timeout: PROCESS_TEST_
 });
 
 describe("a board review sent to a machine again", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("joins the review the machine is running for that round, which runs once", async () => {
+  it("joins the review running for its round, and reviews again once that finished, not answering with an old outcome", async () => {
     let calls = 0;
     let finish!: () => void;
+    const first = new Promise<void>((resolve) => (finish = resolve));
     const pair = await createBoardAndRunner({
       boardRole: "cortex",
       runner: {
         runHeadless: async () => {
-          calls++;
-          await new Promise<void>((resolve) => (finish = resolve));
-          return { summary: "Clean", findings: [], costUsd: 0.1, usage: [] };
-        },
-      },
-    });
-    stops.push(pair.stop);
-    const { board, runner, machine } = pair;
-    const remote = "github.com/acme/app";
-    const project = board.services.projects.create({ title: "App", repository: remote });
-    await pair.setUpFor({ id: project.id, title: "App", remote, remoteUrl: `https://${remote}` });
-    await board.integrations.fleet.check(machine.id);
-    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan }));
-    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
-    const worktree = mkdtempSync(join(tmpdir(), "cortex-review-"));
-    stops.push(() => removeFolder(worktree));
-    const sessionId = "6f1c7f2e-2d8f-4f0b-9a57-0c7f0e5b1d2a";
-    const engine = { id: runner.instanceId, name: "engine" };
-    board.services.links.add(
-      task.id,
-      { agentSession: { harness: "claude-code", sessionId, cwd: worktree, machine: engine } },
-      "claude",
-    );
-    const review = reviewOnMachine(board.integrations.remoteWork);
-    const job = { provider: "claude-code" as const, model: null, effort: null, prompt: "Review it" };
-    const held = board.services.tasks.summary(task.id);
-    const first = review(machine.id, held, job, { id: "round-1", images: [] });
-    await vi.waitFor(() => expect(calls).toBe(1), PROCESS_WAIT);
-    const started = vi.spyOn(runner.integrations.runnerHost.work, "start");
-    // Cortex restarted and sends the same round again: the machine is still running it.
-    const second = review(machine.id, held, job, { id: "round-1", images: [] });
-    await vi.waitFor(() => expect(started).toHaveBeenCalled(), SERVER_WAIT);
-    finish();
-    expect(await second).toMatchObject({ summary: "Clean" });
-    expect(calls).toBe(1);
-    // The first send's read of the job may end either way: what matters is that one review ran.
-    await first.catch(() => null);
-    expect(calls).toBe(1);
-  });
-
-  it("reviews a round again once its review there finished: a round reopened isn't answered with an old outcome", async () => {
-    let calls = 0;
-    const pair = await createBoardAndRunner({
-      boardRole: "cortex",
-      runner: {
-        runHeadless: async () => {
-          calls++;
-          return { summary: `Review ${calls}`, findings: [], costUsd: 0.1, usage: [] };
+          const summary = `Review ${++calls}`;
+          await first;
+          return { summary, findings: [], costUsd: 0.1, usage: [] };
         },
       },
     });
@@ -196,7 +151,14 @@ describe("a board review sent to a machine again", { timeout: PROCESS_TEST_TIMEO
       },
       "claude",
     );
-    // The job as Cortex sends it; the machine keeps the finished one, as when Cortex lost its outcome.
+    const sent = reviewOnMachine(board.integrations.remoteWork)(
+      machine.id,
+      board.services.tasks.summary(task.id),
+      { provider: "claude-code", model: null, effort: null, prompt: "Review it" },
+      { id: "round-1", images: [] },
+    );
+    await vi.waitFor(() => expect(calls).toBe(1), PROCESS_WAIT);
+    // The job as Cortex sends it, which a Cortex that restarted sends again.
     const request = {
       id: `operation-${reviewJobId("round-1")}`,
       kind: "operation",
@@ -219,10 +181,16 @@ describe("a board review sent to a machine again", { timeout: PROCESS_TEST_TIMEO
         return state;
       }, PROCESS_WAIT);
     await work.start(request);
-    expect((await ended()).result).toMatchObject({ summary: "Review 1" });
-    await work.start(request);
-    expect((await ended()).result).toMatchObject({ summary: "Review 2" });
-    expect(calls).toBe(2);
+    finish();
+    expect(await sent).toMatchObject({ summary: "Review 1" });
+    expect(calls).toBe(1);
+
+    // The round is reopened. The machine keeps the finished job, as when Cortex lost its outcome, and runs it again.
+    for (const summary of ["Review 2", "Review 3"]) {
+      await work.start(request);
+      expect((await ended()).result).toMatchObject({ summary });
+    }
+    expect(calls).toBe(3);
   });
 });
 

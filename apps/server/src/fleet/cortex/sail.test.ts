@@ -80,53 +80,29 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
 }
 
 describe("Sail on a machine", () => {
-  it("puts a machine's number back on the board's", async () => {
-    const { board, machine } = await setup();
-    const { sail } = board.services;
-    sail.setMachineLimits(machine.id, { maxConcurrent: 3 });
-    expect(board.integrations.sailSync.machines()[0]!.ownLimits).toEqual(["maxConcurrent"]);
-
-    // With nothing left of its own, it has no limits of its own.
-    expect(sail.setMachineLimits(machine.id, { maxConcurrent: null })).toMatchObject({
-      set: null,
-      own: false,
-      limits: { maxConcurrent: sail.engine().maxConcurrent },
-    });
-    expect(board.integrations.sailSync.machines()[0]!.ownLimits).toEqual([]);
-    sail.setMachineLimits(machine.id, { maxConcurrent: 2 });
-    expect(sail.setMachineLimits(machine.id, { reset: true })).toMatchObject({ set: null, own: false });
-  });
-
-  it("carries Pause Sail and the machine's own limits, and says whether they arrived", async () => {
+  it("gets Pause Sail and its own limits once it is reached, and again after it lost them", async () => {
     const { board, runner, machine, sync, link } = await setup();
-    // The machine has the board's Sail as it is.
+    const { sail } = board.services;
+    const there = runner.services.sail;
+    const shown = () => board.integrations.sailSync.machines()[0]!;
     await sync();
-    board.services.sail.setMachineLimits(machine.id, { maxConcurrent: 3 });
-    expect(runner.services.sail.engine().maxConcurrent).toBe(5);
-
     await link(false);
-    board.services.sail.setPaused(true);
-    expect(board.integrations.sailSync.machines()).toMatchObject([
-      { pauseDelivered: false, ownLimits: ["maxConcurrent"] },
-    ]);
+    sail.setMachineLimits(machine.id, { maxConcurrent: 3 });
+    sail.setPaused(true);
+    expect(shown()).toMatchObject({ pauseDelivered: false, ownLimits: ["maxConcurrent"] });
 
     await link(true);
     await sync();
-    expect(runner.services.sail.status().paused).toBe(true);
-    expect(runner.services.sail.engine().maxConcurrent).toBe(3);
-    expect(board.services.sail.engine().maxConcurrent).toBe(5);
-    expect(board.integrations.sailSync.machines()).toMatchObject([{ pauseDelivered: true, synced: true }]);
-  });
+    expect([there.status().paused, there.engine().maxConcurrent]).toEqual([true, 3]);
+    expect(sail.engine().maxConcurrent).toBe(5);
+    expect(shown()).toMatchObject({ synced: true, pauseDelivered: true });
 
-  it("takes the machine's word for what it has, and sends it again when it lost it", async () => {
-    const { board, machine, sync } = await setup();
-    await sync();
-    expect(board.integrations.sailSync.machines()).toMatchObject([{ synced: true, pauseDelivered: true }]);
-    // A machine whose database was replaced says it has nothing.
+    // Its database was replaced: it runs nothing held back any more, and says it has nothing of the board's.
+    there.setPaused(false);
     board.integrations.sailSync.observe(machine.id, { revision: null, paused: false });
-    expect(board.integrations.sailSync.machines()).toMatchObject([{ synced: false, pauseDelivered: null }]);
-    await sync();
-    await sync();
-    expect(board.integrations.sailSync.machines()).toMatchObject([{ synced: true, pauseDelivered: true }]);
+    expect(shown()).toMatchObject({ synced: false, pauseDelivered: null });
+    await board.integrations.sailSync.sync(machine.id);
+    expect([there.status().paused, there.engine().maxConcurrent]).toEqual([true, 3]);
+    expect(shown()).toMatchObject({ synced: true, pauseDelivered: true });
   });
 });

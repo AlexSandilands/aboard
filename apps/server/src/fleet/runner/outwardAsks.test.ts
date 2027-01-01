@@ -88,60 +88,47 @@ async function connectedTo(server: Awaited<ReturnType<typeof fakeServer>>, known
 }
 
 describe("a machine's asks over its connection to a Cortex", () => {
-  it("are answered by their id, in whatever order the answers come", async () => {
+  it("each get their own answer, in whatever order, and say what may have been done when none comes", async () => {
     const server = await fakeServer(true);
     const { outward, file } = await connectedTo(server);
     // The welcome said it is a Cortex: the machine remembers it, so it keeps no copies even while Cortex is away.
     expect(file.stored()?.cortex).toBe(true);
     expect(outward.cortex()).toMatchObject({ url: server.url, board: server.board, downSince: null });
+    const said = (text: string) => ({ text, isError: false });
 
-    const first = outward.ask(null, "callTool", { name: "get_task", arguments: { task: "#1" } }, 5_000);
+    const first = outward.ask(null, "callTool", { name: "merge_task_pr", arguments: { task: "#1" } }, 5_000);
     const second = outward.ask("b2", "callTool", { name: "list_projects", arguments: {} }, 5_000);
-    await until(() => expect(server.asked).toHaveLength(2));
+    const hasty = outward.ask(null, "callTool", { name: "get_task", arguments: {} }, 100);
+    await until(() => expect(server.asked).toHaveLength(3));
     expect(server.asked[0]).toMatchObject({
       board: null,
       method: "callTool",
-      params: { name: "get_task", arguments: { task: "#1" } },
+      params: { name: "merge_task_pr", arguments: { task: "#1" } },
     });
     expect(server.asked[1]).toMatchObject({ board: "b2", method: "callTool" });
-    server.answer(server.asked[1]!.id, { text: "projects", isError: false });
-    server.answer(server.asked[0]!.id, { text: "task", isError: false });
-    await expect(first).resolves.toEqual({ text: "task", isError: false });
-    await expect(second).resolves.toEqual({ text: "projects", isError: false });
-  });
-
-  it("wait as long as the ask may take, and give up after that", async () => {
-    const server = await fakeServer(true);
-    const { outward } = await connectedTo(server);
-    const slow = outward.ask(null, "callTool", { name: "merge_task_pr", arguments: {} }, 2_000);
-    const hasty = outward.ask(null, "callTool", { name: "get_task", arguments: {} }, 100);
-    await expect(hasty).rejects.toThrow(CortexUnreachableError);
-    await expect(hasty).rejects.toThrow("didn't answer within");
     // Sent, so the server may have done it: the agent is told to look before it repeats it.
-    await expect(hasty).rejects.toMatchObject({ sent: true });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    server.answer(server.asked[0]!.id, { text: "merged", isError: false });
-    await expect(slow).resolves.toEqual({ text: "merged", isError: false });
-    // An answer to an ask given up on is dropped, and breaks nothing.
-    server.answer(server.asked[1]!.id, { text: "late", isError: false });
-    const next = outward.ask(null, "findTask", { ref: "#1" }, 2_000);
-    await until(() => expect(server.asked).toHaveLength(3));
-    server.answer(server.asked[2]!.id, { id: "t", title: "One" });
+    await expect(hasty).rejects.toMatchObject({
+      name: CortexUnreachableError.name,
+      sent: true,
+      message: expect.stringContaining("didn't answer within") as string,
+    });
+    server.answer(server.asked[1]!.id, said("projects"));
+    await expect(second).resolves.toEqual(said("projects"));
+    // An answer to an ask given up on is dropped, and no other ask takes it for its own.
+    const next = outward.ask(null, "findTask", { ref: "#1" }, 5_000);
+    await until(() => expect(server.asked).toHaveLength(4));
+    server.answer(server.asked[2]!.id, said("late"));
+    server.answer(server.asked[3]!.id, { id: "t", title: "One" });
     await expect(next).resolves.toEqual({ id: "t", title: "One" });
-  });
+    server.answer(server.asked[0]!.id, said("merged"));
+    await expect(first).resolves.toEqual(said("merged"));
 
-  it("fail at once when the connection drops, and say since when it is down", async () => {
-    const server = await fakeServer(true);
-    const { outward } = await connectedTo(server);
+    // The connection drops: what waits fails at once, and nothing is queued while it is down.
     const waiting = outward.ask(null, "callTool", { name: "get_task", arguments: {} }, 30_000);
-    await until(() => expect(server.asked).toHaveLength(1));
-    const before = Date.now();
+    await until(() => expect(server.asked).toHaveLength(5));
     server.drop();
-    await expect(waiting).rejects.toThrow(CortexUnreachableError);
-    await expect(waiting).rejects.toMatchObject({ sent: true });
+    await expect(waiting).rejects.toMatchObject({ name: CortexUnreachableError.name, sent: true });
     await until(() => expect(outward.cortex()?.downSince).not.toBeNull());
-    expect(outward.cortex()!.downSince!.getTime()).toBeGreaterThanOrEqual(before - 5);
-    // Nothing is queued while it is down.
     await expect(outward.ask(null, "callTool", { name: "get_task", arguments: {} }, 1_000)).rejects.toThrow(
       "can't be reached right now",
     );

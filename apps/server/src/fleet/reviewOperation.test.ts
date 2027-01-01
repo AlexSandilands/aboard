@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { removeFolder } from "../test/removeFolder.ts";
 import { asOwner } from "../test/signIn.ts";
-import type { HeadlessJob } from "../integrations/agents/headlessReview.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
+import type { HeadlessJob, HeadlessReview } from "../integrations/agents/headlessReview.ts";
 import { reviewOnMachine } from "./cortex/reviewOnMachine.ts";
 
 const stops: Array<() => void | Promise<void>> = [];
@@ -18,55 +19,58 @@ afterEach(async () => {
 
 const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 
+/** A task in Review on "engine", whose agent's session ran in `folder` there, and its review as the board sends it. */
+async function inReview(runHeadless: (job: HeadlessJob) => Promise<HeadlessReview>) {
+  const folder = mkdtempSync(join(tmpdir(), "review-"));
+  stops.push(() => removeFolder(folder));
+  const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
+  stops.push(pair.stop);
+  const { board, runner, machine } = pair;
+  const s = board.services;
+  const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
+  const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
+  const handOver = () => asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+  await handOver();
+  const on = { id: runner.instanceId, name: "engine" };
+  s.links.add(
+    task.id,
+    { agentSession: { harness: "claude-code", sessionId: randomUUID(), cwd: folder, machine: on } },
+    "claude",
+  );
+  s.tasks.move(task.id, { status: "review" }, "user");
+  const review = (id: string) =>
+    reviewOnMachine(board.integrations.remoteWork)(
+      machine.id,
+      s.tasks.summary(task.id),
+      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
+      { id, images: [] },
+    );
+  return { ...pair, task, folder, handOver, review };
+}
+
+const CLEAN: HeadlessReview = { summary: "Clean", findings: [], costUsd: 0.1, usage: [] };
+
 describe("a board review of a task on a machine", () => {
   it("ends its reviewer when the task is stopped", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
-    stops.push(() => removeFolder(folder));
     let active = false;
     let finish!: () => void;
     const finished = new Promise<void>((resolve) => (finish = resolve));
     stops.push(() => finish());
     // The reviewer's CLI as a fake: it runs until it is done or its signal ends it, as the real one's process does.
-    const runHeadless = async (job: HeadlessJob) => {
+    const { board, runner, task, review } = await inReview(async (job) => {
       active = true;
       try {
         await new Promise<void>((resolve, reject) => {
           void finished.then(resolve);
           job.signal?.addEventListener("abort", () => reject(new Error("ended")), { once: true });
         });
-        return { summary: "Clean", findings: [], costUsd: 0.1, usage: [] };
+        return CLEAN;
       } finally {
         active = false;
       }
-    };
-    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
-    stops.push(pair.stop);
-    const { board, runner, machine } = pair;
-    const s = board.services;
-    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
-    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
-    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
-    s.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: randomUUID(),
-          cwd: folder,
-          machine: { id: runner.instanceId, name: "engine" },
-        },
-      },
-      "claude",
-    );
-    s.tasks.move(task.id, { status: "review" }, "user");
-    const review = reviewOnMachine(board.integrations.remoteWork)(
-      machine.id,
-      s.tasks.summary(task.id),
-      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
-      { id: "round1", images: [] },
-    );
-    review.catch(() => {});
-    await vi.waitFor(() => expect(active).toBe(true));
+    });
+    review("round1").catch(() => {});
+    await vi.waitFor(() => expect(active).toBe(true), SERVER_WAIT);
     expect(runner.integrations.runnerHost.jobs.runningFor(task.id)).toBe(true);
     // An agent at work there, though it is no run of the machine's.
     expect(runner.integrations.runnerHost.machineInFlight().agents).toBe(1);
@@ -77,8 +81,11 @@ describe("a board review of a task on a machine", () => {
   });
 
   it("says which commit it read, unless the worktree held something uncommitted or moved meanwhile", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "review-head-"));
-    stops.push(() => removeFolder(folder));
+    let during = (): void => {};
+    const { folder, review } = await inReview(() => {
+      during();
+      return Promise.resolve({ ...CLEAN, costUsd: null });
+    });
     const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8" }).trim();
     const commit = (name: string) => {
       writeFileSync(join(folder, name), name);
@@ -88,31 +95,6 @@ describe("a board review of a task on a machine", () => {
     };
     git("init", "-q");
     const head = commit("a.txt");
-    let during = (): void => {};
-    const runHeadless = () => {
-      during();
-      return Promise.resolve({ summary: "Clean", findings: [], costUsd: null });
-    };
-    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
-    stops.push(pair.stop);
-    const { board, runner, machine } = pair;
-    const s = board.services;
-    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
-    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
-    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
-    const session = { harness: "claude-code" as const, sessionId: randomUUID(), cwd: folder };
-    s.links.add(
-      task.id,
-      { agentSession: { ...session, machine: { id: runner.instanceId, name: "engine" } } },
-      "claude",
-    );
-    const review = (id: string) =>
-      reviewOnMachine(board.integrations.remoteWork)(
-        machine.id,
-        s.tasks.summary(task.id),
-        { provider: "claude-code", model: null, effort: null, prompt: "Review" },
-        { id, images: [] },
-      );
     expect((await review("round1")).headSha).toBe(head);
     during = () => void commit("b.txt");
     expect((await review("round2")).headSha).toBeNull();
@@ -121,203 +103,62 @@ describe("a board review of a task on a machine", () => {
     expect((await review("round3")).headSha).toBeNull();
   });
 
-  it("answers no review of a task stopped after its machine finished reviewing it", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
-    stops.push(() => removeFolder(folder));
-    let stop = (): void => {};
-    // The reviewer finishes as the stop is made: nothing is left on the machine for the stop to end.
-    const runHeadless = () => {
-      stop();
-      return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1, usage: [] });
-    };
-    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
-    stops.push(pair.stop);
-    const { board, runner, machine } = pair;
-    const s = board.services;
-    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
-    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
-    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
-    s.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: randomUUID(),
-          cwd: folder,
-          machine: { id: runner.instanceId, name: "engine" },
-        },
-      },
-      "claude",
-    );
-    s.tasks.move(task.id, { status: "review" }, "user");
-    stop = () => void s.holds.stopped(task.id);
-    const review = reviewOnMachine(board.integrations.remoteWork)(
-      machine.id,
-      s.tasks.summary(task.id),
-      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
-      { id: "round1", images: [] },
-    );
-    await expect(review).rejects.toThrow(/was stopped/);
-  });
-
-  it("never starts when the task was stopped while it was on its way to the machine", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
-    stops.push(() => removeFolder(folder));
+  it("neither starts nor answers once its task was stopped or taken back, wherever it was by then", async () => {
     let started = 0;
-    const runHeadless = () => {
+    let during = (): void => {};
+    const { board, machine, net, task, link, handOver, review } = await inReview(() => {
       started++;
-      return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1, usage: [] });
-    };
-    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
-    stops.push(pair.stop);
-    const { board, runner, machine, net } = pair;
+      during();
+      return Promise.resolve(CLEAN);
+    });
     const s = board.services;
-    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
-    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
-    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
-    // Its agent's session there, whose folder the reviewer reads.
-    s.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: randomUUID(),
-          cwd: folder,
-          machine: { id: runner.instanceId, name: "engine" },
-        },
-      },
-      "claude",
-    );
-    s.tasks.move(task.id, { status: "review" }, "user");
-    // The review's job is held on its way, and comes after the stop.
-    let open!: () => void;
-    const late = new Promise<void>((resolve) => (open = resolve));
-    const held = { at: false };
-    net.arriving = async (path) => {
-      if (path === "/fleet/jobs" && !held.at) {
-        held.at = true;
+    const stop = () => board.integrations.stopTask(task.id, "requested").catch(() => null);
+    const outcomeOf = (id: string) =>
+      review(id).then(
+        () => "reviewed",
+        (error: unknown) => String(error),
+      );
+    /** Sends a review whose request to `path` is held on its way until `meanwhile` is done. */
+    const heldAt = async (path: string, id: string, meanwhile: () => Promise<unknown>) => {
+      let open!: () => void;
+      const late = new Promise<void>((resolve) => (open = resolve));
+      let held = false;
+      net.arriving = async (asked) => {
+        if (asked !== path || held) return;
+        held = true;
         await late;
-      }
+      };
+      const outcome = outcomeOf(id);
+      await vi.waitFor(() => expect(held, `${path} was asked`).toBe(true), SERVER_WAIT);
+      await meanwhile();
+      open();
+      return outcome;
     };
-    const review = reviewOnMachine(board.integrations.remoteWork)(
-      machine.id,
-      s.tasks.summary(task.id),
-      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
-      { id: "round1", images: [] },
-    );
-    const outcome = review.then(
-      () => "reviewed",
-      (error: unknown) => String(error),
-    );
-    await vi.waitFor(() => expect(held.at).toBe(true));
-    await board.integrations.stopTask(task.id, "requested");
-    open();
-    expect(await outcome).not.toBe("reviewed");
-    expect(started).toBe(0);
-  });
 
-  it("isn't sent to a machine the task was taken back from while the board read what that machine refuses", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "review-take-"));
-    stops.push(() => removeFolder(folder));
-    let started = 0;
-    const runHeadless = () => {
-      started++;
-      return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1, usage: [] });
-    };
-    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
-    stops.push(pair.stop);
-    const { board, runner, machine, net } = pair;
-    const s = board.services;
-    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
-    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
-    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
-    s.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: randomUUID(),
-          cwd: folder,
-          machine: { id: runner.instanceId, name: "engine" },
-        },
-      },
-      "claude",
-    );
-    s.tasks.move(task.id, { status: "review" }, "user");
-    // The board's first read of what the machine refuses is held; the task is taken back meanwhile.
-    let open!: () => void;
-    const late = new Promise<void>((resolve) => (open = resolve));
-    const held = { at: false };
-    net.arriving = async (path) => {
-      if (path === "/fleet/fences" && !held.at) {
-        held.at = true;
-        await late;
-      }
-    };
-    const outcome = reviewOnMachine(board.integrations.remoteWork)(
-      machine.id,
-      s.tasks.summary(task.id),
-      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
-      { id: "round1", images: [] },
-    ).then(
-      () => "reviewed",
-      (error: unknown) => String(error),
-    );
-    await vi.waitFor(() => expect(held.at).toBe(true));
-    await asOwner(() => board.integrations.fleetSync.pullBack(task.id, {}, "user"));
-    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).toEqual([]));
-    open();
-    expect(await outcome).not.toBe("reviewed");
-    expect(started).toBe(0);
-  });
+    // Taken back while the board reads what the machine refuses, which it does before the first review.
+    const takenBack = await heldAt("/fleet/fences", "taken-back", async () => {
+      await asOwner(() => board.integrations.fleetSync.pullBack(task.id, {}, "user"));
+      await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).toEqual([]), SERVER_WAIT);
+    });
+    expect([takenBack, started]).toEqual([expect.stringContaining("Error"), 0]);
 
-  it("isn't sent again once the task was stopped while its machine couldn't be reached", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
-    stops.push(() => removeFolder(folder));
-    let started = 0;
-    const runHeadless = () => {
-      started++;
-      return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1, usage: [] });
-    };
-    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
-    stops.push(pair.stop);
-    const { board, runner, machine, net } = pair;
-    const s = board.services;
-    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
-    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
-    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
-    // Its agent's session there, whose folder the reviewer reads.
-    s.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: randomUUID(),
-          cwd: folder,
-          machine: { id: runner.instanceId, name: "engine" },
-        },
-      },
-      "claude",
-    );
-    s.tasks.move(task.id, { status: "review" }, "user");
-    // Away as it is sent: it is tried again until the machine answers.
-    const sent = () => net.sent.filter((r) => r.path === "/fleet/jobs").length;
-    await pair.link(false);
-    const outcome = reviewOnMachine(board.integrations.remoteWork)(
-      machine.id,
-      s.tasks.summary(task.id),
-      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
-      { id: "round1", images: [] },
-    ).then(
-      () => "reviewed",
-      (error: unknown) => String(error),
-    );
+    // Stopped while its job is on its way.
+    await handOver();
+    const onItsWay = await heldAt("/fleet/jobs", "on-its-way", stop);
+    expect([onItsWay, started]).toEqual([expect.stringContaining("Error"), 0]);
+
+    // Stopped while the machine is away, which it is tried again for until it answers.
+    const jobs = () => net.sent.filter((r) => r.path === "/fleet/jobs").length;
+    const before = jobs();
+    await link(false);
+    const away = outcomeOf("away");
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // Cortex's stop makes no further try of it, the machine away or not.
-    await board.integrations.stopTask(task.id, "requested").catch(() => null);
-    await pair.link(true);
-    expect(await outcome).not.toBe("reviewed");
-    expect(started).toBe(0);
-    expect(sent()).toBe(0);
+    await stop();
+    await link(true);
+    expect([await away, started, jobs() - before]).toEqual([expect.stringContaining("Error"), 0, 0]);
+
+    // Stopped as the reviewer finishes: nothing is left on the machine for the stop to end.
+    during = () => void s.holds.stopped(task.id);
+    expect([await outcomeOf("finished"), started]).toEqual([expect.stringMatching(/was stopped/), 1]);
   });
 });

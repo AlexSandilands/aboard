@@ -35,78 +35,48 @@ function setup() {
 }
 
 describe("a machine that goes quiet", () => {
-  it("is disconnected after five minutes without contact, and not before", () => {
-    const { services, contact, add, pass } = setup();
-    const machine = add("engine", 1);
-    const gone = () => services.fleet.get(machine.id).disconnectedAt;
-
-    pass(DISCONNECT_AFTER_MS - 15_000);
-    expect(gone()).toBeNull();
-    contact.heard(machine.id);
-    pass(DISCONNECT_AFTER_MS - 15_000);
-    expect(gone()).toBeNull();
-    pass(15_000);
-    expect(gone()).toBe("2026-01-05T10:09:45.000Z");
-  });
-
-  it("needs the user on each unfinished task it holds, with Sail off and the Logbook saying why", () => {
-    const { services, add, pass, held, logged } = setup();
+  it("is disconnected after five minutes, and Sail stays off its unfinished tasks when it is back", () => {
+    const { services, clock, contact, add, pass, held, logged } = setup();
     const engine = add("engine", 1);
     const studio = add("studio", 2);
+    const gone = () => services.fleet.get(engine.id).disconnectedAt;
     const flagged = held(engine.id, "Flagged", { sail: true });
-    const plain = held(engine.id, "Plain");
     const finished = held(engine.id, "Finished", { sail: true });
     services.tasks.move(finished, { status: "done" }, "user");
-    pass(MINUTE);
     const elsewhere = held(studio.id, "Elsewhere", { sail: true });
     const here = services.tasks.create({ projectId: services.projects.list()[0]!.id, title: "Here", sail: true }).id;
 
-    services.disconnects.disconnected(engine.id);
-    expect(services.tasks.summary(flagged)).toMatchObject({
-      sail: false,
-      hold: { machineName: "engine", disconnectedAt: expect.any(String) },
-      attention: [{ kind: "machine_disconnected", message: "engine is disconnected", key: `machine:${engine.id}` }],
-    });
-    expect(logged(flagged, "machine_disconnected")).toMatchObject([
-      { actor: "board", payload: { machine: "engine", sailOff: true } },
-    ]);
-    // Nothing to turn off: it stays as it was set.
-    expect(services.tasks.summary(plain).sail).toBeNull();
-    expect(services.tasks.summary(plain).attention).toHaveLength(1);
-    expect(logged(plain, "machine_disconnected")).toMatchObject([{ payload: { sailOff: false } }]);
-    for (const id of [finished, elsewhere, here]) {
-      expect(services.tasks.summary(id)).toMatchObject({ sail: true, attention: [] });
-      expect(logged(id, "machine_disconnected")).toEqual([]);
-    }
-  });
-
-  it("loses the flag once it is heard from again, and Sail stays off", () => {
-    const { services, contact, add, pass, held, logged, events } = setup();
-    const engine = add("engine", 1);
-    const id = held(engine.id, "Flagged", { sail: true });
-    pass(DISCONNECT_AFTER_MS);
-    expect(services.tasks.summary(id).attention).toHaveLength(1);
-
-    const before = events.length;
+    // The board's own computer slept: nobody was heard, and every machine has the whole time again.
     contact.heard(engine.id);
-    expect(services.tasks.summary(id)).toMatchObject({ sail: false, attention: [], hold: { disconnectedAt: null } });
-    expect(logged(id, "machine_reconnected")).toMatchObject([{ payload: { machine: "engine" } }]);
-    // Open boards hear of it.
-    expect(events.slice(before).map((e) => e.type)).toContain("task.upserted");
-    // Said once: the next answers say nothing.
-    contact.heard(engine.id);
-    expect(logged(id, "machine_reconnected")).toHaveLength(1);
-  });
-
-  it("gives every machine the whole time again after the board's computer slept", () => {
-    const { services, clock, contact, add, pass } = setup();
-    const machine = add("engine", 1);
-    contact.heard(machine.id);
     pass(MINUTE);
     clock.now += 8 * 60 * MINUTE;
     contact.look();
-    expect(services.fleet.get(machine.id).disconnectedAt).toBeNull();
-    pass(DISCONNECT_AFTER_MS);
-    expect(services.fleet.get(machine.id).disconnectedAt).not.toBeNull();
+    expect(gone()).toBeNull();
+    // So does one that is heard from.
+    pass(DISCONNECT_AFTER_MS - 15_000);
+    expect(gone()).toBeNull();
+    for (const machine of [engine, studio]) contact.heard(machine.id);
+    pass(DISCONNECT_AFTER_MS - 15_000);
+    expect(gone()).toBeNull();
+    contact.heard(studio.id);
+    pass(15_000);
+    expect(gone()).not.toBeNull();
+
+    expect(services.tasks.summary(flagged)).toMatchObject({
+      sail: false,
+      hold: { machineName: "engine", disconnectedAt: expect.any(String) },
+      attention: [{ kind: "machine_disconnected", key: `machine:${engine.id}` }],
+    });
+    expect(logged(flagged, "machine_disconnected")).toMatchObject([{ payload: { machine: "engine", sailOff: true } }]);
+    for (const id of [finished, elsewhere, here]) {
+      expect(services.tasks.summary(id)).toMatchObject({ sail: true, attention: [] });
+    }
+
+    contact.heard(engine.id);
+    expect(services.tasks.summary(flagged)).toMatchObject({
+      sail: false,
+      attention: [],
+      hold: { disconnectedAt: null },
+    });
   });
 });

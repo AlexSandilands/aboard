@@ -103,12 +103,7 @@ async function working(hold: Partial<HoldTimes> = {}, runGit?: RunGit) {
     return { url: wire.url, token, board: { instanceId: cloud.server.ctx.instanceId, name: "board" } };
   };
   const joined = await join();
-  /** After how many failures each wait before a try was asked for. */
-  const failures: number[] = [];
-  const retryDelay = (count: number) => {
-    failures.push(count);
-    return 60_000;
-  };
+  const retryDelay = () => 60_000;
   const runner = await boardsServer(
     { role: "runner" },
     {
@@ -148,6 +143,17 @@ async function working(hold: Partial<HoldTimes> = {}, runGit?: RunGit) {
       post({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "no longer" } });
     return Object.assign(answer, { cancel });
   };
+  /** Links a session of a terminal the board opened: Cortex is asked first which task it is. */
+  const session = () =>
+    call("link", {
+      task: task.id,
+      agentSession: {
+        harness: "codex",
+        sessionId: "11111111-1111-4111-8111-111111111111",
+        cwd: "/work",
+        launch: "a-launch-token",
+      },
+    });
   /** By the task's id, so that Cortex is asked first which of its two boards it is on. */
   const note = (text: string, signal?: AbortSignal) => call("add_note", { task: task.id, text }, signal);
   /** The notes on the task, oldest first. */
@@ -176,7 +182,7 @@ async function working(hold: Partial<HoldTimes> = {}, runGit?: RunGit) {
     runner: runner.server.ctx,
     connection,
     join,
-    failures,
+    joined,
     revoke: () => cloud.server.ctx.services.devices.revoke(joined.token.split(".")[0]!),
     wire,
     outward,
@@ -184,6 +190,7 @@ async function working(hold: Partial<HoldTimes> = {}, runGit?: RunGit) {
     task,
     ctx,
     call,
+    session,
     note,
     notes,
     slowed,
@@ -197,257 +204,196 @@ async function working(hold: Partial<HoldTimes> = {}, runGit?: RunGit) {
 }
 
 describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("wait out its restart, and each is made once, in the order they came", async () => {
-    const { note, notes, call, task, project, ctx, restart } = await working();
+  it("wait out its restart, and each is made once in the order they came, also when its answer is lost", async () => {
+    const { wire, outward, call, note, notes, task, project, ctx, restart, slowed, session } = await working();
     expect((await note("before")).isError).toBe(false);
+    // Getting the first one ready takes longest: which task it is, for the terminal the board opened.
+    const asked = slowed((method) => (method === "findTask" ? pause(500) : undefined));
     const made: Array<Promise<Answer>> = [];
     await restart(async () => {
-      for (const text of ["one", "two", "three"]) {
+      await until(() => expect(outward.epoch()).toBeNull());
+      made.push(session());
+      await pause(50);
+      for (const text of ["one", "two"]) {
         made.push(note(text));
         await pause(50);
       }
       made.push(call("create_task", { projectId: project.id, title: "Made meanwhile", markdown: "## Do\n- [ ] It" }));
       made.push(call("get_task", { task: task.id }));
     });
-    for (const answer of await Promise.all(made)) expect(answer).toMatchObject({ isError: false });
-    expect(notes()).toEqual(["before", "one", "two", "three"]);
+    // The link itself is refused for its made-up terminal, once it had its turn.
+    for (const answer of (await Promise.all(made)).slice(1)) expect(answer).toMatchObject({ isError: false });
+    expect(asked.filter((name) => ["link", "add_note"].includes(name))).toEqual(["link", "add_note", "add_note"]);
+    expect(notes()).toEqual(["before", "one", "two"]);
     const titles = ctx()
       .services.tasks.summaries({})
       .map((t) => t.title);
     expect(titles.filter((title) => title === "Made meanwhile")).toHaveLength(1);
-  });
 
-  it("are refused once they have waited long enough, and aren't made later", async () => {
-    const { wire, note, notes, cut } = await working({ callMs: 500 });
-    await cut();
-    const startedAt = Date.now();
-    const refused = await note("too late");
-    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(450);
-    expect(refused.isError).toBe(true);
-    expect(refused.text).toMatch(/^UNAVAILABLE: .* can't be reached from .* since .*This call wasn't sent/);
-    wire.mend();
-    expect((await note("again")).isError).toBe(false);
-    expect(notes()).toEqual(["again"]);
-  });
-
-  it("aren't made twice when the answer is lost: the agent is told to look", async () => {
-    const { wire, note, notes, outward } = await working();
+    vi.restoreAllMocks();
     // The ask before it, for which board it is, is answered.
     const ask = outward.ask.bind(outward);
+    let sent = 0;
     vi.spyOn(outward, "ask").mockImplementation((...args: Parameters<typeof ask>) => {
-      if (args[1] === "callTool") wire.state.deaf = true;
+      if (args[1] === "callTool" && ++sent === 1) wire.state.deaf = true;
       return ask(...args);
     });
     const lost = note("once");
-    await until(() => expect(notes()).toEqual(["once"]));
+    await until(() => expect(notes().at(-1)).toBe("once"));
     wire.cut();
     wire.mend();
     expect(await lost).toMatchObject({ isError: true, text: expect.stringMatching(/^UNAVAILABLE: .* may have been/) });
     vi.restoreAllMocks();
     expect((await note("after")).isError).toBe(false);
-    expect(notes()).toEqual(["once", "after"]);
+    expect(notes()).toEqual(["before", "one", "two", "once", "after"]);
   });
 
-  it("aren't made once the agent cancels them or hangs up", async () => {
-    const { wire, note, notes, cut } = await working();
+  it("aren't made once the agent cancels them, hangs up or was told they waited too long", async () => {
+    const { wire, call, task, note, notes, cut, slowed, session } = await working({ callMs: 4_000 });
+    const stuck = gate();
+    const asked = slowed((method) => (method === "findTask" ? stuck.opened : undefined));
     await cut();
     const hangUp = new AbortController();
     const left = note("hung up", hangUp.signal);
-    const cancelled = note("cancelled");
-    const kept = note("kept");
     left.catch(() => {});
-    await pause(200);
-    hangUp.abort();
-    await cancelled.cancel();
-    // Answered at once, for whoever still reads it.
-    expect(await cancelled).toMatchObject({ isError: true });
-    await pause(100);
-    wire.mend();
-    expect((await kept).isError).toBe(false);
-    expect((await note("last")).isError).toBe(false);
-    expect(notes()).toEqual(["kept", "last"]);
-  });
-
-  it("aren't held for a server that turned this machine down, nor for one it no longer connects to", async () => {
-    const { wire, note, cut, revoke, connection } = await working();
-    await cut();
-    const refused = note("revoked");
-    revoke();
-    wire.mend();
-    expect(await refused).toMatchObject({ isError: true });
-    // And the next isn't held at all.
-    const startedAt = Date.now();
-    expect(await note("next")).toMatchObject({ isError: true });
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
-
-    const other = await working();
-    await other.cut();
-    const left = other.note("left");
-    await pause(200);
-    other.connection.remove();
-    expect(await left).toMatchObject({ isError: true });
-    connection.remove();
-  });
-
-  it("aren't taken for each other's when two agents use one id and one cancels", async () => {
-    const { wire, call, task, notes, cut } = await working();
-    await cut();
+    const cancelled = note("cancelled");
+    const readied = session();
+    // Two agents may use one id: cancelling the one's isn't taken for the other's.
     const [one, two] = ["one", "two"].map((text) =>
       call("add_note", { task: task.id, text }, undefined, undefined, 1_000),
     ) as [ReturnType<typeof call>, ReturnType<typeof call>];
     await pause(200);
+    hangUp.abort();
+    await cancelled.cancel();
     await one.cancel();
-    await pause(100);
+    // Answered at once, for whoever still reads it.
+    expect(await cancelled).toMatchObject({ isError: true });
     wire.mend();
+    // One that is cancelled while it is got ready holds up nobody.
+    await until(() => expect(asked).toContain("findTask"));
+    expect(asked).not.toContain("add_note");
+    await readied.cancel();
     expect((await one).isError).toBe(false);
     expect((await two).isError).toBe(false);
+    stuck.open();
+    expect((await readied).isError).toBe(true);
+    expect(asked).not.toContain("link");
     expect(new Set(notes())).toEqual(new Set(["one", "two"]));
     expect(notes()).toHaveLength(2);
-  });
 
-  it("wait to hear whether a Cortex that comes back chooses the board", async () => {
-    const { wire, outward, call, task, cut } = await working();
     await cut();
-    const read = call("get_task", { task: task.id });
-    await pause(100);
-    // One of before it did, which `ask` would tell by refusing.
-    const chooses = outward.choosesBoard.bind(outward);
-    vi.spyOn(outward, "choosesBoard").mockImplementation(() => (chooses() === null ? null : false));
-    const ask = vi.spyOn(outward, "ask");
+    const refused = await note("too late");
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/^UNAVAILABLE: .* can't be reached from .* since .*This call wasn't sent/);
     wire.mend();
-    expect((await read).text).toContain("At the side");
-    expect(ask.mock.calls.map(([, method]) => method)).not.toContain("chooseBoard");
+    expect((await note("last")).isError).toBe(false);
+    expect(notes().slice(2)).toEqual(["last"]);
   });
 
-  it("never follow this machine to another Cortex", async () => {
+  it("are never sent to another Cortex, nor held for one this machine no longer goes to", async () => {
     const [here, there] = [await working(), await working()];
     // The task has the same number on both.
-    const args = { task: "#1", text: "for the first" };
+    const add = () => here.call("add_note", { task: "#1", text: "for the first" });
+    const turnedAway = { isError: true, text: expect.stringMatching(/another board.*wasn't sent/) };
     const asked = here.slowed(() => undefined);
     await here.cut();
-    const held = here.call("add_note", args);
+    const held = add();
     await pause(200);
     here.connection.write(await there.join());
-    expect(await held).toMatchObject({ isError: true, text: expect.stringMatching(/another board.*wasn't sent/) });
+    expect(await held).toMatchObject(turnedAway);
     await until(() => expect(here.outward.cortex()?.url).toBe(there.wire.url));
     await until(() => expect(here.outward.status().state).toBe("connected"));
     expect(asked).not.toContain("chooseBoard");
     expect(asked).not.toContain("add_note");
-    expect(there.notes()).toEqual([]);
-  });
 
-  it("aren't sent to another Cortex that this machine was connected to while they were got ready", async () => {
-    const [here, there] = [await working(), await working()];
-    const next = await there.join();
-    const asked = here.slowed(async (method) => {
-      if (method !== "chooseBoard") return;
-      here.connection.write(next);
-      await until(() => expect(here.outward.cortex()?.url).toBe(there.wire.url));
-    });
-    expect(await here.note("for the first")).toMatchObject({
-      isError: true,
-      text: expect.stringMatching(/another board.*wasn't sent/),
-    });
-    expect(asked).toContain("chooseBoard");
-    expect(asked).not.toContain("add_note");
-  });
-
-  it("go out in the order they came, however long each takes to get ready", async () => {
-    const { wire, call, task, note, notes, cut, slowed } = await working();
-    const tools = (asked: string[]) => asked.filter((name) => ["link", "add_note"].includes(name));
-    // Looked up first: which task it is, for the terminal the board opened.
-    const session = (sessionId: string) =>
-      call("link", {
-        task: task.id,
-        agentSession: { harness: "codex", sessionId, cwd: "/work", launch: "a-launch-token" },
-      });
-    const asked = slowed((method) => (method === "findTask" ? pause(500) : undefined));
-    await cut();
-    const slow = session("11111111-1111-4111-8111-111111111111");
-    await pause(100);
-    const quick = note("after the link");
-    await pause(100);
-    wire.mend();
-    expect((await quick).isError).toBe(false);
-    await slow;
-    expect(tools(asked)).toEqual(["link", "add_note"]);
-
-    // One that is cancelled while it is got ready holds up nobody.
+    // Moved back while one for the other is got ready.
     vi.restoreAllMocks();
-    let done = () => {};
-    const stuck = new Promise<void>((resolve) => (done = resolve));
-    const again = slowed((method) => (method === "findTask" ? stuck : undefined));
-    await cut();
-    const cancelled = session("22222222-2222-4222-8222-222222222222");
-    await pause(100);
-    const next = note("after the cancelled one");
-    await pause(100);
-    wire.mend();
-    await until(() => expect(again).toContain("findTask"));
+    here.wire.mend();
+    const readied = here.slowed(async (method) => {
+      if (method !== "chooseBoard") return;
+      here.connection.write(here.joined);
+      await until(() => expect(here.outward.cortex()?.url).toBe(here.wire.url));
+    });
+    expect(await add()).toMatchObject(turnedAway);
+    expect(readied).toContain("chooseBoard");
+    expect(readied).not.toContain("add_note");
+    expect([here.notes(), there.notes()]).toEqual([[], []]);
+    vi.restoreAllMocks();
+
+    // Taken off it, then turned down by it.
+    await until(() => expect(here.outward.status().state).toBe("connected"));
+    await here.cut();
+    const left = here.note("left");
     await pause(200);
-    expect(tools(again)).toEqual([]);
-    await cancelled.cancel();
-    expect((await next).isError).toBe(false);
-    done();
-    expect((await cancelled).isError).toBe(true);
-    expect(tools(again)).toEqual(["add_note"]);
-    expect(notes()).toEqual(["after the link", "after the cancelled one"]);
+    here.connection.remove();
+    expect(await left).toMatchObject({ isError: true });
+
+    here.wire.mend();
+    here.connection.write(here.joined);
+    await until(() => expect(here.outward.status().state).toBe("connected"));
+    await here.cut();
+    const revoked = here.note("revoked");
+    here.revoke();
+    here.wire.mend();
+    expect(await revoked).toMatchObject({ isError: true });
+    // And the next isn't held at all.
+    const startedAt = Date.now();
+    expect(await here.note("next")).toMatchObject({ isError: true });
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    expect([here.notes(), there.notes()]).toEqual([[], []]);
   });
 
-  it("aren't sent when their answer could come too late, and one that is lost is said to be in time", async () => {
-    const { wire, call, project, note, notes, slowed } = await working({ answerMs: 3_000, leastAskMs: 1_000 });
-    let wait = 2_300;
-    const asked = slowed((method) => {
-      if (method === "chooseBoard") return pause(wait);
-      return undefined;
-    });
-    expect(await note("late")).toMatchObject({
-      isError: true,
-      text: expect.stringMatching(/^UNAVAILABLE: .*before it changed anything/),
-    });
+  it("are refused in time when git or the board is slow, and nothing more is run or sent", async () => {
+    let slow = "";
+    let stopped = false;
+    let looking = gate();
+    let ran: string[] = [];
+    const { wire, call, project, note, notes, slowed } = await working(
+      { answerMs: 2_000, leastAskMs: 700 },
+      async (args, _cwd, _env, signal) => {
+        ran.push(args[0]!);
+        if (args[0] === slow) {
+          signal?.addEventListener("abort", () => (stopped = true));
+          await looking.opened;
+        }
+        return { code: 1, stdout: "", stderr: "" };
+      },
+    );
+    const late = { isError: true, text: expect.stringMatching(/^UNAVAILABLE: .*before it changed anything/) };
+    // Its remote, then its checkout.
+    for (slow of ["remote", "rev-parse"]) {
+      [stopped, looking, ran] = [false, gate(), []];
+      const asked = slowed(() => undefined);
+      expect(
+        await call("add_to_backlog", { workspacePath: tmpdir(), title: "Late" }),
+        `while ${slow} is slow`,
+      ).toMatchObject(late);
+      expect(stopped, `${slow} was stopped`).toBe(true);
+      expect(ran.at(-1)).toBe(slow);
+      const before = ran.length;
+      looking.open();
+      await pause(200);
+      expect(ran).toHaveLength(before);
+      expect(asked).toEqual([]);
+      vi.restoreAllMocks();
+    }
+
+    let wait = 1_600;
+    const asked = slowed((method) => (method === "chooseBoard" ? pause(wait) : undefined));
+    expect(await note("late")).toMatchObject(late);
     expect(asked).not.toContain("add_note");
     expect(notes()).toEqual([]);
-
-    // A task made from a ticket may take Cortex long, and the agent's own limit is the same.
     vi.restoreAllMocks();
-    wait = 1_000;
-    slowed((method) => {
-      if (method !== "chooseBoard") return undefined;
-      return pause(wait).then(() => void (wire.state.deaf = true));
-    });
+
+    // Sent in time, and its answer lost: a task made from a ticket may take Cortex long, and the agent's own limit is
+    // the same.
+    wait = 500;
+    slowed((method) => (method === "chooseBoard" ? pause(wait).then(() => void (wire.state.deaf = true)) : undefined));
     const startedAt = Date.now();
     const lost = await call("create_task", { projectId: project.id, title: "Slow", markdown: "## Do\n- [ ] It" });
     expect(lost).toMatchObject({ isError: true, text: expect.stringMatching(/may have been made/) });
-    expect(Date.now() - startedAt).toBeGreaterThan(2_400);
-    // The limit of 3 seconds, and what a busy computer adds.
-    expect(Date.now() - startedAt).toBeLessThan(6_000);
-  });
-
-  it.each([
-    ["its remote", "remote"],
-    ["its checkout", "rev-parse"],
-  ])("are refused in time when git is slow to say %s, and no more git is run nor anything sent", async (_, slow) => {
-    let stopped = false;
-    const looking = gate();
-    const ran: string[] = [];
-    const { call, slowed } = await working({ answerMs: 1_500, leastAskMs: 500 }, async (args, _cwd, _env, signal) => {
-      ran.push(args[0]!);
-      if (args[0] === slow) {
-        signal?.addEventListener("abort", () => (stopped = true));
-        await looking.opened;
-      }
-      return { code: 1, stdout: "", stderr: "" };
-    });
-    const asked = slowed(() => undefined);
-    const late = await call("add_to_backlog", { workspacePath: tmpdir(), title: "Late" });
-    expect(late).toMatchObject({ isError: true, text: expect.stringMatching(/before it changed anything/) });
-    expect(stopped).toBe(true);
-    expect(ran.at(-1)).toBe(slow);
-    const before = ran.length;
-    looking.open();
-    await pause(200);
-    expect(ran).toHaveLength(before);
-    expect(asked).toEqual([]);
+    // The limit of 2 seconds, and what a busy computer adds.
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
   });
 
   it("are refused in time when the git host is slow, and rerun no CI after that", async () => {

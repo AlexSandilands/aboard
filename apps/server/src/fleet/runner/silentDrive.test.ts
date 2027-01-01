@@ -170,8 +170,18 @@ const cloned = (id: string) => ({
   remoteUrl: `git@github.com:acme/${id}.git`,
 });
 
+const job = (id: string, folder: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  kind: "operation",
+  target: { scope: "project", projectId: "notes", project: keyed("notes", folder) },
+  operation: WORK.id,
+  args: { carried: { task: { id: "task-1" } } },
+  timeoutMs: 30_000,
+  ...extra,
+});
+
 describe("what Cortex asks a machine while a project's drive is silent", () => {
-  it("is answered in time: the others as they are, that one as it was last seen", async () => {
+  it("is answered in time, that project as it was last seen, and work there starts only once it opens", async () => {
     const m = machine();
     const app = m.folder("app");
     const nas = m.folder("nas");
@@ -204,6 +214,13 @@ describe("what Cortex asks a machine while a project's drive is silent", () => {
         }),
       { timeout: 10_000 },
     );
+
+    const notes = m.folder("notes");
+    m.silence(notes);
+    await expect(m.host.work.start(job("early", notes))).rejects.toThrow("didn't open");
+    await m.answers();
+    await m.host.work.start(job("later", notes));
+    await vi.waitFor(() => expect(m.ran()).toBe(1));
   });
 });
 
@@ -245,50 +262,28 @@ describe("whose folder it is while a drive is silent", () => {
 });
 
 describe("a job whose project's folder is being looked up", () => {
-  const job = (folder: string, extra: Record<string, unknown> = {}) => ({
-    id: "operation-1",
-    kind: "operation",
-    target: { scope: "project", projectId: "notes", project: keyed("notes", folder) },
-    operation: WORK.id,
-    args: { carried: { task: { id: "task-1" } } },
-    timeoutMs: 30_000,
-    ...extra,
-  });
-
-  it("starts once when it is sent twice meanwhile", async () => {
+  it("starts once though it is sent twice, and not at all when its task is stopped meanwhile", async () => {
     const m = machine();
     const notes = m.folder("notes");
-    const go = m.hold();
-    const sent = [m.host.work.start(job(notes)), m.host.work.start(job(notes))];
+    let go = m.hold();
+    const sent = [m.host.work.start(job("twice", notes)), m.host.work.start(job("twice", notes))];
     go();
     await Promise.all(sent);
-    await vi.waitFor(async () => expect((await m.host.work.read("operation-1", 0, 0)).state).toBe("done"));
+    await vi.waitFor(async () => expect((await m.host.work.read("twice", 0, 0)).state).toBe("done"));
     expect(m.ran()).toBe(1);
-  });
 
-  it.each([
-    ["with no count", {}, undefined],
-    ["with a later count", { fence: 3 }, 4],
-  ])("doesn't start when its task is stopped meanwhile, %s", async (_what, extra, fence) => {
-    const m = machine();
-    const notes = m.folder("notes");
-    const go = m.hold();
-    const sent = m.host.work.start(job(notes, extra));
-    const refused = sent.catch((error: unknown) => error);
-    await m.host.stopper.stop("task-1", "requested", [], fence);
-    go();
-    expect(await refused).toBeInstanceOf(RunAbandonedError);
-    expect(m.ran()).toBe(0);
-  });
-
-  it("is refused while the folder doesn't open, and starts once it does", async () => {
-    const m = machine();
-    const notes = m.folder("notes");
-    m.silence(notes);
-    await expect(m.host.work.start(job(notes))).rejects.toThrow("didn't open");
-    await m.answers();
-    await m.host.work.start(job(notes));
-    await vi.waitFor(() => expect(m.ran()).toBe(1));
+    // A stop with no count ends whatever is going; one with a count, what was sent before it.
+    for (const [id, extra, fence] of [
+      ["stopped", {}, undefined],
+      ["stopped by count", { fence: 3 }, 4],
+    ] as const) {
+      go = m.hold();
+      const refused = m.host.work.start(job(id, notes, extra)).catch((error: unknown) => error);
+      await m.host.stopper.stop("task-1", "requested", [], fence);
+      go();
+      expect(await refused, `the one ${id}`).toBeInstanceOf(RunAbandonedError);
+      expect(m.ran(), `runs after the one ${id}`).toBe(1);
+    }
   });
 });
 
@@ -313,19 +308,29 @@ describe("a worktree git lists on a drive that doesn't answer", () => {
     return { m, nas, task, carried };
   };
 
-  it("leaves what it holds unknown when the task's code is asked about, and starts no git there", async () => {
-    const { m, nas, carried } = await listed();
+  it("leaves what it holds unknown and has a give-up stop the work at once, starting no git there until it answers", async () => {
+    const { m, nas, task, carried } = await listed();
     expect(await m.host.release.codeState({ carried, worktrees: [] })).toMatchObject({
       branch: "edit",
       unreadDirty: [nas],
     });
-    expect(m.gitIn).not.toContain(nas);
-  });
-
-  it("has a give-up fail before it pushes anything, and asked again", async () => {
-    const { m, nas, task, carried } = await listed();
+    let aborted = false;
+    const work = m.host.stopper.guard(
+      task.id,
+      "Start planned",
+      (signal) =>
+        new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => ((aborted = true), resolve()), { once: true }),
+        ),
+    );
+    work.catch(() => {});
     await expect(m.host.release.giveUp(task.id, carried, 2)).rejects.toThrow("didn't open");
+    expect(aborted, "its work was stopped").toBe(true);
     expect(m.gitIn).not.toContain(nas);
+
+    await m.answers();
+    // The one that gets through still says what the first stopped.
+    expect((await m.host.release.giveUp(task.id, carried, 2)).stopped).not.toEqual([]);
   });
 });
 
@@ -402,33 +407,8 @@ describe("cleaning up after a task whose checkout doesn't answer", () => {
   });
 });
 
-describe("giving up a task whose project's folder doesn't open", () => {
-  it("stops its work at once, and fails until the folder can be looked in", async () => {
-    const m = machine();
-    const notes = m.folder("notes");
-    const project = await m.copies.folderProject(keyed("notes", notes));
-    const task = m.app.services.tasks.create({ projectId: project.id, title: "Edit" });
-    const carried = { task: m.app.services.tasks.summary(task.id), project: keyed("notes", notes) };
-    let aborted = false;
-    const work = m.host.stopper.guard(
-      task.id,
-      "Start planned",
-      (signal) =>
-        new Promise<void>((resolve) =>
-          signal.addEventListener("abort", () => ((aborted = true), resolve()), { once: true }),
-        ),
-    );
-    work.catch(() => {});
-    m.silence(notes);
-    await expect(m.host.release.giveUp(task.id, carried, 2)).rejects.toThrow("didn't open");
-    expect(aborted).toBe(true);
-    await m.answers();
-    // The one that gets through still says what the first stopped.
-    const gaveUp = await m.host.release.giveUp(task.id, carried, 2);
-    expect(gaveUp.stopped.length).toBeGreaterThan(0);
-  });
-
-  it("fails too while the worktree of one of its threads doesn't open, and starts no git there", async () => {
+describe("giving up a task while the worktree of one of its threads doesn't open", () => {
+  it("fails until it does, and starts no git there meanwhile", async () => {
     const m = machine();
     const app = m.folder("app");
     const nas = m.folder("nas");

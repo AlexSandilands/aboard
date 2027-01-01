@@ -131,40 +131,24 @@ describe("a machine that connects again while the board still holds its old conn
 });
 
 describe("the number Cortex gives each connection (ADR 0048)", () => {
-  it("is said in the welcome, and each new connection's is higher", async () => {
-    const { open } = setup();
-    const epochs: number[] = [];
-    for (let i = 0; i < 2; i++) {
-      const { socket, accepted } = open();
-      socket.answer();
-      await accepted;
-      const welcome = socket.frames.find((f) => f.type === "welcome");
-      expect(welcome?.type === "welcome" ? welcome.epoch : null).toBeTypeOf("number");
-      if (welcome?.type === "welcome") epochs.push(welcome.epoch!);
-    }
-    expect(epochs[1]).toBeGreaterThan(epochs[0]!);
-  });
-
-  it("keeps rising after a restart, counted where the server keeps its settings", async () => {
+  it("is said in the welcome, and keeps rising over a reconnect and a restart", async () => {
+    // Counted where the server keeps its settings, which a new process reads again.
     const kept = new Map<string, unknown>();
     const settings = {
       get: (key: string) => kept.get(key),
       set: (key: string, value: unknown) => kept.set(key, value),
     };
-    const write = <T>(run: () => T) => run();
-    // Before the restart, and after it: a new process with the same store.
-    const before = storedEpochs(settings, write);
-    const seen = [before(), before()];
-    const after = storedEpochs(settings, write);
-    seen.push(after());
-    expect(seen).toEqual([1, 2, 3]);
-
-    // And as the welcome says it.
-    const { open } = setup(undefined, undefined, { nextEpoch: after });
-    const { socket, accepted } = open();
-    socket.answer();
-    await accepted;
-    expect(socket.frames.find((f) => f.type === "welcome")).toMatchObject({ epoch: 4 });
+    const welcomed: unknown[] = [];
+    for (let process = 0; process < 2; process++) {
+      const { open } = setup(undefined, undefined, { nextEpoch: storedEpochs(settings, (run) => run()) });
+      for (let connection = 0; connection < 2; connection++) {
+        const { socket, accepted } = open();
+        socket.answer();
+        await accepted;
+        welcomed.push(socket.frames.find((f) => f.type === "welcome"));
+      }
+    }
+    expect(welcomed).toMatchObject([{ epoch: 1 }, { epoch: 2 }, { epoch: 3 }, { epoch: 4 }]);
   });
 });
 

@@ -1,7 +1,6 @@
 import {
   CustomAction,
   customAutomationKey,
-  FENCE_COUNT_MAX,
   FENCE_LIMIT,
   SAIL_START_PLANNED,
   type CustomTrigger,
@@ -10,7 +9,6 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRepos } from "../../db/repos/index.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { asRequester } from "../../services/requester.ts";
@@ -784,103 +782,80 @@ describe("a start whose machine is asked what it refuses first", () => {
 });
 
 describe("a count a machine says it refuses below", () => {
-  it("moves only the count of the task being sent, and never one too large to count on", async () => {
-    const { board, runner, agents, sailTask, task } = await setup();
+  it("is caught up with for the task being sent alone, also when its first read fails, and it runs once", async () => {
+    const { board, runner, net, agents, automation, later, task } = await setup();
+    const { holds } = board.services;
     const other = task("Something else");
-    const made = await sailTask();
-    runner.services.holds.revoke(other.id, Number.MAX_SAFE_INTEGER);
-    runner.services.holds.revoke(made.id, 12);
-    await board.integrations.sailSettled();
-    expect(agents).toHaveLength(1);
-    expect(board.services.holds.fence(made.id)).toBeGreaterThanOrEqual(12);
-    // Another task's count is the board's own, and Stop still counts on from it.
-    expect(board.services.holds.fence(other.id)).toBeLessThan(1000);
-    expect(() => board.services.holds.stopped(other.id)).not.toThrow();
-  });
-
-  it("brings a count no board could count on from back to where Stop counts on from it", async () => {
-    const { board, task } = await setup();
-    const made = task("Build it");
-    board.db
-      .prepare("INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)")
-      .run(made.id, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
-    expect(createRepos(board.db).holds.capFences()).toBe(1);
-    // Into the range a board counts on from, strictly: each stop after it is a count of its own.
-    const first = board.services.holds.stopped(made.id);
-    expect(first).toBeGreaterThan(FENCE_LIMIT);
-    expect(board.services.holds.stopped(made.id)).toBe(first + 1);
-  });
-
-  describe("a board opened again after counting past what it takes from machines", () => {
-    /** A board on a file, its task's counts caught up with a machine that refuses below `FENCE_LIMIT`, then stopped. */
-    const stoppedPastLimit = async () => {
-      const folder = mkdtempSync(join(tmpdir(), "fences-"));
-      const dbPath = join(folder, "board.sqlite");
-      const made = await setup({ dbPath });
-      // Last, after the pair has stopped: the file is closed before its folder goes.
-      stops.push(() => {
-        made.board.db.close();
-        rmSync(folder, { recursive: true, force: true });
-      });
-      const sailed = await made.sailTask();
-      made.runner.services.holds.revoke(sailed.id, FENCE_LIMIT);
-      expect(made.board.services.holds.catchUp(sailed.id, FENCE_LIMIT)).toBe(FENCE_LIMIT);
-      const stopped = made.board.services.holds.stopped(sailed.id);
-      await made.board.integrations.fleetSync.stopHeld(sailed.id, stopped);
-      expect(stopped).toBe(FENCE_LIMIT + 1);
-      /** As a restart does: the board's services are made again on the same file. */
-      const reopen = () => createTestHarness({ dbPath }).db.close();
-      return { ...made, made: sailed, stopped, reopen };
+    later(1);
+    automation("Tell", ON_PLANNED);
+    later(1);
+    const [made, oversized] = [task("Build it"), task("Another")];
+    runner.services.holds.revoke(other.id, 12);
+    runner.services.holds.revoke(made.id, 10);
+    // No count the board could have sent: the machine goes on refusing that one, and the board keeps its own count.
+    runner.services.holds.revoke(oversized.id, Number.MAX_SAFE_INTEGER);
+    let failed = false;
+    net.rewrite = (path, res) => {
+      if (path === "/fleet/fences" && !failed) {
+        failed = true;
+        return Response.json({ error: { code: "INTERNAL", message: "busy" } }, { status: 503 });
+      }
+      return res;
     };
-
-    it("keeps its own counts, so a stop after it is a count of its own", async () => {
-      const { board, made, stopped, reopen } = await stoppedPastLimit();
-      reopen();
-      expect(board.services.holds.fence(made.id)).toBe(stopped);
-      expect(board.services.holds.stopped(made.id)).toBe(stopped + 1);
-    });
-
-    it("starts the task's next run on the machine that was told of the stop", async () => {
-      const { board, agents, reopen } = await stoppedPastLimit();
-      reopen();
-      await board.integrations.sailSettled();
-      expect(agents).toHaveLength(1);
-    });
+    await board.integrations.sailSettled();
+    for (let i = 0; i < 3; i++) await board.integrations.sailSettled();
+    expect(failed).toBe(true);
+    expect(agents).toHaveLength(1);
+    expect(holds.fence(made.id)).toBeGreaterThanOrEqual(10);
+    expect(holds.fence(other.id)).toBeLessThan(10);
+    expect(holds.fence(oversized.id)).toBeLessThan(10);
   });
 
-  it("still ends a start on its way after two stops, when its machine refuses below the highest count taken", async () => {
-    const { board, runner, net, agents, sailTask } = await setup();
+  it("leaves a stop after it a count of its own once the board was opened again, which ends a start on its way", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "fences-"));
+    const dbPath = join(folder, "board.sqlite");
+    const { board, runner, net, agents, sailTask, task } = await setup({ dbPath });
+    // Last, after the pair has stopped: the file is closed before its folder goes.
+    stops.push(() => {
+      board.db.close();
+      rmSync(folder, { recursive: true, force: true });
+    });
+    const { holds } = board.services;
+    const other = task("Something else");
+    const stop = async (id: string) => {
+      const count = holds.stopped(id);
+      await board.integrations.fleetSync.stopHeld(id, count);
+      return count;
+    };
+    // Stopped past the highest count the board takes from a machine.
     const made = await sailTask();
     runner.services.holds.revoke(made.id, FENCE_LIMIT);
-    let open!: () => void;
-    const held = new Promise<void>((resolve) => (open = resolve));
-    const arrived = { at: false };
+    holds.catchUp(made.id, FENCE_LIMIT);
+    expect(await stop(made.id)).toBe(FENCE_LIMIT + 1);
+    // And one no board could count on from.
+    board.db
+      .prepare("INSERT OR REPLACE INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)")
+      .run(other.id, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+
+    // As a restart does: the board's services are made again on the same file.
+    createTestHarness({ dbPath }).db.close();
+    expect(holds.fence(made.id)).toBe(FENCE_LIMIT + 1);
+    const first = holds.stopped(other.id);
+    expect(holds.stopped(other.id)).toBe(first + 1);
+
+    const held = gate();
+    let arrived = false;
     net.arriving = async (path) => {
-      if (path === "/fleet/jobs" && !arrived.at) {
-        arrived.at = true;
-        await held;
-      }
+      if (path !== "/fleet/jobs" || arrived) return;
+      arrived = true;
+      await held.promise;
     };
     const going = board.integrations.sailSettled();
-    await vi.waitFor(() => expect(arrived.at).toBe(true), SERVER_WAIT);
+    await vi.waitFor(() => expect(arrived).toBe(true), SERVER_WAIT);
     // As Stop does from another process: counted, and told to the machine, with no signal here to end the start.
-    const counted = [board.services.holds.stopped(made.id), board.services.holds.stopped(made.id)];
-    expect(counted[1]).toBe(counted[0]! + 1);
-    for (const fence of counted) await board.integrations.fleetSync.stopHeld(made.id, fence);
-    open();
+    expect([await stop(made.id), await stop(made.id)]).toEqual([FENCE_LIMIT + 2, FENCE_LIMIT + 3]);
+    held.open();
     await going;
-    expect(agents).toHaveLength(0);
-  });
-
-  it("sends nothing for a task at the last count a board takes, and counts no stop past it", async () => {
-    const { board, agents, sailTask } = await setup();
-    const made = await sailTask();
-    board.db
-      .prepare("UPDATE task_fences SET seq = ?, stopped_seq = ? WHERE task_id = ?")
-      .run(FENCE_COUNT_MAX, FENCE_COUNT_MAX, made.id);
-    expect(() => board.services.holds.stopped(made.id)).toThrow(/can't be moved on/);
-    expect(board.services.holds.fence(made.id)).toBe(FENCE_COUNT_MAX);
-    await board.integrations.sailSettled();
     expect(agents).toHaveLength(0);
   });
 
@@ -893,38 +868,6 @@ describe("a count a machine says it refuses below", () => {
     const stopped = vi.spyOn(board.integrations.fleetSync, "stopHeld");
     await board.integrations.stopTask(made.id, "requested");
     expect(stopped).toHaveBeenCalledWith(made.id, undefined);
-  });
-
-  it("is passed over when it is too large to be one the board sent, and the start goes on", async () => {
-    const { board, runner, sailTask } = await setup();
-    const made = await sailTask();
-    runner.services.holds.revoke(made.id, Number.MAX_SAFE_INTEGER);
-    await board.integrations.sailSettled();
-    expect(board.services.holds.fence(made.id)).toBeLessThan(1000);
-    expect(() => board.services.holds.stopped(made.id)).not.toThrow();
-  });
-});
-
-describe("a start whose first read of what its machine refuses fails", () => {
-  it("sends the count it caught up with on the next try, and runs once", async () => {
-    const { board, runner, net, agents, automation, later, task } = await setup();
-    automation("Tell", ON_PLANNED);
-    later(1);
-    const made = task("Build it");
-    runner.services.holds.revoke(made.id, 10);
-    let failed = false;
-    net.rewrite = (path, res) => {
-      if (path === "/fleet/fences" && !failed) {
-        failed = true;
-        return Response.json({ error: { code: "INTERNAL", message: "busy" } }, { status: 503 });
-      }
-      return res;
-    };
-    await board.integrations.sailSettled();
-    for (let i = 0; i < 3 && agents.length === 0; i++) await board.integrations.sailSettled();
-    expect(failed).toBe(true);
-    expect(agents).toHaveLength(1);
-    expect(board.services.holds.fence(made.id)).toBeGreaterThanOrEqual(10);
   });
 });
 

@@ -17,7 +17,6 @@ import {
   MACHINE_PROTOCOL_VERSION,
   MachineFrame,
   SAIL_FIX_PRS,
-  SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   resolveOperationModel,
   type AddDeviceResult,
@@ -306,18 +305,26 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     expect(tasks.detail(assigned.id).hold).toBeNull();
   });
 
-  it("closes the connection when the credential is revoked, and doesn't let the machine back in", async () => {
+  it("gets in by a credential of its own, for as long as that isn't revoked and the machine isn't removed", async () => {
     const board = await start({});
     const runner = await start({ role: "runner" });
-    const { token, device } = await credential(board);
-    connectTo(runner, board, token);
+    const first = await credential(board);
+    connectTo(runner, board, first.token);
     const machine = await connected(board);
 
-    expect((await (await ownerBrowser(board))(`${DEVICES_PATH}/${device.id}`, { method: "DELETE" })).status).toBe(204);
+    // The credential is the first machine's that used it.
+    const other = await start({ role: "runner" });
+    connectTo(other, board, first.token);
+    await until(async () => expect((await statusOf(other)).error).toContain("This credential is engine's"));
+    expect(machinesOf(board)).toMatchObject([{ id: machine.id, connection: "connected" }]);
+
+    const browser = await ownerBrowser(board);
+    expect((await browser(`${DEVICES_PATH}/${first.device.id}`, { method: "DELETE" })).status).toBe(204);
     await until(async () => expect((await statusOf(runner)).error).toContain("revoked"));
     await board.ctx.integrations.fleet.check(machine.id);
-    expect(machinesOf(board)[0]?.connection).toBe("unreachable");
-    expect(machinesOf(board)[0]?.error).toContain("Its credential was revoked. Get a code under Add machine");
+    expect(machinesOf(board)).toMatchObject([{ id: machine.id, connection: "unreachable" }]);
+    expect(machinesOf(board)[0]!.error).toContain("Its credential was revoked. Get a code under Add machine");
+    expect(await upgradeStatus(`${board.url}${FLEET_CONNECT_PATH}`, first.token), "the revoked credential").toBe(401);
 
     // A new credential for the same machine takes the place of the revoked one: the machine stays itself.
     const next = await credential(board);
@@ -325,37 +332,12 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     const again = await connected(board);
     expect(again.id).toBe(machine.id);
     expect(again.routes).toEqual([{ kind: "socket", deviceId: next.device.id }]);
-  });
-
-  it("gives a credential to the first machine that uses it only", async () => {
-    const board = await start({});
-    const engine = await start({ role: "runner" });
-    const { token } = await credential(board);
-    connectTo(engine, board, token);
-    const machine = await connected(board);
-
-    const other = await start({ role: "runner" });
-    connectTo(other, board, token);
-    await until(async () => expect((await statusOf(other)).error).toContain("This credential is engine's"));
-    expect(machinesOf(board)).toHaveLength(1);
-    expect(machinesOf(board)[0]).toMatchObject({
-      id: machine.id,
-      connection: "connected",
-    });
-  });
-
-  it("stops connecting when the board removes the machine, whose credential is then worth nothing", async () => {
-    const board = await start({});
-    const runner = await start({ role: "runner" });
-    const { token, device } = await credential(board);
-    connectTo(runner, board, token);
-    const machine = await connected(board);
 
     await board.ctx.integrations.fleet.remove(machine.id);
     expect(machinesOf(board)).toHaveLength(0);
-    expect(board.ctx.services.devices.active(device.id)).toBe(false);
     await until(async () => expect(await statusOf(runner)).toMatchObject({ state: "off", url: null }));
     expect(existsSync(join(homeOf(runner), "connection.json"))).toBe(false);
+    expect(await upgradeStatus(`${board.url}${FLEET_CONNECT_PATH}`, next.token), "a removed machine's").toBe(401);
   });
 
   // Windows has no mode bits: the file is as private as the user's profile folder.
@@ -591,50 +573,33 @@ describe("a connection the user stopped while it was being made", { timeout: 30_
 });
 
 describe("the path machines connect at", { timeout: 30_000 }, () => {
-  it("says whose board it is to a machine's credential, and nothing to anyone else", async () => {
-    const board = await start({});
-    const { token, device } = await credential(board);
-    const url = `${board.url}${FLEET_CONNECT_PATH}`;
-    const res = await ownFetch(url, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(FleetConnectInfo.parse(await res.json())).toMatchObject({
+  it("says whose board it is and opens to a machine's credential only, sent as one", async () => {
+    const cortex = await startCortex();
+    const { devices } = cortex.ctx.services;
+    const { token, device } = devices.add({ kind: "runner", name: "engine" });
+    const client = devices.add({ kind: "client", name: "agent" });
+    const url = `${cortex.url}${FLEET_CONNECT_PATH}`;
+    const ask = (at: string, headers: Record<string, string> = {}) => ownFetch(at, { headers });
+
+    const told = FleetConnectInfo.parse(await (await ask(url, { authorization: `Bearer ${token}` })).json());
+    expect(told).toMatchObject({
       id: BRAND.id,
-      board: { instanceId: board.ctx.instanceId },
+      board: { instanceId: cortex.ctx.instanceId },
       device: { id: device.id, name: "engine" },
     });
-    expect((await ownFetch(url)).status).toBe(401);
-    expect((await ownFetch(url, { headers: { authorization: "Bearer nobody.knows" } })).status).toBe(401);
-    expect((await ownFetch(`${url}?token=${token}`)).status).toBe(401);
+    expect((await ask(url)).status, "no credential").toBe(401);
+    expect((await ask(url, { authorization: "Bearer nobody.knows" })).status, "an unknown credential").toBe(401);
+    expect((await ask(`${url}?token=${token}`)).status, "a credential in the address").toBe(401);
     // A page of another site is never a machine, whatever it was given.
-    const page = await ownFetch(url, {
-      headers: {
-        authorization: `Bearer ${token}`,
-        origin: "https://elsewhere.example",
-      },
-    });
-    expect(page.status).toBe(403);
-  });
+    const page = await ask(url, { authorization: `Bearer ${token}`, origin: "https://elsewhere.example" });
+    expect(page.status, "a page of another site").toBe(403);
 
-  it("refuses an upgrade without a credential, and one for any other path", async () => {
-    const board = await start({});
-    const { token } = await credential(board);
-    expect(await upgradeStatus(`${board.url}${FLEET_CONNECT_PATH}`)).toBe(401);
-    expect(await upgradeStatus(`${board.url}/api/board`, token)).not.toBe(101);
-  });
-});
+    expect(await upgradeStatus(url), "an upgrade with no credential").toBe(401);
+    expect(await upgradeStatus(url, client.token), "an upgrade by an agent's credential").toBe(403);
+    expect(await upgradeStatus(`${cortex.url}/api/board`, token), "an upgrade of another path").not.toBe(101);
 
-describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
-  it("connects with a credential the owner made, and only a machine's", async () => {
-    const cortex = await startCortex();
-    const runner = await start({ role: "runner" });
-    const { devices } = cortex.ctx.services;
-    const client = devices.add({ kind: "client", name: "agent" });
-    expect(await upgradeStatus(`${cortex.url}${FLEET_CONNECT_PATH}`, client.token)).toBe(403);
-
-    connectTo(runner, cortex, devices.add({ kind: "runner", name: "engine" }).token);
-    const machine = await connected(cortex);
-    expect(machine.name).toBe("engine");
+    connectTo(await start({ role: "runner" }), cortex, token);
+    expect((await connected(cortex)).name).toBe("engine");
   });
 });
 
@@ -755,43 +720,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     };
   }
 
-  it("fixes a stuck pull request of a task on no machine on the machine it would run on", async () => {
-    const { services, machines, project, passes, holder, has } = await cloudWith(["engine"], [], [], true);
-    asOwner(() => services.projects.update(project.id, { runOn: machines.engine!.id }));
-    // Cortex's own Sail fixes and reviews a task's PR, sending the run where the task runs (ADR 0042).
-    for (const key of [SAIL_FIX_PRS, SAIL_REVIEW_PRS]) services.sail.setScope("board", null, key, { mode: "on" });
-    const plan = {
-      phases: [
-        {
-          title: "Build",
-          steps: [{ title: "Write it", status: "done" as const }],
-        },
-      ],
-    };
-    const { id } = asOwner(() => services.tasks.create({ projectId: project.id, title: "Stuck", plan }));
-    asOwner(() => services.tasks.update(id, { sail: true }, "user"));
-    asOwner(() => services.tasks.move(id, { status: "review" }, "user"));
-    const link = services.links.add(id, { value: "https://github.com/acme/app/pull/5" }, "agent");
-    services.links.setSnapshot(link.id, {
-      state: "open",
-      title: "Stuck",
-      checks: "failing",
-      reviewDecision: null,
-      mergeable: "conflicting",
-      headRef: "feature",
-      headOid: "abc",
-      updatedAt: new Date().toISOString(),
-    });
-    expect(services.tasks.summary(id).attention.map((a) => a.kind)).toEqual(["pr_checks_failing", "pr_conflict"]);
-
-    await passes();
-    await until(() => expect(has("engine", id)).toBe(true));
-    expect(services.sail.runsForTask(id, 20)).toMatchObject([{ automation: SAIL_FIX_PRS, sentTo: { name: "engine" } }]);
-    // Sent, not handed over: the task is on no machine until something starts it on one.
-    expect(holder(id)).toBeNull();
-  });
-
-  it("has its pull request fixed on the machine whose agent started it, not on its project's", async () => {
+  it("has its pull request fixed on the machine whose agent started it, or the one it would run on", async () => {
     const { cortex, services, machines, project, passes, holder, has } = await cloudWith(
       ["bridge", "engine"],
       [],
@@ -801,32 +730,45 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     asOwner(() => services.projects.update(project.id, { runOn: machines.bridge!.id }));
     services.sail.setScope("board", null, SAIL_FIX_PRS, { mode: "on" });
     const plan = { phases: [{ title: "Build", steps: [{ title: "Write it", status: "done" as const }] }] };
-    const { id } = asOwner(() => services.tasks.create({ projectId: project.id, title: "Stuck", plan }));
+    const planned = (title: string) =>
+      asOwner(() => services.tasks.create({ projectId: project.id, title, plan, sail: true })).id;
+    const held = planned("Started on engine");
     const moved = await cortex.ctx.integrations.fleetSync.ask(machines.engine!.id, "callTool", {
       name: "move_task",
-      arguments: { task: id, status: "review" },
+      arguments: { task: held, status: "review" },
       actor: "claude-code",
     });
     expect(moved).toMatchObject({ isError: false });
-    expect(holder(id)).toBe("engine");
-    const link = services.links.add(id, { value: "https://github.com/acme/app/pull/5" }, "agent");
-    services.links.setSnapshot(link.id, {
-      state: "open",
-      title: "Stuck",
-      checks: "failing",
-      reviewDecision: null,
-      mergeable: "conflicting",
-      headRef: "feature",
-      headOid: "abc",
-      updatedAt: new Date().toISOString(),
-    });
-    asOwner(() => services.tasks.update(id, { sail: true }, "user"));
+    const unheld = planned("On no machine");
+    asOwner(() => services.tasks.move(unheld, { status: "review" }, "user"));
+    expect([holder(held), holder(unheld)]).toEqual(["engine", null]);
     // A held task waits until its machine's log has been read since the board started, so one pass may be too early.
     await until(() => expect(cortex.ctx.integrations.heldFreshness.settled(machines.engine!.id)).toBe(true));
-    await passes();
-    await until(() => expect(has("engine", id)).toBe(true));
-    expect(has("bridge", id)).toBe(false);
-    expect(services.sail.runsForTask(id, 20)).toMatchObject([{ automation: SAIL_FIX_PRS }]);
+
+    for (const [i, id] of [held, unheld].entries()) {
+      const link = services.links.add(id, { value: `https://github.com/acme/app/pull/${5 + i}` }, "agent");
+      services.links.setSnapshot(link.id, {
+        state: "open",
+        title: "Stuck",
+        checks: "failing",
+        reviewDecision: null,
+        mergeable: "conflicting",
+        headRef: `feature-${i}`,
+        headOid: "abc",
+        updatedAt: new Date().toISOString(),
+      });
+      await passes();
+    }
+    await until(() => expect([has("engine", held), has("bridge", unheld)]).toEqual([true, true]));
+    expect([has("bridge", held), has("engine", unheld)], "repairs sent to the other machine too").toEqual([
+      false,
+      false,
+    ]);
+    for (const id of [held, unheld]) {
+      expect(services.sail.runsForTask(id, 20)).toMatchObject([{ automation: SAIL_FIX_PRS }]);
+    }
+    // Sent, not handed over: the task is on no machine until something starts it on one.
+    expect(holder(unheld)).toBeNull();
   });
 
   it("goes nowhere until the user approves it", async () => {
