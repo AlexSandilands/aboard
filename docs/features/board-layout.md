@@ -1025,7 +1025,8 @@ redirect.
   and is listed in its section's `rows`. The ids are element ids and URL hashes, and are stable: settings search and
   bookmarks target them.
 - **Rows.** The column is `max-w-4xl` (as T3's readable page width). A `SettingsRow` (`settingsLayout.tsx`) is a
-  title, at most one short line of description (or none when the title says it), and the control on the right.
+  title, the control on the right, and a short line of description in every row of a group or in none, which adds
+  something the title doesn't ([Text earns its place](../reference/style.md#text-earns-its-place)).
   Anything longer goes in `info`, an `InfoHover` button beside the title that opens a popover on hover, click or Enter
   (setup steps, how Jira tools are matched, what a CLI path is used for). Status details (Found / version /
   path, Registered / scope, Connected) go in `status`, a compact line under the description built with

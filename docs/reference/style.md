@@ -6,6 +6,38 @@ Keep the MIT notice in `NOTICE`. Never modify the t3code repo.
 
 Paths below: `W/` = `C:\Code\t3code\apps\web\src\`.
 
+## Text earns its place
+
+The name and the control do the explaining. Any text beside them has to add something they don't already say.
+
+**Settings in a group match.** If the rows around a setting have a line under the name, it gets one too: a single short
+line that helps. Something that stands alone and is obvious, or shows a preview, gets none.
+
+A line earns its place when it says:
+
+- what happens that you can't see or undo: "Deleting removes it and all its tasks for good"
+- a limit or exception that changes the choice: "Agents you start yourself don't count"
+- what is true right now: "Only this computer can open it so far"
+- why you're stuck and what to do: "Connect GitHub first"
+
+It doesn't when it:
+
+- says the name again: Review skill, "What the reviewer follows"
+- describes what is in view: "Choose an icon, emoji, monogram, or image"
+- says what doesn't change, or where else something shows: "The board doesn't change"
+- explains the other side of a switch when it's obvious: "Off, you merge it in the task"
+- explains how it works inside: "laying the board out once instead of every frame"
+
+Before adding a line:
+
+1. Cover it. If nobody would miss it, leave it out. In a group of settings with lines, write a better one.
+2. If the name is unclear without it, fix the name.
+3. If only some people need it, put it behind the info button (`InfoHover`). Never say the same thing in both places.
+4. If it stays, keep the one fact that earned it, in about 12 words.
+
+This covers headings, dialogs, empty states and page intros too. Errors and warnings always say what went wrong and what
+to do. Screen readers keep a label for every control.
+
 ## 1. Stack parity
 
 - Tailwind **v4**, CSS-first (`@import "tailwindcss"`, `@tailwindcss/vite`), no config file, no animation plugin.
@@ -207,7 +239,7 @@ folder that uses it until another area needs it, and then moves to `shared/`.
 | `LineCard` (same file) | A line above a page's sections, only while there is something to do |
 | `PageLine` (`settings/cortex/PageLine.tsx`) | A line about the whole page inside the Cortex card, with one action |
 | `Callout` (`settings/fleet/parts.tsx`) | A tinted box for how something went (success, error, warning) inside a settings card or dialog |
-| `Hint` (same file) | A 12px muted paragraph under a control |
+| `Hint` (same file) | A 12px muted paragraph under a control, only for what the control doesn't say ([Text earns its place](#text-earns-its-place)) |
 | `FoldedSettingsSection` (`settings/shell/settingsLayout.tsx`) | A settings section that starts closed, with one line that sums it up |
 | `StatusDot` (same file) | An integration's state as a coloured dot, with a label screen readers get |
 | `SettingsLink` (same file) | A link in a sentence to another setting |
@@ -219,7 +251,7 @@ folder that uses it until another area needs it, and then moves to `shared/`.
 ## 5. Key class strings (quick copy)
 
 - Spelling: a single-line `Input` isn't spell-checked unless it says `spellCheck`, as most hold a name, an address or a search. Say it where people write sentences (a title, a plan step, a note). A `Textarea` and the Markdown editor are checked; give a `Textarea` for code, paths or tool names `spellCheck={false}`, and a Sail text field for them `code: true`.
-- Settings row: title, one short `description` line, optional `info` (`InfoHover`: `InfoIcon` in a hover popover beside the title, for detail that would crowd the row) and `status` (`StatusLine`: badge + detail on one compact line under the description). The page column is `max-w-4xl`.
+- Settings row: title, a short `description` line that adds something the title doesn't, in every row of the group or in none ([Text earns its place](#text-earns-its-place)), optional `info` (`InfoHover`: `InfoIcon` in a hover popover beside the title, for detail that would crowd the row) and `status` (`StatusLine`: badge + detail on one compact line under the description). The page column is `max-w-4xl`.
 - Settings controls share one right edge and three widths (`settingsLayout.tsx`): `SETTINGS_NUMBER_WIDTH` for numbers, times and anything with a unit, `SETTINGS_TEXT_WIDTH` for free text and selects, `SETTINGS_PICKER_WIDTH` for model pickers (a catalog name plus its effort needs the extra room). A number's unit is a trailing addon inside the field (`UnitInput`, an `InputGroup`: `[ 30 | minutes ]`), never text beside it. Sail's number fields also pass `stepper`, small up and down arrows after the unit (the arrow keys do the same); they step within the field's range and save once the clicking stops. A multiline field passes no `control` and puts its textarea in the row's children, full width under the title; a reset goes beside the title (`SettingResetButton` in `resetAction`). Section-heading actions are `size="xs"` buttons; loading and error text is `SettingsNote`.
 - Card surface: `CardGroup`, never these classes by hand.
 - Sidebar row surface: `group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring` + idle `hover:bg-sidebar-row-hover`, selected `bg-sidebar-row-selected`.
@@ -249,8 +281,8 @@ parts in `shared/OneRow.tsx` and `task/TaskSection.tsx` already follow:
   Logbook, whose icons are coloured by what happened.
 - **A warning has a coloured sign, not a tint.** `WarningLine` in a row, a row with a yellow or red icon in Now. No tinted
   boxes.
-- **The small line says something true of this task**: where it runs, what is in the way, what it inherits. What a
-  control does in general is behind the info button beside its name.
+- **The small line says something true of this task**: where it runs, what is in the way, what it inherits
+  ([Text earns its place](#text-earns-its-place)).
 - **Quiet values.** A select has no box until you point at it or tab to it (`QUIET_CONTROL`). A value set on the task is
   bright; one it inherits, or doesn't have, is grey (`valueInk`).
 - **Actions that are always there are quiet.** A row's menu shows on hover and focus, and always on touch
