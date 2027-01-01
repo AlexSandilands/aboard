@@ -1,4 +1,4 @@
-import type { BoardSnapshot, TaskSummary } from "@repo/contracts";
+import type { BoardSnapshot, Project, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { applyBoardEvent, shareBoard } from "./boardReducer";
 
@@ -81,6 +81,23 @@ describe("applyBoardEvent", () => {
     expect(deleted.tasks.map((t) => t.id)).toEqual(["b"]);
     // Another client may already have dropped it (e.g. archived, so never on the board).
     expect(applyBoardEvent(deleted, { type: "task.deleted", taskId: "a" }).tasks.map((t) => t.id)).toEqual(["b"]);
+  });
+});
+
+describe("what leaves the board", () => {
+  const project = (id: string, archivedAt: string | null = null) => ({ id, position: id, archivedAt }) as Project;
+  const b = {
+    ...board([task("a", "backlog", "a0"), { ...task("b", "done", "a0"), projectId: "q" }]),
+    projects: [project("p"), project("q")],
+  };
+  const left = ({ projects, tasks }: BoardSnapshot) => [projects.map((p) => p.id), tasks.map((t) => t.id)];
+
+  it("is an archived task alone, and a project that was archived or deleted with its tasks", () => {
+    const archived = { ...task("a", "backlog", "a0"), archivedAt: "now" };
+    expect(left(applyBoardEvent(b, { type: "task.upserted", task: archived }))).toEqual([["p", "q"], ["b"]]);
+    const gone = [["q"], ["b"]];
+    expect(left(applyBoardEvent(b, { type: "project.upserted", project: project("p", "now") }))).toEqual(gone);
+    expect(left(applyBoardEvent(b, { type: "project.deleted", projectId: "p" }))).toEqual(gone);
   });
 });
 

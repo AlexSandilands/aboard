@@ -1225,11 +1225,6 @@ const whoseChoice = (source: RunOnSource | undefined): string =>
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** A machine's tasks at once after one press of − or +, held to what the board takes (SailLimits.maxConcurrent). */
-export const stepLimit = (current: number, by: 1 | -1): number =>
-  Math.min(MACHINE_LIMIT_MAX, Math.max(1, current + by));
-export const MACHINE_LIMIT_MAX = 10;
-
 /** The PR flags a machine can fix and the server can't. */
 const STUCK_PR_FLAGS: ReadonlySet<string> = new Set(["pr_conflict", "pr_checks_failing"]);
 

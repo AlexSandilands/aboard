@@ -58,12 +58,13 @@ const fetched = vi.fn<typeof fetch>();
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/**
- * The page at `pathname`, its modules loaded anew, and its stream started. At an address with a board the server wrote
- * its id in the page.
- */
+/** Where the modules were loaded: they read the address once, so they are loaded anew only for another. */
+let loadedAt: string | null = null;
+
+/** The page at `pathname`, with its stream started. At an address with a board the server wrote its id in the page. */
 async function openPage(pathname: string) {
-  vi.resetModules();
+  if (loadedAt !== pathname) vi.resetModules();
+  loadedAt = pathname;
   FakeSource.opened = [];
   FakeSource.network = null;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -88,6 +89,8 @@ async function openPage(pathname: string) {
   vi.stubGlobal("fetch", fetched);
   // Run as a plain function: the mocked useEffect above runs its effect at once, with no component around it.
   const { useBoardEvents: startStream } = await import("./queries");
+  const { useConnection } = await import("./connection");
+  useConnection.setState(useConnection.getInitialState(), true);
   startStream();
   return { source: () => FakeSource.opened.at(-1)! };
 }
@@ -113,7 +116,6 @@ afterEach(() => {
   fetched.mockReset();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.resetModules();
 });
 
 describe("the page's event stream", () => {
@@ -135,48 +137,43 @@ describe("the page's event stream", () => {
     await vi.waitFor(() => expect(FakeSource.opened.map((s) => s.url)).toEqual(["/b/side/events"]));
   });
 
-  it("refetches what an event names, and forgets a deleted task's detail", async () => {
-    const { source } = await openPage("/b/k3f9x2ab/");
-    source().emit("ready");
-    const boards = cached(["boards"]);
-    const notifications = cached(["notifications"]);
-    client.setQueryData(["task", "t1"], { title: "Gone" });
-    const settings = cached(["settings"]);
-    const sail = cached(["sail"]);
-
-    source().send({ type: "boards.changed" });
-    expect(boards()).toBe(true);
-    // Its automations name the other boards.
-    expect(sail()).toBe(true);
-    expect(notifications()).toBe(false);
-    source().send({ type: "task.deleted", taskId: "t1" });
-    expect(notifications()).toBe(true);
-    expect(client.getQueryData(["task", "t1"])).toBeUndefined();
-    expect(settings()).toBe(false);
-    // A restore from a backup: everything may be another board's now.
-    source().send({ type: "board.reset" });
-    expect(settings()).toBe(true);
-  });
-
-  it("after the server closed it, asks again for the boards and opens a new one that reads what it missed", async () => {
+  it("refetches what an event names, and everything it can have missed once the server closed it", async () => {
     vi.useFakeTimers();
     fetched.mockImplementation(() => Promise.resolve(json({})));
     const { source } = await openPage("/b/k3f9x2ab/");
     const first = source();
     first.emit("ready");
     const boards = cached(["boards"]);
+    const notifications = cached(["notifications"]);
     const settings = cached(["settings"]);
+    const sail = cached(["sail"]);
+    client.setQueryData(["task", "t1"], { title: "Gone" });
 
+    first.send({ type: "boards.changed" });
+    expect(boards()).toBe(true);
+    // Its automations name the other boards.
+    expect(sail()).toBe(true);
+    expect(notifications()).toBe(false);
+    first.send({ type: "task.deleted", taskId: "t1" });
+    expect(notifications()).toBe(true);
+    expect(client.getQueryData(["task", "t1"])).toBeUndefined();
+
+    const boardsAgain = cached(["boards"]);
     first.close();
     first.emit("error");
     // The board may be gone or archived: the list says so.
-    await vi.waitFor(() => expect(boards()).toBe(true));
+    await vi.waitFor(() => expect(boardsAgain()).toBe(true));
     expect(settings()).toBe(false);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(FakeSource.opened).toHaveLength(2);
     expect(source().url).toBe("/b/k3f9x2ab/events");
     source().emit("ready");
     expect(settings()).toBe(true);
+
+    // A restore from a backup: everything may be another board's now.
+    const settingsAgain = cached(["settings"]);
+    source().send({ type: "board.reset" });
+    expect(settingsAgain()).toBe(true);
   });
 });
 
@@ -624,8 +621,9 @@ describe("a hidden page", () => {
       sail: { paused: false, active: [] },
     });
 
-  it("leaves the cache alone, and catches up as it is shown", async () => {
+  it("leaves the cache alone until it is shown, or a clicked pop-up needs the board", async () => {
     const { source } = await openPage("/b/k3f9x2ab/");
+    const { caughtUp } = await import("./hiddenPage");
     source().emit("ready");
     fill();
     const before = board();
@@ -641,10 +639,17 @@ describe("a hidden page", () => {
     expect(archived()).toBe(false);
     expect(detail()).toBe(false);
 
-    setHidden(false);
+    // The click comes while the page still counts as hidden.
+    await caughtUp();
     expect(board().tasks.map((t) => t.title)).toEqual(["changed again"]);
     expect(archived()).toBe(true);
     expect(detail()).toBe(true);
+
+    // What comes after is kept again, until the page is shown.
+    source().send(upserted("a", "later"));
+    expect(board().tasks.map((t) => t.title)).toEqual(["changed again"]);
+    setHidden(false);
+    expect(board().tasks.map((t) => t.title)).toEqual(["later"]);
   });
 
   it("still shows pop-ups, and keeps the badge's count and the title's board right", async () => {
@@ -707,22 +712,6 @@ describe("a hidden page", () => {
     expect(movedTasks()).toBe(false);
     setHidden(false);
     expect(movedTasks()).toBe(true);
-  });
-
-  it("has what it kept on the board before a clicked pop-up acts, though it still counts as hidden", async () => {
-    const { source } = await openPage("/b/k3f9x2ab/");
-    const { caughtUp } = await import("./hiddenPage");
-    source().emit("ready");
-    fill();
-    setHidden(true);
-    source().send(upserted("c", "flagged meanwhile"));
-    await caughtUp();
-    expect(board().tasks.map((t) => t.id)).toContain("c");
-    // What comes after is kept again, until the page is shown.
-    source().send(upserted("a", "later"));
-    expect(board().tasks.find((t) => t.id === "a")!.title).toBe("one");
-    setHidden(false);
-    expect(board().tasks.find((t) => t.id === "a")!.title).toBe("later");
   });
 
   it.each([
