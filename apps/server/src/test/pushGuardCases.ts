@@ -117,50 +117,44 @@ export function describePushGuard(mode: "folder" | "config"): void {
         expect(git(repo.origin, "branch", "--list", "feature")).toContain("feature");
       });
 
-      it("asks the remote for its default branch when the clone doesn't know it, or the push names a URL", () => {
-        const app = clone();
-        agentGit(app, "remote", "set-head", "origin", "--delete");
-        commit(app, "one.txt");
-        expect(push(app, "origin", "HEAD:main")).toContain("default branch (main)");
-        expect(push(app, repo.origin, "HEAD:main")).toContain("default branch (main)");
-        expect(push(app, repo.origin, "HEAD:sail/url")).toBe("pushed");
-      });
+      // Both modes run the same hook script, so once is enough, in the mode every git has.
+      it.runIf(mode === "folder")(
+        "finds each repository's own default branch, and refuses main and master where it can't",
+        () => {
+          const app = clone();
+          commit(app, "one.txt");
+          // `git symbolic-ref --short` turns ambiguous here (`remotes/origin/main`), so the guard reads the full ref.
+          agentGit(app, "branch", "origin/main");
+          expect(push(app, "origin", "HEAD:main"), "a local branch named origin/main").toContain(
+            "default branch (main)",
+          );
+          agentGit(app, "branch", "--quiet", "-D", "origin/main");
+          agentGit(app, "remote", "set-head", "origin", "--delete");
+          expect(push(app, "origin", "HEAD:main"), "a clone that doesn't know it").toContain("default branch (main)");
+          expect(push(app, repo.origin, "HEAD:main"), "a push to a URL").toContain("default branch (main)");
+          expect(push(app, repo.origin, "HEAD:sail/url")).toBe("pushed");
 
-      it("reads the default branch right when a local branch shares the remote's name for it", () => {
-        const app = clone();
-        // `git symbolic-ref --short` turns ambiguous here (`remotes/origin/main`), so the guard reads the full ref.
-        agentGit(app, "branch", "origin/main");
-        commit(app, "one.txt");
-        expect(push(app, "origin", "HEAD:main")).toContain("default branch (main)");
-      });
+          // Another repository whose default is `trunk`: main is an ordinary branch there.
+          const trunk = join(repo.root, "other.git");
+          git(repo.root, "init", "--quiet", "--bare", "--initial-branch=trunk", trunk);
+          git(repo.checkout, "push", "--quiet", trunk, "origin/main:refs/heads/trunk");
+          const other = clone(trunk, "other");
+          commit(other, "one.txt");
+          expect(push(other, "origin", "HEAD:trunk")).toContain("default branch (trunk)");
+          expect(push(other, "origin", "HEAD:main")).toBe("pushed");
 
-      it("finds the default branch per repository, not the project's", () => {
-        // Another repository whose default is `trunk`: main is an ordinary branch there.
-        const other = join(repo.root, "other.git");
-        git(repo.root, "init", "--quiet", "--bare", "--initial-branch=trunk", other);
-        const seed = join(repo.root, "seed");
-        git(repo.root, "clone", "--quiet", other, seed);
-        writeFileSync(join(seed, "a.txt"), "a\n");
-        git(seed, "add", "a.txt");
-        git(seed, "commit", "--quiet", "-m", "a");
-        git(seed, "push", "--quiet", "origin", "HEAD:trunk");
-        const app = clone(other, "other");
-        commit(app, "one.txt");
-        expect(push(app, "origin", "HEAD:trunk")).toContain("default branch (trunk)");
-        expect(push(app, "origin", "HEAD:main")).toBe("pushed");
-      });
-
-      it("refuses main and master when the remote can't say which branch is its default", () => {
-        const empty = join(repo.root, "empty.git");
-        git(repo.root, "init", "--quiet", "--bare", empty);
-        const app = join(runDir, "new");
-        agentGit(runDir, "init", "--quiet", "--initial-branch=main", "new");
-        agentGit(app, "remote", "add", "origin", empty);
-        commit(app, "one.txt");
-        expect(push(app, "origin", "HEAD:main")).toContain("main and master are refused");
-        expect(push(app, "origin", "HEAD:master")).toContain("main and master are refused");
-        expect(push(app, "origin", "HEAD:sail/new")).toBe("pushed");
-      });
+          // An empty one can't say which is its default.
+          const empty = join(repo.root, "empty.git");
+          git(repo.root, "init", "--quiet", "--bare", empty);
+          const fresh = join(runDir, "new");
+          agentGit(runDir, "init", "--quiet", "--initial-branch=main", "new");
+          agentGit(fresh, "remote", "add", "origin", empty);
+          commit(fresh, "one.txt");
+          expect(push(fresh, "origin", "HEAD:main")).toContain("main and master are refused");
+          expect(push(fresh, "origin", "HEAD:master")).toContain("main and master are refused");
+          expect(push(fresh, "origin", "HEAD:sail/new")).toBe("pushed");
+        },
+      );
 
       it("runs each repository's own hooks once, found when they run", () => {
         const log = join(repo.root, "hooks.log").replace(/\\/g, "/");

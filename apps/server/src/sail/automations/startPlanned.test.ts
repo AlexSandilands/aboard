@@ -253,37 +253,21 @@ describe("start planned tasks: eligibility", () => {
     expect(notStartable({ ...s.tasks.summary(manual.id), sail: true })).toBe("it's a manual task");
   });
 
-  it("starts a task a machine holds that is still in Planned, since its run goes to that machine", () => {
-    const { s, task } = setup();
-    const held = { ...s.tasks.summary(task("Held").id), sail: true };
-    const hold = { machineId: "m", machineName: "engine", since: new Date().toISOString() };
-    // A start that handed it over and then failed before the agent moved it: the next one goes to the machine again.
-    expect(notStartable({ ...held, hold })).toBeNull();
-    expect(notStartable({ ...held, hold, status: "in_progress" })).toBe("it's no longer in Planned");
-  });
-
-  it("starts a held Planned task on a machine with room for one: it is counted waiting there, not twice", async () => {
-    const { machineCap, machine, s, task, pass, requests, turnOn } = setup();
-    const a = task("A");
-    task("B");
-    asOwner(() => s.holds.place(a.id, machine.id, "user"));
-    turnOn();
-    machineCap(1);
-    await pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
-  });
-
-  it("starts two held Planned tasks at a cap of two, and keeps a third, unheld one waiting", async () => {
-    const { machineCap, machine, s, task, pass, requests, turnOn } = setup();
-    const a = task("A");
-    const b = task("B");
-    task("C");
-    asOwner(() => s.holds.place(a.id, machine.id, "user"));
-    asOwner(() => s.holds.place(b.id, machine.id, "user"));
-    turnOn();
-    machineCap(2);
-    await pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
+  it("starts the Planned tasks their machine already holds, each counted once, and keeps one it doesn't hold waiting", async () => {
+    // Held and still in Planned: an earlier start handed the task over and then failed before its agent moved it.
+    for (const cap of [1, 2]) {
+      const { machineCap, machine, s, task, pass, requests, turnOn } = setup();
+      const held = Array.from({ length: cap }, (_, n) => task(`Held ${n}`));
+      task("Not held");
+      for (const t of held) asOwner(() => s.holds.place(t.id, machine.id, "user"));
+      turnOn();
+      machineCap(cap);
+      await pass();
+      expect(
+        requests.map((r) => r.run.taskId),
+        `started at a cap of ${cap}`,
+      ).toEqual(held.map((t) => t.id));
+    }
   });
 
   it("starts a task once its last blocker is Done", async () => {
@@ -499,101 +483,66 @@ describe("start planned tasks: limits", () => {
     expect(s.tasks.summary(id).autoMerge).not.toBe(true);
   });
 
-  it("frees a machine's slot once its task is Done, though the machine still holds it while the thread works", async () => {
+  it("keeps an agent's slot while its thread works on an open task, and frees it once either is over", async () => {
     const { machineCap, machine, s, task, pass, requests, turnOn, thread } = setup();
     const a = task("A");
+    const b = task("B");
     turnOn();
     machineCap(1);
     await pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
+    const taken = () => machineWorkingAgents(s, machine.id, new Date());
     thread(a.id, "working");
-    s.tasks.move(a.id, { status: "done" }, "agent");
+    for (const status of ["in_progress", "planned", "review"] as const) {
+      s.tasks.move(a.id, { status }, "agent");
+      expect(taken(), `its task is in ${status}`).toBe(1);
+    }
+    thread(a.id, "working", { archived: true });
+    expect(taken(), "its thread is archived").toBe(0);
+    thread(a.id, "input", { settled: true });
+    expect(taken(), "its thread is settled").toBe(0);
+    thread(a.id, "working");
+    // Nothing stops the agent of a task turned manual.
+    s.tasks.update(a.id, { manual: true }, "user");
+    expect(taken(), "its task is manual now").toBe(1);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
     // The hold outlives Done while the thread works (sync.ts' stillWorking), but the slot is free.
+    s.tasks.move(a.id, { status: "done" }, "agent");
     expect(s.holds.get(a.id)?.machineId).toBe(machine.id);
-    expect(machineWorkingAgents(s, machine.id, new Date())).toBe(0);
-    const b = task("B");
+    expect(taken(), "its task is Done").toBe(0);
     await pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
   });
 
-  it("counts a machine's working thread against its slots while the task is open", async () => {
-    const { machineCap, machine, s, task, pass, turnOn, thread } = setup();
-    const a = task("A");
-    turnOn();
-    machineCap(1);
-    await pass();
-    thread(a.id, "working");
-    for (const status of ["in_progress", "review", "planned"] as const) {
-      s.tasks.move(a.id, { status }, "agent");
-      expect(machineWorkingAgents(s, machine.id, new Date())).toBe(1);
-    }
-  });
-
-  it("starts as many as the machine's own limit allows, under or over the one for every machine", async () => {
-    const { machineCap, machine, s, task, pass, requests, turnOn, thread } = setup();
+  it("starts as many as the machine's own limit, the one for every machine without it, and all of them in Preview", async () => {
+    const { machineCap, machine, s, task, pass, requests, runs, turnOn, thread, project } = setup();
     s.sail.updateEngine({ maxConcurrent: 5 });
     const tasks = Array.from({ length: 8 }, (_, n) => task(`Task ${n}`));
     turnOn();
     machineCap(2);
     await pass();
     await pass();
-    expect(requests).toHaveLength(2);
-    // Without its own number it goes by the one for every machine.
+    expect(requests, "the machine's own limit").toHaveLength(2);
     s.sail.setMachineLimits(machine.id, { reset: true });
     await pass();
     await pass();
-    expect(requests).toHaveLength(5);
+    expect(requests, "the limit for every machine").toHaveLength(5);
     thread(tasks[0]!.id, "idle");
     await pass();
-    expect(requests).toHaveLength(6);
+    expect(requests, "one slot came free").toHaveLength(6);
+    s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "preview" });
+    await pass();
+    expect(requests, "Preview starts nothing").toHaveLength(6);
+    expect(runs().filter((r) => r.dryRun)).toHaveLength(2);
   });
 
-  it("keeps counting a working thread whose task was turned manual", async () => {
-    const { s, task, pass, requests, turnOn, thread } = setup();
-    const a = task("A");
-    const b = task("B");
-    turnOn();
-    await pass();
-    thread(a.id, "working");
-    s.tasks.update(a.id, { manual: true }, "user");
-    await pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
-    thread(a.id, "idle");
-    await pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
-  });
-
-  it("frees the slot when the thread is archived or settled, but not while the task is in Review", async () => {
-    const { s, task, pass, requests, turnOn, thread } = setup();
-    const a = task("A");
-    task("B");
-    task("C");
-    task("D");
-    turnOn();
-    await pass();
-    thread(a.id, "working", { archived: true });
-    await pass();
-    expect(requests).toHaveLength(2);
-    // B's agent is working. Moving the task to Review doesn't free the slot: the agent runs its review loop there.
-    const b = requests[1]!.run.taskId!;
-    thread(b, "input", { settled: true });
-    await pass();
-    expect(requests).toHaveLength(3);
-    const c = requests[2]!.run.taskId!;
-    thread(c, "working");
-    s.tasks.move(c, { status: "review" }, "agent");
-    await pass();
-    expect(requests).toHaveLength(3);
-  });
-
-  it("frees the slot of an agent that only waits on its open PR, though its thread still watches it", async () => {
+  it("frees the slot of an agent that only waits on its open PR, and not while a local round is going or still to come", async () => {
     const { machine, machineCap, s, task, pass, requests, turnOn, thread } = setup();
     const a = task("A");
     const b = task("B");
     turnOn();
     machineCap(1);
     await pass();
-    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
     const taken = () => machineWorkingAgents(s, machine.id, new Date());
     const pr = s.links.add(a.id, { value: "https://github.com/acme/app/pull/7" }, "agent");
     const prIs = (state: "open" | "draft") =>
@@ -606,136 +555,61 @@ describe("start planned tasks: limits", () => {
         headRef: "feat/a",
         updatedAt: null,
       });
-    // At work on subagents with its PR open early: the task isn't in Review.
+    s.tasks.update(a.id, { autoReview: false }, "user");
     prIs("open");
     thread(a.id, "waiting");
-    expect(taken()).toBe(1);
-    // In Review, but the PR isn't out for review yet, or a local round is still going.
+    expect(taken(), "waiting on subagents, its PR opened early").toBe(1);
     s.tasks.move(a.id, { status: "review" }, "agent");
     prIs("draft");
-    expect(taken()).toBe(1);
+    expect(taken(), "its PR is a draft").toBe(1);
     prIs("open");
-    s.reviews.openRound(a.id, { trigger: "manual", actor: "agent" });
-    expect(taken()).toBe(1);
-    await pass();
-    expect(requests).toHaveLength(1);
-    s.reviews.submit(a.id, { findings: [] }, "reviewer");
-    // Working again, or asking the user something, takes it back.
+    s.reviews.openRound(a.id, { trigger: "manual", actor: "user" });
+    expect(taken(), "a local round is open").toBe(1);
+    s.reviews.submit(a.id, { findings: [{ severity: "major", title: "Off by one" }] }, "reviewer");
+    s.reviews.resolveFinding(a.id, "R1.1", { status: "fixed" }, "agent");
+    expect(s.tasks.summary(a.id).review).toMatchObject({ state: "fixed", round: 1 });
+    // The round was asked for by hand: only with auto-review on does the board open the next one.
+    s.tasks.update(a.id, { autoReview: true }, "user");
+    expect(taken(), "the board opens another round").toBe(1);
+    s.tasks.update(a.id, { autoReview: false }, "user");
     for (const status of ["working", "input", "approval"] as const) {
       thread(a.id, status);
-      expect(taken()).toBe(1);
+      expect(taken(), `its thread says ${status}`).toBe(1);
     }
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
     thread(a.id, "waiting");
-    expect(taken()).toBe(0);
+    expect(taken(), "only its PR to wait for").toBe(0);
     await pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
   });
 
-  it("goes by the task's auto-review for whether a waiting agent has another local round to come", async () => {
-    const { machine, machineCap, s, task, pass, turnOn, thread } = setup();
-    const a = task("A");
-    turnOn();
-    machineCap(1);
-    await pass();
-    const taken = () => machineWorkingAgents(s, machine.id, new Date());
-    s.tasks.update(a.id, { autoReview: false }, "user");
-    s.tasks.move(a.id, { status: "review" }, "agent");
-    const pr = s.links.add(a.id, { value: "https://github.com/acme/app/pull/7" }, "agent");
-    s.links.setSnapshot(pr.id, {
-      state: "open",
-      title: "A",
-      checks: "pending",
-      reviewDecision: null,
-      mergeable: "unknown",
-      headRef: "feat/a",
-      updatedAt: null,
-    });
-    thread(a.id, "waiting");
-    // A review asked for by hand, its finding fixed and rounds left: nobody opens the next one.
-    s.reviews.openRound(a.id, { trigger: "manual", actor: "user" });
-    expect(taken()).toBe(1);
-    s.reviews.submit(a.id, { findings: [{ severity: "major", title: "Off by one" }] }, "reviewer");
-    s.reviews.resolveFinding(a.id, "R1.1", { status: "fixed" }, "agent");
-    expect(s.tasks.summary(a.id).review).toMatchObject({ state: "fixed", round: 1 });
-    expect(taken()).toBe(0);
-    // With auto-review on, the next round is the board's to open, and the agent waits for it.
-    s.tasks.update(a.id, { autoReview: true }, "user");
-    expect(taken()).toBe(1);
-  });
-
-  it("still counts a thread whose agent moved the task after the grace period ended", async () => {
+  it("counts a started thread past its failed grace period, whatever the poll at its launch said, until it is idle", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
     const { s, task, engine, requests, runs, turnOn, behaviour, thread } = setup();
     const a = task("A");
     task("B");
     turnOn({ graceMinutes: 1 });
-    behaviour.onStart = () => {};
-    const first = engine.pass();
-    await vi.advanceTimersByTimeAsync(60_000 + START_POLL_MS);
-    await first;
-    await engine.idle();
-    expect(runs()).toMatchObject([{ status: "failed" }]);
-    s.tasks.move(a.id, { status: "in_progress" }, "agent");
-    thread(a.id, "working");
-    await engine.pass();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("doesn't take the launch-time poll's idle thread for a finished agent", async () => {
-    const { s, task, pass, requests, turnOn, behaviour } = setup();
-    task("A");
-    task("B");
-    turnOn();
-    // T3's poll right after the launch finds a thread that hasn't run yet, before the agent has moved the task.
-    behaviour.onStart = (_request, id) => {
-      const link = s.tasks.detail(id).links.findLast((l) => l.kind === "t3_thread")!;
-      s.links.setSnapshot(link.id, { title: "T", status: "idle", lastActivityAt: new Date().toISOString() });
-      // The agent takes a moment: the run ends after the snapshot was taken.
-      for (const start = Date.now(); Date.now() - start < 5;);
-      s.tasks.move(id, { status: "in_progress" }, "agent");
-    };
-    await pass();
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("holds the cap for a thread that is waiting for approval before it has moved its task", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
-    const { s, task, engine, requests, runs, turnOn, behaviour, thread } = setup();
-    const a = task("A");
-    task("B");
-    turnOn({ graceMinutes: 1 });
-    behaviour.onStart = () => {};
+    // T3's poll right after the launch finds a thread that hasn't run yet.
+    behaviour.onStart = (_request, id) => thread(id, "idle");
     const first = engine.pass();
     await vi.advanceTimersByTimeAsync(60_000 + START_POLL_MS);
     await first;
     await engine.idle();
     expect(runs()).toMatchObject([{ status: "failed" }]);
     expect(s.tasks.summary(a.id).status).toBe("planned");
+    await engine.pass();
+    expect(requests, "nothing heard of the thread since its launch").toHaveLength(1);
     thread(a.id, "approval");
     await engine.pass();
-    expect(requests).toHaveLength(1);
+    expect(requests, "its thread waits for approval").toHaveLength(1);
+    s.tasks.move(a.id, { status: "in_progress" }, "agent");
+    thread(a.id, "working");
+    await engine.pass();
+    expect(requests, "its agent got going late").toHaveLength(1);
     thread(a.id, "idle");
     await engine.pass();
     expect(requests).toHaveLength(2);
-  });
-
-  it("counts a larger cap's working threads, and ignores the cap in Preview", async () => {
-    const { machineCap, s, task, pass, requests, runs, turnOn, thread, project } = setup();
-    const a = task("A");
-    task("B");
-    task("C");
-    turnOn();
-    machineCap(2);
-    await pass();
-    // Both slots go at once: the fake agents start and move their tasks within the pass.
-    expect(requests).toHaveLength(2);
-    thread(a.id, "working");
-    await pass();
-    expect(requests).toHaveLength(2);
-    s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "preview" });
-    await pass();
-    expect(runs().filter((r) => r.dryRun)).toHaveLength(1);
   });
 });
 
@@ -778,92 +652,59 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     expect(requests).toHaveLength(2);
   });
 
-  it("sees an earlier start's working thread past a later start that launched nothing", async () => {
-    const { machineCap, s, task, pass, requests, turnOn, thread, behaviour } = setup();
-    const t = task("Flagged");
-    machineCap(3);
-    turnOn();
-    await pass();
-    thread(t.id, "idle");
-    // Its next entry's start fails before any thread is up.
-    behaviour.fail = "T3 isn't connected";
-    s.tasks.move(t.id, { status: "in_progress" }, "user");
-    s.tasks.move(t.id, { status: "planned" }, "user");
-    await pass();
-    expect(requests).toHaveLength(2);
-    delete behaviour.fail;
-    // The first thread is at work again, and the task enters Planned once more.
-    thread(t.id, "working");
-    s.tasks.move(t.id, { status: "in_progress" }, "user");
-    s.tasks.move(t.id, { status: "planned" }, "user");
-    await pass();
-    await pass();
-    expect(requests).toHaveLength(2);
-    thread(t.id, "idle");
-    await pass();
-    expect(requests).toHaveLength(3);
-  });
-
-  it("counts a machine's thread busy past ten minutes as at work: the machine reports only changes", async () => {
+  it("starts no second agent while any earlier start of the task may still be at work, and starts it once none is", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    const { machineCap, s, task, pass, requests, turnOn, thread } = setup({ behaviour: { remote: true } });
+    const { machineCap, s, task, pass, requests, turnOn, thread, behaviour } = setup({ behaviour: { remote: true } });
     const t = task("Flagged");
+    const reenter = () => {
+      for (const status of ["in_progress", "planned"] as const) {
+        vi.setSystemTime(Date.now() + 1_000);
+        s.tasks.move(t.id, { status }, "user");
+      }
+    };
     machineCap(3);
     turnOn();
     await pass();
     thread(t.id, "working");
-    vi.setSystemTime(Date.now() + 1_000);
-    s.tasks.move(t.id, { status: "planned" }, "user");
+    reenter();
+    // Its machine reports only changes, so an old "working" still stands.
     vi.setSystemTime(Date.now() + 15 * 60_000);
     await pass();
-    expect(requests).toHaveLength(1);
-    // The control: once the machine says it is idle, the entry starts.
-    thread(t.id, "idle");
-    await pass();
-    expect(requests).toHaveLength(2);
-  });
+    expect(requests, "its thread was last heard of working").toHaveLength(1);
 
-  it("gives the entry back when the wait ended because an older start's thread went back to work", async () => {
-    const { machineCap, s, task, pass, requests, turnOn, thread, behaviour } = setup();
-    const t = task("Flagged");
-    machineCap(3);
-    turnOn();
-    await pass();
     thread(t.id, "idle");
-    s.tasks.move(t.id, { status: "planned" }, "user");
     behaviour.whileWaiting = (id) => thread(id, "working");
     await pass();
-    expect(requests).toHaveLength(2);
     delete behaviour.whileWaiting;
     await pass();
-    expect(requests).toHaveLength(2);
-    thread(t.id, "idle");
-    await pass();
-    expect(requests).toHaveLength(3);
-  });
+    expect(requests, "its thread went back to work while the next start waited").toHaveLength(2);
 
-  it("sees a start under way however many dry runs came after it", async () => {
-    const { machineCap, s, task, pass, requests, turnOn } = setup();
-    const t = task("Flagged");
-    machineCap(3);
-    // An earlier entry's start, its headless agent still at work.
-    const going = s.sail.record({
-      automation: SAIL_START_PLANNED,
-      candidate: { dedupeKey: `start:${t.id}:earlier`, summary: "Start", taskId: t.id },
-      dryRun: false,
-    })!;
-    s.sail.start(going.id);
-    // Then a Preview stretch: dry runs of the task, newer than it.
-    for (let i = 0; i < 25; i++) {
+    // That entry was given back, so the thread going idle starts it. This start fails before any thread is up.
+    thread(t.id, "idle");
+    behaviour.fail = "T3 isn't connected";
+    await pass();
+    delete behaviour.fail;
+    expect(requests, "the entry is given back").toHaveLength(3);
+    thread(t.id, "working");
+    reenter();
+    await pass();
+    expect(requests, "the first thread works, past a later start that launched nothing").toHaveLength(3);
+
+    thread(t.id, "idle");
+    const record = (key: string, dryRun: boolean) =>
       s.sail.record({
         automation: SAIL_START_PLANNED,
-        candidate: { dedupeKey: `start:${t.id}:dry-${i}`, summary: "Start", taskId: t.id },
-        dryRun: true,
-      });
-    }
-    turnOn();
+        candidate: { dedupeKey: `start:${t.id}:${key}`, summary: "Start", taskId: t.id },
+        dryRun,
+      })!;
+    const going = record("earlier", false);
+    s.sail.start(going.id);
+    for (let i = 0; i < 25; i++) record(`dry-${i}`, true);
     await pass();
-    expect(requests).toEqual([]);
+    expect(requests, "a headless start is going, behind a stretch of dry runs").toHaveLength(3);
+    s.sail.finish(going.id, {});
+    await pass();
+    expect(requests).toHaveLength(4);
   });
 
   it("never retries a failed start, flags the task and notifies, until the task re-enters Planned", async () => {
@@ -1068,6 +909,27 @@ describe("start planned tasks: an abandoned start's entry (sail.md, Start planne
     for (const link of s.tasks.summary(t.id).links) s.links.setSnapshot(link.id, { status: "finished", inApp: false });
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  it("is refused at the launch when its approval was cancelled meanwhile, and starts once it is approved again", async () => {
+    const { s, task, pass, runs, requests, behaviour, turnOn } = setup();
+    const t = task("Build");
+    behaviour.atLaunch = (id) => {
+      asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
+        s.tasks.update(id, { planContext: "Another way" }, "agent"),
+      );
+    };
+    turnOn();
+    await pass();
+    const summary = expect.stringContaining("it needs approval");
+    expect(runs()).toMatchObject([{ taskId: t.id, status: "skipped", needsAttention: false, summary }]);
+    delete behaviour.atLaunch;
+    await pass();
+    expect(requests, "while it waits for approval").toHaveLength(1);
+    asOwner(() => s.approvals.approve(t.id, s.tasks.summary(t.id).gate?.version ?? ""));
+    await pass();
+    expect(requests).toHaveLength(2);
+    expect(s.tasks.summary(t.id).status).toBe("in_progress");
   });
 
   it("isn't given back when the launch's answer was lost: a thread nothing links may be at work", async () => {

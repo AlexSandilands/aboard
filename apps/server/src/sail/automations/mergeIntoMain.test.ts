@@ -538,100 +538,60 @@ describe("Merge ready PRs: into a target branch", () => {
   });
 
   describe("with local review on and Review PRs off", () => {
-    /** A flagged task whose local review of `headSha` came back clean, its PR at SHA_A. */
-    const locallyReviewed = (headSha: string | undefined, targetBranch: string | null = "develop") => {
-      const t = setup();
-      const task = t.flaggedTask(4, targetBranch ? { targetBranch } : {});
-      const machine = t.s.fleet.add({
+    it("merges only the commit and the base the newest local review says it read", async () => {
+      const { s, db, flaggedTask, setPr, pass, turnOn, merged } = setup();
+      const task = flaggedTask(4, { targetBranch: "develop" });
+      const machine = s.fleet.add({
         instanceId: "engine-1",
         name: "engine",
         routes: [{ kind: "socket", deviceId: "d-1" }],
       });
-      createRepos(t.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
-      t.s.tasks.update(task.id, { autoReview: true }, "user");
-      const review = (sha: string | undefined) => {
-        const { round } = t.s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
-        t.s.reviews.submit(task.id, { round, ...(sha ? { headSha: sha } : {}), findings: [] }, "reviewer");
+      createRepos(db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+      s.tasks.update(task.id, { autoReview: true }, "user");
+      s.settings.update({ reviewMaxRounds: 10 });
+      turnOn(true);
+      const open = () => s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" }).round;
+      const clean = (round: number | null, headSha: string | null) =>
+        s.reviews.submit(
+          task.id,
+          { ...(round === null ? {} : { round }), ...(headSha ? { headSha } : {}), findings: [] },
+          "reviewer",
+        );
+      let reads = 0;
+      /** The PR read again as it is now, then a pass; what was merged by then. */
+      const look = async (over: Partial<PrSnapshot>) => {
+        tick();
+        setPr(task.id, { title: `read ${++reads}`, ...over });
+        await pass();
+        return merged.map((m) => `${m.input.headOid} into ${m.input.base}`);
       };
-      review(headSha);
-      t.setPr(task.id, { baseRef: targetBranch ?? "main" });
-      t.turnOn(true);
-      return { ...t, task, review };
-    };
 
-    it("merges the commit the local review read", async () => {
-      const { pass, merged } = locallyReviewed(SHA_A.slice(0, 10));
-      await pass();
-      expect(merged.map((m) => m.input)).toMatchObject([{ base: "develop", headOid: SHA_A }]);
-    });
+      clean(open(), null);
+      expect(await look({ baseRef: "develop" }), "a review that didn't say what it read").toEqual([]);
+      clean(open(), SHA_A);
+      expect(await look({ baseRef: "develop", headOid: SHA_B }), "a push after the review").toEqual([]);
 
-    it("waits after a push, until the new commit is reviewed", async () => {
-      const { task, setPr, pass, merged, review } = locallyReviewed(SHA_A);
-      setPr(task.id, { baseRef: "develop", headOid: SHA_B });
-      await pass();
-      await pass();
-      expect(merged).toEqual([]);
-      review(SHA_B);
-      tick();
-      setPr(task.id, { baseRef: "develop", headOid: SHA_B, title: "read again" });
-      await pass();
-      expect(merged.map((m) => m.input.headOid)).toEqual([SHA_B]);
-    });
+      clean(open(), SHA_B);
+      const goesInto = (targetBranch: string) =>
+        asOwner(() => s.tasks.update(task.id, { targetBranch }, "user", { byUser: true }));
+      goesInto("release/4");
+      const released = { baseRef: "release/4", headOid: SHA_B };
+      expect(await look(released), "a review against the old target").toEqual([]);
+      goesInto("develop");
+      const old = open();
+      goesInto("release/4");
+      const next = open();
+      expect(() => clean(old, SHA_B)).toThrow(/was replaced/);
+      expect(await look(released), "the old target's round, submitted late").toEqual([]);
+      // The new target's round came back without its commit, then the first reviewer's review comes in, naming no round.
+      clean(next, null);
+      expect(clean(null, SHA_B)).toMatchObject({ status: "submitted", headSha: SHA_B, roundNamed: false });
+      expect(await look(released), "a late review that names no round").toEqual([]);
 
-    it("waits when the review was of the change against another branch", async () => {
-      const { s, task, setPr, pass, merged, review } = locallyReviewed(SHA_A);
-      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
-      setPr(task.id, { baseRef: "release/4" });
-      await pass();
-      expect(merged).toEqual([]);
-      review(SHA_A);
-      tick();
-      setPr(task.id, { baseRef: "release/4", title: "read again" });
-      await pass();
-      expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
-    });
-
-    it("waits when the review didn't say what it read", async () => {
-      const { pass, merged } = locallyReviewed(undefined);
-      await pass();
-      expect(merged).toEqual([]);
-    });
-
-    it("counts no review of the old branch submitted after a new one was asked for", async () => {
-      const { s, task, setPr, pass, merged } = locallyReviewed(SHA_A);
-      const { round } = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
-      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
-      setPr(task.id, { baseRef: "release/4" });
-      const next = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
-      expect(next.round).toBe(round + 1);
-      expect(() => s.reviews.submit(task.id, { round, headSha: SHA_A, findings: [] }, "first")).toThrow(/was replaced/);
-      await pass();
-      expect(merged).toEqual([]);
-      s.reviews.submit(task.id, { round: next.round, headSha: SHA_A, findings: [] }, "second");
-      tick();
-      setPr(task.id, { baseRef: "release/4", title: "read again" });
-      await pass();
-      expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
-    });
-
-    it("doesn't count a late review that names no round as one of the change against the new branch", async () => {
-      const { s, task, setPr, pass, merged, review } = locallyReviewed(SHA_A);
-      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
-      setPr(task.id, { baseRef: "release/4" });
-      s.settings.update({ reviewMaxRounds: 5 });
-      // The round for the new branch came back without its commit, then the first reviewer's review comes in.
-      review(undefined);
-      const late = s.reviews.submit(task.id, { headSha: SHA_A, findings: [] }, "first");
-      expect(late).toMatchObject({ status: "submitted", headSha: SHA_A, roundNamed: false });
-      await pass();
-      expect(merged).toEqual([]);
-      review(SHA_A);
+      clean(open(), SHA_B.slice(0, 10));
       // Nor does another late one take back what a review that named its round said.
-      s.reviews.submit(task.id, { findings: [] }, "first");
-      tick();
-      setPr(task.id, { baseRef: "release/4", title: "read again" });
-      await pass();
-      expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
+      clean(null, null);
+      expect(await look(released)).toEqual([`${SHA_B} into release/4`]);
     });
 
     it("waits for a first review also while the task is on no machine to have one", async () => {

@@ -2,11 +2,13 @@ import { prReviewHeader, reviewMarker } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { RepoPr } from "../../integrations/git/gitHost.ts";
 import { approvalGate, assessRepoPr, otherPrsSettings, type Assessment } from "./repoPrAssess.ts";
+import { settleDecision } from "./repoPrs.ts";
 
 const ME = "owner";
 const AUTHOR = "alice";
 const A = "a".repeat(40);
 const B = "b".repeat(40);
+const C = "c".repeat(40);
 const NOW = new Date("2026-11-07T12:00:00Z");
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
@@ -126,6 +128,24 @@ describe("other people's PRs: the mode", () => {
         why: "waiting for the author",
       },
     );
+  });
+
+  it("hands over once the rounds are used up and changes are still asked for, rather than reviewing on", async () => {
+    const reviews = [1, 2, 3].map((round) =>
+      review({ head: [B, C, B][round - 1]!, verdict: "changes", counted: 1, round }, ago(400 - round * 50)),
+    );
+    const last = plan(await assess(pr({ reviews })));
+    expect(last).toMatchObject({ mode: "cap_reached", roundsUsed: 3, round: 4 });
+    const issue = { severity: "major" as const, title: "Races", body: "x", fyi: false };
+    expect(
+      settleDecision(
+        { decision: "request_changes", summary: "x", issues: [issue] },
+        { plan: last },
+        {
+          approve: true,
+        },
+      ),
+    ).toMatchObject({ outcome: "escalated", reason: "cap" });
   });
 });
 

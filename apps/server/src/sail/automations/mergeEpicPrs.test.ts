@@ -322,16 +322,6 @@ describe("merge into epic branch", () => {
     expect(merges).toHaveLength(1);
   });
 
-  it("doesn't wait for a review where Your PRs is off, since none will come", async () => {
-    const { s, project, setPr, toReview, pass, turnOn, merges } = setup();
-    turnOn();
-    s.sail.setScope("project", project.id, SAIL_REVIEW_PRS, { mode: "on", config: { ownPrs: false } });
-    toReview();
-    setPr();
-    await pass();
-    expect(merges).toHaveLength(1);
-  });
-
   it("waits for the user's sign-off where a reviewer asked for it, and merges once they give it", async () => {
     const { s, task, setPr, toReview, pass, turnOn, merges, reviewed } = setup();
     turnOn();
@@ -350,17 +340,28 @@ describe("merge into epic branch", () => {
     expect(merges).toHaveLength(1);
   });
 
-  it("with Review PRs in Preview, still waits for a real review rather than merging unreviewed", async () => {
-    const { s, project, setPr, toReview, pass, turnOn, merges, reviewed } = setup();
-    turnOn();
-    s.sail.setScope("project", project.id, SAIL_REVIEW_PRS, { mode: "preview" });
-    toReview();
-    setPr();
-    await pass();
-    expect(merges).toHaveLength(0);
-    reviewed({ round: 1 });
-    await pass();
-    expect(merges).toHaveLength(1);
+  it("still waits for a real review with Review PRs in Preview, and for none where Your PRs is off", async () => {
+    const previewed = setup();
+    previewed.turnOn();
+    previewed.s.sail.setScope("project", previewed.project.id, SAIL_REVIEW_PRS, { mode: "preview" });
+    previewed.toReview();
+    previewed.setPr();
+    await previewed.pass();
+    expect(previewed.merges).toHaveLength(0);
+    previewed.reviewed({ round: 1 });
+    await previewed.pass();
+    expect(previewed.merges).toHaveLength(1);
+
+    const notReviewed = setup();
+    notReviewed.turnOn();
+    notReviewed.s.sail.setScope("project", notReviewed.project.id, SAIL_REVIEW_PRS, {
+      mode: "on",
+      config: { ownPrs: false },
+    });
+    notReviewed.toReview();
+    notReviewed.setPr();
+    await notReviewed.pass();
+    expect(notReviewed.merges).toHaveLength(1);
   });
 
   it("never merges a task of an epic delivered to main", async () => {

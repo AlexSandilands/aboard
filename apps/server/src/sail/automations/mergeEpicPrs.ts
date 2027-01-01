@@ -49,7 +49,7 @@ interface MergeData {
 }
 
 /** Tries per PR head when a merge fails for a reason that may pass (a race, a network error), before asking the user. */
-export const MERGE_ATTEMPTS = 3;
+const MERGE_ATTEMPTS = 3;
 
 /** Earlier merge runs of this PR head; a retry only follows ones that ended without settling anything. */
 export function mergeRuns(runs: readonly SailRun[], linkId: string, headOid: string) {
@@ -144,7 +144,7 @@ function taskLine(task: TaskSummary, branch: string, runs: readonly SailRun[]): 
  * The epic PR's description: what the epic is, how it is delivered, and every task with its PR and reviews. It holds
  * no times, so it only changes when something in it does (its hash is in the update's dedupe key).
  */
-export function epicPrBody(
+function epicPrBody(
   epic: TaskSummary,
   children: readonly TaskSummary[],
   runsOf: (taskId: string) => readonly SailRun[],
@@ -177,7 +177,7 @@ export interface ConventionalHeader {
 const TYPES = new Set(["build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test"]);
 
 /** `type(scope)!: subject`, the header shape of config-conventional. Null for anything else. */
-export function parseConventionalHeader(title: string): ConventionalHeader | null {
+function parseConventionalHeader(title: string): ConventionalHeader | null {
   const match = /^([a-z]+)(?:\(([^()\s][^()]*)\))?(!)?: (\S.*)$/.exec(title.trim());
   if (!match || !TYPES.has(match[1]!)) return null;
   return { type: match[1]!, scope: match[2] ?? null, breaking: match[3] === "!", subject: match[4]!.trim() };
@@ -226,7 +226,7 @@ function cut(text: string, max: number): string {
  * the epic's gets one too (no epic number: a `#N` in the squash commit would link to the repo's issue #N). Otherwise
  * `Epic #N: <title>`.
  */
-export function epicPrTitle(epic: Pick<TaskSummary, "number" | "title">, childPrTitles: readonly string[]): string {
+function epicPrTitle(epic: Pick<TaskSummary, "number" | "title">, childPrTitles: readonly string[]): string {
   const children = childPrTitles.flatMap((t) => parseConventionalHeader(t) ?? []);
   if (children.length === 0) return `Epic ${taskLabel(epic)}: ${epic.title}`;
 

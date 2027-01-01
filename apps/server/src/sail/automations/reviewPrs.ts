@@ -116,7 +116,7 @@ export { SAIL_REVIEW_PRS };
 const MAX_BODY = 60_000;
 
 /** An earlier Sail review of the same PR, for the prompt of the next round. */
-export interface EarlierReview {
+interface EarlierReview {
   round: number;
   headOid: string;
   reviewUrl: string;
@@ -462,7 +462,7 @@ const bullet = (issue: PrReviewIssue) =>
  * The review as posted: the summary under Sail's header, the points that have no place in the diff and the FYI
  * ones in the body, and the rest as inline comments carrying Sail's mark. Built from `BRAND`, never a literal.
  */
-export function renderReview(
+function renderReview(
   verdict: { summary: string; issues: readonly PrReviewIssue[] },
   info: {
     round: number;
@@ -551,10 +551,7 @@ export function reviewHandoff(actionable: number, round: number, maxRounds: numb
 }
 
 /** Reviews Sail posted on the link, oldest first. A verdict carried forward posted nothing of its own. */
-export function earlierReviews(
-  runs: ReadonlyArray<Parameters<typeof prReviewOutput>[0]>,
-  linkId: string,
-): EarlierReview[] {
+function earlierReviews(runs: ReadonlyArray<Parameters<typeof prReviewOutput>[0]>, linkId: string): EarlierReview[] {
   return runs
     .flatMap((run) => {
       const out = prReviewOutput(run);
@@ -960,7 +957,7 @@ function fixPrsTakes(
  * nothing to tell it: a clean verdict, or Fix PRs nudging that thread with the reviews itself (two messages would have
  * two agents pushing fixes). Its wording says whether Fix PRs is taking the fixes, so the thread leaves them alone.
  */
-export function reviewThreadMessage(input: {
+function reviewThreadMessage(input: {
   number: number;
   headOid: string;
   reviewers: readonly ReviewerAtHead[];

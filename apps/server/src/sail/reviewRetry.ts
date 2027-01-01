@@ -10,7 +10,7 @@ import type { Services } from "../services/types.ts";
 const NOT_STARTED = "notStarted";
 
 /** How long after such a try the next one waits, so a few aren't used up while the cause is still there. */
-export const NOT_STARTED_RETRY_MS = 60_000;
+const NOT_STARTED_RETRY_MS = 60_000;
 
 /** The output of a try that hit a passing error before its agent started. */
 export const NOT_STARTED_RETRY = { retry: true, [NOT_STARTED]: true };

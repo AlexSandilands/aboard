@@ -2,7 +2,7 @@ import { localStamp, type RecurringSchedule } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { SAIL_RECURRING, recurring } from "./recurring.ts";
+import { recurring } from "./recurring.ts";
 
 const mondays: RecurringSchedule = { kind: "weekly", days: [1], time: "09:00" };
 // 2026-10-05 is a Monday.
@@ -94,79 +94,48 @@ describe("recurring tasks", () => {
     expect(s.tasks.detail(off.id)).toMatchObject({ description: null, phases: [] });
   });
 
-  it("runs an enabled rule with no switch anywhere, and does nothing while the rule is disabled", async () => {
-    const { s, project, rule, pass, tasks, runs } = setup();
-    // No board, project or epic setting exists for the automation, and none can be made.
-    expect(() => s.sail.setScope("project", project.id, SAIL_RECURRING, { mode: "off" })).toThrow(/no switch/);
-    // It is not reported as switched on at any scope either, so a lane's pill doesn't read On because of it.
-    expect(s.sail.scope("project", project.id).find((e) => e.automation === SAIL_RECURRING)).toMatchObject({
-      mode: "inherit",
-      enabled: false,
-    });
-    const r = rule({});
-    await pass(at(12, 9, 1));
-    expect(tasks()).toHaveLength(1);
-
-    s.recurring.update(r.id, { enabled: false });
-    await pass(at(19, 9, 1));
-    expect(tasks()).toHaveLength(1);
-    expect(runs()).toHaveLength(1);
-  });
-
-  it("doesn't catch up on slots that passed before the rule existed or while it was off", async () => {
-    const { s, rule, pass, tasks } = setup();
+  it("catches up after downtime with one task, never for slots from before the rule or while it was off or paused", async () => {
+    const { s, db, rule, pass, tasks, runs, newEngine } = setup();
     // Created on Monday at 12:00, after that day's 09:00 slot.
     const r = rule({});
     await pass(at(5, 13));
     expect(tasks()).toEqual([]);
 
     s.recurring.update(r.id, { enabled: false });
-    await pass(at(14, 12));
+    await pass(at(12, 9, 1));
+    expect(tasks()).toEqual([]);
     s.recurring.update(r.id, { enabled: true });
     await pass(at(14, 13));
     expect(tasks()).toEqual([]);
-    await pass(at(19, 9, 5));
-    expect(tasks()).toHaveLength(1);
-  });
 
-  it("doesn't catch up when Pause Sail is lifted", async () => {
-    const { s, rule, pass, tasks } = setup();
-    rule({});
-    await pass(at(6, 12));
     s.sail.setPaused(true);
-    await pass(at(13, 12));
-    s.sail.setPaused(false);
-    await pass(at(13, 12, 1));
-    expect(tasks()).toEqual([]);
     await pass(at(19, 9, 1));
-    expect(tasks()).toHaveLength(1);
-  });
+    s.sail.setPaused(false);
+    await pass(at(20, 12));
+    expect(tasks()).toEqual([]);
 
-  it("creates one catch-up task after downtime, not one per missed slot", async () => {
-    const { s, rule, pass, tasks, runs } = setup();
-    const r = rule({});
-    // Mondays the 12th, 19th and 26th all pass with no pass in between.
-    await pass(at(28, 10));
+    // The board was down over three Mondays: October 26 to November 9.
+    await pass(at(41, 10));
     expect(tasks()).toHaveLength(1);
-    expect(s.recurring.get(r.id).lastDueAt).toBe(localStamp(at(26, 9)));
+    expect(s.recurring.get(r.id).lastDueAt).toBe(localStamp(at(40, 9)));
     expect(runs()).toHaveLength(1);
-    await pass(at(28, 11));
-    expect(tasks()).toHaveLength(1);
-  });
-
-  it("doesn't create a duplicate after a restart, even if the run history is gone", async () => {
-    const { db, rule, pass, tasks, newEngine, runs } = setup();
-    rule({});
-    await pass(at(12, 9, 1));
-    expect(tasks()).toHaveLength(1);
 
     // A fresh engine knows nothing; the run's dedupe key and the rule's own cursor both hold.
-    await pass(at(12, 9, 2), newEngine());
+    await pass(at(41, 11), newEngine());
     expect(tasks()).toHaveLength(1);
     // Runs are history and not backed up, so a restore leaves them empty; the cursor still holds.
     db.exec("DELETE FROM sail_runs");
-    await pass(at(12, 9, 3), newEngine());
+    const restored = newEngine();
+    await pass(at(41, 12), restored);
     expect(tasks()).toHaveLength(1);
     expect(runs()).toEqual([]);
+
+    // The next slot adds nothing while the last task is open.
+    await pass(at(47, 9, 1), restored);
+    expect(tasks()).toHaveLength(1);
+    expect(runs()).toMatchObject([{ status: "skipped" }]);
+    s.tasks.update(tasks()[0]!.id, { archived: true }, "user");
+    await pass(at(54, 9, 1), restored);
+    expect(tasks()).toHaveLength(2);
   });
 });

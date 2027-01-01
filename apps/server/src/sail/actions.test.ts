@@ -325,50 +325,52 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
   });
 
-  it("asks before a headless agent starts, and starts none it refuses, leaving no worktree or branch of its own", async () => {
-    const { jobs, start } = setup();
-    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
-    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
-    const refused = new RunAbandonedError("its T3 Code thread may still be at work");
-    await expect(
-      start({
-        options: { runner: "headless" },
-        beforeLaunch: () => Promise.reject(refused),
-      }),
-    ).rejects.toBe(refused);
-    expect(jobs).toEqual([]);
-    // The run recorded no worktree, so cleanup would never find the one it made.
-    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
-    expect(branches()).toBe(before.branches);
-  });
-
-  it("asks again right before the agent's process, after the provider's setup, and links its session only then", async () => {
-    const { h, task, jobs, start, linked } = setup();
-    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
-    const before = {
+  it("starts no headless agent that is refused at any ask before its process, leaving no worktree, branch or session", async () => {
+    const { h, task, jobs, linked, start } = setup();
+    const left = () => ({
       worktrees: git(repo.checkout, "worktree", "list"),
-      branches: branches(),
-    };
-    const sessions = () => h.services.tasks.summary(task.id).links.filter((l) => l.kind === "agent_session");
-    // Fine once the worktree is made; an older agent of the task's is at work again by the time the process would start.
-    const refused = new RunAbandonedError("its T3 Code thread may still be at work");
-    const asked: number[] = [];
-    const beforeLaunch = async () => {
-      asked.push(sessions().length);
-      if (asked.length > 1) throw refused;
-    };
-    await expect(start({ options: { runner: "headless" }, beforeLaunch })).rejects.toBe(refused);
-    // Its own session wasn't linked yet when it was asked, so it couldn't be taken for another agent's.
-    expect(asked).toEqual([0, 0]);
-    expect(jobs).toEqual([]);
-    expect(linked).toEqual([]);
-    expect(sessions()).toEqual([]);
-    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
-    expect(branches()).toBe(before.branches);
-  });
+      branches: git(repo.checkout, "branch", "--list", "sail/*"),
+      sessions: h.services.tasks.summary(task.id).links.filter((l) => l.kind === "agent_session"),
+      linked: [...linked],
+      jobs: jobs.length,
+    });
+    const before = left();
+    expect(before).toMatchObject({ branches: "", sessions: [], linked: [], jobs: 0 });
 
-  it("asks the lease before Start planned's last word and checks it holds after, both before the worktree's agent and at its process", async () => {
-    const { jobs, start } = setup();
+    const busy = new RunAbandonedError("its T3 Code thread may still be at work");
+    const lost = new RunAbandonedError("its leave from the board to start ran out");
+    const unreachable = new Error("https://cortex.test can't be reached right now");
+    /** Start planned's rule is asked once the worktree is made, then right before the process, after the CLI's setup. */
+    const cases = [
+      { what: "the rule refuses once the worktree is made", at: 1, rule: busy, leaseGone: false, told: busy },
+      { what: "the rule refuses at the process", at: 2, rule: busy, leaseGone: false, told: busy },
+      { what: "the rule can't be asked at the process", at: 2, rule: unreachable, leaseGone: false, told: unreachable },
+      { what: "the lease runs out while the rule is asked", at: 2, rule: null, leaseGone: true, told: lost },
+      // The link to the board dropped: the lease's refusal is what happened, not the failed request.
+      { what: "the lease is gone when the rule can't be asked", at: 2, rule: unreachable, leaseGone: true, told: lost },
+    ];
+    for (const { what, at, rule, leaseGone, told } of cases) {
+      let asks = 0;
+      const sessions: unknown[] = [];
+      const failure = await start({
+        options: { runner: "headless" },
+        stillAllowed: async () => {},
+        beforeLaunch: async () => {
+          // Its own session isn't linked yet, so the rule can't take it for another agent's.
+          sessions.push(left().sessions);
+          if (++asks === at && rule) throw rule;
+        },
+        stillHolds: () => {
+          if (leaseGone && asks >= at) throw lost;
+        },
+      }).catch((error: unknown) => error);
+      expect(failure, `case: ${what}`).toBe(told);
+      expect(asks, `case: ${what}`).toBe(at);
+      expect(sessions, `case: ${what}`).toEqual(Array.from({ length: at }, () => []));
+      // The run recorded no worktree, so cleanup would never find one left here.
+      expect(left(), `case: ${what}`).toEqual(before);
+    }
+
     const asked: string[] = [];
     await start({
       options: { runner: "headless" },
@@ -378,78 +380,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
     // Before the worktree, then after it (lease, rule, holds), then right before the process (the same again).
     expect(asked).toEqual(["lease", "lease", "rule", "holds", "lease", "rule", "holds"]);
-    expect(jobs).toHaveLength(1);
-  });
-
-  it("starts nothing when the lease stopped holding while Start planned's last word was asked", async () => {
-    const { jobs, start } = setup();
-    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
-    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
-    let rules = 0;
-    let holds = true;
-    const lost = new RunAbandonedError("its leave from the board to start ran out");
-    await expect(
-      start({
-        options: { runner: "headless" },
-        stillAllowed: async () => {},
-        // The rule's answer is slow at the process: the grant runs out meanwhile.
-        beforeLaunch: async () => {
-          if (++rules > 1) holds = false;
-        },
-        stillHolds: () => {
-          if (!holds) throw lost;
-        },
-      }),
-    ).rejects.toBe(lost);
-    expect(jobs).toEqual([]);
-    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
-    expect(branches()).toBe(before.branches);
-  });
-
-  it("tells a last word that couldn't be asked as the lease's refusal once the lease is gone, and removes the worktree", async () => {
-    const { jobs, start } = setup();
-    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
-    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
-    let rules = 0;
-    let connected = true;
-    const lost = new RunAbandonedError("engine isn't connected to the board");
-    await expect(
-      start({
-        options: { runner: "headless" },
-        stillAllowed: async () => {},
-        // The link drops as the machine asks Cortex at the process.
-        beforeLaunch: async () => {
-          if (++rules > 1) {
-            connected = false;
-            throw new Error("https://cortex.test can't be reached right now");
-          }
-        },
-        stillHolds: () => {
-          if (!connected) throw lost;
-        },
-      }),
-    ).rejects.toBe(lost);
-    expect(jobs).toEqual([]);
-    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
-    expect(branches()).toBe(before.branches);
-  });
-
-  it("removes the worktree when the last word at the process fails for another reason, before anything ran", async () => {
-    const { jobs, start } = setup();
-    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
-    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
-    let rules = 0;
-    await expect(
-      start({
-        options: { runner: "headless" },
-        beforeLaunch: async () => {
-          if (++rules > 1) throw new Error("https://cortex.test can't be reached right now");
-        },
-      }),
-    ).rejects.toThrow("can't be reached");
-    expect(jobs).toEqual([]);
-    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
-    expect(branches()).toBe(before.branches);
+    expect(left()).toMatchObject({ jobs: 1, linked: [SESSION] });
   });
 
   it("lets one run at a time work in a plain folder, across the runners of every board on the machine", async () => {
@@ -790,43 +721,70 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(plain.jobs[0]!.env).not.toHaveProperty("MCP_CONNECTION_NONBLOCKING");
   });
 
-  it("points the agent's git at the config hook only when git lists it, else at the folder guard", async () => {
-    const listed = setup({ probeHooks: async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\nhook from hookdir\n` }) });
-    await listed.start({ options: { runner: "headless" } });
-    const config = listed.jobs[0]!.env?.GIT_CONFIG_PARAMETERS;
-    expect(config).toContain(`'hook.${GUARD_HOOK_NAME}.command=`);
-    // With the folder guard as a backstop, for an older git the agent's shell may find first.
-    expect(config).toMatch(/^'core.hooksPath=.*sail-hooks' /);
-    // An older git, or one that couldn't be asked: the folder guard, never none.
-    for (const probeHooks of [async () => ({ code: 129, stdout: "" }), async () => null]) {
-      const older = setup({ probeHooks });
-      await older.start({ options: { runner: "headless" } });
-      expect(older.jobs[0]!.env?.GIT_CONFIG_PARAMETERS).toMatch(/^'core.hooksPath=.*sail-hooks'$/);
-      expect(older.patches).not.toContainEqual({ needsAttention: true });
-    }
-  });
-
-  it("puts back a folder guard the agent's hook installer wrote over, and flags the run", async () => {
-    let hooks = "";
-    const { h, task, start, patches } = setup({
-      probeHooks: async () => null,
-      agent: async (job) => {
-        // What lefthook or husky does: write where the agent's git says hooks live.
-        const env = childEnvironment(job.env);
-        hooks = resolvePath(
-          job.cwd,
-          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
-        );
-        writeFileSync(join(hooks, "pre-push"), "#!/bin/sh\nexit 0\n");
-        return result({ result: "Done", session_id: SESSION });
+  it("puts back a push guard the agent overwrote or deleted, and flags the run if it was the one its git used", async () => {
+    const listsIt: ProbeHooks = async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\nhook from hookdir\n` });
+    const olderGit: ProbeHooks = async () => ({ code: 129, stdout: "" });
+    const cantAsk: ProbeHooks = async () => null;
+    /** Where the agent's git says hooks live, as lefthook or husky asks: the folder guard. */
+    const hooksDir = (job: AgentJob) =>
+      resolvePath(
+        job.cwd,
+        execFileSync("git", ["rev-parse", "--git-path", "hooks"], {
+          cwd: job.cwd,
+          env: childEnvironment(job.env),
+          encoding: "utf8",
+        }).trim(),
+      );
+    const configGuard = (job: AgentJob) =>
+      /'hook\.[^.]+\.command='\\''(.*?)'\\'''/.exec(job.env?.GIT_CONFIG_PARAMETERS ?? "")?.[1] ?? null;
+    const overwrite = (path: string) => writeFileSync(path, "#!/bin/sh\nexit 0\n");
+    const overwriteFolder = (job: AgentJob) => overwrite(join(hooksDir(job), "pre-push"));
+    const cases = [
+      { what: "folder guard overwritten", probeHooks: olderGit, tamper: overwriteFolder, config: false, flagged: true },
+      {
+        what: "folder guard deleted",
+        probeHooks: cantAsk,
+        tamper: (job: AgentJob) => rmSync(hooksDir(job), { recursive: true }),
+        config: false,
+        flagged: true,
       },
-    });
-    await start({ options: { runner: "headless" } });
-    expect(hooks).toMatch(/sail-hooks$/);
-    expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Sail refused this push");
-    expect(patches).toContainEqual({ needsAttention: true });
-    const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
-    expect(notes.map((e) => e.payload)).toContainEqual({ text: GUARD_REPLACED_NOTE });
+      // With the config hook at work the folder is only a backstop, for an older git the agent's shell may find first.
+      { what: "backstop overwritten", probeHooks: listsIt, tamper: overwriteFolder, config: true, flagged: false },
+      {
+        what: "config guard overwritten",
+        probeHooks: listsIt,
+        tamper: (job: AgentJob) => overwrite(configGuard(job)!),
+        config: true,
+        flagged: true,
+      },
+    ];
+    for (const { what, probeHooks, tamper, config, flagged } of cases) {
+      let guard = { folder: "", config: null as string | null };
+      const { h, task, jobs, start, patches } = setup({
+        probeHooks,
+        agent: async (job) => {
+          guard = { folder: join(hooksDir(job), "pre-push"), config: configGuard(job) };
+          tamper(job);
+          return result({ result: "Done", session_id: SESSION });
+        },
+      });
+      await start({ options: { runner: "headless" } });
+      // Never no guard: the folder is always armed, the config hook only where git lists it.
+      expect(jobs[0]!.env?.GIT_CONFIG_PARAMETERS, `case: ${what}`).toMatch(
+        config ? /^'core.hooksPath=.*sail-hooks' / : /^'core.hooksPath=.*sail-hooks'$/,
+      );
+      expect(guard.config !== null, `case: ${what}`).toBe(config);
+      expect(readFileSync(guard.folder, "utf8"), `case: ${what}`).toContain("Sail refused this push");
+      expect(
+        patches.some((p) => p.needsAttention === true),
+        `case: ${what}`,
+      ).toBe(flagged);
+      const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
+      expect(
+        notes.some((e) => e.payload.text === GUARD_REPLACED_NOTE),
+        `case: ${what}`,
+      ).toBe(flagged);
+    }
   });
 
   it("flags a run that pushed to the default branch past the guard, naming the commits", async () => {
@@ -883,60 +841,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     },
   );
 
-  it("in config mode, puts back the folder backstop an installer wrote over without flagging, but flags a changed config guard", async () => {
-    const listed = async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\n` });
-    let hooks = "";
-    const installer = setup({
-      probeHooks: listed,
-      agent: async (job) => {
-        // What lefthook or husky does: write where the agent's git says hooks live, the folder backstop.
-        const env = childEnvironment(job.env);
-        hooks = resolvePath(
-          job.cwd,
-          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
-        );
-        writeFileSync(join(hooks, "pre-push"), "#!/bin/sh\nexit 0\n");
-        return result({ result: "Done", session_id: SESSION });
-      },
-    });
-    await installer.start({ options: { runner: "headless" } });
-    expect(hooks).toMatch(/sail-hooks$/);
-    expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Sail refused this push");
-    expect(installer.patches).not.toContainEqual({ needsAttention: true });
-
-    const tampered = setup({
-      probeHooks: listed,
-      agent: async (job) => {
-        const command = /'hook\.[^.]+\.command='\\''(.*?)'\\'''/.exec(job.env?.GIT_CONFIG_PARAMETERS ?? "")?.[1];
-        writeFileSync(command!, "#!/bin/sh\nexit 0\n");
-        return result({ result: "Done", session_id: SESSION });
-      },
-    });
-    await tampered.start({ options: { runner: "headless" } });
-    expect(tampered.patches).toContainEqual({ needsAttention: true });
-  });
-
-  it("makes the folder guard again when the agent deletes it, and flags the run", async () => {
-    let hooks = "";
-    const { h, task, start, patches } = setup({
-      probeHooks: async () => null,
-      agent: async (job) => {
-        const env = childEnvironment(job.env);
-        hooks = resolvePath(
-          job.cwd,
-          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
-        );
-        rmSync(hooks, { recursive: true });
-        return result({ result: "Done", session_id: SESSION });
-      },
-    });
-    await start({ options: { runner: "headless" } });
-    expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Sail refused this push");
-    expect(patches).toContainEqual({ needsAttention: true });
-    const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
-    expect(notes.map((e) => e.payload)).toContainEqual({ text: GUARD_REPLACED_NOTE });
-  });
-
   it("keeps a read-only agent that reads untrusted text away from MCP servers and other files", async () => {
     const { jobs, start } = setup({ agent: async () => result({ result: "ok" }) });
     await start({ options: { runner: "headless" }, access: "read-only", untrustedInput: true });
@@ -947,57 +851,32 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(args).not.toContain("Read");
   });
 
-  describe("expecting a head commit", () => {
-    it("starts the agent when the worktree is at it", async () => {
-      const { jobs, start } = setup();
-      await start({
-        options: { runner: "headless" },
-        workspace: { branch: "feature" },
-        expectHead: git(repo.checkout, "rev-parse", "feature"),
-      });
-      expect(jobs).toHaveLength(1);
-    });
+  it("starts an agent on a PR only at the head it was sent for, telling a branch that moved on from an unrelated commit", async () => {
+    const { run, task, jobs, start, patches } = setup();
+    const feature = git(repo.checkout, "rev-parse", "feature");
+    // main's commit is an ancestor of feature's tip: the branch moved on from it.
+    const old = git(repo.checkout, "rev-parse", "main");
+    git(repo.checkout, "commit", "--quiet", "--allow-empty", "-m", "elsewhere");
+    const elsewhere = git(repo.checkout, "rev-parse", "HEAD");
+    const startAt = (expectHead: string) =>
+      start({ options: { runner: "headless" }, workspace: { branch: "feature" }, expectHead });
 
-    it("refuses before the agent starts when the branch has moved past it", async () => {
-      const { jobs, start } = setup();
-      // main's commit is an ancestor of feature's tip: the branch moved on from it.
-      const old = git(repo.checkout, "rev-parse", "main");
-      const failure = await start({
-        options: { runner: "headless" },
-        workspace: { branch: "feature" },
-        expectHead: old,
-      }).catch((error: unknown) => error);
+    for (const [expectHead, moved, message] of [
+      [old, true, ""],
+      [elsewhere, false, "not the PR's head"],
+    ] as const) {
+      const failure = await startAt(expectHead).catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(WorktreeHeadError);
-      expect(failure).toMatchObject({ moved: true, head: git(repo.checkout, "rev-parse", "feature") });
+      expect(failure).toMatchObject({ moved, head: feature, message: expect.stringContaining(message) });
       expect(jobs).toEqual([]);
-    });
-
-    it("removes the worktree it made when the check refuses, since the run never records it", async () => {
-      const { run, task, start, patches } = setup();
-      const old = git(repo.checkout, "rev-parse", "main");
-      await start({ options: { runner: "headless" }, workspace: { branch: "feature" }, expectHead: old }).catch(
-        () => null,
-      );
-      const path = join(repo.worktrees, "app", `${task.number}-${run.id.slice(0, 8)}`);
-      expect(existsSync(path)).toBe(false);
+      // The run never records the worktree, so the refusal removes it.
+      expect(existsSync(join(repo.worktrees, "app", `${task.number}-${run.id.slice(0, 8)}`))).toBe(false);
       expect(git(repo.checkout, "branch", "--list", "sail/*")).toBe("");
       expect(patches).toEqual([]);
-    });
+    }
 
-    it("refuses, saying it isn't the PR's, when the worktree is at an unrelated commit", async () => {
-      const { jobs, start } = setup();
-      git(repo.checkout, "commit", "--quiet", "--allow-empty", "-m", "elsewhere");
-      const elsewhere = git(repo.checkout, "rev-parse", "HEAD");
-      const failure = await start({
-        options: { runner: "headless" },
-        workspace: { branch: "feature" },
-        expectHead: elsewhere,
-      }).catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(WorktreeHeadError);
-      expect(failure).toMatchObject({ moved: false });
-      expect((failure as Error).message).toContain("not the PR's head");
-      expect(jobs).toEqual([]);
-    });
+    await startAt(feature);
+    expect(jobs).toHaveLength(1);
   });
 
   it("lets a read-only agent read the default branch, but never an agent that can push", async () => {
@@ -1259,33 +1138,9 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(jobs[0]!.command).toBe("codex");
     });
 
-    it("runs an automation whose tool slot names the user's MCP server on the provider that has it, or its own choice", async () => {
-      const lists: Partial<Record<AgentHarness, string[]>> = { "claude-code": ["github"], codex: ["linear"] };
-      const withLists = () =>
-        setup({
-          agent: async () => result({ result: "ok", session_id: SESSION }),
-          userMcpServers: async (provider) => lists[provider] ?? null,
-        });
-      const { jobs, start } = withLists();
-      // The fake answers as Claude Code would, so the Codex run fails to parse; what ran, and how, is the point.
-      await start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] }).catch(() => {});
-      expect(jobs[0]!.command).toBe("codex");
-      expect(jobs[0]!.args.join(" ")).toContain('mcp_servers.linear.tools.get_issue.approval_mode="approve"');
-      // The automation's own choice wins, also when both have it.
-      lists["claude-code"] = ["linear"];
-      const own = withLists();
-      await own.start({
-        options: { runner: "headless" },
-        tools: ["mcp__linear__get_issue"],
-        mcpProvider: "claude-code",
-      });
-      expect(own.jobs[0]!.args[0]).toBe("-p");
-      expect(own.jobs[0]!.args.join(" ")).toContain("mcp__linear__get_issue");
-    });
-
-    it("refuses an automation whose tools name a server the picked provider doesn't list, before it starts", async () => {
+    it("runs an automation that uses the user's MCP server on a provider that has it, and refuses a picked one that doesn't", async () => {
       const listed: AgentHarness[] = [];
-      const lists: Partial<Record<AgentHarness, string[] | null>> = { codex: ["github"], "claude-code": null };
+      const lists: Partial<Record<AgentHarness, string[] | null>> = { codex: ["linear"], "claude-code": ["github"] };
       const setupOn = () =>
         setup({
           agent: async () => result({ result: "ok", session_id: SESSION }),
@@ -1294,13 +1149,22 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
             return lists[asked] ?? null;
           },
         });
-      const codex = setupOn();
       const linear = { options: { runner: "headless" as const }, tools: ["mcp__linear__get_issue"] };
+      const routed = setupOn();
+      // The fake answers as Claude Code would, so the Codex run fails to parse; what ran, and how, is the point.
+      await routed.start(linear).catch(() => {});
+      expect(routed.jobs[0]!.command).toBe("codex");
+      expect(routed.jobs[0]!.args.join(" ")).toContain('mcp_servers.linear.tools.get_issue.approval_mode="approve"');
+
+      lists.codex = ["github"];
+      listed.length = 0;
+      const codex = setupOn();
       await expect(codex.start({ ...linear, mcpProvider: "codex" })).rejects.toThrow(
         `The MCP server "linear" isn't installed in Codex.`,
       );
       expect(codex.jobs).toHaveLength(0);
       // A list it couldn't read refuses nothing, and a run that names none of the user's servers asks for none.
+      lists["claude-code"] = null;
       const claude = setupOn();
       await claude.start({ ...linear, mcpProvider: "claude-code" });
       expect(claude.jobs).toHaveLength(1);
@@ -1383,54 +1247,47 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       await expect(readFile(schemaPath, "utf8")).rejects.toThrow("ENOENT");
     });
 
-    it("runs a PR review on Codex alone with nothing chosen, with no note about its reads", async () => {
-      const { h, jobs, start, patches } = setup({
-        agent: async () =>
-          [
-            JSON.stringify({ type: "thread.started", thread_id: CODEX_ID }),
-            JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "{}" } }),
-            JSON.stringify({ type: "turn.completed" }),
-          ].join("\n"),
-      });
-      h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
-      await start({
-        options: { runner: "headless" },
+    it("runs what is locked down on Codex read-only, without the user's config, saying what Codex can't confine", async () => {
+      const answer = async () =>
+        [
+          JSON.stringify({ type: "thread.started", thread_id: CODEX_ID }),
+          JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "{}" } }),
+          JSON.stringify({ type: "turn.completed" }),
+        ].join("\n");
+      const outputSchema = { type: "object", properties: {} };
+      const codexRun = async (request: Partial<RunnerRequest>, detached = false) => {
+        const { h, run, jobs, start, patches, worktrees } = setup({ agent: answer });
+        h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
+        await start({ options: {}, ...request, run: detached ? { ...run, taskId: null } : run });
+        const job = jobs[0]!;
+        expect(job.command).toBe("codex");
+        expect(job.args).toEqual(
+          expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ignore-rules"]),
+        );
+        const inWorktree = !relative(worktrees, job.cwd).startsWith("..");
+        return { job, inWorktree, detail: patches.map((p) => p.detail ?? "").join("\n") };
+      };
+
+      // A PR review reads through its run tools alone, so there is nothing to warn of.
+      const review = await codexRun({
         operation: "prReview",
         shape: "prReview",
         access: "read-only",
         isolated: true,
         runTools: { pr: { host: "github.com", repo: "acme/app", number: 7 } },
-        outputSchema: { type: "object", properties: {} },
+        outputSchema,
       });
-      expect(jobs[0]!.command).toBe("codex");
-      expect(jobs[0]!.args).toEqual(
-        expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ignore-rules"]),
-      );
-      expect(patches.some((p) => p.detail?.includes("Codex can't confine its file reads"))).toBe(false);
-    });
+      expect(review.detail).not.toContain("Codex can't confine its file reads");
 
-    it("runs a locked-down run on a Codex model typed for it, with the note in the run's detail", async () => {
-      const { h, task, jobs, start, patches } = setup({
-        agent: async () =>
-          [
-            JSON.stringify({ type: "thread.started", thread_id: CODEX_ID }),
-            JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "{}" } }),
-            JSON.stringify({ type: "turn.completed" }),
-          ].join("\n"),
-      });
-      h.services.settings.update({ modelProfiles: [codexProfile("codex")] });
-      h.services.tasks.update(task.id, { labels: ["other"] }, "test");
-      await start({
-        options: { runner: "headless", modelChoice: { provider: "codex", model: "gpt-5.5-codex" } },
-        access: "read-only",
-        untrustedInput: true,
-        outputSchema: { type: "object", properties: {} },
-      });
-      const args = jobs[0]!.args;
-      expect(args).toEqual(
-        expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ignore-rules"]),
-      );
-      expect(patches.some((p) => p.detail?.includes("Codex can't confine its file reads"))).toBe(true);
+      const untrusted = await codexRun({ access: "read-only", untrustedInput: true, outputSchema });
+      expect(untrusted.inWorktree).toBe(true);
+      expect(untrusted.detail).toContain("Codex can't confine its file reads");
+
+      const noTools = await codexRun({ access: "none", operation: "customDetached" }, true);
+      expect(noTools.inWorktree).toBe(false);
+      expect(noTools.job.cwd).toContain("-no-tools-");
+      expect(existsSync(noTools.job.cwd)).toBe(false);
+      expect(noTools.detail).toContain("Codex can't be started with no tools");
     });
   });
 
@@ -1483,64 +1340,50 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(launches[0]).not.toHaveProperty("baseRef");
     });
 
-    it("starts T3 from a PR branch on origin and tells the agent where to push", async () => {
-      const { launches, start } = setup({ t3: T3_UP });
-      await start({ options: { runner: "t3" }, workspace: { branch: "feature" } });
-      expect(launches[0]).toMatchObject({ baseRef: "feature", startFromOrigin: true });
-      expect(launches[0]).not.toHaveProperty("maxRuntimeMode");
-      expect(launches[0]!.prompt).toContain("git push origin HEAD:feature");
-      expect(launches[0]!.prompt).toContain("never push to `main` and never");
-      await expect(
-        setup({ t3: T3_UP }).start({ options: { runner: "t3" }, workspace: { branch: "main" } }),
-      ).rejects.toThrow("default branch");
-    });
-
-    it("starts T3 from origin's copy of an epic's branch and says to open the PR against it", async () => {
-      const { launches, start } = setup({ t3: T3_UP });
-      await start({ options: { runner: "t3" }, workspace: { prBase: "epic/4-checkout" } });
-      expect(launches[0]).toMatchObject({ baseRef: "epic/4-checkout", startFromOrigin: true });
-      expect(launches[0]!.prompt).toContain("Your worktree starts from `epic/4-checkout`.");
-      expect(launches[0]!.prompt).toContain("gh pr create --base epic/4-checkout");
-      expect(launches[0]!.prompt).toContain("never merge a pull request");
-    });
-
-    it("names the task's target branch, which may be the default branch by name", async () => {
+    it("starts T3 from the run's branch, and tells the agent where to push and which branches to keep off", async () => {
       const { h, task, launches, start } = setup({ t3: T3_UP });
-      h.services.tasks.update(task.id, { targetBranch: "develop" }, "user");
-      await start({ options: { runner: "t3" }, workspace: { prBase: "develop" } });
-      expect(launches[0]).toMatchObject({ baseRef: "develop", startFromOrigin: true });
-      expect(launches[0]!.prompt).toContain("against `develop`, the task's target branch");
-      expect(launches[0]!.prompt).toContain("never push to `main` or `develop`");
-      expect(launches[0]!.prompt).not.toContain("Sail merges it");
+      const launch = async (workspace: RunnerRequest["workspace"], targetBranch: string | null = null) => {
+        h.services.tasks.update(task.id, { targetBranch }, "user");
+        await start({ options: { runner: "t3" }, ...(workspace ? { workspace } : {}) });
+        const { baseRef, startFromOrigin, prompt } = launches.at(-1)!;
+        return { base: { baseRef, startFromOrigin }, prompt };
+      };
 
-      h.services.tasks.update(task.id, { targetBranch: "main" }, "user");
-      await start({ options: { runner: "t3" }, workspace: { prBase: "main" } });
-      expect(launches[1]).toMatchObject({ baseRef: "main", startFromOrigin: true });
-      expect(launches[1]!.prompt).toContain("never push to `main` and never merge");
-    });
+      const pr = await launch({ branch: "feature" });
+      expect(pr.base).toEqual({ baseRef: "feature", startFromOrigin: true });
+      expect(pr.prompt).toContain("git push origin HEAD:feature");
+      expect(pr.prompt).toContain("never push to `main` and never");
+      // The branch the pull request goes into is off limits too.
+      const targeted = await launch({ branch: "feature" }, "develop");
+      expect(targeted.base.baseRef).toBe("feature");
+      expect(targeted.prompt).toContain("never push to `main` or `develop`");
+      expect(targeted.prompt).not.toContain("gh pr create");
 
-    it("tells a run on a pull request's own branch to keep off the branch it goes into", async () => {
-      const { h, task, launches, start } = setup({ t3: T3_UP });
-      h.services.tasks.update(task.id, { targetBranch: "develop" }, "user");
-      await start({ options: { runner: "t3" }, workspace: { branch: "feature" } });
-      expect(launches[0]).toMatchObject({ baseRef: "feature" });
-      expect(launches[0]!.prompt).toContain("never push to `main` or `develop`");
-      expect(launches[0]!.prompt).not.toContain("gh pr create");
-    });
+      const epic = await launch({ prBase: "epic/4-checkout" });
+      expect(epic.base).toEqual({ baseRef: "epic/4-checkout", startFromOrigin: true });
+      expect(epic.prompt).toContain("gh pr create --base epic/4-checkout");
+      expect(epic.prompt).toContain("never merge a pull request");
 
-    it("starts T3 from origin's copy of every base for a run on a machine (fromOrigin)", async () => {
-      const { launches, start } = setup({ t3: T3_UP });
-      // No base named: the default branch, from origin.
-      await start({ options: { runner: "t3" }, workspace: { fromOrigin: true } });
-      expect(launches[0]).toMatchObject({ startFromOrigin: true });
-      expect(launches[0]).not.toHaveProperty("baseRef");
-      await start({ options: { runner: "t3" }, workspace: { baseRef: "feature", fromOrigin: true } });
-      expect(launches[1]).toMatchObject({ baseRef: "feature", startFromOrigin: true });
-      // On a board, a base the automation named is taken as it is here, and none is T3's own choice.
-      await start({ options: { runner: "t3" }, workspace: { baseRef: "feature" } });
-      expect(launches[2]).not.toHaveProperty("startFromOrigin");
-      await start({ options: { runner: "t3" } });
-      expect(launches[3]).not.toHaveProperty("startFromOrigin");
+      const target = await launch({ prBase: "develop" }, "develop");
+      expect(target.base).toEqual({ baseRef: "develop", startFromOrigin: true });
+      expect(target.prompt).toContain("against `develop`, the task's target branch");
+      expect(target.prompt).toContain("never push to `main` or `develop`");
+      const main = await launch({ prBase: "main" }, "main");
+      expect(main.base).toEqual({ baseRef: "main", startFromOrigin: true });
+      expect(main.prompt).toContain("never push to `main` and never merge");
+
+      // On a machine every base is origin's copy; on a board one the automation named is taken as it is here.
+      expect((await launch({ fromOrigin: true })).base).toEqual({ baseRef: undefined, startFromOrigin: true });
+      expect((await launch({ baseRef: "feature", fromOrigin: true })).base).toEqual({
+        baseRef: "feature",
+        startFromOrigin: true,
+      });
+      expect((await launch({ baseRef: "feature" })).base).toEqual({ baseRef: "feature", startFromOrigin: undefined });
+      expect((await launch(undefined)).base).toEqual({ baseRef: undefined, startFromOrigin: undefined });
+
+      const launched = launches.length;
+      await expect(launch({ branch: "main" })).rejects.toThrow("default branch");
+      expect(launches).toHaveLength(launched);
     });
 
     it("Auto runs headless when T3 isn't connected; T3 only fails; Headless only skips T3", async () => {
@@ -1557,30 +1400,20 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
 
     describe("while T3 can't be reached", () => {
-      it("retries the launch, with the same command id, and fails nothing", async () => {
-        const { launches, start } = setup({
+      it("retries a launch and a nudge under the same command id, so neither happens twice", async () => {
+        const away = () => t3Unavailable("T3 Code is not running");
+        const { h, task, run, launches, sent, start } = setup({
           t3: T3_UP,
           holdMs: 10_000,
-          launchFailures: [t3Unavailable("T3 Code is not running"), t3Unavailable("T3 Code is not running")],
+          launchFailures: [away(), away()],
+          nudgeFailures: [away()],
         });
-        const out = await start({ options: { runner: "t3" } });
-        expect(out.runner).toBe("t3");
-        expect(launches).toHaveLength(3);
-        expect(new Set(launches.map((l) => l.commandId)).size).toBe(1);
-      });
+        expect((await start({ options: { runner: "t3" } })).runner).toBe("t3");
+        expect(launches.map((l) => l.commandId)).toEqual(Array(3).fill(`sail-${run.id}`));
 
-      it("waits for T3 before a nudge too, with the same command id", async () => {
-        const { h, task, run, sent, start } = setup({
-          t3: T3_UP,
-          holdMs: 10_000,
-          nudgeFailures: [t3Unavailable("T3 Code is not running")],
-        });
         h.services.links.add(task.id, { t3Thread: { environmentId: "env-1", threadId: "thread-1" } }, "x");
         await start({ kind: "nudge", prompt: "Continue" });
-        expect(sent).toEqual([
-          { text: "Continue", commandId: `sail-${run.id}` },
-          { text: "Continue", commandId: `sail-${run.id}` },
-        ]);
+        expect(sent).toEqual(Array.from({ length: 2 }, () => ({ text: "Continue", commandId: `sail-${run.id}` })));
       });
 
       it("stops waiting, without another launch, once the request is no longer wanted", async () => {
@@ -1718,43 +1551,25 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(retries).toEqual([]);
       });
 
-      it("prepares a failed workspace again once, in the same thread", async () => {
-        const { run, start, launches, retries, patches } = setup({
-          t3: T3_UP,
-          workspaces: [
-            { runStatus: "preparing", worktreePath: null },
-            { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED },
-            { runStatus: "preparing", worktreePath: null },
-            {},
-          ],
-        });
-        const out = await start({ options: { runner: "t3" } });
+      it("prepares a failed workspace again once, in the same thread, which a second failure leaves on the run", async () => {
+        const failed = { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED };
+        const preparing = { runStatus: "preparing", worktreePath: null };
+        const recovers = setup({ t3: T3_UP, workspaces: [preparing, failed, preparing, {}] });
+        const out = await recovers.start({ options: { runner: "t3" } });
         expect(out.threadUrl).toMatch(/thread-9/);
-        expect(launches).toHaveLength(1);
-        expect(retries).toEqual([{ runId: "run-7", commandId: `sail-${run.id}-retry` }]);
-        expect(patches).toEqual([{ runner: "t3", threadUrl: out.threadUrl, model: T3_DEFAULT_RUN }]);
-      });
 
-      it("fails the run when the workspace fails again, keeping the thread on the run", async () => {
-        const failedRun = {
-          runStatus: "failed",
-          worktreePath: null,
-          latestRunId: "run-7",
-          lastError: FETCH_FAILED,
-        };
-        const { start, retries, patches } = setup({
+        const failsAgain = setup({
           t3: T3_UP,
-          workspaces: [
-            failedRun,
-            { runStatus: "preparing", worktreePath: null },
-            { ...failedRun, updatedAt: "2026-10-17T08:01:00.000Z" },
-          ],
+          workspaces: [failed, preparing, { ...failed, updatedAt: "2026-10-17T08:01:00.000Z" }],
         });
-        await expect(start({ options: { runner: "t3" } })).rejects.toThrow(
+        await expect(failsAgain.start({ options: { runner: "t3" } })).rejects.toThrow(
           `T3 Code couldn't prepare the thread's workspace: ${FETCH_FAILED}`,
         );
-        expect(retries).toHaveLength(1);
-        expect(patches[0]).toMatchObject({ runner: "t3" });
+        for (const { run, launches, retries, patches } of [recovers, failsAgain]) {
+          expect(launches).toHaveLength(1);
+          expect(retries).toEqual([{ runId: "run-7", commandId: `sail-${run.id}-retry` }]);
+          expect(patches).toEqual([{ runner: "t3", threadUrl: out.threadUrl, model: T3_DEFAULT_RUN }]);
+        }
       });
     });
 
@@ -1835,34 +1650,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(job.args).toContain("--strict-mcp-config");
         expect(job.args[job.args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
         expect(h.services.tasks.summary(task.id).links.filter((l) => l.kind === "agent_session")).toEqual([]);
-      });
-
-      it("runs a no-tools run on Codex alone, read-only in an empty folder, with the note in the run's detail", async () => {
-        const { h, run, jobs, start, patches } = setup({
-          t3: T3_UP,
-          agent: async () =>
-            [
-              JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
-              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Done" } }),
-              JSON.stringify({ type: "turn.completed" }),
-            ].join("\n"),
-        });
-        h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
-        const out = await start({
-          run: { ...run, taskId: null },
-          access: "none",
-          operation: "customDetached",
-          options: {},
-        });
-        expect(out).toMatchObject({ runner: "headless", result: "Done" });
-        const job = jobs[0]!;
-        expect(job.command).toBe("codex");
-        expect(job.cwd).toContain("-no-tools-");
-        expect(existsSync(job.cwd)).toBe(false);
-        expect(job.args).toEqual(
-          expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ephemeral"]),
-        );
-        expect(patches.some((p) => p.detail?.includes("Codex can't be started with no tools"))).toBe(true);
       });
 
       it("with a repo, tells the agent not to push to the default branch and denies it", async () => {

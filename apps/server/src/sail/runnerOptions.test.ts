@@ -42,13 +42,13 @@ const where = (set: {
   );
 
 describe("runner options", () => {
-  it("read from an automation's config, with defaults for what is missing or invalid", () => {
+  it("come from the automation's config, what is missing or invalid from the board's defaults, then the built-in ones", () => {
+    const config = { runner: "headless", timeoutMinutes: 0, t3Access: "root", other: 1 };
     expect(readRunnerOptions({})).toEqual(RUNNER_DEFAULTS);
-    expect(readRunnerOptions({ runner: "headless", timeoutMinutes: 15, t3Access: "root", other: 1 })).toEqual({
-      ...RUNNER_DEFAULTS,
-      runner: "headless",
-      timeoutMinutes: 15,
-    });
+    expect(readRunnerOptions(config)).toEqual({ ...RUNNER_DEFAULTS, runner: "headless" });
+    const board = { runner: "t3" as const, timeoutMinutes: 15, t3Access: "full-access" as const };
+    expect(readRunnerOptions({}, board)).toEqual({ ...board, modelChoice: RUNNER_DEFAULTS.modelChoice });
+    expect(readRunnerOptions(config, board)).toMatchObject({ ...board, runner: "headless" });
   });
 
   it('read a stored "terminal" as headless: old settings and migrated boards may hold it, and Sail opens no terminal', () => {
@@ -59,15 +59,6 @@ describe("runner options", () => {
     const pick = { taskRun: { model: { tier: "deep" as const }, runs: "terminal" as const } };
     expect(where({ runner: "t3", pick }).runner).toBe("headless");
     expect(where({ runner: "terminal" }).runner).toBe("headless");
-  });
-
-  it("fall back to the board's agent defaults, then the built-in ones", () => {
-    const board = { runner: "t3" as const, timeoutMinutes: 15, t3Access: "auto" as const };
-    expect(readRunnerOptions({}, board)).toEqual({ ...board, modelChoice: RUNNER_DEFAULTS.modelChoice });
-    expect(readRunnerOptions({ t3Access: "full-access", timeoutMinutes: 0 }, board)).toMatchObject({
-      t3Access: "full-access",
-      timeoutMinutes: 15,
-    });
   });
 });
 
@@ -108,17 +99,11 @@ describe("effectiveRunner", () => {
 describe("agentDefaultsFor", () => {
   const board = { ...DEFAULT_AGENT_DEFAULTS, runner: "t3" as const, timeoutMinutes: 45 };
 
-  it("gives an automation the board's value for each runner option it has", () => {
-    const automation = { schema: RunnerOptions, defaults: RUNNER_DEFAULTS };
-    expect(agentDefaultsFor(automation, board)).toEqual(board);
-  });
-
-  it("leaves out options the automation doesn't have or doesn't accept", () => {
+  it("gives an automation the board's value for each runner option it has and accepts", () => {
+    expect(agentDefaultsFor({ schema: RunnerOptions, defaults: RUNNER_DEFAULTS }, board)).toEqual(board);
     // Orchestrate: headless only, no runner or T3 access.
     const orchestrate = {
-      schema: z.object({
-        timeoutMinutes: RUNNER_OPTION_SHAPE.timeoutMinutes,
-      }),
+      schema: z.object({ timeoutMinutes: RUNNER_OPTION_SHAPE.timeoutMinutes }),
       defaults: { timeoutMinutes: 60 },
     };
     expect(agentDefaultsFor(orchestrate, board)).toEqual({ timeoutMinutes: 45 });
