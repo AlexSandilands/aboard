@@ -98,10 +98,11 @@ that recorded no map. It then
 
 A test file that fails runs once more by itself. If it passes then, the run stays green, and the file is listed as
 **unsteady** in the run's summary and the state. A commit that failed twice since it last passed isn't run again until
-`main` moves, and a run whose only failure is that GitHub had no machine for a job (`mac: abandoned`) isn't counted: it
-is red, but the next hour tries again. **Actions → Full run → Run workflow** still does, for the newest commit or the one whose sha you give. A
-green commit runs again only when `main` stood still for a day, or a release's run made it green: the Mac app or the
-image is due then, and what they stand on changes by itself.
+`main` moves; **Actions → Full run → Run workflow** still does, for the newest commit or the one whose sha you give. A
+run that failed only because GitHub had no machine for a build, a static check or the image (`mac: abandoned`) isn't
+counted: it is red, but the next hour tries again. A part of the tests without a machine is counted, as it also left no
+result. A green commit runs again only when `main` stood still for a day, or a release's run made it green: the Mac app
+or the image is due then, and what they stand on changes by itself.
 
 ### When `main` is red
 
