@@ -15,10 +15,7 @@ export function ListedProjects({ projects }: { projects: ReadonlyArray<Project> 
   const setListed = useSetProjectListed(projects);
   return (
     <div className="p-2">
-      <div className="px-2 pt-1 pb-2">
-        <h2 className="text-sm font-medium">Listed in the sidebar</h2>
-        <p className="text-xs text-muted-foreground">The board doesn't change. The rest go under “more”.</p>
-      </div>
+      <h2 className="px-2 pt-1 pb-2 text-sm font-medium">Listed in the sidebar</h2>
       {failed ? (
         <div className="flex items-center justify-between gap-2 px-2 pb-2">
           <p role="alert" className="text-xs text-destructive-foreground">
