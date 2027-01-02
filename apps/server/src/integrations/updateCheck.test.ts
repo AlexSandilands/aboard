@@ -171,6 +171,21 @@ describe("the check for new versions", () => {
     check.stop();
   });
 
+  it("asks each hour about a stable release that a newer, ready pre-release hides from Insiders", async () => {
+    const s = setup();
+    const rc = release("1.6.0-rc.1");
+    s.respond = () => Response.json([rc, release("1.5.1", { assets: [] })]);
+    const check = s.make();
+    check.start();
+    await vi.advanceTimersByTimeAsync(UPDATE_CHECK_DELAY_MS);
+    expect(check.state({ insiders: true })).toMatchObject({ release: { version: "1.6.0-rc.1" }, upcoming: null });
+    expect(check.state()).toMatchObject({ release: null, upcoming: { version: "1.5.1" } });
+    s.respond = () => Response.json([rc, release("1.5.1")]);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(check.state()).toMatchObject({ release: { version: "1.5.1" }, upcoming: null });
+    check.stop();
+  });
+
   it.each([
     ["a refusal", () => Response.json({ message: "API rate limit exceeded" }, { status: 403 })],
     ["an answer that is no list", () => Response.json({})],

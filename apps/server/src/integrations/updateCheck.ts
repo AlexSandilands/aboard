@@ -156,10 +156,12 @@ export function createUpdateCheck(deps: {
     return inflight;
   };
   const offeredBy = (insiders = false) => ({ current: version, prereleases: insiders || isPrereleaseVersion(version) });
-  const refresh = (): Promise<void> =>
-    ask(
-      upcomingServerRelease(read()?.releases ?? [], offeredBy(insidersRead)) ? INCOMPLETE_TTL_MS : UPDATE_CHECK_TTL_MS,
+  /** Whether a reader is told of a release that isn't ready. Each channel by itself: a ready pre-release hides an older stable one. */
+  const waits = (): boolean =>
+    (insidersRead ? [false, true] : [false]).some((insiders) =>
+      upcomingServerRelease(read()?.releases ?? [], offeredBy(insiders)),
     );
+  const refresh = (): Promise<void> => ask(waits() ? INCOMPLETE_TTL_MS : UPDATE_CHECK_TTL_MS);
 
   return {
     state({ insiders = false } = {}) {
