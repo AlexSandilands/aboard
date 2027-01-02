@@ -381,7 +381,7 @@ export async function suggestCheckouts(
       seen++;
       let entries: Dirent[] | typeof NO_ANSWER;
       try {
-        entries = await inTurn(() => readDir(dir), deadline);
+        entries = await inTurn(() => readDir(dir), deadline, dir);
       } catch {
         continue;
       }
@@ -390,7 +390,7 @@ export async function suggestCheckouts(
       if (git) {
         // A `.git` file is a linked worktree or a submodule: never a main checkout, and nothing to look in.
         if (git.isDirectory() && dir !== rules.home) {
-          const url = await inTurn(() => originOf(join(dir, ".git")), deadline);
+          const url = await inTurn(() => originOf(join(dir, ".git")), deadline, dir);
           if (url === NO_ANSWER) return found;
           if (url && remoteIdentity(url) === remote) found.push(shortenHome(dir, rules.home));
         }

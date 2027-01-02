@@ -92,16 +92,16 @@ export async function withRepositories(
   const deadline = Date.now() + ms;
   // Once one isn't answered in time nothing more is asked: each would wait on the stuck one again.
   let over = false;
-  const look = async <T>(read: () => Promise<T>): Promise<T | typeof NO_ANSWER> => {
+  const look = async <T>(folder: string, read: () => Promise<T>): Promise<T | typeof NO_ANSWER> => {
     signal?.throwIfAborted();
     if (over || Date.now() > deadline) return NO_ANSWER;
-    const found = await turn(read, deadline);
+    const found = await turn(read, deadline, folder);
     over = found === NO_ANSWER;
     return found;
   };
   const read: FsBrowseResult["entries"] = [];
   const add = async (entry: FsBrowseResult["entries"][number], real: string) => {
-    const found = leaveClosed(real) ? NO_ANSWER : await look(() => readEntry(entry.fullPath));
+    const found = leaveClosed(real) ? NO_ANSWER : await look(entry.fullPath, () => readEntry(entry.fullPath));
     read.push(
       found === NO_ANSWER
         ? { ...entry, repository: null, git: inside }
@@ -110,7 +110,7 @@ export async function withRepositories(
   };
   for (const entry of listing.entries) await add(entry, entry.fullPath);
   for (const link of listing.links) {
-    const real = await look(() => folderBehind(link.fullPath));
+    const real = await look(link.fullPath, () => folderBehind(link.fullPath));
     if (real !== null && real !== NO_ANSWER) await add(link, real);
   }
   return read.sort(byName);
