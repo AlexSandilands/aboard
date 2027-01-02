@@ -325,6 +325,7 @@ describe("what a command does", { timeout: DISK_TEST_TIMEOUT }, () => {
       html_url: releaseNotesUrl(BRAND_REPOSITORY!, "1.6.0"),
       assets: [{ name: SERVER_CHECKSUMS }],
     };
+    const building = { ...release, tag_name: "v1.7.0", assets: [] };
     const apply = vi.fn<(version: string) => Promise<void>>(() => Promise.resolve());
     const update = {
       install: { nameOf: (version: string) => version, fetch: () => Promise.resolve() },
@@ -341,12 +342,14 @@ describe("what a command does", { timeout: DISK_TEST_TIMEOUT }, () => {
         pollers: true,
         image: { version: "1.4.0", level: 1, volume: true },
       },
-      { updateFetch: () => Promise.resolve(Response.json([release])), appVersion: "1.5.0" },
+      { updateFetch: () => Promise.resolve(Response.json([building, release])), appVersion: "1.5.0" },
       { runner: () => null, update },
     );
     await s.json("/api/settings", { method: "PATCH", json: { checkForUpdates: false } });
     await s.json("/api/settings", { method: "PATCH", json: { checkForUpdates: true } });
     const agent = as(s, keyOf(s, "agent", "client").token);
+    const { text } = (await agent(COMMANDS_PATH, { command: "cortex version" })).body.result!;
+    expect(text).toMatch(/v1\.6\.0 is out, released [^]*v1\.7\.0 is out, but its files aren't all there yet/);
     const other = await agent(COMMANDS_PATH, { command: "cortex update", args: { version: "1.5.5" } });
     expect(other.body.error?.message).toContain("v1.5.5 isn't on offer");
     const { run } = (await agent(COMMANDS_PATH, { command: "cortex update" })).body;

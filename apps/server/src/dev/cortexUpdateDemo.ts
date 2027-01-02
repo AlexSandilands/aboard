@@ -20,6 +20,7 @@ const NEWER = "1.5.0";
 export const DEMO_CORTEX_UPDATES = [
   "up-to-date",
   "not-ready",
+  "next-not-ready",
   "no-answer",
   "not-checked",
   "service",
@@ -120,6 +121,8 @@ export function demoCortexUpdate(example: DemoCortexUpdate, now: number): DemoUp
       return on("docker", { release: null });
     case "not-ready":
       return on("docker", { release: null, upcoming: { ...release(NEWER), publishedAt: ago(0.1) } });
+    case "next-not-ready":
+      return itself("docker", { upcoming: { ...release("1.6.0"), publishedAt: ago(0.1) } });
     case "no-answer":
       return on("docker", { release: null, noAnswer: true });
     case "not-checked":

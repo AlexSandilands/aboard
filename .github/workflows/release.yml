@@ -265,6 +265,13 @@ jobs:
           CHECKSUMS: ${{ needs.server.outputs.checksums }}
         run: |
           [ -n "$CHECKSUMS" ] || { echo "::error::The server job gave no checksums."; exit 1; }
+          # Another run may have built the release again since this one's server job, and a rebuilt tarball isn't the same.
+          assets=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[] | "\(.digest)  \(.name)"')
+          while read -r sum name; do
+            grep -qxF "sha256:$sum  $name" <<< "$assets" && continue
+            echo "::error::$name on the release isn't the one this run built. Run the whole workflow again for $TAG."
+            exit 1
+          done <<< "$CHECKSUMS"
           printf '%s\n' "$CHECKSUMS" > "$RUNNER_TEMP/SHA256SUMS-server.txt"
           gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS-server.txt" --clobber
 

@@ -94,6 +94,8 @@ export function createUpdateCheck(deps: {
   let failedAt: number | null = null;
   let inflight: Promise<void> | null = null;
   let demo: CortexUpdate | null = null;
+  /** Whether an app with Insiders on has read it since the start: a pre-release that isn't ready is then asked about hourly too. */
+  let insidersRead = false;
   let first: NodeJS.Timeout | undefined;
   let timer: NodeJS.Timeout | undefined;
 
@@ -155,10 +157,13 @@ export function createUpdateCheck(deps: {
   };
   const offeredBy = (insiders = false) => ({ current: version, prereleases: insiders || isPrereleaseVersion(version) });
   const refresh = (): Promise<void> =>
-    ask(upcomingServerRelease(read()?.releases ?? [], offeredBy()) ? INCOMPLETE_TTL_MS : UPDATE_CHECK_TTL_MS);
+    ask(
+      upcomingServerRelease(read()?.releases ?? [], offeredBy(insidersRead)) ? INCOMPLETE_TTL_MS : UPDATE_CHECK_TTL_MS,
+    );
 
   return {
     state({ insiders = false } = {}) {
+      insidersRead ||= insiders;
       if (demo)
         return deps.wanted() ? demo : { ...demo, checkedAt: null, release: null, upcoming: null, installCommand: null };
       const list = asks() ? read() : null;

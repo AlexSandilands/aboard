@@ -139,6 +139,13 @@ export async function installedVersion(root: string, probeMs = PROBE_MS): Promis
 }
 
 /** This server's install, or null where it can't put a release in place: not from the install script, or no service. */
+/**
+ * Whether an update failed as its release had no checksums yet, which go up last (docs/features/releases.md). It is read
+ * from the sentence `download` writes, as that is all a runner of an older version reports.
+ */
+export const failedBeforeReady = (error: string | null): boolean =>
+  error?.includes(`${SERVER_CHECKSUMS} answered 404`) ?? false;
+
 export function releaseInstall(deps: ReleaseInstallDeps = {}): ReleaseInstall | null {
   const env = deps.env ?? process.env;
   const root = installRoot(env[brandEnv("LAUNCHER")]);

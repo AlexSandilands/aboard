@@ -142,6 +142,35 @@ describe("the check for new versions", () => {
     check.stop();
   });
 
+  it("offers a release as soon as its files are all there, however new it is", async () => {
+    const s = setup();
+    const published = { published_at: new Date(T0).toISOString() };
+    s.respond = () => Response.json([release("1.6.0", { ...published, assets: [] })]);
+    const check = s.make();
+    await check.askNow();
+    expect(check.state()).toMatchObject({ release: null, upcoming: { version: "1.6.0" } });
+    s.respond = () => Response.json([release("1.6.0", published)]);
+    vi.setSystemTime(T0 + 5 * 60_000);
+    await check.askNow();
+    expect(check.state()).toMatchObject({ release: { version: "1.6.0" }, upcoming: null });
+  });
+
+  it("asks each hour about a pre-release too once an app with Insiders on has read it", async () => {
+    const s = setup();
+    s.respond = () => Response.json([release("1.6.0-rc.1", { assets: [] })]);
+    const check = s.make();
+    check.start();
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(s.calls).toHaveLength(1);
+    expect(check.state({ insiders: true }).upcoming?.version).toBe("1.6.0-rc.1");
+    s.respond = () => Response.json([release("1.6.0-rc.1")]);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(check.state({ insiders: true }).release?.version).toBe("1.6.0-rc.1");
+    await vi.advanceTimersByTimeAsync(20 * HOUR);
+    expect(s.calls).toHaveLength(2);
+    check.stop();
+  });
+
   it.each([
     ["a refusal", () => Response.json({ message: "API rate limit exceeded" }, { status: 403 })],
     ["an answer that is no list", () => Response.json({})],

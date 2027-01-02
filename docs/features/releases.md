@@ -222,12 +222,16 @@ runner builds the macOS tarball too.
 `SHA256SUMS-server.txt` is the sign that a release is ready: Cortex offers one that lists it
 ([who reads the releases](#who-reads-the-releases)). So the `ready` job uploads it, once both `server`, which hands it
 the file's text, and `image` have succeeded. When a release is built again, `server` takes the old file off before it replaces
-the others. When the image fails to build, no Cortex is offered the release and no machine can install it: **Re-run failed
+the others. When the image fails to build, Cortex's own check doesn't offer the release and no machine can install it: **Re-run failed
 jobs** builds the image and then uploads the file. Until then the install scripts stop, saying that they couldn't download the
 checksums.
 
-The image is public a moment before the file is. A Cortex whose host takes `latest` by itself can start in between, and its
-machines then fail to update, as there are no checksums yet: update each again from its page.
+`ready` first compares the checksums with the files on the release, and fails when they differ. So an old run whose failed jobs
+are run again after another run rebuilt the release can't give it checksums of files that are gone.
+
+Two kinds of Cortex can run the release before the file is there: one in the desktop app, which updates from its own
+[feed](#the-workflow), and one whose host takes `latest` by itself, as the image is public a moment before the file is. Their
+machines can't update yet, and are [asked again](fleet.md#updates) every ten minutes until they can.
 
 #### Signing the Mac app
 

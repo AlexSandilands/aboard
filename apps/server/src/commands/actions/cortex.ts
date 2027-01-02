@@ -31,6 +31,12 @@ function versionText(update: CortexUpdate, on: CommandOn): string {
   const failed =
     outcome?.result === "failed" &&
     `The update to v${outcome.to} didn't work${outcome.why ? `: ${outcome.why}` : ""}. ${outcome.cameBack ? `v${outcome.from} came back.` : "Nothing has changed."}`;
+  const building =
+    upcoming &&
+    lines(
+      `v${upcoming.version} is out, but its files aren't all there yet: ${upcoming.url}`,
+      checkedAt && `Checked ${ago(checkedAt)}.`,
+    );
   const newer = release
     ? lines(
         `v${release.version} is out, released ${ago(release.publishedAt)}: ${release.url}`,
@@ -38,13 +44,14 @@ function versionText(update: CortexUpdate, on: CommandOn): string {
           (updatesItself && !outcome?.needsImage
             ? `${commandWord(on, "cortex update")} installs it.`
             : stepsText(update)),
+        building,
       )
     : runBy === "source"
       ? "It runs from source, so there is no release to update to."
       : runBy === "desktop"
         ? "It updates with the desktop app, on the computer it runs on."
-        : upcoming
-          ? `v${upcoming.version} is out, but its files aren't all there yet: ${upcoming.url}${checkedAt ? `\nChecked ${ago(checkedAt)}.` : ""}`
+        : building
+          ? building
           : checkedAt
             ? `No newer version is out. Checked ${ago(checkedAt)}.`
             : "Whether a newer version is out isn't known: Check for new versions is off, or GitHub hasn't answered yet.";

@@ -17,10 +17,14 @@ export function cortexUpdateView(
 ): CortexUpdateView {
   if (runBy === "desktop") return { badge: null, text: "Updates with the desktop app, on the computer it runs on." };
   if (!on) return { badge: null, text: "Not checked while Check for new versions is off." };
+  // An old answer says nothing about what is there by now.
+  const fresh = checkedAt !== null && now - Date.parse(checkedAt) <= STALE_MS;
+  const building = upcoming && fresh ? `v${upcoming.version} is out, but its files aren't all there yet.` : null;
   if (release) {
+    const released = `v${release.version}, released ${agoText(Date.parse(release.publishedAt), now)}.`;
     return {
       badge: { label: "Update available", tone: "info" },
-      text: `v${release.version}, released ${agoText(Date.parse(release.publishedAt), now)}.`,
+      text: building ? `${released} ${building}` : released,
     };
   }
   if (!checkedAt) {
@@ -32,10 +36,10 @@ export function cortexUpdateView(
         };
   }
   const checked = Date.parse(checkedAt);
-  if (now - checked > STALE_MS) {
+  if (!fresh) {
     return { badge: null, text: `GitHub hasn't answered lately. Last checked ${agoText(checked, now)}.` };
   }
-  if (upcoming) return { badge: null, text: `v${upcoming.version} is out, but its files aren't all there yet.` };
+  if (building) return { badge: null, text: building };
   return { badge: { label: "Up to date", tone: "success" }, text: `Checked ${agoText(checked, now)}.` };
 }
 

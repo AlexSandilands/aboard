@@ -5,8 +5,9 @@ import {
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
   FLEET_UPDATE_PATH,
+  SERVER_CHECKSUMS,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../errors.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { machineLine } from "../../test/machineSocket.ts";
@@ -18,6 +19,7 @@ import type { ProbeResult } from "./logins.ts";
 const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
+  vi.useRealTimers();
 });
 
 async function setup(options: { releaseUrl?: string } = {}) {
@@ -168,6 +170,25 @@ describe("a machine that connects", () => {
     // The user not waiting for the runs is a second request, with `now`.
     await fleet.requestUpdate(id, true);
     expect(asked().slice(1)).toEqual([{ version: BRAND.version, now: true }]);
+  });
+
+  it("is asked again every ten minutes when the release wasn't ready, and not after any other failure", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { fleet, net, id } = await setup({ releaseUrl: "http://releases.test" });
+    const asked = () => net.sent.filter((s) => s.path === FLEET_UPDATE_PATH).length;
+    const failed = (error: string) => ({ state: "failed", targetVersion: BRAND.version, error });
+    let update = failed(`http://releases.test/${SERVER_CHECKSUMS} answered 404`);
+    net.descriptor = (d) => ({ ...d, version: "0.0.0-old" });
+    net.updateAnswer = { state: "downloading", targetVersion: BRAND.version, error: null };
+    net.status = (s) => ({ ...s, version: "0.0.0-old", selfUpdate: true, ...(asked() > 0 ? { update } : {}) });
+    const pass = async (minutes: number) => {
+      vi.setSystemTime(Date.now() + minutes * 60_000);
+      await fleet.check(id);
+      return asked();
+    };
+    expect([await pass(0), await pass(9), await pass(1), await pass(1), await pass(9)]).toEqual([1, 1, 2, 2, 3]);
+    update = failed("The download doesn't match its checksum");
+    expect(await pass(60)).toBe(3);
   });
 
   it("is renamed and re-prefixed, and removing it ends its session on the runner", async () => {

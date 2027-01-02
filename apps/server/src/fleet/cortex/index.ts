@@ -57,6 +57,7 @@ import type { FleetClient, MachineTarget } from "./fleetClient.ts";
 import { FleetClientError } from "../shared/addresses.ts";
 import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
+import { failedBeforeReady } from "../../releaseInstall.ts";
 import type { MachineConnections } from "./connections.ts";
 import { createBoardAgents, type BoardAgents } from "./agentsAtWork.ts";
 import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } from "./link.ts";
@@ -256,6 +257,8 @@ interface Live {
   status: MachineStatus | null;
   /** The update last asked for, as the runner answered: all that is known of it while the protocols differ. */
   update: MachineUpdateState | null;
+  /** When it was last asked to update, by `clock`; null when it wasn't since the board started. */
+  updateAskedAt: number | null;
   /** What the runner said it can do when it last answered; null until it has. */
   capabilities: readonly string[] | null;
   /** Whether it said it updates with the app it is part of, when it last answered. */
@@ -271,6 +274,9 @@ const MACHINE_WIDE_PATHS: ReadonlySet<string> = new Set([
 ]);
 /** The same for what is under these. */
 const MACHINE_WIDE_UNDER: readonly string[] = [FLEET_STORES_PATH];
+
+/** How long after an update that came before its release was ready (`failedBeforeReady`) the machine is asked again. */
+const UPDATE_AGAIN_MS = 10 * 60_000;
 
 /** A client error as the API reports it: a state the user can change is a CONFLICT, a bad input a VALIDATION. */
 function asAppError(error: unknown): unknown {
@@ -529,6 +535,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     const entry = live.get(machine.id);
     if (entry) {
       entry.update = state;
+      entry.updateAskedAt = clock();
       // A connected runner's status is what is shown, and it was read before this answer.
       if (entry.status) entry.status = { ...entry.status, update: state };
     }
@@ -614,6 +621,10 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     const behind = compareReleaseVersions(descriptor.version, BRAND.version) < 0;
     const known = status?.update ?? entry.update;
     const asked = known?.targetVersion === BRAND.version && known.state !== "idle";
+    const askAgain =
+      known?.state === "failed" &&
+      failedBeforeReady(known.error) &&
+      (entry.updateAskedAt === null || clock() - entry.updateAskedAt >= UPDATE_AGAIN_MS);
     if (
       releaseAvailable &&
       behind &&
@@ -623,8 +634,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       !descriptor.updatesWithApp &&
       status?.selfUpdate !== false &&
       // Asked already: a connected runner reports how it goes in its status. One on another protocol is asked
-      // again, which is how its answer is read; a failed update waits for the user to retry it.
-      !(asked && (found.state === "connected" || known.state === "failed"))
+      // again, which is how its answer is read; a failed update waits for the user to retry it,
+      // unless the release only wasn't ready.
+      (askAgain || !(asked && (found.state === "connected" || known.state === "failed")))
     ) {
       await sendUpdate(machine, url, false);
     }
@@ -650,6 +662,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       capabilities: live.get(machine.id)?.capabilities ?? null,
       updatesWithApp: live.get(machine.id)?.updatesWithApp ?? false,
       update: live.get(machine.id)?.update ?? null,
+      updateAskedAt: live.get(machine.id)?.updateAskedAt ?? null,
       link: createMachineLink({
         routes: machine.routes,
         open: deps.open,
