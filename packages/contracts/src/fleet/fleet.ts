@@ -738,6 +738,8 @@ export const Machine = z.object({
   runsSail: z.boolean().nullable(),
   /** Whether it starts a task from its target branch (the `targetBranch` capability). Null until it has answered. */
   knowsTargetBranches: z.boolean().nullable().optional(),
+  /** Whether it starts one planning session for several tasks (`planningSessions`). Null until it has answered. */
+  plansSeveralTasks: z.boolean().nullable().optional(),
   /** The board's projects it has a folder for (ADR 0019), as it last said; null when it hasn't said, or needs none. */
   projectsSetUp: z.array(z.string()).nullable(),
   /** The zone its clock goes by, as it last said: its schedules are in it. Null when it hasn't said. */

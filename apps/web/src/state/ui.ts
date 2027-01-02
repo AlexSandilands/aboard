@@ -176,7 +176,8 @@ export const useBoardPick = create<BoardPickState>()((set) => ({
   clearPicked: () => set((s) => (s.picked.length ? { picked: [], anchor: null } : s)),
 }));
 
-/** Where a bulk planning session starts: a CLI in a terminal, or a prompt on the clipboard. */
+/** How one planning session for several tasks starts: in a machine's T3 Code, in one of its CLIs, or from a copied prompt. */
+export type PlanStart = "t3-code" | AgentHarness | "copy";
 
 /**
  * Persisted look-and-feel choices that live in the browser rather than server settings. The contrast, glass,
@@ -494,8 +495,8 @@ interface DialogsState {
    * custom hand-off it opens on.
    */
   sessionLaunch: { taskId: string; harness: AgentHarness; fixLinkId?: string; preset?: CustomHandoff } | null;
-  /** "Plan tasks…": the picker of the project's tasks to plan, which copies their planning prompt. */
-  planPicker: { projectId: string } | null;
+  /** "Plan tasks…": the picker of the project's tasks to plan, and how the session that plans them starts. */
+  planPicker: { projectId: string; start: PlanStart } | null;
   /** PR link whose merge dialog is open, from the panel or a card chip. */
   mergePr: { taskId: string; linkId: string } | null;
   /** Agent session the server wouldn't reopen because it is running, with the status it read. */
@@ -512,7 +513,7 @@ interface DialogsState {
   openViewDialog: (dialog: NonNullable<DialogsState["viewDialog"]>) => void;
   closeViewDialog: () => void;
   openT3Launch: (taskId: string, fixLinkId?: string, preset?: CustomHandoff) => void;
-  openPlanPicker: (projectId: string) => void;
+  openPlanPicker: (projectId: string, start: PlanStart) => void;
   closePlanPicker: () => void;
   closeT3Launch: () => void;
   openSessionLaunch: (taskId: string, harness: AgentHarness, fixLinkId?: string, preset?: CustomHandoff) => void;
@@ -618,7 +619,7 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeReleaseNotes: () => set({ releaseNotes: null }),
   openT3Launch: (taskId, fixLinkId, preset) =>
     set({ t3Launch: { kind: "task", taskId, ...(fixLinkId ? { fixLinkId } : {}), ...(preset ? { preset } : {}) } }),
-  openPlanPicker: (projectId) => set({ planPicker: { projectId } }),
+  openPlanPicker: (projectId, start) => set({ planPicker: { projectId, start } }),
   closePlanPicker: () => set({ planPicker: null }),
   closeT3Launch: () => set({ t3Launch: null }),
   openSessionLaunch: (taskId, harness, fixLinkId, preset) =>
