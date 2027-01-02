@@ -11,7 +11,7 @@ import { queryKeys } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { useSavedViews, useViewActions } from "~/state/views";
 
-/** "Views": the saved filter sets. Click one to apply it; rename and delete show on hover. Hidden until one is saved. */
+/** "Views": the saved filter sets. Click one to apply it; edit and delete show on hover. Hidden until one is saved. */
 export function ViewsSection() {
   const [expanded, setExpanded] = useState(true);
   const views = useSavedViews();
@@ -60,14 +60,14 @@ export function ViewsList({
   views,
   active,
   onPick,
-  onRename,
+  onEdit,
 }: {
   views: ReadonlyArray<SavedView>;
   active: SavedView | null;
   /** A view was applied. */
   onPick: () => void;
-  /** The rename dialog is opening. */
-  onRename?: () => void;
+  /** The edit dialog is opening. */
+  onEdit?: () => void;
 }) {
   const apply = useApplyFilterParams();
   const { remove } = useViewActions();
@@ -82,9 +82,9 @@ export function ViewsList({
             void apply(view.filters);
             onPick();
           }}
-          onRename={() => {
-            onRename?.();
-            useDialogs.getState().openViewDialog({ kind: "rename", viewId: view.id });
+          onEdit={() => {
+            onEdit?.();
+            useDialogs.getState().openViewDialog({ kind: "edit", viewId: view.id });
           }}
           onDelete={() => remove(view.id)}
         />
@@ -97,13 +97,13 @@ function ViewRow({
   view,
   active,
   onApply,
-  onRename,
+  onEdit,
   onDelete,
 }: {
   view: SavedView;
   active: boolean;
   onApply: () => void;
-  onRename: () => void;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -113,7 +113,7 @@ function ViewRow({
         <span className="min-w-0 flex-1 truncate">{view.name}</span>
       </SidebarMenuButton>
       <div className="absolute end-1 top-1/2 flex -translate-y-1/2 items-center opacity-0 group-has-focus-visible/menu-item:opacity-100 [@media(hover:none)]:group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100">
-        <Button variant="ghost-muted" size="icon-xs" aria-label={`Rename view ${view.name}`} onClick={onRename}>
+        <Button variant="ghost-muted" size="icon-xs" aria-label={`Edit view ${view.name}`} onClick={onEdit}>
           <PencilIcon className="size-3.5" />
         </Button>
         <Button variant="ghost-muted" size="icon-xs" aria-label={`Delete view ${view.name}`} onClick={onDelete}>

@@ -501,7 +501,7 @@ interface DialogsState {
   /** Agent session the server wouldn't reopen because it is running, with the status it read. */
   sessionWarning: { taskId: string; linkId: string; snapshot: AgentSessionSnapshot | null } | null;
   /** The save or rename dialog for a saved view: `save` stores the board's current filters, `rename` renames the view. */
-  viewDialog: { kind: "save" } | { kind: "rename"; viewId: string } | null;
+  viewDialog: { kind: "save" } | { kind: "edit"; viewId: string } | null;
   /**
    * The desktop app's release notes: `update` after an update, with the version the user last saw (`since`), or
    * `history` from Settings.

@@ -2,7 +2,7 @@ import type { AppSettings, BoardFilterParams, SavedView } from "@repo/contracts"
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { toastManager } from "~/components/ui/toast";
-import { addView, removeView, renameView, restoreView } from "~/components/views/views.logic";
+import { addView, editView, removeView, restoreView } from "~/components/views/views.logic";
 import { queryKeys, useSettings } from "./queries";
 import { useUpdateSettings } from "./mutations";
 
@@ -14,7 +14,7 @@ export function useSavedViews(): ReadonlyArray<SavedView> {
 }
 
 /**
- * Saves, renames and deletes views. Each builds the list from the cache, which settings writes patch at once
+ * Saves, edits and deletes views. Each builds the list from the cache, which settings writes patch at once
  * (useUpdateSettings), so an edit made before the last one is answered (two quick deletes) builds on it instead of
  * undoing it.
  */
@@ -27,7 +27,8 @@ export function useViewActions() {
     return {
       save: (name: string, filters: BoardFilterParams, onSaved?: () => void) =>
         write(addView(current(), crypto.randomUUID(), name, filters), onSaved),
-      rename: (id: string, name: string, onSaved?: () => void) => write(renameView(current(), id, name), onSaved),
+      edit: (id: string, name: string, filters: BoardFilterParams, onSaved?: () => void) =>
+        write(editView(current(), id, name, filters), onSaved),
       remove: (id: string) => {
         const views = current();
         const index = views.findIndex((v) => v.id === id);

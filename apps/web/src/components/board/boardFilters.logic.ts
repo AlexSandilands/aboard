@@ -293,6 +293,14 @@ export function clearedParams(): BoardFilterParams {
   return Object.fromEntries(FILTER_PARAM_KEYS.filter((key) => key !== "project").map((key) => [key, undefined]));
 }
 
+/**
+ * A search with its filters replaced by a saved view's. A view that names no projects keeps the ones the search has. The
+ * rest of the search (the open task) stays.
+ */
+export function withView<T extends BoardFilterParams>(search: T, view: BoardFilterParams): T {
+  return { ...search, ...clearedParams(), ...view, project: view.project ?? search.project };
+}
+
 /** Whether a view has nothing to apply, so saving it would save an empty board. */
 export function isEmptyView(params: BoardFilterParams): boolean {
   const normalized = normalizeParams(params);

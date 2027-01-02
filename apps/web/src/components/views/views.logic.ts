@@ -23,8 +23,16 @@ export function addView(
   return [...views, { id, name: name.trim(), filters: normalizeParams(filters) }];
 }
 
-export function renameView(views: ReadonlyArray<SavedView>, id: string, name: string): SavedView[] {
-  return views.map((view) => (view.id === id ? { ...view, name: name.trim() } : view));
+/** The views with one's name and filters changed. */
+export function editView(
+  views: ReadonlyArray<SavedView>,
+  id: string,
+  name: string,
+  filters: BoardFilterParams,
+): SavedView[] {
+  return views.map((view) =>
+    view.id === id ? { ...view, name: name.trim(), filters: normalizeParams(filters) } : view,
+  );
 }
 
 export function removeView(views: ReadonlyArray<SavedView>, id: string): SavedView[] {
@@ -39,7 +47,20 @@ export function restoreView(views: ReadonlyArray<SavedView>, view: SavedView, in
   return next;
 }
 
-/** The view whose filters are the board's now, if any. */
+/**
+ * The view whose filters are the board's now, if any. One without projects fits whichever the board shows, so one that
+ * names these projects comes before it.
+ */
 export function activeView(views: ReadonlyArray<SavedView>, params: BoardFilterParams): SavedView | null {
-  return views.find((view) => sameFilters(view.filters, params)) ?? null;
+  const anyProjects = { ...params, project: undefined };
+  return (
+    views.find((view) => view.filters.project && sameFilters(view.filters, params)) ??
+    views.find((view) => !view.filters.project && sameFilters(view.filters, anyProjects)) ??
+    null
+  );
+}
+
+/** What the choice to tie a view to these projects is called. */
+export function onlyForText(projects: ReadonlyArray<string>): string {
+  return `Only for ${projects.length > 2 ? `these ${projects.length} projects` : projects.join(" and ")}`;
 }

@@ -14,9 +14,10 @@ import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
 import { useDialogs } from "~/state/ui";
 import { useSavedViews, useViewActions } from "~/state/views";
+import { OnlyForProjects, useOnlyForProjects } from "./OnlyForProjects";
 import { viewNameError } from "./views.logic";
 
-/** Names a new saved view (the board's filters as they are now), or renames one. Opened by `useDialogs`. */
+/** Names a new saved view (the board's filters as they are now), or edits one's name and projects. Opened by `useDialogs`. */
 export function ViewDialog() {
   const dialog = useDialogs((s) => s.viewDialog);
   const close = useDialogs((s) => s.closeViewDialog);
@@ -37,29 +38,32 @@ function ViewForm({
   const views = useSavedViews();
   const params = useBoardFilterParams();
   const actions = useViewActions();
-  const renaming = dialog.kind === "rename" ? views.find((v) => v.id === dialog.viewId) : undefined;
-  const [name, setName] = useState(renaming?.name ?? "");
+  const editing = dialog.kind === "edit" ? views.find((v) => v.id === dialog.viewId) : undefined;
+  const [name, setName] = useState(editing?.name ?? "");
   // The view may be deleted while its dialog is open (another browser).
   useEffect(() => {
-    if (dialog.kind === "rename" && !renaming) onDone();
-  }, [dialog.kind, renaming, onDone]);
-  const error = name.trim() ? viewNameError(views, name, renaming?.id) : null;
+    if (dialog.kind === "edit" && !editing) onDone();
+  }, [dialog.kind, editing, onDone]);
+  // A view's own projects, or the board's to tie it to.
+  const project = editing?.filters.project ?? params.project;
+  const choice = useOnlyForProjects({ ...(editing?.filters ?? params), project }, Boolean(editing?.filters.project));
+  const error = name.trim() ? viewNameError(views, name, editing?.id) : null;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (viewNameError(views, name, renaming?.id)) return;
+    if (viewNameError(views, name, editing?.id)) return;
     const done = () => {
       onDone();
-      toastManager.add({ type: "success", title: renaming ? "View renamed" : "View saved" });
+      toastManager.add({ type: "success", title: "View saved" });
     };
-    if (renaming) actions.rename(renaming.id, name, done);
-    else actions.save(name, params, done);
+    if (editing) actions.edit(editing.id, name, choice.filters, done);
+    else actions.save(name, choice.filters, done);
   };
 
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} className="contents">
       <DialogHeader>
-        <DialogTitle>{renaming ? "Rename view" : "Save view"}</DialogTitle>
+        <DialogTitle>{editing ? "Edit view" : "Save view"}</DialogTitle>
       </DialogHeader>
       <DialogPanel>
         <Input
@@ -72,11 +76,14 @@ function ViewForm({
           aria-invalid={error !== null}
         />
         {error ? <p className="mt-1.5 text-xs text-destructive-foreground">{error}</p> : null}
+        <div className="mt-3 empty:hidden">
+          <OnlyForProjects choice={choice} />
+        </div>
       </DialogPanel>
       <DialogFooter>
         <DialogClose render={<Button variant="ghost" type="button" />}>Cancel</DialogClose>
         <Button type="submit" busy={actions.pending} disabled={actions.pending || !name.trim() || error !== null}>
-          {renaming ? "Rename" : "Save"}
+          Save
         </Button>
       </DialogFooter>
     </form>
