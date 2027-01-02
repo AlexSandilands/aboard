@@ -529,6 +529,12 @@ export const TaskLink = z.discriminatedUnion("kind", [
      * the board never messages it. Absent on every other thread. Only the board sets it, never an agent.
      */
     role: z.literal("followup").nullish(),
+    /**
+     * A thread the board started to plan several tasks, linked to each (ADR 0064): the board never sends it a task's
+     * work, though it counts as at work on them while it is busy. A field of its own, as a machine from before it
+     * refuses a role it doesn't know. Only the board and its machines set it, never an agent.
+     */
+    planning: z.literal(true).nullish(),
   }),
   z.object({ ...LinkBase, kind: z.literal("issue"), ref: IssueRef, snapshot: IssueSnapshot.nullable() }),
   z.object({

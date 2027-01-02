@@ -90,6 +90,8 @@ export interface PassedOnCall {
   files: ReadonlyArray<{ path: string; filename: string; mime: string; bytes: Uint8Array }>;
   /** For `link`: the terminal the machine found for the session, which the agent's arguments can't say. */
   tmux?: string;
+  /** For `link`: the machine started the thread to plan several tasks, which the agent's arguments can't say either. */
+  planning?: boolean;
   /** The git remote the machine read for each folder the arguments name, by folder; not the agent's `repository`. */
   origins?: Readonly<Record<string, string>>;
   /**

@@ -217,7 +217,7 @@ export function selfLinkLine(
   return (
     `The board started this ${info.label} session but couldn't link it, as ${info.label} picks its own session id: ` +
     `link it to ${target} yourself first with ${call}{harness: "${harness}", sessionId: $${info.idEnvVar}, ` +
-    `cwd: your working directory}, label: "${label}"${launch ? `, launch: "${launch}"` : ""}), so it can be ` +
+    `cwd: your working directory${launch ? `, launch: "${launch}"` : ""}}, label: "${label}"), so it can be ` +
     "reopened from the board."
   );
 }
@@ -236,7 +236,8 @@ export function startedSessionLine(
 
 /**
  * A token the board makes for a terminal it opens on a machine for a session that links itself: the session passes it
- * to `link` (`launch`), and the machine finds that terminal by it. It names no tmux session; only the board issues it.
+ * to `link` (`agentSession.launch`), and the machine finds that terminal by it. It names no tmux session; only the board
+ * issues it.
  */
 export const LaunchToken = z.string().regex(/^[a-z0-9]{8,64}$/, "A launch token the board gave");
 
@@ -245,11 +246,11 @@ export const LaunchToken = z.string().regex(/^[a-z0-9]{8,64}$/, "A launch token 
  * user rewrote it), a sentence after it saying to pass the token.
  */
 export function withLaunchToken(prompt: string, harness: AgentHarness, launch: string): string {
-  const call = `sessionId: $${AGENT_HARNESSES[harness].idEnvVar}, cwd: your working directory}, label: "`;
-  const at = prompt.indexOf(call);
-  const end = at < 0 ? -1 : prompt.indexOf('")', at + call.length);
-  if (end >= 0) return `${prompt.slice(0, end + 1)}, launch: "${launch}"${prompt.slice(end + 1)}`;
-  return `${prompt}\n\nWhen you link this session, also pass launch: "${launch}" to link: it tells the board which terminal the session runs in.`;
+  const session = `sessionId: $${AGENT_HARNESSES[harness].idEnvVar}, cwd: your working directory`;
+  const at = prompt.indexOf(`${session}}`);
+  const end = at + session.length;
+  if (at >= 0) return `${prompt.slice(0, end)}, launch: "${launch}"${prompt.slice(end)}`;
+  return `${prompt}\n\nWhen you link this session, also put launch: "${launch}" inside agentSession: it tells the board which terminal the session runs in.`;
 }
 
 export const canFork = (harness: AgentHarness): boolean => AGENT_HARNESSES[harness].forkArgs !== null;

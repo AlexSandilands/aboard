@@ -1,8 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, LAUNCHABLE_HARNESSES, type AgentHarness } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  BRAND,
+  implementingThread,
+  LAUNCHABLE_HARNESSES,
+  planTasksPrompt,
+  type AgentHarness,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { fakeMachineT3 } from "../../test/fakeT3Socket.ts";
@@ -87,6 +94,8 @@ async function setup() {
   const launches = () => t3.socket.sent.filter((f) => f.tag === "orchestration.launchThread");
   const linksOf = (id: string) => tasks.summary(id).links;
   const started = () => [...startedSessions(machineSide.ran), ...launches()];
+  /** What the last session's tmux runs: its CLI's command line, with the first message. */
+  const lastScript = () => readFileSync(startedSessions(machineSide.ran).at(-1)!.args.at(-1)!, "utf8");
   return {
     ...pair,
     t3,
@@ -100,6 +109,7 @@ async function setup() {
     startThread,
     standing,
     started,
+    lastScript,
   };
 }
 
@@ -126,6 +136,44 @@ describe("a planning session for several tasks, started on a machine", () => {
     }
   });
 
+  it("has a CLI that picks its own id link itself to every task with the call its message says, by its terminal", async () => {
+    const { runner, project, tasks, linksOf, startSession, lastScript } = await setup();
+    const own = LAUNCHABLE_HARNESSES.filter((h) => !AGENT_HARNESSES[h].presetSessionId);
+    expect(own).not.toHaveLength(0);
+    for (const harness of own) {
+      const skill = { source: "builtin" as const };
+      const asked = { project, tasks, skill, boardUrl: "http://board", startedIn: harness };
+      // As the board writes it, and one the user wrote anew: each says it goes inside agentSession, where the tool takes it.
+      for (const [prompt, tells] of [
+        [planTasksPrompt(asked), /link\(task, agentSession: \{[^}]*, launch: "([a-z0-9]+)"\}, label: "/],
+        ["Plan them", /put launch: "([a-z0-9]+)" inside agentSession/],
+      ] as const) {
+        const { detached, cwd } = (await (await startSession({ harness, prompt })).json()) as {
+          detached: { tmux: string };
+          cwd: string;
+        };
+        const launch = tells.exec(lastScript())?.[1];
+        expect(launch).toBeDefined();
+        const sessionId = randomUUID();
+        for (const { id } of tasks) {
+          const res = await runner.request("/mcp", {
+            method: "POST",
+            headers: { accept: "application/json, text/event-stream" },
+            json: {
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name: "link", arguments: { task: id, agentSession: { harness, sessionId, cwd, launch } } },
+            },
+          });
+          expect(await res.text()).toContain("Linked to");
+          const link = linksOf(id).find((l) => l.kind === "agent_session" && l.ref.sessionId === sessionId);
+          expect(link).toMatchObject({ ref: { tmux: detached.tmux } });
+        }
+      }
+    }
+  });
+
   it("links one T3 Code thread to each task, the same one when its start is asked for again", async () => {
     const { linksOf, tasks, startThread, standing, started } = await setup();
     const before = standing();
@@ -140,6 +188,8 @@ describe("a planning session for several tasks, started on a machine", () => {
       expect(linksOf(id).flatMap((l) => (l.kind === "t3_thread" ? [l.ref.threadId] : []))).toEqual([
         first.thread.threadId,
       ]);
+      // A chat about all of them, which gets no single task's work.
+      expect(implementingThread({ links: linksOf(id) })).toBeNull();
     }
     expect(standing()).toEqual(before);
   });

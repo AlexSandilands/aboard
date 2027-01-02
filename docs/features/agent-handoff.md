@@ -140,7 +140,11 @@ as planning writes no code. Back keeps the ticks.
   planned on another.
 - **One thread or session is linked to every task**, as "Planning #3, #4, #5" (`planningSessionLabel`; over ten, the rest are
   counted). Codex and Antigravity link themselves, and the prompt tells them how. When a link fails the session goes on,
-  and the toast names the tasks it isn't linked to.
+  and the toast names the tasks it isn't linked to. The thread's link says it plans several tasks
+  ([Follow-up threads](#follow-up-threads)).
+- **When the launch options don't load**, **Copy prompt instead** copies the message for a session the user starts elsewhere
+  (`pastedPlanPrompt`): that agent links itself and has the board under the name it is registered by. What the user changed in
+  the message stays.
 - **After a failed start** the window stays, with the prompt as edited and the cards still picked. A T3 Code launch that may have gone
   through is sent again under its command id, so it starts once.
 
@@ -411,11 +415,16 @@ that did the work, not to one the user opened afterwards to ask about it. A thre
 launch dialog (`POST /api/tasks/:id/t3-thread` with `followUp: true`, which the web sends for neither a task's
 "Fix in →" nor an epic) while the task is in Review or Done is saved with `role: "followup"` on its
 link (stored in `ref_json` next to the ref, like an agent session's `window`, so there is no migration). Only the
-board sets it: `start_task_thread`, Fix PRs sessions, planning threads, threads started earlier in the task's life
+board sets it: `start_task_thread`, Fix PRs sessions, one task's planning thread, threads started earlier in the task's life
 and threads an agent links itself have no role, and agents can't pass one.
 
+The thread of a [planning session for several tasks](#plan-tasks-several-tasks-at-once) is marked the same way, with
+`planning: true`, as its chat is about all of them: no single task's work goes there, and its branch isn't the task's. It stays
+marked when its agent or its machine links it again. While it is busy it still counts as at work on each task, so Start
+planned waits for it.
+
 `implementingThread(task)` (`packages/contracts/src/sail/runThreads.ts`) picks the target for every sender. It ignores
-archived threads and follow-ups, then takes the newest busy thread, else the newest on an open PR's branch, else
+archived threads, follow-ups and threads that plan several tasks, then takes the newest busy thread, else the newest on an open PR's branch, else
 the newest. It returns null when none is left: `message_task_thread` refuses and points at `start_task_thread`, which
 a follow-up never blocks, and Fix PRs starts its own session. The role can't be changed in the UI yet.
 

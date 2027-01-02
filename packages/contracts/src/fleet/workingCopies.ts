@@ -254,6 +254,11 @@ export const CallToolParams = z.object({
     .regex(/^[A-Za-z0-9_-]{1,64}$/)
     .optional(),
   /**
+   * For `link` of the T3 Code thread the machine started to plan several tasks (TaskLink's `planning`). Beside the
+   * arguments for the same reason.
+   */
+  planning: z.boolean().optional(),
+  /**
    * The git remote `origin` the machine read for each folder it named in the arguments, by that folder. Beside the
    * arguments, as an agent may name another project's repository from a folder with none of its own.
    */

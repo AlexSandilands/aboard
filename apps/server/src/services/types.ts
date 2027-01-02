@@ -533,6 +533,8 @@ export interface AddLinkOptions {
   window?: string;
   /** A T3 thread the user opened to ask about finished work: the board never messages it (see implementingThread). */
   role?: "followup";
+  /** A T3 thread the board started to plan several tasks: it gets none of a task's work (see implementingThread). */
+  planning?: true;
   /** Classify a ticket with this system only, for a key the board knows belongs to it (an import's child). */
   ticketSystem?: string;
   /** The board adds this link by itself (a key in the title), so a rename may take it away again. */

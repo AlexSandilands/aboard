@@ -1257,7 +1257,8 @@ While a machine holds a task, Cortex still has the task and does everything to i
   can't be reached (5 and 30 seconds, 2 and 10 minutes, then every half hour for a day) and dropped at Cortex's answer,
   a refusal too. `link` is idempotent, so a link that arrives both ways is one link, and whichever comes first, a thread
   Cortex links as a follow-up stays one (`links.add` sets the role on a thread linked before without it). A follow-up
-  thread whose answer was lost is linked without the role, which `link` can't set.
+  thread whose answer was lost is linked without the role, which `link` can't set. A thread that plans several tasks is
+  linked as one both ways: the machine says so beside the call's arguments (`planning`), as it says a session's `tmux`.
 - **Cortex's Sail runs every automation of the task** ([Sail on the machine](#sail-on-the-machine)).
 - **The machine's limit holds them.** An agent run of a task on a machine, or set to run on one, starts only when the
   machine has a free slot: the engine asks `machineAgentsFull` for the machine `cloudPlacement.countsOn` names. The run

@@ -80,7 +80,7 @@ export function createPlanningLaunch(deps: {
   const linkAll = (tasks: readonly TaskSummary[], link: LinkInput, actor: string): string[] =>
     tasks.flatMap((task) => {
       try {
-        deps.services().links.add(task.id, link, actor);
+        deps.services().links.add(task.id, link, actor, link.t3Thread ? { planning: true } : {});
         return [];
       } catch (error) {
         log.warn(`[fleet] couldn't link a planning session to ${taskLabel(task)}: ${messageOf(error)}`);

@@ -169,14 +169,15 @@ export const JUST_STARTED_MS = 2 * 60_000;
 
 /**
  * The T3 thread the board sends a task's messages to (review nudges, Fix PRs, Unstick, message_task_thread): the one
- * that did the work. Archived threads and follow-ups (what the user opened to ask about finished work) never count,
- * so a question asked in one isn't interrupted. Of the rest it takes the newest that is busy (a thread started since
+ * that did the work. Archived threads, follow-ups (what the user opened to ask about finished work) and threads that
+ * plan several tasks never count, so a question asked in one isn't interrupted and no task's work goes to a chat about
+ * all of them. Of the rest it takes the newest that is busy (a thread started since
  * then is the one working), else the newest on an open PR's branch, else the newest. Null when there is none: start
  * a new thread.
  */
 export function implementingThread(task: Pick<TaskSummary, "links">, now = Date.now()): ThreadLink | null {
   const threads = task.links.filter(
-    (l): l is ThreadLink => l.kind === "t3_thread" && !l.snapshot?.archived && l.role !== "followup",
+    (l): l is ThreadLink => l.kind === "t3_thread" && !l.snapshot?.archived && l.role !== "followup" && !l.planning,
   );
   const branches = new Set<string>();
   for (const l of task.links) {

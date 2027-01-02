@@ -503,6 +503,26 @@ describe("fix PRs: nudge or new session", () => {
     expect(runs()[0]!.output).toMatchObject({ via: "nudge" });
   });
 
+  it("starts a session of its own when a CLI did the work, not the thread that planned the task with others", async () => {
+    const { requests, s, task, setPr, pass, turnOn } = setup();
+    turnOn();
+    const planned = { value: "t3code://threads/env/thread-plan", label: "Planning #1, #2" };
+    const { id } = s.links.add(task.id, planned, "user", { planning: true });
+    s.links.setSnapshot(id, { title: "Planning", status: "idle", settled: false, branch: "feat/thing" });
+    // The chat linking itself again doesn't make it one that implements.
+    s.links.add(task.id, planned, "claude-code");
+    const session = {
+      harness: "claude-code" as const,
+      sessionId: "0a54048e-6927-4cf7-b070-aea7cd3801cc",
+      cwd: "/work",
+    };
+    s.links.add(task.id, { agentSession: session, label: "Implementing #1" }, "claude-code");
+    setPr({ checks: "failing" });
+    await pass();
+    expect(requests.map((r) => r.kind)).not.toContain("nudge");
+    expect(requests).toHaveLength(1);
+  });
+
   it("nudges the thread that did the work, not a newer follow-up the user opened", async () => {
     const { requests, setPr, pass, turnOn, withThread, withFollowUp, runs } = setup();
     turnOn();

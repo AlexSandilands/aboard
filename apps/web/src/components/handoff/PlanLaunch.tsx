@@ -1,6 +1,7 @@
 import {
   CLOUD_MCP_NAME,
   clampRuntimeMode,
+  pastedPlanPrompt,
   planningSessionLabel,
   type AgentHarness,
   type CliEffort,
@@ -23,6 +24,7 @@ import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError } from "~/lib/api";
+import { pastedMcpName } from "~/lib/serverRole";
 import { useStartPlanningSession, useStartPlanningThread } from "~/state/mutations";
 import { useAgentModels, usePlanningSessionOptions, usePlanningT3Options } from "~/state/queries";
 import { announceStarted } from "./announceSession";
@@ -171,6 +173,10 @@ function PlanWhereStrip({
   );
 }
 
+/** Copies the message for a session the user starts somewhere else, which the board doesn't link. */
+const copyToPaste = (prompt: string, tasks: readonly TaskSummary[], startedIn: MachinePlanStart) =>
+  copyPrompt(pastedPlanPrompt(prompt, { tasks, startedIn, mcpName: pastedMcpName() }), "planning prompt");
+
 /** What the two kinds of window ask of their options query. */
 const failureOf = (query: {
   data: unknown;
@@ -287,7 +293,7 @@ function ThreadLaunch({
           setLaunchIds(newLaunchIds());
         }}
       />
-      {failure ? <LaunchUnavailable {...failure} onCopy={() => copyPrompt(prompt, "planning prompt")} /> : null}
+      {failure ? <LaunchUnavailable {...failure} onCopy={() => copyToPaste(prompt, tasks, "t3-code")} /> : null}
     </LaunchComposer>
   );
 }
@@ -396,7 +402,7 @@ function CliLaunch({
         }}
       />
       {bypassInCheckout(permissions, { mode: "current" }) ? <BypassCheckoutHint planning /> : null}
-      {failure ? <LaunchUnavailable {...failure} onCopy={() => copyPrompt(prompt, "planning prompt")} /> : null}
+      {failure ? <LaunchUnavailable {...failure} onCopy={() => copyToPaste(prompt, tasks, harness)} /> : null}
     </LaunchComposer>
   );
 }

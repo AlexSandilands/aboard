@@ -527,8 +527,8 @@ Every session the board starts runs on a connected machine, in tmux there, so it
   for a board-started session, and, for one that links itself, on that link (`terminalFor` in
   `runnerInteractive.ts`). Opening it again uses it, else the name from the session's id.
 - **A session that links itself** is found by a launch token: the board makes one per terminal (`LaunchToken`), sends
-  it with `POST /fleet/sessions` (`launch`), and puts it in the prompt's link call (`selfLinkLine`, or
-  `withLaunchToken` in a prompt the user rewrote). The `link` tool takes it as `agentSession.launch`, and the machine
+  it with `POST /fleet/sessions` (`launch`), and puts it in the prompt's link call, inside `agentSession` (`selfLinkLine`, or
+  `withLaunchToken` in a prompt the user rewrote). The `link` tool takes it only there, and the machine
   gives the link that terminal: once, and only for the same task and CLI. A session that plans several tasks gets it once for
   each of them, and only the session that used the token first. A machine without the `launchTokens`
   capability is sent none. A link with no token is matched only as a marked fallback: exactly one terminal waiting for

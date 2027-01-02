@@ -401,7 +401,8 @@ export function createRunnerInteractive(deps: {
         if (!project?.workspaceRoot) throw notSetUp();
         const thread = await deps.t3.startProjectThread(project.id, request.input);
         for (const taskId of request.taskIds) {
-          void deps.linker?.link(taskId, { t3Thread: thread, label: request.input.title }, request.actor);
+          const link = { t3Thread: thread, label: request.input.title, planning: true as const };
+          void deps.linker?.link(taskId, link, request.actor);
         }
         return { thread };
       }

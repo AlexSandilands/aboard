@@ -1,7 +1,7 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { BRAND } from "./brand.ts";
-import { onBoardServer, RUN_MCP_NAME } from "./access/connectors.ts";
+import { onBoardServer, RUN_MCP_NAME, withBoardServerName } from "./access/connectors.ts";
 import { checkPlanLine, type CheckFields } from "./checkWithUser.ts";
 import { QUICK_PLAN_RULES, type PlanDepth } from "./planDepth.ts";
 import { startedSessionLine, type AgentHarness } from "./providers/agentSessions.ts";
@@ -193,12 +193,12 @@ const planSkillLines = (skill: PlanSkillRef, text: string | null | undefined): s
     ? ["How to plan:", "", (text || BUILTIN_PLAN_SKILL_BODY).trim()]
     : [`How to plan: read the skill "${skill.name}" at ${skill.path} and follow it.`];
 
+const THREAD_LINKED = "This thread is already linked to every task; don't link it again.";
+
 /** How the session gets linked to every task: by the board, by itself, or, inside T3 Code, the thread by one and its CLI by the other. */
 function planLinkLine(label: string, startedIn: PlanTasksPromptInput["startedIn"]): string {
   if (startedIn && startedIn !== "t3-code") return startedSessionLine(startedIn, label, "every task");
-  const thread = startedIn
-    ? "This thread is already linked to every task; don't link it again."
-    : t3ThreadLinkLine("to every task", true);
+  const thread = startedIn ? THREAD_LINKED : t3ThreadLinkLine("to every task", true);
   return `${thread} ${sessionLinkLine({ label, everyTask: true, also: !!startedIn })} ${SELF_LINK_RULES}`;
 }
 
@@ -250,6 +250,26 @@ export function planTasksPrompt({
     "",
     ...planSkillLines(skill, skillText),
   ].join("\n");
+}
+
+/**
+ * A prompt written for a session the board was to start (`startedIn`), for the user to paste somewhere instead: the agent
+ * links itself and has the board under `mcpName`. What the user changed in it stays.
+ */
+export function pastedPlanPrompt(
+  prompt: string,
+  {
+    tasks,
+    startedIn,
+    mcpName,
+  }: { tasks: readonly PlanTaskRef[]; startedIn: "t3-code" | AgentHarness; mcpName: string },
+): string {
+  const label = planningSessionLabel(tasks);
+  const unlinked = prompt
+    .replace(planLinkLine(label, startedIn), () => planLinkLine(label, undefined))
+    // The user changed something after it on that line.
+    .replace(THREAD_LINKED, () => t3ThreadLinkLine("to every task", true));
+  return withBoardServerName(unlinked, mcpName);
 }
 
 /**

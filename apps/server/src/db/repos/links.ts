@@ -50,12 +50,14 @@ export function toLink(r: LinkRow): TaskLink {
     case "ticket":
       return { ...base, kind: "ticket", ref: parseJson<TicketRef>(r.ref_json) ?? { system: "", key: r.url } };
     case "t3_thread": {
-      // The role is stored beside the ref, not in it: agents write refs. So is `titled`: the label is the title.
+      // The role and the planning mark are stored beside the ref, not in it: agents write refs. So is `titled`: the label
+      // is the title.
       const {
         role,
+        planning,
         titled: _titled,
         ...ref
-      } = parseJson<T3ThreadRef & { role?: "followup"; titled?: boolean }>(r.ref_json) ?? {
+      } = parseJson<T3ThreadRef & { role?: "followup"; planning?: boolean; titled?: boolean }>(r.ref_json) ?? {
         environmentId: "",
         threadId: "",
       };
@@ -65,6 +67,7 @@ export function toLink(r: LinkRow): TaskLink {
         ref,
         snapshot: parseJson<T3ThreadSnapshot>(r.snapshot_json),
         ...(role === "followup" ? { role } : {}),
+        ...(planning ? { planning } : {}),
       };
     }
     case "issue":
