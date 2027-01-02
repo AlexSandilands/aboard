@@ -33,8 +33,8 @@ const works = (...args) => {
   }
 };
 /**
- * One that talks to the remote. Three failed checks with no agent run between them pause the automation, so a dropped
- * connection is tried again first. What trying again can't fix fails at once.
+ * One that talks to the remote. Three failed checks in a row pause the automation, and a check that works in between
+ * starts the count again. A dropped connection is tried again first. What trying again can't fix fails at once.
  */
 const PERMANENT =
   /does not appear to be a git repository|repository not found|permission denied|authentication failed/i;
