@@ -88,8 +88,8 @@ commitlint checks every commit in the PR, not only its title.
 - Every action is pinned to a commit hash, with its version in a comment, so a moved tag can't change what runs.
 - `.github/dependabot.yml` opens monthly updates for npm and the actions, minor and patch grouped into one PR per
   ecosystem, with `chore(deps):` and `ci(deps):` titles. `commitlint.config.js` skips Dependabot's commits, whose
-  bodies break the footer rules; their PR titles are still linted. It never offers `@types/node` majors: those
-  follow the Node version in `engines` and CI, and are bumped by hand along with it.
+  bodies break the footer rules; their PR titles are still linted, except for the capital in "Bump". It never offers
+  `@types/node` majors: those follow the Node version in `engines` and CI, and are bumped by hand along with it.
 - Dependabot's security updates fail with `security_update_not_possible` for a package that only our dependencies
   depend on (most of what electron-builder brings in). Fix those by hand: `pnpm update -r --depth Infinity --no-save
   <package>` where the parent's range allows the fixed version, else an override in `pnpm-workspace.yaml` with a comment

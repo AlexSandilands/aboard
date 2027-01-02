@@ -33,4 +33,8 @@ jobs:
       - name: Lint the PR title
         env:
           TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$TITLE" | pnpm exec commitlint --verbose
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        # Dependabot writes "Bump" with a capital, which subject-case rejects, and has no setting for it.
+        run: |
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then TITLE="${TITLE/: Bump /: bump }"; fi
+          printf '%s\n' "$TITLE" | pnpm exec commitlint --verbose
