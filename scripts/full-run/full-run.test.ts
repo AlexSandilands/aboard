@@ -158,6 +158,7 @@ describe("the plan", () => {
     image: { commit: "old", at: hoursAgo(2) },
     mac: { commit: "old", at: hoursAgo(2) },
   };
+  const mainLine = ["old", "before", "new"];
   const plan = (change: Partial<Parameters<typeof planRun>[0]>) =>
     planRun({
       commit: "new",
@@ -166,6 +167,7 @@ describe("the plan", () => {
       green: false,
       now,
       changedSince: () => ["notes/x.md"],
+      isBehind: (one, other) => mainLine.indexOf(one) <= mainLine.indexOf(other) && mainLine.includes(one),
       ...change,
     });
 
@@ -184,7 +186,7 @@ describe("the plan", () => {
   });
 
   it("tries a red commit twice on schedule, and again whenever a person or a release asks", () => {
-    const red = { commit: "new", at, ok: false, url: "", failures: ["x"], unsteady: [] };
+    const red = { commit: "new", at: hoursAgo(1), ok: false, url: "", failures: ["x"], unsteady: [] };
     expect(plan({ state: { ...state, runs: [red] } }).run).toBe(true);
     const twice = { ...state, runs: [red, red] };
     expect(plan({ state: twice }).run).toBe(false);
@@ -200,6 +202,24 @@ describe("the plan", () => {
     const both = { ...red, failures: ["mac: abandoned", "static: failure"] };
     expect(plan({ state: { ...state, runs: [both, both] } }).run).toBe(false);
     for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: twice, event }).run).toBe(true);
+  });
+
+  it("leaves time between scheduled runs, as the schedule asks more often than it should run", () => {
+    const ended = (hours: number, commit = "before"): State => {
+      const run = { commit, at: hoursAgo(hours), ok: true, url: "", failures: [], unsteady: [] };
+      return { ...state, green: { commit: "before", at: hoursAgo(5) }, runs: [run] };
+    };
+    expect(plan({ state: ended(0.5) }).run).toBe(false);
+    expect(plan({ state: ended(0.75) }).run).toBe(true);
+    // One that only lacked a machine isn't a try, but the next start waits for a machine as long as after any other.
+    const noMac = (hours: number): State => {
+      const [run] = ended(hours, "new").runs;
+      return { ...state, runs: [{ ...run!, ok: false, failures: ["mac: abandoned"] }] };
+    };
+    expect([plan({ state: noMac(0.5) }).run, plan({ state: noMac(0.75) }).run]).toEqual([false, true]);
+    // Neither a run of a branch nor a release's of an older commit holds main back.
+    for (const commit of ["branch", "old"]) expect(plan({ state: ended(0, commit) }).run).toBe(true);
+    for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: ended(0), event }).run).toBe(true);
   });
 });
 

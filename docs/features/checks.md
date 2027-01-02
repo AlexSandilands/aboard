@@ -73,8 +73,12 @@ and the other machines did too, or there was nothing for them to do. A cancelled
 
 ### The full run
 
-`.github/workflows/full-run.yml` starts at 17 minutes past every hour and ends at once when the commit `main` is at
-was judged already. Otherwise, side by side:
+`.github/workflows/full-run.yml` is scheduled four times an hour and runs about once: a start ends at once when the
+commit `main` is at passed already or failed twice (both below), or when the last full run of `main` ended less than
+40 minutes ago (`REST_MS` in `scripts/full-run/planning.ts`). The extra starts are there because GitHub starts
+scheduled runs late and drops some when it is busy ([its documentation](https://docs.github.com/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
+With one an hour, the first came 8 hours after the workflow was merged (#634). Four make a long gap less likely, not
+impossible: **Actions → Full run → Run workflow** starts one by hand. A run does, side by side:
 
 - every test on Linux (4 machines) and on Windows (6), split by how long each file took the last time;
 - all static checks and builds, and the desktop build on Windows;
@@ -82,7 +86,8 @@ was judged already. Otherwise, side by side:
   since it was last built (`IMAGE_FILES` in `scripts/full-run/planning.ts`) or a day went by;
 - the Mac app once a day, signed ad hoc and not published.
 
-It is never cancelled: a commit whose run was cut short would have no answer.
+It is never cancelled: a commit whose run was cut short would have no answer. Runs that wait for another are all kept
+(`queue: max`), so a scheduled start can't push out one started by hand.
 
 Its last job, the **verdict**, is the only one that says green. It asks that every job the plan wanted succeeded, and
 that every part of the tests left its result with every file in it. Anything skipped, cancelled, missing or silent is
@@ -100,7 +105,7 @@ A test file that fails runs once more by itself. If it passes then, the run stay
 **unsteady** in the run's summary and the state. A commit that failed twice since it last passed isn't run again until
 `main` moves; **Actions → Full run → Run workflow** still does, for the newest commit or the one whose sha you give. A
 run that failed only because GitHub had no machine for a build, a static check or the image (`mac: abandoned`) isn't
-counted: it is red, but the next hour tries again. A part of the tests without a machine is counted, as it also left no
+counted: it is red, but the schedule tries again, after the same 40 minutes. A part of the tests without a machine is counted, as it also left no
 result. A green commit runs again only when `main` stood still for a day, or a release's run made it green: the Mac app
 or the image is due then, and what they stand on changes by itself.
 
@@ -185,7 +190,7 @@ Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-a
 - **A ref, not an artifact or a cache.** An artifact can only be downloaded signed in, and runs out; a ref comes with
   the access you have to the repository, works offline once fetched, and is replaced in one step.
 - **Green is said last, red first.** Releases and the next run go by the commit's status alone, so it may be green only
-  once the map and the state are kept. When keeping them fails, the commit has no answer: the next hour tries again, and
+  once the map and the state are kept. When keeping them fails, the commit has no answer: the next start tries again, and
   the alarm's silence rule tells. Nothing that goes wrong later can hide a red one.
 - **The required jobs are named in the code**, not read from the workflow, so dropping one from the verdict's `needs` is
   red rather than one check fewer.
