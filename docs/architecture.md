@@ -436,6 +436,11 @@ What the server does by itself must not grow faster than the board. On a board o
 - **An event says when it is only for the pages.** `fleet.changed` with `onlyShown` starts no pass of Sail
   ([live-sync.md](features/live-sync.md)).
 - A check reads its project once and filters, rather than asking again per task or epic.
+- **No query of a page or a pass reads every run.** `sail_runs` only grows, and one read of the file per row adds up:
+  Sail's overview, which every open window reads again after most live events, once made 54,000 of them and held the
+  thread for a quarter of a second. Ask for runs from a time on, or for the newest few through an index in that order, and
+  check with `EXPLAIN QUERY PLAN`: `SEARCH … (automation=?)` still reads an automation's whole history.
+  `services/sailOverview.test.ts` holds the overview to it.
 - `sail/idlePass.test.ts` counts the queries and rows of a pass on two sizes of board, and `services/summaries.test.ts`
   holds the kept summaries against a fresh read after random changes.
 
@@ -494,6 +499,10 @@ computers are far faster than a cloud host; on Linux, a systemd unit with `CPUQu
 opens a new connection each time, as a host does: one that is kept open is answered in time even by a server that lets nobody new in.
 
 `--reconnect` stops every runner for 50 seconds and lets them go on together, as after an update, and counts from there.
+
+To time one call or query, use a database **file** larger than the connection's cache (`CACHE_KB` in `db/database.ts`), never
+the tests' in-memory one: that hides the file reads, which cost the most on a cloud host's disk. On Linux, `syscr` in
+`/proc/self/io` before and after counts them, the same on every computer.
 
 `--seed large` with `--boards` makes two boards the size of ones in use for months (`dev/largeSeed.ts`), and `--bundle`
 runs what the releases run. Processor time and waits depend on what else the computer does: compare two checkouts at the
