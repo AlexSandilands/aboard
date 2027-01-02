@@ -87,7 +87,9 @@ export function taskOnBranch(repos: Repos, branch: string, projectId: string): T
     if (link.kind !== "t3_thread" || link.role === "followup" || link.snapshot?.archived) return false;
     // A thread that only plans sits on whatever the project's folder has checked out, and one that works there is on
     // the branch its work goes into.
-    if (link.snapshot?.branch !== branch || notStartedYet(task.status) || defaults.has(branch)) return false;
+    if (link.planning || link.snapshot?.branch !== branch || notStartedYet(task.status) || defaults.has(branch)) {
+      return false;
+    }
     return !basesOf(targetFieldsOf(repos, task)).includes(branch);
   };
   const link = links.find((l) => isOn(l, byId.get(l.taskId)!));

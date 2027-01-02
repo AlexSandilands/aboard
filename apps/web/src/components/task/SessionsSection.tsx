@@ -5,7 +5,7 @@ import {
   type TaskDetail,
   type TaskLink,
   leftBehind,
-  taskLabel,
+  leftBehindReason,
 } from "@repo/contracts";
 import { CopyIcon, EllipsisIcon, ExternalLinkIcon } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
@@ -68,15 +68,13 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
   // Several get details, so they can be told apart.
   const multiThread = threads.length > 1 ? { showModel: threadModelsDiffer(threads) } : undefined;
   const { shown, hidden } = previewRows(sessionRows, showAll);
-  // A started task that moved to another machine since a session ran: opening it would write code where the
+  // A started task that isn't on the machine a session ran on: opening it would write code where the
   // task no longer is. Unknown while the machines load, so nothing is turned off on a guess.
   const machines = useFleet().data?.machines;
   const holder = task.hold ? machines?.find((m) => m.id === task.hold!.machineId) : undefined;
   const codeAt = task.hold ? holder?.instanceId : null;
   const movedFrom = (link: SessionLink): string | null =>
-    codeAt !== undefined && leftBehind(task, link, codeAt)
-      ? `This session ran on ${link.ref.machine?.name ?? "this machine"}, and ${taskLabel(task)} has moved to ${holder?.name ?? "this machine"} since. Start a new session on it from the hand-off menu.`
-      : null;
+    codeAt !== undefined && leftBehind(task, link, codeAt) ? leftBehindReason(task, link.ref.machine?.name) : null;
 
   return (
     <TaskSection

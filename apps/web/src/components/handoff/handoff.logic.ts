@@ -100,6 +100,9 @@ export function heldHandoffClis(
   });
 }
 
+/** The ids a launch is sent with; T3 de-duplicates by the command and files uploaded images under the thread. */
+export const newLaunchIds = () => ({ commandId: crypto.randomUUID(), threadId: crypto.randomUUID() });
+
 /**
  * Whether a failed launch may be retried with the same commandId. Keep it whenever T3 may already have
  * accepted the launch, since T3 replays an accepted command instead of starting a second thread: an

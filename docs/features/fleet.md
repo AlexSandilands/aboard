@@ -394,7 +394,7 @@ Every call but the descriptor comes over the connection the runner opened ([belo
 | `POST /fleet/t3`                | Cortex acting in the machine's T3 Code for a task ([below](#t3-code-on-the-machine))                                      |
 | `POST /fleet/t3/connect`        | Connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board))                |
 | `POST /fleet/sessions`          | A CLI session the machine starts in tmux for a task ([below](#terminals-on-the-machine))                                  |
-| `POST /fleet/sessions/detached` | The launch dialog's options there, and opening such a session again                                                       |
+| `POST /fleet/sessions/detached` | The launch dialog's options there, opening such a session again, and a session that plans several tasks                   |
 | `GET /fleet/projects`           | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine))                      |
 | `PUT /fleet/projects/:id`       | Check a folder for a project's checkout there, and record it unless a dry run                                             |
 | `DELETE /fleet/projects/:id`    | Forget a project the board no longer has ([below](#projects-on-a-machine))                                                |
@@ -1277,7 +1277,8 @@ While a machine holds a task, Cortex still has the task and does everything to i
   can't be reached (5 and 30 seconds, 2 and 10 minutes, then every half hour for a day) and dropped at Cortex's answer,
   a refusal too. `link` is idempotent, so a link that arrives both ways is one link, and whichever comes first, a thread
   Cortex links as a follow-up stays one (`links.add` sets the role on a thread linked before without it). A follow-up
-  thread whose answer was lost is linked without the role, which `link` can't set.
+  thread whose answer was lost is linked without the role, which `link` can't set. A thread that plans several tasks is
+  linked as one both ways: the machine says so beside the call's arguments (`planning`), as it says a session's `tmux`.
 - **Cortex's Sail runs every automation of the task** ([Sail on the machine](#sail-on-the-machine)).
 - **The machine's limit holds them.** An agent run of a task on a machine, or set to run on one, starts only when the
   machine has a free slot: the engine asks `machineAgentsFull` for the machine `cloudPlacement.countsOn` names. The run
@@ -1295,10 +1296,11 @@ While a machine holds a task, Cortex still has the task and does everything to i
   names the runner's T3 Code environment, where the runner says which it is. When the machine can't say, nothing is judged
   that pass; when only its T3 Code can't, no task with a thread there is. Of a Planned task's, a quiet thread that a
   connected machine couldn't say anything of is stored as heard from nobody, and a session not known to be at work as
-  `unknown` (`links.readFailed`), so [Start planned](sail.md#start-planned-tasks-which-agents-count) waits for the next read that can. Those of epics and of Planned
-  tasks are asked about too, by the machine their links name (`links.namingMachine`): no machine holds an epic, and a
-  Planned task's agent may have planned it on another machine than it will run on, or before any has it. An archived
-  epic's, and those of a task that left Planned, only until they read quiet. Once a machine is removed or replaced by a new install, nothing reads the old install's links again, so those of
+  `unknown` (`links.readFailed`), so [Start planned](sail.md#start-planned-tasks-which-agents-count) waits for the next read that can. Those of epics and of Backlog and Planned
+  tasks are asked about too, by the machine their links name (`links.namingMachine`): no machine holds an epic, and such a
+  task's agent may plan it on another machine than it will run on, or before any has it. An archived
+  epic's, and those of a task that left these columns, only until they read quiet; one of an open task that was never read
+  is asked about too, as it may have been planned and started before its chat was read. Once a machine is removed or replaced by a new install, nothing reads the old install's links again, so those of
   epics, Planned and held tasks that said an agent works become `unknown`, or `idle` for a thread (`holds.forgetInstall`).
   That `idle` is stored as heard from nobody (no `syncedAt`), as when a task leaves its machine, so Start planned goes on
   waiting for the thread until the machine, asked again as the task is Planned, says it is quiet. Its give-up report alone
@@ -2453,7 +2455,8 @@ earlier.
   moving the count of a task nobody held, so another machine's next job of that task goes at the same one.
 - **Unheld tasks.** A job of a task no machine holds (Any machine, a project that runs on a machine) is granted by the
   task's count, and a Sail run by where Cortex recorded sending it; a stop moves the count on, so its grants end.
-  Work that belongs to no task (an operation without one, a clone, the activity report) takes no grant: it has no
+  Work that belongs to no task (an operation without one, a clone, the activity report), or that plans several and hands
+  none over ([interactive work](#interactive-work)), takes no grant: it has no
   placement to lose, and a job lives only as long as the runner's process.
 - **Started counts as running.** Once the last check passed and the process was spawned, or T3 Code answered the
   launch with a thread, the run is running, whatever the agent does next: the job is registered, its stopper holds it,
@@ -2786,6 +2789,13 @@ What the user starts from the board on a task that runs on a machine runs there 
 requests the dialog waits on, unlike jobs, carry the task, and need a capability a runner from before this lacks
 (`t3`, `detachedSessions`): an older one is refused with "update it first".
 
+**A session that plans several tasks** ([Plan tasks](agent-handoff.md#plan-tasks-several-tasks-at-once)) is the one start
+that is for a project. It is an op `plan` of `POST /fleet/t3` and of `POST /fleet/sessions/detached`, behind the
+capability `planningSessions`, and carries the project and the tasks' ids. It runs in the project's folder on the machine
+the user picked, hands nothing over and has no start lease
+([ADR 0064](../decisions/0064-a-planning-session-for-several-tasks-hands-nothing-over.md)). `plansSeveralTasks` on a machine
+says whether its runner can, so the window greys one that needs an update.
+
 #### T3 Code on the machine
 
 A runner finds and talks to its own machine's T3 Code (`integrations/t3/t3.ts`, with the token set in the runner's
@@ -2911,7 +2921,7 @@ a session again (`op: "open"`).
 A CLI that picks its own session id (Codex) links itself, so the machine can't record the session on a link it makes.
 Cortex adds a `launch` token to the request and to the session's prompt; the machine keeps the terminal waiting under
 it for an hour, and the `link` call from the session that passes the token is given that terminal, once, for the same
-task and CLI. The runner asks Cortex which task the agent's reference names (`findTask`) and compares it; without a
+task and CLI (for a session that plans several, once for each of them). The runner asks Cortex which task the agent's reference names (`findTask`) and compares it; without a
 token nothing is guessed, as the session's links are on Cortex.
 
 ### Tools on a machine

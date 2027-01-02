@@ -481,15 +481,18 @@ A task you selected stays selected when a filter hides it, so go by the number i
 
 To plan a batch of tasks in one go, [select](#selecting-several-tasks) their cards, then use **Plan tasks…**
 in the project's lane header (the button shows how many of the picked tasks can be planned; Esc or a plain click drops the pick). Choose
-**Copy planning prompt…**, tick the tasks you want in the list (picked cards are already ticked), copy the prompt and
-paste it into an agent session in the project's folder. With **Plan with me** picked at the top of the list, the agent walks you through a plan for each task: it looks into
+**New T3 Code thread…** or one of the CLI sessions and tick the tasks you want in the list (picked cards are already ticked).
+**Continue** opens the launch window, where you pick the machine, the model and the permissions, and can edit the prompt.
+
+With **Plan with me** picked at the top of the list, the agent walks you through a plan for each task: it looks into
 the code, shows you its draft and asks its questions, lets you approve simple tasks together and goes through bigger
-ones one at a time, and saves each plan with its suggested model and labels. The agent links its session to every
+ones one at a time, and saves each plan with its suggested model and labels. The session shows on every
 task, and works in the project's own folder since planning writes no code. With **Quick plan** it [asks only what is really yours
 to decide](#planning-a-task) and ends with a table of the plans.
 
-Cortex can't start the planning thread or session itself yet, since no one machine has all the tasks: choose **Copy
-planning prompt** and paste it into an agent on a computer with the project.
+The machine you pick is for this session only: it doesn't change where any of the tasks run. It needs the project's folder,
+which you set under **Settings → Projects**. To use another agent, choose **Copy planning prompt…** and paste the prompt into it
+on a computer with the project.
 
 The agent follows the built-in planning skill. To use one of your own, pick it under **Settings → Tasks → Planning skill**,
 or for one project under **Settings → Projects → Planning and review**.

@@ -50,8 +50,8 @@ export function activeWorkingBranch(task: {
 /**
  * The task's branches from its links, ordered for the picker: branches of open PRs first, then other active ones,
  * newest link first, then those whose PRs merged or closed. A branch found several ways is listed once with each
- * source. Archived threads are skipped, and so are `exclude`d branches (the default branch and the epic's integration
- * branch, which are bases rather than the task's own work). `worktreePath` is left null for the caller to fill in.
+ * source. Archived threads and those that plan several tasks are skipped, and so are `exclude`d branches (the default
+ * branch and the epic's integration branch, which are bases rather than the task's own work). `worktreePath` is left null for the caller to fill in.
  *
  * A task that was reassigned to another machine goes on on its `working` branch, which leads the list until its pull
  * request has merged; the branches it
@@ -96,7 +96,8 @@ export function linkBranches(
       });
     } else if (link.kind === "t3_thread") {
       const branch = link.snapshot?.branch;
-      if (!branch || link.snapshot?.archived) continue;
+      // One that plans several tasks is on whatever the project's folder has checked out.
+      if (!branch || link.snapshot?.archived || link.planning) continue;
       found.push({
         name: branch,
         source: { kind: "t3_thread", label: "T3 thread", inactive: false },

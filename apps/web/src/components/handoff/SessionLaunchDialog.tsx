@@ -19,10 +19,7 @@ import {
   taskTarget,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
-import { ArrowUpIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { IS_MAC } from "~/components/layout/keyboard";
-import { formatShortcut } from "~/components/layout/keyboard.logic";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { modelLevels } from "~/components/models/choicePicker.logic";
@@ -30,8 +27,6 @@ import { copyPrompt } from "~/components/task/InlineInput";
 import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Skeleton } from "~/components/ui/skeleton";
-import { Spinner } from "~/components/ui/spinner";
-import { cn } from "~/lib/utils";
 import { useT3OfferToast } from "~/components/sessions/useT3OfferToast";
 import { useStartSession } from "~/state/mutations";
 import {
@@ -46,7 +41,8 @@ import {
 import { useDialogs } from "~/state/ui";
 import { effortAfterModelChange } from "./cliEffort.logic";
 import { copyFixPrompt } from "./FixPrMenu";
-import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchImages";
+import { LaunchComposer, WhereStripSkeleton } from "./LaunchComposer";
+import { AddImageControl, useLaunchImages } from "./LaunchImages";
 import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { BranchPicker } from "./BranchPicker";
 import { announceSession } from "./announceSession";
@@ -74,6 +70,7 @@ import {
   pinnedBranchRows,
   syncSessionPicks,
   taskWorktreeWhere,
+  tmuxInfo,
   toSessionWorkspace,
   whereBranch,
   whereBranchLabel,
@@ -386,30 +383,18 @@ function Composer({
   };
 
   return (
-    <form
-      className="flex flex-col"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <div className="relative z-10 rounded-2xl border border-border bg-card shadow-sm/5">
-        <textarea
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-          {...images.handlers}
-          aria-label="First message"
-          className="field-sizing-content mx-2 mt-2 block max-h-72 min-h-26 w-[calc(100%-1rem)] resize-none bg-transparent px-3 pt-2 pb-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground"
-        />
-        <LaunchImageThumbs state={images} />
-        {/* Wraps on a phone, as the T3 Code window does: the controls beside the model picker can't shrink. */}
-        <div className="flex min-w-0 items-center gap-1 px-3 pb-3 max-sm:flex-wrap">
+    <LaunchComposer
+      prompt={prompt}
+      onPrompt={setPrompt}
+      onSubmit={submit}
+      startLabel="Start session"
+      blocker={blocker}
+      pending={start.isPending}
+      images={images}
+      // The CLI on a machine couldn't open a path of this one's.
+      end={options?.machine ? null : <AddImageControl state={images} />}
+      toolbar={
+        <>
           {ready ? (
             <>
               <CliModelPicker
@@ -429,40 +414,18 @@ function Composer({
           )}
           {fix || epic || followup || preset ? null : <PlanPicker value={planChoice} onChange={pickPlan} />}
           <SessionPermissionsPicker value={permissions} onChange={setPermissions} />
-          <div className="ms-auto flex shrink-0 items-center gap-1.5">
-            {/* The CLI on a machine couldn't open a path of this one's. */}
-            {options?.machine ? null : <AddImageControl state={images} />}
-            <button
-              type="submit"
-              aria-label="Start session"
-              title={blocker ?? `Start session (${formatShortcut("mod+enter", IS_MAC)})`}
-              disabled={!!blocker || start.isPending || !prompt.trim()}
-              className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
-              )}
-            >
-              {start.isPending ? <Spinner className="size-4" /> : <ArrowUpIcon className="size-4" />}
-            </button>
-          </div>
-        </div>
-      </div>
+        </>
+      }
+    >
       <HandoffWhereStrip
         runOnTask={task.kind === "epic" || (fix && !move.offered) ? undefined : task}
         status={moveLine}
         move={move}
-        info={
-          options?.machine
-            ? `Runs on ${options.machine.name}: it starts in tmux there, so it keeps going when this terminal closes.`
-            : undefined
-        }
+        info={options?.machine ? tmuxInfo(options.machine.name) : undefined}
       >
         {!ready ? (
           failure ? null : (
-            <>
-              <Skeleton className="my-1 h-4 w-28" />
-              <WhereStripSeparator />
-              <Skeleton className="my-1 h-4 w-36" />
-            </>
+            <WhereStripSkeleton />
           )
         ) : fix ? (
           <span
@@ -503,7 +466,7 @@ function Composer({
         </p>
       ) : null}
       {preset ? <HandoffNote name={preset.name} /> : null}
-    </form>
+    </LaunchComposer>
   );
 }
 

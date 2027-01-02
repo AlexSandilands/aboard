@@ -23,15 +23,12 @@ import {
   taskTarget,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
-import { AlertCircleIcon, ArrowUpIcon } from "lucide-react";
+import { AlertCircleIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { IS_MAC } from "~/components/layout/keyboard";
-import { formatShortcut } from "~/components/layout/keyboard.logic";
 import { copyPrompt } from "~/components/task/InlineInput";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Skeleton } from "~/components/ui/skeleton";
-import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError } from "~/lib/api";
 import { cn } from "~/lib/utils";
@@ -40,6 +37,7 @@ import { useBoardTask, useFollowupCodeBranch, useMoveCheck, usePrFix, useT3Launc
 import { useDialogs } from "~/state/ui";
 import {
   keepsCommandId,
+  newLaunchIds,
   findModel,
   emptyPickState,
   pickBy,
@@ -50,7 +48,8 @@ import {
   type Picks,
 } from "./handoff.logic";
 import { HandoffBadge, HandoffNote } from "./HandoffPreset";
-import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchImages";
+import { LaunchComposer, WhereStripSkeleton } from "./LaunchComposer";
+import { AddImageControl, useLaunchImages } from "./LaunchImages";
 import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { RefPicker } from "./BranchPicker";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
@@ -501,30 +500,17 @@ function Composer({
   };
 
   return (
-    <form
-      className="flex flex-col"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <div className="relative z-10 rounded-2xl border border-border bg-card shadow-sm/5">
-        <textarea
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-          {...images.handlers}
-          aria-label="First message"
-          className="field-sizing-content mx-2 mt-2 block max-h-72 min-h-26 w-[calc(100%-1rem)] resize-none bg-transparent px-3 pt-2 pb-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground"
-        />
-        <LaunchImageThumbs state={images} />
-        {/* Wraps on a phone, where not even the shortest model name leaves room for the rest. */}
-        <div className="flex min-w-0 items-center gap-1 px-3 pb-3 max-sm:flex-wrap">
+    <LaunchComposer
+      prompt={prompt}
+      onPrompt={setPrompt}
+      onSubmit={submit}
+      startLabel="Start thread"
+      blocker={blocker}
+      pending={starter.isPending}
+      images={images}
+      end={<AddImageControl state={images} />}
+      toolbar={
+        <>
           {ready ? (
             <>
               {/* The one toolbar control that may shrink, so the submit arrow is never pushed past the composer's edge. */}
@@ -544,22 +530,9 @@ function Composer({
             <ToolbarSkeleton />
           )}
           {subject.planMenu ? <PlanPicker value={planChoice} onChange={pickPlan} /> : null}
-          <div className="ms-auto flex shrink-0 items-center gap-1.5">
-            <AddImageControl state={images} />
-            <button
-              type="submit"
-              aria-label="Start thread"
-              title={blocker ?? `Start thread (${formatShortcut("mod+enter", IS_MAC)})`}
-              disabled={!!blocker || starter.isPending || !prompt.trim()}
-              className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
-              )}
-            >
-              {starter.isPending ? <Spinner className="size-4" /> : <ArrowUpIcon className="size-4" />}
-            </button>
-          </div>
-        </div>
-      </div>
+        </>
+      }
+    >
       <HandoffWhereStrip runOnTask={subject.runOnTask} status={status} move={subject.move}>
         {ready ? (
           <>
@@ -568,11 +541,7 @@ function Composer({
             <RefPicker options={ready.options} choice={ready.choice} onChange={(choice) => pick({ choice })} />
           </>
         ) : failure ? null : (
-          <>
-            <Skeleton className="my-1 h-4 w-28" />
-            <WhereStripSeparator />
-            <Skeleton className="my-1 h-4 w-36" />
-          </>
+          <WhereStripSkeleton />
         )}
       </HandoffWhereStrip>
       {failure && !options ? (
@@ -593,12 +562,9 @@ function Composer({
         <SuggestionNote suggestion={options.suggestion} planning={planning} handoffName={subject.handoffName} />
       ) : null}
       {subject.handoffName ? <HandoffNote name={subject.handoffName} /> : null}
-    </form>
+    </LaunchComposer>
   );
 }
-
-/** The ids a launch is sent with; T3 de-duplicates by the command and files uploaded images under the thread. */
-const newLaunchIds = () => ({ commandId: crypto.randomUUID(), threadId: crypto.randomUUID() });
 
 /**
  * Says the thread works on a PR's branch, and warns when its worktree doesn't start from it (T3 listed no such ref, or

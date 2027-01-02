@@ -785,6 +785,26 @@ export function useSessionLaunchOptions(taskId: string | null, handoffId?: strin
   return useQuery({ ...sessionLaunchOptionsQuery(taskId ?? "", handoffId, on), enabled: !!taskId, staleTime: 0 });
 }
 
+/** What a planning session for several of the project's tasks can start with on a machine: its T3 Code, or its CLIs. */
+const planningOptionsQuery = <T>(projectId: string, kind: "t3" | "session", machineId: string | null) => ({
+  queryKey: queryKeys.planningOptions(projectId, kind, machineId),
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api<T>(
+      `/api/projects/${encodeURIComponent(projectId)}/planning/${kind}-options?${new URLSearchParams({ machineId: machineId ?? "" }).toString()}`,
+      { signal },
+    ),
+  gcTime: LAUNCH_OPTIONS_GC_MS,
+  staleTime: 0,
+  retry: false,
+  enabled: machineId !== null,
+});
+
+export const usePlanningT3Options = (projectId: string, machineId: string | null) =>
+  useQuery(planningOptionsQuery<T3LaunchOptions>(projectId, "t3", machineId));
+
+export const usePlanningSessionOptions = (projectId: string, machineId: string | null) =>
+  useQuery(planningOptionsQuery<SessionLaunchOptions>(projectId, "session", machineId));
+
 /**
  * Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code, read as
  * the window's strip pick changes. Keyed on where the task is, so a pull-back or take-back asks again.

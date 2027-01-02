@@ -836,7 +836,7 @@ offers both **Mark as priority** and **Remove priority** while a uniform one off
 - **Close as**: **Won't do**, or **Done by another task…**, which opens the close dialog for all of them against one
   task. Duplicate needs a task per card, so it is single-card only.
 - **Labels**: add (a find-or-create field and the labels in use) or remove one label.
-- **Copy references** (`#14, #16, #26`), and **Plan with an agent**, the lane's planning menu for the picked cards that
+- **Copy references** (`#14, #16, #26`), and **Plan with an agent**, the lane's [planning menu](agent-handoff.md#plan-tasks-several-tasks-at-once) for the picked cards that
   a planning session can take (one entry per project when they span several).
 
 Actions run the existing mutations once per card (`useBulkActions`), so optimistic moves and their rollback still work,

@@ -13,6 +13,7 @@ import { registerSocialRoutes } from "./routes/social.ts";
 import { registerSkillSyncRoutes } from "./routes/skillSync.ts";
 import { registerSuggestionRoutes } from "./routes/suggestions.ts";
 import { registerPlanRoutes } from "./routes/plans.ts";
+import { registerPlanningRoutes } from "./routes/planning.ts";
 import { registerProjectRoutes } from "./routes/projects.ts";
 import { registerRecurringRoutes } from "./routes/recurring.ts";
 import { registerCustomAutomationRoutes } from "./routes/customAutomations.ts";
@@ -26,6 +27,7 @@ export function registerApiRoutes(app: Hono, ctx: AppContext): void {
   registerSystemRoutes(app, ctx);
   registerSetupRoutes(app, ctx);
   registerProjectRoutes(app, ctx);
+  registerPlanningRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
   registerPlanRoutes(app, ctx);
   registerAttachmentRoutes(app, ctx);

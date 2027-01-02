@@ -36,7 +36,7 @@ import { AppError, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
 import { targetFrom } from "./targets.ts";
-import type { LinkSnapshot, LinksService, SettingsService, TasksService } from "./types.ts";
+import type { AddLinkOptions, LinkSnapshot, LinksService, SettingsService, TasksService } from "./types.ts";
 
 /** Resolves link input to a kind, canonical url and ref. */
 const MAX_LISTED_TASKS = 3;
@@ -66,15 +66,28 @@ export function classifyLinkInput(input: LinkInput, ticketSystems: readonly Tick
 }
 
 /**
- * A session's window, a thread's role and whether its label is its title are stored beside the ref (see toLink);
- * relinking a session keeps its window.
+ * A session's window, a thread's role, whether it plans several tasks and whether its label is its title are stored
+ * beside the ref (see toLink); relinking keeps them.
  */
-const refJson = (c: ClassifiedLink, window?: string | null, role?: "followup", titled?: boolean): string | null => {
+const refJson = (
+  c: ClassifiedLink,
+  {
+    window,
+    role,
+    planning,
+    titled,
+  }: Pick<AddLinkOptions, "window" | "role" | "planning"> & { titled?: boolean | undefined },
+): string | null => {
   switch (c.kind) {
     case "pr":
       return c.ref ? JSON.stringify(c.ref) : null;
     case "t3_thread":
-      return JSON.stringify({ ...c.ref, ...(role ? { role } : {}), ...(titled ? { titled } : {}) });
+      return JSON.stringify({
+        ...c.ref,
+        ...(role ? { role } : {}),
+        ...(planning ? { planning } : {}),
+        ...(titled ? { titled } : {}),
+      });
     case "ticket":
     case "issue":
       return JSON.stringify(c.ref);
@@ -523,7 +536,10 @@ export function createLinksService(
                 // A link that names no machine doesn't say the session left the one it is on.
                 const machine = classified.ref.machine ?? stored?.machine;
                 const ref = machine ? { ...classified.ref, machine } : classified.ref;
-                repos.links.setRef(existing.id, refJson({ ...classified, ref }, opts.window ?? stored?.window)!);
+                repos.links.setRef(
+                  existing.id,
+                  refJson({ ...classified, ref }, { window: opts.window ?? stored?.window })!,
+                );
                 if (moved && moved.id !== stored?.machine?.id) forgetStatus(existing);
               }
               if (relabel) repos.links.setLabel(existing.id, relabel);
@@ -538,16 +554,21 @@ export function createLinksService(
               return toLink(repos.links.row(existing.id)!);
             }
           }
-          // A thread asked for as a follow-up is one, however it was linked before: a machine sends the link of a
-          // thread it started without the role, and that may arrive before the answer that carries the role.
+          // A thread asked for as a follow-up or for planning is one, however it was linked before: a machine sends the
+          // link of a thread it started without the role, and that may arrive before the answer that carries the role.
+          // Nor does a link that doesn't say so, as the agent's own, take it away.
           if (classified.kind === "t3_thread") {
-            const stored = parseJson<Partial<T3ThreadRef> & { role?: string; titled?: boolean }>(existing.ref_json);
-            const role = opts.role === "followup" || stored?.role === "followup" ? "followup" : undefined;
+            const stored = parseJson<Partial<T3ThreadRef> & { role?: "followup"; planning?: true; titled?: boolean }>(
+              existing.ref_json,
+            );
+            const role = opts.role ?? stored?.role;
+            const planning = opts.planning ?? stored?.planning;
             const moved = movedMachine(stored?.machine, classified.ref.machine);
-            if (moved || role !== stored?.role) {
+            if (moved || role !== stored?.role || planning !== stored?.planning) {
               const machine = classified.ref.machine ?? stored?.machine;
               const ref = machine ? { ...classified.ref, machine } : classified.ref;
-              repos.links.setRef(existing.id, refJson({ ...classified, ref }, undefined, role, stored?.titled)!);
+              const beside = { ...(role ? { role } : {}), ...(planning ? { planning } : {}), titled: stored?.titled };
+              repos.links.setRef(existing.id, refJson({ ...classified, ref }, beside)!);
               if (moved && moved.id !== stored?.machine?.id) forgetStatus(existing);
               if (moved) {
                 fx.log(task.id, actor, "link_updated", {
@@ -575,7 +596,7 @@ export function createLinksService(
           kind: classified.kind,
           url: classified.url,
           label: input.label ?? null,
-          ref_json: refJson(classified, opts.window, opts.role),
+          ref_json: refJson(classified, opts),
           snapshot_json: null,
           synced_at: null,
           created_at: core.stamp(),
