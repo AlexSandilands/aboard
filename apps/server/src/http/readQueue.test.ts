@@ -158,11 +158,12 @@ describe("reads on a Cortex with more of them than it can do", () => {
     expect(failed).not.toHaveBeenCalled();
   });
 
-  it("keeps no unused credential that ran out, or whose client went, while its first read waited", async () => {
-    const { server, pick, headers } = await slowCortex(0);
+  it("keeps no unused credential whose client went, or that ran out, while its first read waited", async () => {
+    const { server, pick } = await slowCortex(0);
     const { devices } = server.ctx.services;
     const add = (name: string) => devices.add({ kind: "client", name });
-    const [ranOut, went, used] = [add("Ran out"), add("Went"), add("Used")];
+    const [used, went, ranOut] = [add("Used"), add("Went"), add("Ran out")];
+    const expiry = (id: string) => devices.list().find((device) => device.id === id)?.expiresAt;
     const read = (token: string, signal?: AbortSignal) =>
       ownFetch(`${server.url}${PICK}`, {
         headers: { authorization: `Bearer ${token}` },
@@ -171,31 +172,43 @@ describe("reads on a Cortex with more of them than it can do", () => {
         (res) => res.status,
         () => "gone",
       );
+
+    // Its client goes as the guard lets it in, which is behind all the reads that wait by then.
     const given = new AbortController();
-    let waiting: Promise<(number | string)[]> | null = null;
-    vi.useFakeTimers({ toFake: ["Date"] });
+    const verify = devices.verify.bind(devices);
+    const verified = vi.spyOn(devices, "verify").mockImplementation((token) => {
+      if (token === went.token) given.abort();
+      return verify(token);
+    });
+    const gone: Promise<number | string>[] = [];
     pick.mockImplementation(() => {
-      // By the third, the two are in the queue.
-      if (pick.mock.calls.length === 3) {
-        given.abort();
-        vi.setSystemTime(new Date(new Date(ranOut.device.expiresAt!).getTime() + 1000));
-      }
+      if (gone.length === 0) gone.push(read(went.token, given.signal));
       busyFor(20);
       return null;
     });
+    const before = Array.from({ length: 10 }, () => read(used.token));
+    expect(await Promise.all(before)).toEqual(before.map(() => 200));
+    expect(await Promise.all(gone)).toEqual(["gone"]);
+    expect(verified).toHaveBeenCalledWith(went.token);
+    // The queue is in order: once this one is answered, the other has had its turn.
+    expect(await read(used.token)).toBe(200);
+    expect(pick).toHaveBeenCalledTimes(11);
+    expect(expiry(used.device.id)).toBeNull();
+    expect(expiry(went.device.id)).toBe(went.device.expiresAt);
+
+    // It runs out between the guard's look at it and its turn, when it is looked at again.
+    const active = devices.active.bind(devices);
+    vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      const first = Array.from({ length: 3 }, () => ownFetch(`${server.url}${PICK}`, { headers }));
-      waiting = Promise.all([read(ranOut.token), read(went.token, given.signal)]);
-      await Promise.all(first);
-      expect(await waiting).toEqual([401, "gone"]);
+      vi.spyOn(devices, "active").mockImplementation((id) => {
+        if (id === ranOut.device.id) vi.setSystemTime(new Date(ranOut.device.expiresAt!).getTime() + 1000);
+        return active(id);
+      });
+      expect(await read(ranOut.token)).toBe(401);
     } finally {
       vi.useRealTimers();
     }
-    expect(await read(used.token)).toBe(200);
-    const expiry = (id: string) => devices.list().find((device) => device.id === id)?.expiresAt;
-    expect(expiry(used.device.id)).toBeNull();
     expect(expiry(ranOut.device.id)).toBe(ranOut.device.expiresAt);
-    expect(expiry(went.device.id)).toBe(went.device.expiresAt);
   });
 
   describe("by itself", () => {
