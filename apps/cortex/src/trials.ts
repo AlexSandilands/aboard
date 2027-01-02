@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import type { Answering } from "./answering.ts";
 
 // The tries of a new version (ADR 0060). While it is on trial the entry point stays, as the container's first process: nothing
 // inside can end that one, so only it can end a version that hangs, and it starts the next try itself.
@@ -9,6 +10,8 @@ const LIMIT_MS = 15 * 60_000;
 const BETWEEN_MS = 5_000;
 /** And for one that takes longer, stuck in a write to a slow disk say. */
 const ENDING_MS = 60_000;
+/** How soon a version that wants the port gets it. */
+const LOOK_MS = 100;
 
 export interface TrialCommand {
   file: string;
@@ -29,6 +32,8 @@ export function createTrials({
   onTrial,
   didntStart,
   dataInUse,
+  portWanted,
+  answering,
   limitMs = LIMIT_MS,
   betweenMs = BETWEEN_MS,
   endingMs = ENDING_MS,
@@ -42,6 +47,10 @@ export function createTrials({
   didntStart: (why: string) => void;
   /** Whether the server that was ended still has the data. */
   dataInUse: () => boolean;
+  /** Whether the version is ready to listen. */
+  portWanted: () => boolean;
+  /** What answers the host's health check until then, and again once the version has ended. */
+  answering: Answering;
   limitMs?: number;
   betweenMs?: number;
   endingMs?: number;
@@ -80,6 +89,11 @@ export function createTrials({
           // All of it is gone, or it never started.
         }
       };
+      const look = setInterval(() => {
+        if (!portWanted()) return;
+        clearInterval(look);
+        void answering.stop();
+      }, LOOK_MS);
       let late = false;
       const timer = setTimeout(() => {
         if (!onTrial()) return;
@@ -94,11 +108,13 @@ export function createTrials({
         started.once("exit", (status) => resolve(status ?? 1));
       });
       clearTimeout(timer);
+      clearInterval(look);
       child = null;
       // A server whose Litestream died goes on without it, on the data the next one is to have.
       endAll();
       if (late) didntStart(`it hadn't started after ${Math.round(limitMs / 60_000)} minutes`);
       if (stopping || !onTrial()) return code;
+      void answering.start();
       await pause(betweenMs);
       // What comes next would take the data it still has for another server's, and leave it for good.
       const until = Date.now() + endingMs;

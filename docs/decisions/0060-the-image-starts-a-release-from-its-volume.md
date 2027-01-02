@@ -78,8 +78,19 @@ image's user. The health check, which runs as root, looks whether the mark is th
 ### Health checks
 
 The image's own check says healthy while an update is under way, so that no host ends a version on trial for not answering yet.
-A trial ends by itself, so it can't say so for ever. A host that asks `/api/health` itself gets no answer, or a 503. When it
-ends the container for that, the update goes on, or back, as after any other stop.
+A trial ends by itself, so it can't say so for ever.
+
+A host that asks `/api/health` itself, as Railway does, gets the same from the entry point (#730). Railway ends a container that
+misses three checks in a row, some two minutes, and each such end took one of the three tries, so a large board's update could go
+back with nothing wrong with it. The entry point answers on the server's port while it copies the data, tries the new version
+and puts the old one back. It says 200 to `/api/health`, with a body that no client takes for a server, and 503 to all else.
+
+Only one of the two can listen. The new version writes `update/wants-port` when it is ready to, the entry point then lets go,
+and the version tries again until the port is free. When it ends without having shown that it works, the entry point answers again.
+An image from before this has nothing on the port, so the version gets it at once. When the entry point can't have the port, it
+logs that and the update goes on.
+
+An end by the host at another moment still goes on, or back, as after any other stop.
 
 ## What this doesn't cover
 
@@ -109,4 +120,6 @@ ends the container for that, the update goes on, or back, as after any other sto
 | The release for the computer's own kind | Without its Node they are all the same. By its name, a volume moved from x64 to arm64 would hold a release the image takes for none, and could lose |
 | Copy the data in the server, as it stops | Litestream still has the databases open, and a host that gives 30 seconds to stop would cut it short |
 | Always stay above the server | Some 40 MB for a process that does nothing outside an update |
+| Have Railway run the image's own check (its Health Command) | Set by hand on each server, as `.railway/railway.ts` can't say it, and no help on another host that asks an address |
+| Have the server listen before it opens its boards | It can't answer while it brings a large board up to date, which keeps its only thread busy |
 | Leave each try to the host | Some give up after a few, or wait longer each time, and none ends a version that hangs |

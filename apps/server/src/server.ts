@@ -18,7 +18,7 @@ import { isPidAlive } from "./integrations/agents/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/deps.ts";
 import { connectionCredentialId, createConnectionFile } from "./fleet/runner/connectionFile.ts";
 import { createOutward } from "./fleet/runner/outward.ts";
-import { acceptsPeer } from "./http/addresses.ts";
+import { acceptsPeer } from "./http/peers.ts";
 import { serveWebApp } from "./http/webApp.ts";
 import { instanceIdOf } from "./instance.ts";
 import { createLocalRunner, type LocalRunner } from "./localRunner.ts";
@@ -32,6 +32,10 @@ import { freeSlotsOnMachine } from "./fleet/runner/share.ts";
 import { createRunnerStores } from "./fleet/runner/stores.ts";
 import { noteTakenUp } from "./updates/copy.ts";
 import type { OwnUpdate } from "./updates/steps.ts";
+
+/** For a port that comes free in a moment (`portComesFree`): how long that may take, and how often it is tried. */
+const PORT_WITHIN_MS = 30_000;
+const PORT_AGAIN_MS = 50;
 
 export interface RunningServer {
   /** The bound port (differs from `config.port` when that was 0). */
@@ -75,6 +79,11 @@ export interface ServiceParts {
   opened?: (boards: Boards) => void;
   /** Whether the Cortex it starts now is a new version's on trial, whose data an update that goes back replaces. */
   onTrial?: () => boolean;
+  /**
+   * Asked right before a Cortex listens: whether something that answers on its port until then, which this tells, lets go
+   * of it in a moment. The image's entry point does for a new version on trial (ADR 0060).
+   */
+  portComesFree?: () => boolean;
   /**
    * Waited for once all of a Cortex has started and before it takes any call; one that fails keeps it from starting. What
    * a new version on trial was told would be lost with the way back (ADR 0057).
@@ -194,20 +203,35 @@ export async function startServer(
         });
       }
     });
+  /** How long the port may take to come free; 0 when nothing of ours has it. */
+  let waitMs = 0;
+  const take = async (hostname: string): Promise<Server> => {
+    const until = Date.now() + waitMs;
+    for (;;) {
+      try {
+        return await listen(hostname);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE" || Date.now() >= until) throw error;
+        await new Promise((resolve) => setTimeout(resolve, PORT_AGAIN_MS));
+      }
+    }
+  };
   // `private` and `public` listen on every interface, IPv6 too (a tailnet name, or a host's private network, uses
   // both); `runtime.host` stays the address local clients are told (server.json). A machine with IPv6 switched off gets
   // IPv4 alone.
-  const server = await (
-    runtime.bind !== "loopback"
-      ? listen("::").catch((error: NodeJS.ErrnoException) => {
+  let server: Server;
+  try {
+    if (served.boards && service?.portComesFree?.()) waitMs = PORT_WITHIN_MS;
+    server = await (runtime.bind !== "loopback"
+      ? take("::").catch((error: NodeJS.ErrnoException) => {
           if (error.code !== "EAFNOSUPPORT" && error.code !== "EADDRNOTAVAIL") throw error;
-          return listen("0.0.0.0");
+          return take("0.0.0.0");
         })
-      : listen(runtime.host)
-  ).catch((error: unknown) => {
+      : take(runtime.host));
+  } catch (error) {
     served.close();
     throw error;
-  });
+  }
 
   let forServe: Server | null = null;
   let closing: Promise<void> | null = null;

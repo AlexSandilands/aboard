@@ -190,7 +190,9 @@ describe.runIf(process.platform === "linux")("the real Linux probe", () => {
       expect(await systemProcessProbe.cwd(child.pid!)).toBe(home.root);
       expect(await systemProcessProbe.args(child.pid!)).toEqual(["sleep", "30"]);
       const about = (await systemProcessProbe.about([child.pid!])).get(child.pid!);
-      expect(about).toMatchObject({ underT3: false, cli: null });
+      // The child is under T3 Code exactly when these tests are, as when an agent runs them there.
+      const { underT3 } = (await systemProcessProbe.about([process.pid])).get(process.pid)!;
+      expect(about).toMatchObject({ underT3, cli: null });
       expect(Math.abs(about!.startedAt! - Date.now())).toBeLessThan(60_000);
     } finally {
       child.kill("SIGKILL");

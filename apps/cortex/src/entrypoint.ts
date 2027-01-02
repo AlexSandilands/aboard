@@ -10,6 +10,7 @@ import { createImageLauncher, imageUpdateUnderWay, type PickedServer } from "@re
 import { boardDatabase, BOARDS_FOLDER, SERVER_DB_FILE } from "@repo/server/on-disk";
 import { applySwitch } from "@repo/server/server-move-switch";
 import { runSignInCommand } from "@repo/server/sign-in";
+import { createAnswering } from "./answering.ts";
 import {
   boardsForLitestream,
   boardsToRestore,
@@ -17,6 +18,7 @@ import {
   replicateConfig,
   restoreConfig,
   serverEnv,
+  updateAnswers,
 } from "./hosting.ts";
 import { createTrials, type TrialCommand } from "./trials.ts";
 
@@ -31,6 +33,7 @@ import { createTrials, type TrialCommand } from "./trials.ts";
 //   sign-in devices     where the owner is signed in, and which can manage Cortex; sign-in allow <id> lets one
 
 const LITESTREAM = "/usr/local/bin/litestream";
+const ANSWER = new URL("./answer.mjs", import.meta.url);
 const OWN_SERVER = fileURLToPath(new URL("./cortex.mjs", import.meta.url));
 /** Outside the volume: it holds the bucket's keys. */
 const CONFIG_PATH = "/tmp/litestream.yml";
@@ -207,8 +210,15 @@ async function start(command: string | undefined, args: string[], given: NodeJS.
     );
   } else say(`backing up to the bucket ${bucket.name}`);
 
+  const answering = createAnswering(ANSWER, updateAnswers(env), (why) =>
+    console.warn(
+      `[${BRAND.id}] WARNING: a health check isn't answered during this update, so a host may end it before it is done: ${why}`,
+    ),
+  );
   let trials: ReturnType<typeof createTrials> | null = null;
   for (;;) {
+    // From here to the end of the update: the copy, each try and the way back may all take minutes.
+    if (imageUpdateUnderWay(dataDir)) await answering.start();
     // Before Litestream opens a database, which an update copies or puts back.
     const update = await launcher.settle().catch((error: Error) => {
       fail(`couldn't go on with the update yet, so the server wasn't started: ${error.message}`);
@@ -217,8 +227,11 @@ async function start(command: string | undefined, args: string[], given: NodeJS.
     const server = orFail(launcher.pick);
     if (server.path) say(`starting ${server.version} from the volume, the image is ${BRAND.version}`);
     const run = commandFor(server, bucket, env);
-    if (update === "none") become(run.file, run.args, run.env);
-    trials ??= createTrials(launcher);
+    if (update === "none") {
+      await answering.stop();
+      become(run.file, run.args, run.env);
+    }
+    trials ??= createTrials({ ...launcher, answering });
     const end = await trials.run(run);
     if (end !== "again") process.exit(end);
   }

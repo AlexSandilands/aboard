@@ -2,7 +2,7 @@
 # Has the cloud server's image update itself (docs/decisions/0060-the-image-starts-a-release-from-its-volume.md), to releases
 # made from this checkout: one that works, one that doesn't start and comes back with its data, one that needs a newer image, a
 # newer and an older image tag afterwards, a runner that follows, a stop at each stage, with a bucket
-# and without, a full disk, a list of boards the image can't read any more, a runner inside Cortex, and no volume to update on.
+# and without, a full disk, a slow start on a host that checks its health, a list of boards the image can't read any more, a runner inside Cortex, and no volume to update on.
 # cortex-image-test.sh runs it at its end. It needs Docker, and takes an image already built:
 #
 #   .github/scripts/cortex-image-update-test.sh <image>
@@ -445,6 +445,41 @@ full_disk() {
   echo "on a full disk: the old version, with its data"
 }
 
+# A slow update on a host that asks /api/health from outside and stops what misses three in a row, as Railway does, only sooner.
+slow_update() {
+  server=$run-slow
+  local host=$run-host says tries
+  asked_on slowdata
+  # Listening beyond the container from here on, and under Litestream.
+  start -v "$run-releases:/releases:ro" "${bucket[@]}" -e "${prefix}_BUCKET_PATH=slow"
+  for _ in $(seq 120); do
+    grep -qF "starting $good from the volume" <<< "$(docker logs "$server" 2>&1)" && break
+    sleep 0.25
+  done
+  docker run -d --name "$host" --network "$run" --entrypoint sh "$image" -c "
+    missed=0
+    while [ \$missed -lt 3 ]; do
+      if wget -q -T 10 -O /dev/null http://$server:4319/api/health; then missed=0; echo answered; else missed=\$((missed + 1)); echo missed; fi
+      sleep 1
+    done" > /dev/null
+  holding 2000-01-01
+  sleep 10
+  says=$(docker exec "$host" wget -q -O - "http://$server:4319/api/health") || fail "nothing answers the health check during the update"
+  grep -qF '"updating":true' <<< "$says" || fail "it should say that it is being updated: $says"
+  if docker exec "$host" wget -q -O /dev/null "http://$server:4319/"; then fail "it answers more than the health check during the update"; fi
+  on_volume 'rm /data/hold'
+  runs $good
+  sleep 5
+  [ "$(docker inspect -f '{{.State.Running}}' "$host")" = true ] || fail "the host would have stopped it: $(docker logs "$host" 2>&1)"
+  says=$(docker logs "$host" 2>&1 | grep -cx answered)
+  [ "$says" -ge 10 ] || fail "only $says health checks were answered"
+  tries=$(docker logs "$server" 2>&1 | grep -cF "starting $good from the volume")
+  [ "$tries" = 1 ] || fail "it took $tries tries"
+  says=$(on_volume 'cat /data/install/update/outcome.json')
+  grep -qF '"result": "done"' <<< "$says" || fail "the update should be done: $says"
+  echo "slow, and never without an answer for the host's health check: done at the first try"
+}
+
 # A new version's try left a list of boards the image can't read, which it does at each start with a bucket.
 list_changed() {
   server=$run-list
@@ -504,8 +539,8 @@ without_a_volume() {
   echo "no update is offered without a volume"
 }
 
-step "Updates itself, side by side: with a volume, with a bucket, stopped halfway with and without one, on a full disk, with a spoiled list of boards, with a runner inside, and without a volume"
-parts=("on_a_volume" "with_a_bucket" "stopped_halfway halfway" "stopped_halfway halfbucket bucketed" "full_disk" "list_changed" "own_runner" "without_a_volume none"
+step "Updates itself, side by side: with a volume, with a bucket, stopped halfway with and without one, on a full disk, slowly under a host that checks its health, with a spoiled list of boards, with a runner inside, and without a volume"
+parts=("on_a_volume" "with_a_bucket" "stopped_halfway halfway" "stopped_halfway halfbucket bucketed" "full_disk" "slow_update" "list_changed" "own_runner" "without_a_volume none"
   "without_a_volume memory intmpfs")
 pids=()
 for n in "${!parts[@]}"; do

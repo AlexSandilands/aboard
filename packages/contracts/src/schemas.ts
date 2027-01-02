@@ -1602,3 +1602,10 @@ export const Health = z.object({
   role: AnyServerRole.default("board"),
 });
 export type Health = z.infer<typeof Health>;
+
+/**
+ * What the image's entry point answers there while Cortex is being updated, when no server can (ADR 0060). `ok` keeps every
+ * version's `Health` from taking it for a server.
+ */
+export const UpdatingHealth = z.object({ ok: z.literal(false), id: z.string(), updating: z.literal(true) });
+export type UpdatingHealth = z.infer<typeof UpdatingHealth>;

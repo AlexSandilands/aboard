@@ -51,7 +51,7 @@ has to listen on an address other machines reach, and once it does, three things
   again replaces its token.
 - **`brandEnv("BIND")=private` makes a runner listen on every interface**, IPv4 and IPv6, and drop, before reading anything, any
   connection whose local or remote address isn't loopback, a private range or the tailnet
-  (`apps/server/src/http/addresses.ts`). Loopback stays the default; an SSH tunnel needs nothing else.
+  (`apps/server/src/http/peers.ts`). Loopback stays the default; an SSH tunnel needs nothing else.
 - **The board's client is the one place a code or token leaves the machine**
   (`apps/server/src/integrations/machineClient.ts`). It sends plain http only to a loopback or tailnet address,
   by IP; https goes anywhere. It reads the descriptor first and sends nothing unless the instance id is the one

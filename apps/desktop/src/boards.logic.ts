@@ -4,6 +4,7 @@ import {
   SIGN_OUT_PATH,
   BoardList,
   Health,
+  UpdatingHealth,
   boardBasePath,
   splitBoardPath,
   splitPagePath,
@@ -53,9 +54,10 @@ export function choiceOfUrl(url: string, said: SaidBoard | null): DesktopBoardCh
 export const sameChoice = (a: DesktopBoardChoice, b: DesktopBoardChoice): boolean => a.board === b.board;
 
 /** What a server's `/api/health` says it is, for an address given as a Cortex. */
-export type HealthVerdict = "cortex" | "board" | "runner" | "other";
+export type HealthVerdict = "cortex" | "board" | "runner" | "updating" | "other";
 
 export function healthVerdict(body: unknown): HealthVerdict {
+  if (UpdatingHealth.safeParse(body).data?.id === BRAND.id) return "updating";
   const parsed = Health.safeParse(body);
   if (!parsed.success || parsed.data.id !== BRAND.id) return "other";
   return parsed.data.role === "cortex" ? "cortex" : parsed.data.role === "runner" ? "runner" : "board";
@@ -70,6 +72,8 @@ export function notACortex(verdict: HealthVerdict): string | null {
       return `That is a ${BRAND.name} board on a computer, not a server to connect to.`;
     case "runner":
       return "That is a machine that runs tasks for a server, not the server.";
+    case "updating":
+      return "Cortex is being updated. Try again in a few minutes.";
     case "other":
       return `Something answers there, but it isn't a ${BRAND.name} server.`;
   }

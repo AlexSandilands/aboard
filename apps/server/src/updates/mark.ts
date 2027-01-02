@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CortexUpdateOutcome } from "@repo/contracts";
 import { z } from "zod";
@@ -30,6 +30,9 @@ const UpdateMark = z.object({
 });
 export type UpdateMark = z.infer<typeof UpdateMark>;
 
+/** In the install's folder, empty: a version on trial wants the port that the image's entry point answers on (ADR 0060). */
+const PORT_FILE = "update/wants-port";
+
 /** An outcome as it is kept: `told` once its owner was notified. */
 const KeptOutcome = CortexUpdateOutcome.extend({ told: z.boolean() });
 export type KeptOutcome = z.infer<typeof KeptOutcome>;
@@ -45,6 +48,9 @@ export interface UpdateFiles {
   /** Counts a start: the image's entry point does, where the service has the launcher. */
   countStart(): void;
   onTrial(): boolean;
+  /** The new version is about to listen, so the image's entry point lets go of the port. Once for each start of it. */
+  askForPort(): void;
+  portWanted(): boolean;
   /** Ends the update: the launcher's file first, as it would go on counting. */
   clear(): void;
   outcome: () => KeptOutcome | null;
@@ -54,6 +60,7 @@ export interface UpdateFiles {
 export function updateFiles(root: string): UpdateFiles {
   const markPath = join(root, "update", "mark.json");
   const trialPath = join(root, TRIAL_FILE);
+  const portPath = join(root, PORT_FILE);
   const outcomePath = join(root, "update", "outcome.json");
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
   return {
@@ -69,7 +76,13 @@ export function updateFiles(root: string): UpdateFiles {
         return 0;
       }
     },
-    countStart: () => writeDurably(trialPath, `${readFileSync(trialPath, "utf8")}${TRIAL_START}\n`),
+    countStart() {
+      // What the last try asked isn't this one's.
+      rmSync(portPath, { force: true });
+      writeDurably(trialPath, `${readFileSync(trialPath, "utf8")}${TRIAL_START}\n`);
+    },
+    askForPort: () => writeFileSync(portPath, ""),
+    portWanted: () => existsSync(portPath),
     onTrial: () => existsSync(trialPath),
     clear() {
       removeDurably(trialPath);

@@ -14,7 +14,7 @@
       "entry": ["src/test/afterFile/*.case.ts"]
     },
     "apps/cortex": {
-      "entry": ["src/main.ts", "src/entrypoint.ts"]
+      "entry": ["src/main.ts", "src/entrypoint.ts", "src/answer.ts"]
     },
     "apps/web": {
       "entry": ["src/dev/**/*.tsx", "public/service-worker.js"],
