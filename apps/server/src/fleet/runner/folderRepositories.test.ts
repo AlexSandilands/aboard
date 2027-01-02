@@ -38,11 +38,17 @@ describe("the folders of a listing", () => {
     // A link that doesn't answer takes nothing from the folders themselves.
     const stuck = createTurns();
     let reads = 0;
-    const turn: InTurn = (ask, deadline, folder) =>
-      stuck(() => (++reads > 2 ? new Promise<never>(() => {}) : ask()), deadline, folder);
+    let release!: () => void;
+    const never = () => new Promise<never>((_, fail) => (release = () => fail(new Error("the drive is gone"))));
+    const turn: InTurn = (ask, deadline, folder) => stuck(() => (++reads > 2 ? never() : ask()), deadline, folder);
     const listing = browseDirectory(root);
     const listed = await withRepositories(listing, { turn, ms: 50 });
     expect(listed.map((e) => e.name)).toEqual(["app", "zoo"]);
-    expect(foldersBeingRead()).toEqual([listing.links[0]!.fullPath]);
+    // Only this one is asked about, as the list is the whole process's: other files' tests share it.
+    const link = listing.links[0]!.fullPath;
+    expect(foldersBeingRead()).toContain(link);
+    release();
+    await new Promise((done) => setTimeout(done));
+    expect(foldersBeingRead()).not.toContain(link);
   });
 });

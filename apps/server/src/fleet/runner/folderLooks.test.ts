@@ -36,9 +36,9 @@ describe("looking folders up", () => {
     expect(looks.place(`${at("notes")}/`).key).toBe(folderKey(at("notes")));
     expect([looks.silent(at("nas")), looks.silent(at("notes"))]).toEqual([true, false]);
     // Named for as long as the read is out, not only while it is waited for.
-    expect(foldersBeingRead()).toEqual([at("nas")]);
+    expect(foldersBeingRead()).toContain(at("nas"));
     await drive.release();
-    expect(foldersBeingRead()).toEqual([]);
+    expect(foldersBeingRead()).not.toContain(at("nas"));
   });
 });
 
