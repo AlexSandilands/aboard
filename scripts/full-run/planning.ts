@@ -1,3 +1,4 @@
+import { retriesRun } from "./judging.ts";
 import type { State } from "./state.ts";
 
 /**
@@ -48,8 +49,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface PlanInput {
   commit: string;
-  /** What started the run: `push`, `workflow_dispatch`, or `release` for a commit that was asked for. */
+  /**
+   * What started the run: `push`, `workflow_dispatch` for a person, `retry` for a run that lacked a machine, or
+   * `release` for a commit that was asked for.
+   */
   event: string;
+  /** The commit a `retry` is for. */
+  retryOf?: string;
   state: State;
   /** Whether the commit has the full run's green status already. */
   green: boolean;
@@ -67,13 +73,17 @@ export interface Plan {
   mac: boolean;
 }
 
-export function planRun({ commit, event, state, green, main, now, changedSince }: PlanInput): Plan {
+export function planRun({ commit, event, retryOf, state, green, main, now, changedSince }: PlanInput): Plan {
   const nothing = { run: false, image: false, mac: false };
   if (green) return { ...nothing, why: "this commit passed the full run already" };
   // It waited while main moved on. The merge that moved it started a run too, which waits behind this one and answers
   // for both. Only a merge marked to skip CI starts none, and then the alarm tells.
   if (event === "push" && main && main !== commit) {
     return { ...nothing, why: `main has moved on to ${main.slice(0, 9)}, whose run answers for this commit too` };
+  }
+  // Main can move before the retry is started, or while it waits: then a merge's own run is the one that counts.
+  if (event === "retry" && (retryOf !== commit || !retriesRun(state, { commit, event, main }))) {
+    return { ...nothing, why: "the commit to try again isn't main's newest any more, or has had its answer" };
   }
   const stale = (built: { at: string } | null) => !built || now.getTime() - Date.parse(built.at) >= DAY_MS;
   const since = state.image && changedSince(state.image.commit);

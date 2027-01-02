@@ -196,15 +196,15 @@ describe("the plan", () => {
 describe("trying again", () => {
   const noMac: Needs = { mac: { result: "abandoned" } };
   const short = (state: State) => end(state, "four", noMac);
-  const retries = (state: State, event = "push") => retriesRun(state, { event, main: "four" });
+  const retries = (state: State, event = "push") => retriesRun(state, { commit: "four", event, main: "four" });
 
   it("starts main's run again twice when GitHub had no machine for a build", () => {
     const first = short(EMPTY);
     const second = short(first);
     const third = short(second);
     expect([first, second, third].map((state) => retries(state))).toEqual([true, true, false]);
-    // The second try is started as by hand.
-    expect(retries(second, "workflow_dispatch")).toBe(true);
+    // A retry that lacks a machine too is tried again, and a release's run in between changes nothing.
+    expect(retries(end(second, "old"), "retry")).toBe(true);
     // A green run in between starts the count again.
     expect(retries(short(end(third, "four")))).toBe(true);
   });
@@ -217,7 +217,32 @@ describe("trying again", () => {
     expect(retries(end(EMPTY, "four", { linux: { result: "abandoned" } }, results.slice(1)))).toBe(false);
     expect(retries(short(EMPTY), "release")).toBe(false);
     // Main has moved on, or this was a branch's run.
-    expect(retries(end(EMPTY, "three", noMac))).toBe(false);
+    expect(retriesRun(end(EMPTY, "three", noMac), { commit: "three", event: "push", main: "four" })).toBe(false);
+  });
+
+  it("looks again when the retry starts, as main can have moved since", () => {
+    const plan = (state: State, change: Partial<Parameters<typeof planRun>[0]> = {}) =>
+      planRun({
+        commit: "four",
+        event: "retry",
+        retryOf: "four",
+        state,
+        green: false,
+        main: "four",
+        now: new Date(at),
+        changedSince: () => [],
+        ...change,
+      });
+    const once = short(EMPTY);
+    expect(plan(once)).toMatchObject({ run: true, mac: true });
+    // Main moved before the retry was started, so GitHub gave it the newer commit, which even failed by then.
+    const failed = end(end(EMPTY, "three", noMac), "four", { static: { result: "failure" } });
+    expect(plan(failed, { retryOf: "three" }).run).toBe(false);
+    expect(plan(once, { retryOf: "three" }).run).toBe(false);
+    // Main moved while the retry waited.
+    expect(plan(once, { main: "five" }).run).toBe(false);
+    // Another run of the commit failed for real meanwhile.
+    expect(plan(end(once, "four", { static: { result: "failure" } })).run).toBe(false);
   });
 });
 

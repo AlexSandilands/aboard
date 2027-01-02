@@ -72,13 +72,17 @@ const lackedOnlyMachines = ({ failures }: Run) =>
   failures.length > 0 && failures.every((failure) => /^[\w-]+: abandoned$/.test(failure));
 
 /**
- * Whether the run that just ended, the newest in the state, is to be started again. Only for the commit main is at: the
- * run of a later one judges this one's changes too, and a release's run is the release's to repeat.
+ * Whether a commit is to be tried again after its last run. Only the one main is at: the run of a later one judges its
+ * changes too, and a release's run is the release's to repeat. Asked when that run ends, and again when the new one
+ * starts, as main can move in between.
  */
-export function retriesRun(state: State, { event, main }: { event: string; main: string }): boolean {
-  const [last] = state.runs;
-  if (!last || last.ok || event === "release" || last.commit !== main || !lackedOnlyMachines(last)) return false;
-  return failedRuns(state, last.commit).filter(lackedOnlyMachines).length <= RETRIES;
+export function retriesRun(
+  state: State,
+  { commit, event, main }: { commit: string; event: string; main: string | null },
+): boolean {
+  const [last] = failedRuns(state, commit);
+  if (!last || event === "release" || commit !== main || !lackedOnlyMachines(last)) return false;
+  return failedRuns(state, commit).filter(lackedOnlyMachines).length <= RETRIES;
 }
 
 export interface Ended {

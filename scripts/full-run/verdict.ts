@@ -2,7 +2,7 @@
  * The full run's verdict: judges it, writes the commit's status, and publishes the state and the test map
  * (docs/features/checks.md): `node scripts/full-run/verdict.ts <folder of the parts' results>`.
  * Needs NEEDS (`toJSON(needs)`), EVENT, RUN_URL, GH_TOKEN and GH_REPO. Ends with 1 when the run is red. Its output
- * `retry` says whether the run is to be started again.
+ * `retry` is the commit when it is to be tried again, and else empty.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -56,7 +56,7 @@ conclude(verdict.ok, {
   setStatus: () => setStatus(commit, verdict.ok, summary, url),
 });
 
-if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `retry=${retry}\n`);
+if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `retry=${retry ? commit : ""}\n`);
 
 const lines = [
   `## Full run ${verdict.ok ? "passed" : "failed"}`,
@@ -80,7 +80,7 @@ function store(): boolean {
     isBehind: (one: string, other: string) => tryGit("merge-base", "--is-ancestor", one, other) !== null,
   };
   const next = nextState(state, { commit, at, url, verdict, needs, results, history });
-  retry = retriesRun(next, { event: process.env.EVENT ?? "push", main: git("rev-parse", MAIN_REF).trim() });
+  retry = retriesRun(next, { commit, event: process.env.EVENT ?? "push", main: git("rev-parse", MAIN_REF).trim() });
   const isNewest = takesOver(commit, state.green?.commit ?? null, history);
   const map =
     verdict.ok && isNewest ? packMap(buildMap(recorded, next.seconds.linux, { commit, at })) : readStored(MAP_FILE);

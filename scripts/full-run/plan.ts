@@ -24,6 +24,7 @@ const state = readState(readStored(STATE_FILE)?.toString("utf8") ?? null);
 const plan = planRun({
   commit,
   event: process.env.EVENT ?? "push",
+  retryOf: process.env.RETRY_OF,
   state,
   green: hasGreenStatus(commit),
   // Asked now rather than read from the event: the run may have waited since.

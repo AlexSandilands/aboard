@@ -107,7 +107,8 @@ its changes too, and one can be started by hand.
 The exception is a run that failed only because GitHub had no machine for a build, a static check or the image
 (`mac: abandoned`). It is red, but says nothing about the commit, so a last job, `retry`, starts the run again, at most twice
 for a commit (`retriesRun` in `scripts/full-run/judging.ts`). It does so only for the commit `main` is at, and never
-for a release. A part of the tests without a machine is a failure like any other, as it also left no result.
+for a release. The new run is told which commit it is for, and ends in its first job when `main` has moved on or that
+commit has had an answer since. A part of the tests without a machine is a failure like any other, as it also left no result.
 
 ### When `main` is red
 
