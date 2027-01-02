@@ -19,6 +19,7 @@ import type { IntegrationOverrides } from "./integrations/deps.ts";
 import { connectionCredentialId, createConnectionFile } from "./fleet/runner/connectionFile.ts";
 import { createOutward } from "./fleet/runner/outward.ts";
 import { acceptsPeer } from "./http/peers.ts";
+import { createReadQueue, type ReadQueue } from "./http/readQueue.ts";
 import { serveWebApp } from "./http/webApp.ts";
 import { instanceIdOf } from "./instance.ts";
 import { createLocalRunner, type LocalRunner } from "./localRunner.ts";
@@ -122,6 +123,8 @@ interface Served {
   boards: Boards | null;
   localRunner: LocalRunner | null;
   serverMoves?: ServerMoves | null;
+  /** A Cortex's: told of everything that comes in. */
+  reads?: ReadQueue;
 }
 
 /**
@@ -170,13 +173,16 @@ export async function startServer(
   const startsLast = served.boards ? service?.started : undefined;
   let ready = !startsLast;
   /** Machines' connections come in through it too. */
-  const answer: typeof served.fetch = (request, env, pairing) =>
-    ready
+  const answer: typeof served.fetch = (request, env, pairing) => {
+    served.reads?.arrived();
+    return ready
       ? served.fetch(request, env, pairing)
       : Response.json(
           { error: { code: "UNAVAILABLE", message: `${BRAND.name} is starting. Try again in a moment.` } },
           { status: 503, headers: { "retry-after": "1" } },
         );
+  };
+  const countConnections = (listener: Server) => void listener.on("connection", () => served.reads?.arrived());
 
   const listen = (hostname: string) =>
     new Promise<Server>((resolve, reject) => {
@@ -196,6 +202,7 @@ export async function startServer(
         () => resolve(s as Server),
       );
       s.once("error", reject);
+      countConnections(s as Server);
       // Dropped before a byte is read: a peer from the public internet gets no answer, not even a 403.
       if (runtime.bind === "private") {
         s.on("connection", (socket) => {
@@ -278,6 +285,7 @@ export async function startServer(
           maxPayload: MAX_FLEET_FRAME_BYTES,
         }),
       });
+      countConnections(forServe);
     }
     const address = server.address();
     runtime.port = typeof address === "object" && address ? address.port : runtime.port;
@@ -396,10 +404,12 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     return (request, env) => app.fetch(request, env);
   };
   const runnerHere = runtime.localRunner ?? null;
+  // One for them all, as they share the thread.
+  const reads = createReadQueue();
   const host = openBoards({
     config: runtime,
     overrides,
-    app: (ctx) => withWeb(createApp(ctx), ctx.server?.boardId),
+    app: (ctx) => withWeb(createApp(ctx, reads), ctx.server?.boardId),
     closedApp: (boards, board) => withWeb(createClosedApp(boards, board), board.id),
     ownRunner: () => (runnerHere ? instanceIdOf(runnerHere.homeDir) : null),
     ...(runnerHere ? { ownRunnerDevice: connectionCredentialId(runnerHere.homeDir) } : {}),
@@ -457,5 +467,6 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     boards: host,
     localRunner,
     serverMoves: host.serverMoves,
+    reads,
   };
 }

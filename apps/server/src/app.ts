@@ -16,9 +16,10 @@ import { registerRunMcp } from "./mcp/runTools.ts";
 import { createRunCaller } from "./mcp/sentRunTools.ts";
 import { compressAnswers } from "./http/compressAnswers.ts";
 import { guard } from "./http/guard.ts";
-import { deviceOf, isLocalOwner } from "./http/caller.ts";
+import type { ReadQueue } from "./http/readQueue.ts";
+import { deviceOf } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
-import { internalRequester, publicGuard } from "./http/publicGuard.ts";
+import { internalRequester, publicGuard, refusedSince, stillSignedIn } from "./http/publicGuard.ts";
 import { createSignInFlow, registerAuthRoutes } from "./http/routes/auth.ts";
 import { registerPasskeyRoutes } from "./http/routes/passkey.ts";
 import type { PasskeysService } from "./services/access/passkeys.ts";
@@ -96,6 +97,8 @@ export interface GuardedBy {
   passkeys: PasskeysService;
   /** Why devices and passkeys aren't changed now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
   devicesRefusal?: (change?: DevicesChange) => string | null;
+  /** Where its reads wait for their turn: a Cortex's that listens. */
+  reads?: ReadQueue;
 }
 
 /** One for the process: what it keeps is about apps, not boards. */
@@ -106,7 +109,7 @@ let processMetadataReader: ClientMetadataReader | null = null;
  * or rule looks at it, so `/b/<id>/api/tasks` is `/api/tasks` to all of them: the server picked this app by it. On Cortex
  * that is any board in front, as its pages are under a name (boards/front.ts sends nothing else to a board by one).
  */
-export function guardedApp({ config, devices, connectorAccess }: GuardedBy): Hono {
+export function guardedApp({ config, devices, connectorAccess, reads }: GuardedBy): Hono {
   const split = config.role === "cortex" ? splitPagePath : splitBoardPath;
   const app = new Hono({ getPath: (request) => split(getPath(request)).path });
   const { signIn } = config;
@@ -120,6 +123,13 @@ export function guardedApp({ config, devices, connectorAccess }: GuardedBy): Hon
   } else {
     app.use("*", guard({ config }));
   }
+  // Behind the guard: nobody without a credential gets into the queue, and a read's work follows its turn at once, with no
+  // wait between them such as the check of a browser's cookie, in which other reads would get theirs.
+  if (reads)
+    app.use(
+      "/api/*",
+      reads.behind((c) => refusedSince(c, devices)),
+    );
   // Names the request in an event-loop stall line (integrations/loopMonitor.ts).
   app.use("*", (c, next) => {
     const label = requestLabel(c.req.method, c.req.path);
@@ -186,13 +196,14 @@ export function registerSignIn(
 }
 
 /** Composes the HTTP app of one board. Exported separately from main.ts so tests can drive it via app.request(). */
-export function createApp(ctx: AppContext): Hono {
+export function createApp(ctx: AppContext, reads?: ReadQueue): Hono {
   const { devices } = ctx.services;
   const by: GuardedBy = {
     config: ctx.config,
     devices,
     connectorAccess: ctx.services.connectorAccess,
     passkeys: ctx.services.passkeys,
+    ...(reads ? { reads } : {}),
     ...(ctx.readClientMetadata ? { readClientMetadata: ctx.readClientMetadata } : {}),
     ...(ctx.signInProvider ? { signInProvider: ctx.signInProvider } : {}),
     ...(ctx.server
@@ -243,10 +254,7 @@ export function createApp(ctx: AppContext): Hono {
     registerFleetJoinRoutes(app, ctx);
   }
   // A stream outlives the check at its start, so it asks again before it sends.
-  registerSse(app, ctx.bus, (c) => {
-    const device = deviceOf(c);
-    return device === null || isLocalOwner(device) || ctx.services.devices.active(device.id);
-  });
+  registerSse(app, ctx.bus, (c) => stillSignedIn(c, ctx.services.devices));
   registerRunnerCommandRoutes(app, ctx);
   registerFleetApiRoutes(app, ctx);
   registerServerMoveHostingRoutes(app, ctx);
