@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { GitHubRepository } from "./brand.ts";
 import { type DesktopRelease, splitReleaseNotes } from "./desktop.ts";
-import type { CortexRelease, UpcomingCortexRelease } from "./cortexUpdate.ts";
+import type { CortexRelease } from "./cortexUpdate.ts";
 import { SERVER_CHECKSUMS } from "./fleet/runnerInstall.ts";
 
 // The product's releases on GitHub, as the desktop app and Cortex both read them (docs/features/releases.md).
@@ -111,16 +111,13 @@ export function parseGitHubReleases(value: unknown, insiders = false): DesktopRe
   );
 }
 
-/** How long after it is published a release is offered: its files and the image are built from then on. */
-export const RELEASE_SETTLES_MS = 2 * 60 * 60_000;
-
 /** A release as Cortex keeps it between its checks. */
 export const ServerRelease = z.object({
   version: z.string(),
   prerelease: z.boolean(),
   url: z.string(),
   publishedAt: z.string().nullable(),
-  /** Whether it had `SHA256SUMS-server.txt`, the last of its server files to go up. */
+  /** Whether it had `SHA256SUMS-server.txt`, which release.yml uploads once its other server files and its image are there. */
   complete: z.boolean(),
 });
 export type ServerRelease = z.infer<typeof ServerRelease>;
@@ -138,39 +135,30 @@ export function parseServerReleases(value: unknown): ServerRelease[] | null {
   );
 }
 
-/**
- * The release to offer a Cortex on `current`: the newest one past it, newest first in `releases`. One whose files may
- * not all be up yet is passed over: it isn't `complete`, or was published less than `RELEASE_SETTLES_MS` ago.
- */
+/** The release to offer a Cortex on `current`: the newest one past it that is `complete`, newest first in `releases`. */
 export function newestServerRelease(
   releases: readonly ServerRelease[],
-  { current, prereleases, now }: { current: string; prereleases: boolean; now: number },
+  by: { current: string; prereleases: boolean },
 ): CortexRelease | null {
-  return newerReleases(releases, { current, prereleases }).find(({ from }) => now >= from)?.release ?? null;
+  return newerReleases(releases, by).find(({ complete }) => complete)?.release ?? null;
 }
 
-/**
- * The release that is out but too new to offer yet, with when it can be installed: the newest one past `current`, and past
- * what `newestServerRelease` offers. One that isn't `complete` doesn't count, as nothing says when it will be.
- */
+/** The newest release past `current`, when it is out but not `complete` yet. */
 export function upcomingServerRelease(
   releases: readonly ServerRelease[],
-  { current, prereleases, now }: { current: string; prereleases: boolean; now: number },
-): UpcomingCortexRelease | null {
-  const newest = newerReleases(releases, { current, prereleases })[0];
-  if (!newest || now >= newest.from) return null;
-  return { ...newest.release, installableAt: new Date(newest.from).toISOString() };
+  by: { current: string; prereleases: boolean },
+): CortexRelease | null {
+  const newest = newerReleases(releases, by)[0];
+  return newest && !newest.complete ? newest.release : null;
 }
 
-/** The releases past `current` with all their files, newest first, each with when it is old enough to install. */
+/** The releases past `current`, newest first. */
 function newerReleases(
   releases: readonly ServerRelease[],
   { current, prereleases }: { current: string; prereleases: boolean },
-): Array<{ release: CortexRelease; from: number }> {
+): Array<{ release: CortexRelease; complete: boolean }> {
   return releases.flatMap(({ complete, publishedAt, ...release }) => {
-    if (!complete || !publishedAt || (release.prerelease && !prereleases)) return [];
-    const from = Date.parse(publishedAt) + RELEASE_SETTLES_MS;
-    if (Number.isNaN(from) || !isNewerVersion(release.version, current)) return [];
-    return [{ release: { ...release, publishedAt }, from }];
+    if (!publishedAt || (release.prerelease && !prereleases) || !isNewerVersion(release.version, current)) return [];
+    return [{ release: { ...release, publishedAt }, complete }];
   });
 }

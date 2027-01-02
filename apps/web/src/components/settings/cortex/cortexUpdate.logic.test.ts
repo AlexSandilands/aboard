@@ -1,6 +1,6 @@
 import { type CortexUpdate } from "@repo/contracts";
 import { expect, it } from "vitest";
-import { canCheckNow, updateWay } from "./cortexUpdate.logic";
+import { canCheckNow, cortexUpdateView, updateWay } from "./cortexUpdate.logic";
 
 const release = (version: string) => ({
   version,
@@ -58,6 +58,17 @@ it("can look for a new version wherever this Cortex asks GitHub itself, until it
   expect((["desktop", "source"] as const).map(askedBy)).toEqual([false, false]);
   const progress = { state: "downloading" as const, version: "1.5.0", waitingFor: [] };
   expect(canCheckNow(update({ progress }), true)).toBe(false);
+});
+
+it("names a newer version that isn't ready, beside one that is, unless the answer is old", () => {
+  const upcoming = release("1.6.0");
+  const text = (over: Partial<CortexUpdate>, now = "2026-12-27T10:00:00Z") =>
+    cortexUpdateView(update({ upcoming, ...over }), { on: true, checking: false, now: Date.parse(now) }).text;
+  const building = "v1.6.0 is out, but its files aren't all there yet.";
+  expect(text({ release: null })).toBe(building);
+  expect(text({})).toMatch(/^v1\.5\.0, released .*\. v1\.6\.0 is out/);
+  expect(text({}, "2027-01-02T10:00:00Z")).not.toContain("1.6.0");
+  expect(text({ release: null }, "2027-01-02T10:00:00Z")).toContain("GitHub hasn't answered lately");
 });
 
 /** What the page offers, in words. */

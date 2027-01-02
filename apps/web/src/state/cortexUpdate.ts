@@ -5,21 +5,10 @@ import { api, ApiError } from "~/lib/api";
 import { toastManager } from "~/components/ui/toast";
 import { queryKeys } from "./queryKeys";
 
-/** The server looks once a day, and nothing tells the page when it did. */
+/** The server looks by itself, each day or hour, and nothing tells the page when it did. */
 const READ_EVERY_MS = 10 * 60_000;
 /** While it updates itself: through the restart too, where each read fails until it is back. */
 const UPDATING_EVERY_MS = 1_500;
-
-/** After a version could be installed, when the server's clock is behind this one's. */
-const SETTLED_EVERY_MS = 60_000;
-
-/** How long until the next read: sooner than usual when a version that is too new can be installed before that. */
-export function nextReadMs(update: CortexUpdate | undefined, now: number): number {
-  if (update?.progress) return UPDATING_EVERY_MS;
-  if (!update?.upcoming) return READ_EVERY_MS;
-  const left = Date.parse(update.upcoming.installableAt) - now;
-  return left > 0 ? Math.min(left + 1_000, READ_EVERY_MS) : SETTLED_EVERY_MS;
-}
 
 const pathFor = (path: string, insiders: boolean) => `${path}${insiders ? "?insiders=1" : ""}`;
 const useInsiders = () => useDesktopUpdate()?.state.insiders === true;
@@ -36,7 +25,7 @@ export function useCortexUpdate(enabled = true) {
     queryFn: ({ signal }) => api<CortexUpdate>(pathFor(CORTEX_UPDATE_PATH, insiders), { signal }),
     staleTime: 0,
     retryDelay: UPDATING_EVERY_MS,
-    refetchInterval: ({ state }) => nextReadMs(state.data, Date.now()),
+    refetchInterval: ({ state }) => (state.data?.progress ? UPDATING_EVERY_MS : READ_EVERY_MS),
   });
 }
 

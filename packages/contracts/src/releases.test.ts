@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SERVER_CHECKSUMS } from "./fleet/runnerInstall.ts";
-import { isNewerVersion, newestServerRelease, parseServerReleases, RELEASE_SETTLES_MS } from "./releases.ts";
+import { isNewerVersion, newestServerRelease, parseServerReleases, upcomingServerRelease } from "./releases.ts";
 
 describe("versions", () => {
   it("orders Insiders pre-releases as semver does: rc numbers numerically, all before their release", () => {
@@ -25,11 +25,12 @@ const entry = (tag: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("newestServerRelease", () => {
-  const PUBLISHED = Date.parse("2026-11-20T10:00:00Z");
   const built = { assets: [{ name: "a.tar.gz" }, { name: SERVER_CHECKSUMS }] };
   const rc = { ...built, prerelease: true };
-  const newest = (list: unknown, current: string, { prereleases = false, now = PUBLISHED + RELEASE_SETTLES_MS } = {}) =>
-    newestServerRelease(parseServerReleases(list) ?? [], { current, prereleases, now });
+  const newest = (list: unknown, current: string, { prereleases = false } = {}) =>
+    newestServerRelease(parseServerReleases(list) ?? [], { current, prereleases });
+  const upcoming = (list: unknown, current: string, { prereleases = false } = {}) =>
+    upcomingServerRelease(parseServerReleases(list) ?? [], { current, prereleases })?.version;
 
   it("is the newest release past the running one", () => {
     const list = [entry("v1.5.0", built), entry("v1.10.0", built), entry("v1.6.0", built)];
@@ -59,12 +60,17 @@ describe("newestServerRelease", () => {
     expect(newest(never, "1.5.0", { prereleases: true })).toBeNull();
   });
 
-  it("passes over a release that is still being built, for the one before it", () => {
-    const later = new Date(PUBLISHED + 60_000).toISOString();
+  it("passes over a release that is still being built, for the one before it, and names it", () => {
+    const building = { assets: [{ name: "a.tar.gz" }] };
     const before = entry("v1.6.0", built);
-    expect(newest([entry("v1.7.0", { assets: [{ name: "a.tar.gz" }] }), before], "1.5.0")?.version).toBe("1.6.0");
+    expect(newest([entry("v1.7.0", building), before], "1.5.0")?.version).toBe("1.6.0");
+    expect(upcoming([entry("v1.7.0", building), before], "1.5.0")).toBe("1.7.0");
     expect(newest([entry("v1.7.0"), before], "1.5.0")?.version).toBe("1.6.0");
-    expect(newest([entry("v1.7.0", { ...built, published_at: later }), before], "1.5.0")?.version).toBe("1.6.0");
     expect(newest([entry("v1.7.0", { ...built, published_at: null }), before], "1.5.0")?.version).toBe("1.6.0");
+    // Only one past what is offered, and a pre-release only when asked.
+    expect(upcoming([entry("v1.7.0", built), entry("v1.6.0", building)], "1.5.0")).toBeUndefined();
+    const next = [entry("v1.7.0-rc.1", { ...building, prerelease: true }), before];
+    expect(upcoming(next, "1.5.0")).toBeUndefined();
+    expect(upcoming(next, "1.5.0", { prereleases: true })).toBe("1.7.0-rc.1");
   });
 });

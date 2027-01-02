@@ -582,7 +582,7 @@ const WRITTEN = [
   draft(
     "server.updates.check",
     "Check for new versions",
-    "Cortex asks GitHub once a day whether a newer version is out. It installs nothing by itself.",
+    "Cortex asks GitHub at least once a day whether a newer version is out. It installs nothing by itself.",
     ["update", "upgrade", "automatic", "privacy", "network", "github"],
   ),
   // Cortex › Move server

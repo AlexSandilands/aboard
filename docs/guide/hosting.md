@@ -748,9 +748,9 @@ The server brings the board up to date when a new version starts. It can't go ba
 have a backup. **Update now** keeps a copy for the way back, but on the same disk and only until the next update.
 
 **Settings → Cortex → Updates** says when a new version is out, with a link to its release notes and an **Update now** button. The button
-is the same for a background service, Docker, Railway and any other host that runs the image with a volume. Only a device that can manage Cortex sees it. Cortex asks GitHub once a day, and **Check for new versions** there switches that off
+is the same for a background service, Docker, Railway and any other host that runs the image with a volume. Only a device that can manage Cortex sees it. Cortex asks GitHub at least once a day, and **Check for new versions** there switches that off
 ([what it asks](configuration.md#network-and-ports)). **Check now** asks at once, for example when you know that a version has just
-come out. A version can be installed two hours after its release, when all its files are there; until then the page says from what time.
+come out. A version can be installed once all its files are there, mostly some minutes after its release; until then the page says that they aren't.
 Nothing is installed by itself.
 
 **Update now** downloads the new version, copies all boards and restarts Cortex, which takes about a minute. If the new version

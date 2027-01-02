@@ -5,7 +5,6 @@ import {
   type CortexRunBy,
   type CortexUpdate,
   type CortexUpdateOutcome,
-  RELEASE_SETTLES_MS,
   releaseNotesUrl,
   runnerInstallCommand,
 } from "@repo/contracts";
@@ -20,7 +19,8 @@ const NEWER = "1.5.0";
 
 export const DEMO_CORTEX_UPDATES = [
   "up-to-date",
-  "too-new",
+  "not-ready",
+  "next-not-ready",
   "no-answer",
   "not-checked",
   "service",
@@ -119,15 +119,10 @@ export function demoCortexUpdate(example: DemoCortexUpdate, now: number): DemoUp
   switch (example) {
     case "up-to-date":
       return on("docker", { release: null });
-    case "too-new":
-      return on("docker", {
-        release: null,
-        upcoming: {
-          ...release(NEWER),
-          publishedAt: ago(0.5),
-          installableAt: new Date(Date.parse(ago(0.5)) + RELEASE_SETTLES_MS).toISOString(),
-        },
-      });
+    case "not-ready":
+      return on("docker", { release: null, upcoming: { ...release(NEWER), publishedAt: ago(0.1) } });
+    case "next-not-ready":
+      return itself("docker", { upcoming: { ...release("1.6.0"), publishedAt: ago(0.1) } });
     case "no-answer":
       return on("docker", { release: null, noAnswer: true });
     case "not-checked":

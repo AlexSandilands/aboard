@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, brandEnv, RELEASE_SETTLES_MS, SERVER_CHECKSUMS } from "@repo/contracts";
+import { BRAND, brandEnv, SERVER_CHECKSUMS } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
 import { createUpdateCheck, UPDATE_CHECK_DELAY_MS, UPDATE_CHECK_TTL_MS } from "./updateCheck.ts";
@@ -123,31 +123,67 @@ describe("the check for new versions", () => {
     expect(s.make("1.6.0-rc.1").state().release?.version).toBe("1.6.0-rc.2");
   });
 
-  it("offers a release two hours after it was published, without asking again", async () => {
+  it("names a release whose files aren't all there, and asks each hour until they are", async () => {
     const s = setup();
-    s.respond = () => Response.json([release("1.6.0", { published_at: new Date(T0).toISOString() })]);
+    const building = { assets: [{ name: "a.tar.gz" }] };
+    s.respond = () => Response.json([release("1.7.0-rc.1", building), release("1.6.0", building)]);
     const check = s.make();
-    await check.refresh();
-    vi.setSystemTime(T0 + RELEASE_SETTLES_MS - 1);
-    expect(check.state()).toMatchObject({
-      release: null,
-      upcoming: { version: "1.6.0", installableAt: new Date(T0 + RELEASE_SETTLES_MS).toISOString() },
-    });
-    vi.setSystemTime(T0 + RELEASE_SETTLES_MS);
+    check.start();
+    await vi.advanceTimersByTimeAsync(UPDATE_CHECK_DELAY_MS);
+    expect(check.state()).toMatchObject({ release: null, upcoming: { version: "1.6.0" } });
+    await vi.advanceTimersByTimeAsync(3 * HOUR);
+    expect(s.calls).toHaveLength(4);
+    // Once a day again after that: the pre-release, which isn't for this Cortex, holds nothing up.
+    s.respond = () => Response.json([release("1.7.0-rc.1", building), release("1.6.0")]);
+    await vi.advanceTimersByTimeAsync(HOUR);
     expect(check.state()).toMatchObject({ release: { version: "1.6.0" }, upcoming: null });
-    expect(s.calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(20 * HOUR);
+    expect(s.calls).toHaveLength(5);
+    check.stop();
   });
 
-  it("passes over a release without its server files until the next day's list has them", async () => {
+  it("offers a release as soon as its files are all there, however new it is", async () => {
     const s = setup();
-    s.respond = () => Response.json([release("1.6.0", { assets: [{ name: "a.tar.gz" }] })]);
+    const published = { published_at: new Date(T0).toISOString() };
+    s.respond = () => Response.json([release("1.6.0", { ...published, assets: [] })]);
     const check = s.make();
-    await check.refresh();
-    expect(check.state().release).toBeNull();
-    s.respond = () => Response.json([release("1.6.0")]);
-    vi.setSystemTime(T0 + UPDATE_CHECK_TTL_MS);
-    await check.refresh();
-    expect(check.state().release?.version).toBe("1.6.0");
+    await check.askNow();
+    expect(check.state()).toMatchObject({ release: null, upcoming: { version: "1.6.0" } });
+    s.respond = () => Response.json([release("1.6.0", published)]);
+    vi.setSystemTime(T0 + 5 * 60_000);
+    await check.askNow();
+    expect(check.state()).toMatchObject({ release: { version: "1.6.0" }, upcoming: null });
+  });
+
+  it("asks each hour about a pre-release too once an app with Insiders on has read it", async () => {
+    const s = setup();
+    s.respond = () => Response.json([release("1.6.0-rc.1", { assets: [] })]);
+    const check = s.make();
+    check.start();
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(s.calls).toHaveLength(1);
+    expect(check.state({ insiders: true }).upcoming?.version).toBe("1.6.0-rc.1");
+    s.respond = () => Response.json([release("1.6.0-rc.1")]);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(check.state({ insiders: true }).release?.version).toBe("1.6.0-rc.1");
+    await vi.advanceTimersByTimeAsync(20 * HOUR);
+    expect(s.calls).toHaveLength(2);
+    check.stop();
+  });
+
+  it("asks each hour about a stable release that a newer, ready pre-release hides from Insiders", async () => {
+    const s = setup();
+    const rc = release("1.6.0-rc.1");
+    s.respond = () => Response.json([rc, release("1.5.1", { assets: [] })]);
+    const check = s.make();
+    check.start();
+    await vi.advanceTimersByTimeAsync(UPDATE_CHECK_DELAY_MS);
+    expect(check.state({ insiders: true })).toMatchObject({ release: { version: "1.6.0-rc.1" }, upcoming: null });
+    expect(check.state()).toMatchObject({ release: null, upcoming: { version: "1.5.1" } });
+    s.respond = () => Response.json([rc, release("1.5.1")]);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(check.state()).toMatchObject({ release: { version: "1.5.1" }, upcoming: null });
+    check.stop();
   });
 
   it.each([

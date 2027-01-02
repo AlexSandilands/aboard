@@ -1160,7 +1160,9 @@ than the machine's sends `POST /machine/update {"version": "<Cortex's>", "now": 
 Steps 2 to 4 are `releaseInstall.ts`, which [Cortex's own update](cortex.md#cortex-updating-itself) uses too.
 
 A failure anywhere before step 4 leaves the running version as it was and reports `failed` with the reason. Cortex
-doesn't ask again by itself after a failure; `POST /api/fleet/:id/update` does. The answer to the request and
+doesn't ask again by itself after a failure; `POST /api/fleet/:id/update` does. The exception is a release that isn't ready: when
+its checksums, which [go up last](releases.md#the-servers-checksums-last), answered 404 (`failedBeforeReady`), Cortex asks again after
+ten minutes (`UPDATE_AGAIN_MS`), for as long as that is why it fails. The answer to the request and
 `GET /fleet/status` both carry where the update is (`MachineUpdateState`).
 
 The runner inside a Cortex is never asked: it is part of Cortex and updates with it. Its descriptor says it updates with the

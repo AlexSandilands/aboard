@@ -2,7 +2,7 @@
 import { type CortexUpdate, type DesktopUpdateState, isReleaseVersion } from "@repo/contracts";
 import { agoText } from "~/components/desktop/desktopUpdate.logic";
 
-/** Cortex asks once a day, so an older answer than this means that GitHub hasn't answered since. */
+/** Cortex asks at least once a day, so an older answer than this means that GitHub hasn't answered since. */
 const STALE_MS = 2 * 24 * 60 * 60_000;
 
 export interface CortexUpdateView {
@@ -13,25 +13,19 @@ export interface CortexUpdateView {
 
 export function cortexUpdateView(
   { runBy, checkedAt, release, upcoming }: CortexUpdate,
-  {
-    on,
-    checking,
-    now,
-    locale,
-  }: { /** Whether Check for new versions is on. */ on: boolean; checking: boolean; now: number; locale?: string },
+  { on, checking, now }: { /** Whether Check for new versions is on. */ on: boolean; checking: boolean; now: number },
 ): CortexUpdateView {
   if (runBy === "desktop") return { badge: null, text: "Updates with the desktop app, on the computer it runs on." };
   if (!on) return { badge: null, text: "Not checked while Check for new versions is off." };
+  // An old answer says nothing about what is there by now.
+  const fresh = checkedAt !== null && now - Date.parse(checkedAt) <= STALE_MS;
+  const building = upcoming && fresh ? `v${upcoming.version} is out, but its files aren't all there yet.` : null;
   if (release) {
+    const released = `v${release.version}, released ${agoText(Date.parse(release.publishedAt), now)}.`;
     return {
       badge: { label: "Update available", tone: "info" },
-      text: `v${release.version}, released ${agoText(Date.parse(release.publishedAt), now)}.`,
+      text: building ? `${released} ${building}` : released,
     };
-  }
-  if (upcoming) {
-    // At most two hours from now, so the time alone says when.
-    const from = new Date(upcoming.installableAt).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
-    return { badge: null, text: `v${upcoming.version} is out. You can install it from ${from}.` };
   }
   if (!checkedAt) {
     return checking
@@ -42,9 +36,10 @@ export function cortexUpdateView(
         };
   }
   const checked = Date.parse(checkedAt);
-  if (now - checked > STALE_MS) {
+  if (!fresh) {
     return { badge: null, text: `GitHub hasn't answered lately. Last checked ${agoText(checked, now)}.` };
   }
+  if (building) return { badge: null, text: building };
   return { badge: { label: "Up to date", tone: "success" }, text: `Checked ${agoText(checked, now)}.` };
 }
 
