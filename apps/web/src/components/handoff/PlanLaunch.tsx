@@ -50,7 +50,7 @@ import { AccessPicker, Chevron, ComposerControl } from "./T3LaunchPickers";
 import { usePlanMachineFacts } from "./usePlanMachines";
 import type { PlanPromptFor } from "./usePlanPrompt";
 
-// The second step of Plan tasks (docs/features/agent-handoff.md#plan-tasks): the launch window of one session that plans
+// The second step of Plan tasks (docs/features/agent-handoff.md#plan-tasks-several-tasks-at-once): the launch window of one session that plans
 // every task ticked, in the project's own folder on the machine picked here. Nothing is saved onto the tasks, and
 // planning writes no code, so unlike a task's own window it has no worktree, no branch and no images.
 

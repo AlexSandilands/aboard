@@ -7,7 +7,7 @@ import { StartT3ThreadInput } from "./providers/t3Launch.ts";
 import { T3ThreadRef } from "./schemas.ts";
 
 // One planning session for several of a project's tasks, started on a machine from the board (ADR 0064,
-// docs/features/agent-handoff.md#plan-tasks). It hands no task over and approves none: it only gets them planned.
+// docs/features/agent-handoff.md#plan-tasks-several-tasks-at-once). It hands no task over and approves none: it only gets them planned.
 
 /** `GET /api/projects/:id/planning/{t3,session}-options`: the machine whose T3 Code or CLIs are asked. */
 export const PlanningOptionsQuery = z.object({ machineId: z.string().min(1) });

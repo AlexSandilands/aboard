@@ -26,7 +26,7 @@ import type { RemoteWork } from "./remoteWork.ts";
 import { assertFolderThere, assertStarts, type LaunchKind } from "./startChecks.ts";
 
 // One planning session for several of a project's tasks, on the machine the owner picks (ADR 0064,
-// docs/features/agent-handoff.md#plan-tasks). Nothing is handed over, moved or approved: where each task is built, and
+// docs/features/agent-handoff.md#plan-tasks-several-tasks-at-once). Nothing is handed over, moved or approved: where each task is built, and
 // whether, stays as it was. The one thread or session is linked to every task.
 
 export interface PlanningLaunch {

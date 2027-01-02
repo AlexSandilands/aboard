@@ -1,4 +1,4 @@
-// One planning session for several tasks, started on a machine (docs/features/agent-handoff.md#plan-tasks): which
+// One planning session for several tasks, started on a machine (docs/features/agent-handoff.md#plan-tasks-several-tasks-at-once): which
 // machines can start it, which the window starts on, and what is said once it runs.
 import {
   AGENT_HARNESSES,

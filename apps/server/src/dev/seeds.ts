@@ -2362,7 +2362,7 @@ const starting: Scenario = (s, opts) => {
 };
 
 /**
- * Tasks to plan together (agent-handoff.md#plan-tasks), on two machines of which one isn't ready: Shop is in a folder on
+ * Tasks to plan together (agent-handoff.md#plan-tasks-several-tasks-at-once), on two machines of which one isn't ready: Shop is in a folder on
  * this computer, which can start the session, while the made-up Engine, which holds one of its tasks, never connects. Shop
  * API goes by its repository and is set up on neither, so its menu says what to do first.
  */
