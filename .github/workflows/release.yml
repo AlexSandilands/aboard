@@ -70,70 +70,102 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
 
-  package:
+  # The desktop app, a job per OS, so a late or failed one holds nothing else up and can be run again by itself. The
+  # shared steps are written once, on Linux; each job's env says which files are its own.
+  linux:
     needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # files: the installers, which SHA256SUMS covers. blockmaps: what the updater downloads only the changed
-          # blocks with (the AppImage carries its own inside). feed: the update feed the installed app reads.
-          - os: windows-latest
-            name: windows
-            files: "*-Setup-*.exe"
-            blockmaps: "*-Setup-*.exe.blockmap"
-            feed: latest.yml
-          - os: ubuntu-latest
-            name: linux
-            files: "*.AppImage *.deb *.rpm *.tar.gz"
-            blockmaps: ""
-            feed: latest-linux.yml
-          # Apple silicon. No blockmaps: a Mac install doesn't download updates itself.
-          - os: macos-latest
-            name: macos
-            files: "*-mac-arm64.dmg *-mac-arm64.zip"
-            blockmaps: ""
-            feed: latest-mac.yml
-    runs-on: ${{ matrix.os }}
-    # Where the Mac's signing secrets would be (docs/features/releases.md#signing-the-mac-app); the others need none.
-    environment: ${{ matrix.name == 'macos' && 'release' || '' }}
-    defaults:
+    runs-on: ubuntu-latest
+    env:
+      NAME: linux
+      # INSTALLERS: what SHA256SUMS covers. BLOCKMAPS: what the updater downloads only the changed blocks with (the
+      # AppImage carries its own inside). FEED: the update feed the installed app reads.
+      INSTALLERS: "*.AppImage *.deb *.rpm *.tar.gz"
+      BLOCKMAPS: ""
+      FEED: latest-linux.yml
+    defaults: &bash
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
       - name: Install rpmbuild
-        if: matrix.name == 'linux'
         run: sudo apt-get install -y --no-install-recommends rpm
-      - run: pnpm install --frozen-lockfile
-      - name: Stamp the version
+      - &install
+        run: pnpm install --frozen-lockfile
+      - &stamp
+        name: Stamp the version
         run: node scripts/release-version.ts "$TAG"
-      # Without these secrets the Mac app is signed ad hoc (apps/desktop/scripts/package.ts). Only for the Mac: on Windows
-      # electron-builder would sign the installer with the same variables.
       - run: pnpm desktop:package
-        env:
-          CSC_LINK: ${{ matrix.name == 'macos' && secrets.MAC_CERTIFICATE || '' }}
-          CSC_KEY_PASSWORD: ${{ matrix.name == 'macos' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
-          APPLE_ID: ${{ matrix.name == 'macos' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.name == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ matrix.name == 'macos' && secrets.APPLE_TEAM_ID || '' }}
-      - name: Attach to the release
+      - &attach
+        name: Attach to the release
         working-directory: apps/desktop/release
         run: |
           # Not every macOS has sha256sum. Both write the same lines.
           command -v sha256sum > /dev/null || sha256sum() { shasum -a 256 "$@"; }
-          sha256sum ${{ matrix.files }} > SHA256SUMS-${{ matrix.name }}.txt
-          cat SHA256SUMS-${{ matrix.name }}.txt
-          gh release upload "$TAG" ${{ matrix.files }} ${{ matrix.blockmaps }} SHA256SUMS-${{ matrix.name }}.txt --clobber
+          # The lists are unquoted on purpose, so that the shell expands their patterns.
+          # shellcheck disable=SC2086
+          sha256sum $INSTALLERS > "SHA256SUMS-$NAME.txt"
+          cat "SHA256SUMS-$NAME.txt"
+          # shellcheck disable=SC2086
+          gh release upload "$TAG" $INSTALLERS $BLOCKMAPS "SHA256SUMS-$NAME.txt" --clobber
           # The feed last: an installed app that reads it must find the files it names already there.
-          gh release upload "$TAG" ${{ matrix.feed }} --clobber
+          gh release upload "$TAG" "$FEED" --clobber
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      NAME: windows
+      INSTALLERS: "*-Setup-*.exe"
+      BLOCKMAPS: "*-Setup-*.exe.blockmap"
+      FEED: latest.yml
+    defaults: *bash
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *stamp
+      - run: pnpm desktop:package
+      - *attach
+
+  # Apple silicon. No blockmaps: a Mac install doesn't download updates itself.
+  mac:
+    needs: version
+    runs-on: macos-latest
+    # Where the Mac's signing secrets would be (docs/features/releases.md#signing-the-mac-app).
+    environment: release
+    env:
+      NAME: macos
+      INSTALLERS: "*-mac-arm64.dmg *-mac-arm64.zip"
+      BLOCKMAPS: ""
+      FEED: latest-mac.yml
+    defaults: *bash
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *stamp
+      # Without these secrets the Mac app is signed ad hoc (apps/desktop/scripts/package.ts). Only this job has them: on
+      # Windows electron-builder would sign the installer with the same variables.
+      - run: pnpm desktop:package
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - *attach
 
   # The headless server for remote machines, and the command line for a computer without one: a tarball per platform with its own Node runtime. The bundle is plain
   # JavaScript, so one Linux runner builds them all; only the Node binary inside differs.
@@ -211,8 +243,9 @@ jobs:
             --label "org.opencontainers.image.licenses=$(node -p 'require("./package.json").license')" .
 
   # Both packages of the pacman repo: <name>-insiders on every release, <name> on normal releases only.
+  # The Arch packages are made of the Linux tarball alone, so they wait for neither Windows nor the Mac.
   pacman:
-    needs: [version, package]
+    needs: [version, linux]
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     # The signing key is a secret of this environment, which only main and v* tags can deploy to.
@@ -304,7 +337,7 @@ jobs:
 
   # The AUR package gets normal releases only: it has no Insiders twin.
   aur:
-    needs: [version, package]
+    needs: [version, linux]
     if: needs.version.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     environment: release
