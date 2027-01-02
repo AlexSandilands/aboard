@@ -171,7 +171,8 @@ files under each app.
 - [0061 One list of commands behind the CLI and MCP, and a yes on the board for the riskiest](decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md)
 - [0062 The desktop app takes a few commands, on a socket only its user can open](decisions/0062-the-desktop-app-takes-commands-on-a-socket-of-the-user.md)
 - [0063 Pull requests run what they affect, and main runs everything every hour](decisions/0063-pull-requests-run-what-they-affect-and-main-runs-everything.md)
-- [0064 A merge to main starts the full run, and GitHub's schedule doesn't](decisions/0064-a-merge-starts-the-full-run.md)
+- [0064 A planning session for several tasks runs where the user picks, and hands nothing over](decisions/0064-a-planning-session-for-several-tasks-hands-nothing-over.md)
+- [0065 A merge to main starts the full run, and GitHub's schedule doesn't](decisions/0065-a-merge-starts-the-full-run.md)
 
 ### Reference
 

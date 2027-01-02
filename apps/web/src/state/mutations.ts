@@ -32,6 +32,10 @@ import type {
   SetDeliveryInput,
   SetRunOnInput,
   SignOffRequest,
+  StartPlanningSessionInput,
+  StartPlanningSessionResult,
+  StartPlanningThreadInput,
+  StartPlanningThreadResult,
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
@@ -510,6 +514,19 @@ export const useStartSession = (opts?: MutationOpts) =>
   useApiMutation(
     ({ taskId, ...input }: StartSessionInput & { taskId: string }) =>
       api<StartSessionResult>(`/api/tasks/${enc(taskId)}/sessions`, { body: input }),
+    opts,
+  );
+/** Starts one planning session for several of a project's tasks on a machine; its links arrive over SSE. */
+export const useStartPlanningThread = (projectId: string, opts?: MutationOpts) =>
+  useApiMutation(
+    (input: StartPlanningThreadInput) =>
+      api<StartPlanningThreadResult>(`/api/projects/${enc(projectId)}/planning/t3-threads`, { body: input }),
+    opts,
+  );
+export const useStartPlanningSession = (projectId: string, opts?: MutationOpts) =>
+  useApiMutation(
+    (input: StartPlanningSessionInput) =>
+      api<StartPlanningSessionResult>(`/api/projects/${enc(projectId)}/planning/sessions`, { body: input }),
     opts,
   );
 /** Reads a link now. An unchanged PR sends no event, so the task is refetched for its new `syncedAt` ("checked Ns ago"). */

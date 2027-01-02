@@ -60,6 +60,7 @@ import type { Checkouts } from "../fleet/runner/checkouts.ts";
 import type { MachineJobs } from "../fleet/runner/jobs.ts";
 import type { LoginDetector } from "../fleet/runner/logins.ts";
 import type { MachineFixes } from "../fleet/cortex/fixes.ts";
+import type { PlanningLaunch } from "../fleet/cortex/planningLaunch.ts";
 import type { FolderProjects } from "../fleet/cortex/folderProjects.ts";
 import type { MachineProjects } from "../fleet/cortex/projects.ts";
 import type { ProjectChecks } from "../fleet/cortex/projectChecks.ts";
@@ -185,6 +186,8 @@ export interface Integrations {
   readonly machineProjects: MachineProjects;
   /** Folders on machines as projects: adding one, and keying a folder project by the repository its folder has gained. */
   readonly folderProjects: FolderProjects;
+  /** One planning session for several of a project's tasks, on the machine the owner picks (ADR 0064). */
+  readonly planning: PlanningLaunch;
   /** Each project's checklist: an agent proposing it, the board running it on each machine (docs/features/fleet.md#a-projects-checklist). */
   readonly projectChecks: ProjectChecks;
   /** The board's skills on each machine: sending them, what each answered (docs/features/mcp.md#the-boards-skills). */

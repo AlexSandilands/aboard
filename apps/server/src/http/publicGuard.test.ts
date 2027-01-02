@@ -72,6 +72,8 @@ const OWNER_WRITES_ANYWHERE = [
   "POST /api/fleet/providers/rescan",
   "POST /api/projects/:id/checklist/generate",
   "POST /api/projects/:id/checklist/run",
+  "POST /api/projects/:id/planning/sessions",
+  "POST /api/projects/:id/planning/t3-threads",
   "POST /api/projects/general",
   "POST /api/projects/reorder",
   "POST /api/sail/auto-pauses/resume",

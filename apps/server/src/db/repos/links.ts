@@ -50,12 +50,14 @@ export function toLink(r: LinkRow): TaskLink {
     case "ticket":
       return { ...base, kind: "ticket", ref: parseJson<TicketRef>(r.ref_json) ?? { system: "", key: r.url } };
     case "t3_thread": {
-      // The role is stored beside the ref, not in it: agents write refs. So is `titled`: the label is the title.
+      // The role and the planning mark are stored beside the ref, not in it: agents write refs. So is `titled`: the label
+      // is the title.
       const {
         role,
+        planning,
         titled: _titled,
         ...ref
-      } = parseJson<T3ThreadRef & { role?: "followup"; titled?: boolean }>(r.ref_json) ?? {
+      } = parseJson<T3ThreadRef & { role?: "followup"; planning?: boolean; titled?: boolean }>(r.ref_json) ?? {
         environmentId: "",
         threadId: "",
       };
@@ -65,6 +67,7 @@ export function toLink(r: LinkRow): TaskLink {
         ref,
         snapshot: parseJson<T3ThreadSnapshot>(r.snapshot_json),
         ...(role === "followup" ? { role } : {}),
+        ...(planning ? { planning } : {}),
       };
     }
     case "issue":
@@ -135,15 +138,17 @@ export function createLinksRepo(sql: Sql) {
     },
     /**
      * The session and thread links that name the machine and are read there whoever holds their task: those of epics and
-     * of Planned tasks. Of any other task, an archived one too, only while the last word is not a quiet one: read once
-     * more, it isn't left saying that an agent works.
+     * of Backlog and Planned tasks, whose planning sessions run where the user started them. Of another open task, one
+     * never read yet: it was planned and started before its chat was read. Of any other, an archived one too, only
+     * while the last word is not a quiet one: read once more, it isn't left saying that an agent works.
      */
     namingMachine(instanceId: string): LinkRow[] {
       return sql.all<LinkRow>(
         `SELECT l.* FROM tasks t CROSS JOIN task_links l ON l.task_id = t.id
          WHERE t.deleted_at IS NULL AND l.kind IN ('agent_session', 't3_thread')
            AND json_extract(l.ref_json, '$.machine.id') = ?
-           AND ((t.archived_at IS NULL AND (t.kind = 'epic' OR t.status = 'planned'))
+           AND ((t.archived_at IS NULL AND (t.kind = 'epic' OR t.status IN ('backlog', 'planned')
+               OR (t.status <> 'done' AND l.snapshot_json IS NULL)))
              OR json_extract(l.snapshot_json, '$.status')
                IN ('working', 'waiting', 'input', 'approval', 'busy', 'running'))
          ORDER BY l.created_at, l.rowid`,

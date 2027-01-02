@@ -183,7 +183,7 @@ add one, ask **what breaks for a user if this code is wrong, and what would tell
 ## Decisions
 
 Cross-cutting: ADRs [0063](../decisions/0063-pull-requests-run-what-they-affect-and-main-runs-everything.md) and
-[0064](../decisions/0064-a-merge-starts-the-full-run.md).
+[0065](../decisions/0065-a-merge-starts-the-full-run.md).
 
 - **Six tests for a function, two of them slow.** With the key tests and the edited ones, the 40 pull requests before this would have run 22% of all test time in the middle and 42% at the third
   quarter; 5 of them would have run everything. Every test that ran a function would be most of them, for code

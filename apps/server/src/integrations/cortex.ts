@@ -68,6 +68,8 @@ export const CLOUD_STANDS = {
   machineProviders: HERE,
   machineProjects: HERE,
   folderProjects: HERE,
+  // Started on the machine the owner picks.
+  planning: HERE,
   // Run and proposed on the machines with the project's checkout.
   projectChecks: HERE,
   // Sent to the connected machines (skillSyncs.ts).

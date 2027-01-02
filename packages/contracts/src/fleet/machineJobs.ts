@@ -7,6 +7,7 @@ import { ProviderId } from "../providers/providers.ts";
 import { SuggestedModel } from "../providers/modelTiers.ts";
 import { CliEffort } from "../providers/modelTiers.ts";
 import { AgentCliStatus, CliModel, SessionPermissions } from "../providers/sessionLaunch.ts";
+import { PlanTaskIds } from "../planPrompt.ts";
 import { StartT3ThreadInput, T3LaunchWorkspace, T3RuntimeMode } from "../providers/t3Launch.ts";
 
 // Work a board has a connected machine do for a task it holds (docs/features/fleet.md#work-on-the-machine):
@@ -223,6 +224,27 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     carried,
     fence: startFence,
   }),
+  /**
+   * One planning thread for several of a project's tasks, in the project's own folder (ADR 0064). By the board's project
+   * id, as the machine needn't hold any of them: nothing is handed over, so there is no start lease either. Answers the
+   * thread, which Cortex links to every task.
+   */
+  z.object({
+    op: z.literal("plan"),
+    projectId: z.string().min(1),
+    /** As for `projectOptions`. */
+    project: CopiedProject.optional(),
+    /** The tasks' ids, for the machine to link the thread to as well, in case its answer is lost. */
+    taskIds: PlanTaskIds,
+    input: StartT3ThreadInput.pick({
+      commandId: true,
+      threadId: true,
+      prompt: true,
+      modelSelection: true,
+      runtimeMode: true,
+    }).extend({ title: z.string().min(1).max(300) }),
+    actor: z.string(),
+  }),
   /** Its T3 Code's models and favorites, for no task: the board's model pickers (`t3Catalog`). */
   z.object({ op: z.literal("catalog") }),
   /** Posts a message into one of the task's threads. */
@@ -237,6 +259,14 @@ export const MachineT3Request = z.discriminatedUnion("op", [
   }),
 ]);
 export type MachineT3Request = z.infer<typeof MachineT3Request>;
+
+/** What a CLI the machine starts itself is started with; it builds the command, with its own CLI on its own PATH. */
+const sessionStart = z.object({
+  model: CliModel.nullable(),
+  effort: CliEffort.nullable(),
+  permissions: SessionPermissions,
+  prompt: z.string().min(1).max(110_000),
+});
 
 /**
  * `POST /fleet/sessions`: Cortex starting a CLI session on the machine. The machine makes the session's folder (a
@@ -265,16 +295,9 @@ export const MachineSessionRequest = z.object({
   actor: z.string(),
   /**
    * Has the machine start the CLI itself, in the tmux session `tmux` names, detached, for a board with no terminal to
-   * open it in (a cloud board). The machine builds the command from these, with its own CLI on its own PATH.
+   * open it in (a cloud board).
    */
-  start: z
-    .object({
-      model: CliModel.nullable(),
-      effort: CliEffort.nullable(),
-      permissions: SessionPermissions,
-      prompt: z.string().min(1).max(110_000),
-    })
-    .optional(),
+  start: sessionStart.optional(),
   carried,
   fence: startFence,
 });
@@ -296,7 +319,8 @@ export type MachineSessionResult = z.infer<typeof MachineSessionResult>;
 
 /**
  * `POST /fleet/sessions/detached`, for a board with no terminal (a cloud board), from a machine with
- * `detachedSessions`: what its launch dialog offers on the machine, and opening a session the machine started again.
+ * `detachedSessions`: what its launch dialog offers on the machine, opening a session the machine started again, and a
+ * planning session for several tasks.
  */
 export const FLEET_DETACHED_SESSIONS_PATH = "/fleet/sessions/detached";
 export const MachineDetachedSessionRequest = z.discriminatedUnion("op", [
@@ -317,6 +341,21 @@ export const MachineDetachedSessionRequest = z.discriminatedUnion("op", [
     linkId: z.string().min(1),
     carried,
     fence: startFence,
+  }),
+  /** One planning session for several of a project's tasks, as `plan` of `/fleet/t3`. Answers `MachineSessionResult`. */
+  z.object({
+    op: z.literal("plan"),
+    projectId: z.string().min(1),
+    project: CopiedProject.optional(),
+    taskIds: PlanTaskIds,
+    harness: AgentHarness,
+    /** As for `MachineSessionRequest`: null for a CLI that picks its own, which links itself to every task. */
+    sessionId: AgentSessionRef.shape.sessionId.nullable(),
+    label: z.string().min(1).max(200),
+    tmux: AgentSessionRef.shape.tmux.unwrap(),
+    launch: LaunchToken.optional(),
+    start: sessionStart,
+    actor: z.string(),
   }),
 ]);
 export type MachineDetachedSessionRequest = z.infer<typeof MachineDetachedSessionRequest>;

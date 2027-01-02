@@ -77,6 +77,14 @@ describe("a session whose answer to Cortex was lost", () => {
       ref: { sessionId: SESSION, tmux: "aboard-1", machine: { id: runner.ctx.instanceId, name: "engine" } },
     });
 
+    // A thread that plans several tasks is linked as one, which only the machine says.
+    const t3Thread = { environmentId: "env-engine", threadId: "9a54048e-6927-4cf7-b070-aea7cd3801cc" };
+    await linker.link(task.id, { t3Thread, label: "Planning #1, #2", planning: true }, "user");
+    await linker.link(task.id, { t3Thread }, "claude-code");
+    const thread = services.tasks.detail(task.id).links.filter((l) => l.kind === "t3_thread");
+    expect(thread).toMatchObject([{ label: "Planning #1, #2", planning: true }]);
+    services.links.remove(thread[0]!.id, "user");
+
     const read = TaskLinksReply.parse(await bridge.request("taskLinks", { taskId: task.id }));
     expect(read.links.map((l) => l.id)).toEqual([links[0]!.id]);
   });

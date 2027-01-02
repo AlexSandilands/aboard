@@ -7,7 +7,6 @@ import {
   codeMachineOf,
   goesAtPick,
   handsOverAtLaunch,
-  machineT3Unavailable,
   movesForCode,
   taskLabel,
   type MachinePick,
@@ -30,6 +29,7 @@ import type { Services } from "../../services/types.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
+import { assertFolderThere, assertStarts, type LaunchKind } from "./startChecks.ts";
 import type { FleetSync } from "./sync.ts";
 
 // Hand-over at launch (ADR 0020, docs/features/fleet.md#choosing-the-machine): a session started from the
@@ -39,9 +39,6 @@ import type { FleetSync } from "./sync.ts";
 // moves there first, once the machine with its code has pushed everything and nothing works on it there
 // (`moveCheck`), since machines share only what is pushed. Picking a machine in the task's panel only saves where it
 // runs (`choose`, ADR 0029).
-
-/** What starts: a thread in the machine's T3 Code, or a CLI session in a detached tmux session there. */
-export type LaunchKind = "t3" | "session";
 
 /** A machine, or null for this board. */
 type Where = { id: string; name: string } | null;
@@ -214,30 +211,6 @@ export function createLaunchHandOver(deps: {
 
   const liveMachine = (id: string) => deps.fleet().machine(id);
 
-  /** Throws when the project's folder on `machine` is known not to be there. */
-  const checkFolder = (task: TaskSummary, machine: { id: string; name: string }): void => {
-    const fleet = deps.fleet();
-    const project = deps.services().projects.get(task.projectId);
-    // Only what the machine reported: one not heard from yet is left to refuse the hand-over itself.
-    const checkout =
-      project.workspaceRoot || project.repository
-        ? fleet.checkouts(machine.id)?.find((c) => c.projectId === project.id)
-        : undefined;
-    const projects = "Settings › Projects";
-    if (checkout?.state === "not-set-up") {
-      throw new AppError(
-        "CONFLICT",
-        `${project.title} isn't set up on ${machine.name}: choose its folder there under ${projects}`,
-      );
-    }
-    if (checkout?.state === "missing") {
-      throw new AppError(
-        "CONFLICT",
-        `${project.title}'s folder on ${machine.name} is gone: choose it again under ${projects}`,
-      );
-    }
-  };
-
   /**
    * Throws when `machine` can't take the task for this kind of session. `held`: it holds the task already, so nothing is
    * handed over and its folder is the one the task works in.
@@ -258,27 +231,18 @@ export function createLaunchHandOver(deps: {
           : `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose another machine, or try again once it's connected.`,
       );
     }
-    if (!held) checkFolder(task, machine);
+    if (!held) assertFolderThere(fleet, deps.services().projects.get(task.projectId), machine);
     const into = taskTarget(task);
     if (isNamedTarget(into) && fleet.can(machine.id, "targetBranch") === false) {
       throw new AppError("CONFLICT", needsUpdateForTarget(machine.name, into.branch));
     }
-    if (kind === "t3") {
-      if (!held && fleet.can(machine.id, "launchHandOver") === false) {
-        throw new AppError(
-          "CONFLICT",
-          `${machine.name} runs a version that can't start a T3 Code thread for a task it doesn't hold yet; update it first`,
-        );
-      }
-      const t3 = machineT3Unavailable(machine.name, live.t3);
-      if (t3) throw new AppError("CONFLICT", t3);
-    } else if (fleet.can(machine.id, "detachedSessions") === false) {
-      // The machine starts the session by itself (detachedSessions.ts).
+    if (kind === "t3" && !held && fleet.can(machine.id, "launchHandOver") === false) {
       throw new AppError(
         "CONFLICT",
-        `${machine.name} runs a version that can't start a session by itself; update it first`,
+        `${machine.name} runs a version that can't start a T3 Code thread for a task it doesn't hold yet; update it first`,
       );
     }
+    assertStarts(fleet, machine, kind);
   };
 
   /** What the task's code has that origin doesn't, read with git here. */

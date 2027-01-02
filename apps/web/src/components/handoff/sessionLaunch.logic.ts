@@ -120,6 +120,10 @@ export function modelError(model: string): string | null {
 export const detachedLine = (machine: string, command: string): string =>
   `It runs in tmux on ${machine}: attach to it there, or over your own SSH, with \`${command}\`.`;
 
+/** Behind the strip's info button: how a session on a machine keeps going. */
+export const tmuxInfo = (machine: string): string =>
+  `Runs on ${machine}: it starts in tmux there, so it keeps going when this terminal closes.`;
+
 /**
  * The success toast for a started session: what was linked (or, for a CLI that picks its own session id, that the
  * session links itself), where it runs, and how to attach to it on its machine.

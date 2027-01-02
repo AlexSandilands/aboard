@@ -434,6 +434,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     const order = record.version === null ? null : compareReleaseVersions(record.version, BRAND.version);
     return {
       ...waitPart(record),
+      plansSeveralTasks: entry?.capabilities?.includes("planningSessions") ?? null,
       instanceId: record.instanceId,
       prefix: record.prefix,
       prefixFixed: record.prefixFixed,

@@ -109,8 +109,8 @@ function signedMessage({ app, caller }: CommandOn, text: string): string {
 
 function noThreadText({ over, app }: CommandOn, number: string): string {
   const none =
-    `${number} has no T3 thread to message: none is linked, or the ones linked are archived or were ` +
-    `opened to ask about the finished work, which a message would interrupt.`;
+    `${number} has no T3 thread to message: none is linked, or the ones linked are archived, plan several tasks or ` +
+    `were opened to ask about the finished work, which a message would interrupt.`;
   if (over === "cli") return `${none} \`tasks note\` leaves its agent a note, and \`tasks start\` starts one`;
   if (app) return `${none} Leave its agent an add_note on the task instead.`;
   return `${none} Start one with start_task_thread("${number}"), or leave the session an add_note on the task instead.`;

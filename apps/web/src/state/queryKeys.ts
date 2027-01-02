@@ -53,6 +53,8 @@ export const queryKeys = {
   /** The full detection; also the prefix of the CLI-only one, so invalidating it refreshes both. */
   agentModels: ["agentModels"] as const,
   sessionLaunchOptions: (taskId: string) => ["sessionLaunchOptions", taskId] as const,
+  planningOptions: (projectId: string, kind: "t3" | "session", machineId: string | null) =>
+    ["planningOptions", projectId, kind, machineId] as const,
   /** Every pick preview, for invalidation. */
   machinePickAll: ["machinePick"] as const,
   /** Where a task the board picks a machine for would go if it started now; without `runOn`, for any choice it had. */

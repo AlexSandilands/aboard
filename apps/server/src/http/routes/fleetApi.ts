@@ -138,6 +138,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "targetBranch",
   "logs",
   "commandClaims",
+  "planningSessions",
 ];
 
 /**

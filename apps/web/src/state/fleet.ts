@@ -340,16 +340,33 @@ export function useMachineProjectT3(
   projectId: string,
   options: { enabled: boolean; t3State: string | null; folder?: string | null },
 ) {
-  return useQuery({
-    // The checkout's folder too: another folder is matched afresh on the machine, so the old answer doesn't stand.
-    queryKey: ["machineProjectT3", machineId, projectId, options.t3State, options.folder ?? null],
-    queryFn: ({ signal }) =>
-      api<MachineProjectT3>(`/api/fleet/${enc(machineId)}/projects/${enc(projectId)}/t3`, { signal }),
-    enabled: options.enabled,
-    staleTime: 30_000,
-    retry: false,
-    // No previous answer while a new key loads: it was another folder's, or another state of T3 Code's.
+  return useQuery({ ...machineProjectT3Query(machineId, projectId, options), enabled: options.enabled });
+}
+
+const machineProjectT3Query = (
+  machineId: string,
+  projectId: string,
+  { t3State, folder }: { t3State: string | null; folder?: string | null },
+) => ({
+  // The checkout's folder too: another folder is matched afresh on the machine, so the old answer doesn't stand.
+  queryKey: ["machineProjectT3", machineId, projectId, t3State, folder ?? null],
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api<MachineProjectT3>(`/api/fleet/${enc(machineId)}/projects/${enc(projectId)}/t3`, { signal }),
+  staleTime: 30_000,
+  retry: false,
+  // No previous answer while a new key loads: it was another folder's, or another state of T3 Code's.
+});
+
+/** The same of several machines, for choosing among them: undefined for one that isn't asked or couldn't say. */
+export function useProjectT3On(
+  projectId: string,
+  machines: ReadonlyArray<Pick<Machine, "id" | "t3">>,
+): { t3Of: (machineId: string) => MachineProjectT3 | undefined; loading: (machineId: string) => boolean } {
+  const results = useQueries({
+    queries: machines.map((m) => machineProjectT3Query(m.id, projectId, { t3State: m.t3?.state ?? null })),
   });
+  const at = (machineId: string) => results[machines.findIndex((m) => m.id === machineId)];
+  return { t3Of: (machineId) => at(machineId)?.data, loading: (machineId) => at(machineId)?.isPending ?? false };
 }
 
 /** Adds the project's checkout to the machine's T3 Code; the row shows the answer, a refusal as a toast. */

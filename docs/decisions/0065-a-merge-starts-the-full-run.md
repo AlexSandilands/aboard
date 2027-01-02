@@ -1,4 +1,4 @@
-# 0064 A merge to main starts the full run, and GitHub's schedule doesn't
+# 0065 A merge to main starts the full run, and GitHub's schedule doesn't
 
 Status: Accepted. Decided with the owner on 2027-01-02 (Alex, #638)
 

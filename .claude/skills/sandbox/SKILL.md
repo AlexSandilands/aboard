@@ -127,6 +127,8 @@ runner, on a made-up machine "Workstation" that never connects.
 - `not-starting`: planned tasks flagged for Sail, one for each reason it isn't starting (under **Sail may start it** in the
   Sail section): the chat it was planned in still works or can't be read, its one try failed, a blocker, a machine that is
   away, Start planned off in its project. One has nothing in the way, until this computer's Agents at once is 1: keep `--pollers` off, or an agent starts on it.
+- `planning`: tasks to plan together with **Plan tasks**: Shop on this computer's runner, a made-up machine "Engine" that
+  never connects and holds one of its tasks, and Shop API, which is set up on no machine.
 - `personal`: two small projects of things at home; `--boards` uses it for the Personal board.
 - `none`: an empty board.
 

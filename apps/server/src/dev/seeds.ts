@@ -2362,6 +2362,33 @@ const starting: Scenario = (s, opts) => {
 };
 
 /**
+ * Tasks to plan together (agent-handoff.md#plan-tasks-several-tasks-at-once), on two machines of which one isn't ready: Shop is in a folder on
+ * this computer, which can start the session, while the made-up Engine, which holds one of its tasks, never connects. Shop
+ * API goes by its repository and is set up on neither, so its menu says what to do first.
+ */
+const planning: Scenario = (s, opts) => {
+  const engine = s.fleet.add({
+    instanceId: "00000000-0000-4000-8000-00000000e002",
+    name: "Engine",
+    routes: [{ kind: "socket", deviceId: "seed-engine" }],
+  });
+  const shop = s.projects.create({ title: "Shop", ...placed(s, opts, acme("shop")) });
+  const api = s.projects.create({ title: "Shop API", repository: acme("shop-api") });
+  const ideas = [
+    "Gift cards at checkout",
+    "Back-in-stock emails",
+    "Guest checkout",
+    "Show delivery dates in the basket",
+    "Let shoppers save a basket for later",
+  ];
+  for (const title of ideas) addTask(s, shop.id, { title, status: "backlog" });
+  const held = addTask(s, shop.id, { title: "Faster product search", status: "backlog" });
+  s.holds.place(held, engine.id, "user");
+  addTask(s, shop.id, { title: "Apple Pay", status: "planned" });
+  for (const title of ["Rate limits per key", "Webhooks for refunds"]) addTask(s, api.id, { title, status: "backlog" });
+};
+
+/**
  * Planned tasks flagged for Sail with Start planned on, for the reason under Sail may start it that each isn't
  * starting: the chat it was planned in still works or can't be read, its one try is used, a blocker, a machine that is
  * away, and a project where Start planned is off. One has nothing in the way, though the chat it was planned in is
@@ -2918,6 +2945,7 @@ export const SCENARIOS = {
   merging,
   starting,
   "not-starting": notStarting,
+  planning,
   machine,
   branches,
   basic,

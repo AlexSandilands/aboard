@@ -1,14 +1,11 @@
 import {
   taskLabel,
   MAX_PLAN_TASKS,
-  offSkillText,
   PLAN_DEPTHS,
-  planTasksPrompt,
   type PlanDepth,
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
-import { boardUrl } from "~/lib/boardAddress";
 import { pastedMcpName } from "~/lib/serverRole";
 import { useState } from "react";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
@@ -16,34 +13,17 @@ import { copyPrompt } from "~/components/task/InlineInput";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
-import { useBoard, useBoardProject, useSettings } from "~/state/queries";
-import { useSkillLibrary } from "~/state/skills";
-import { useBoardPick, useDialogs, usePlanDepth } from "~/state/ui";
-import { planSkillOf } from "./handoff.logic";
+import { useBoard, useBoardProject } from "~/state/queries";
+import { useBoardPick, useDialogs, usePlanDepth, type PlanStart } from "~/state/ui";
 import { PLAN_DEPTH_TEXT } from "./planChoice.logic";
+import { PlanLaunch } from "./PlanLaunch";
 import { lastPlanDepth } from "./PlanPicker";
-
-/** The planning prompt for these tasks, with the skill the project (or the board) chose. */
-function usePlanPrompt(project: Project, tasks: readonly TaskSummary[], depth: PlanDepth) {
-  const settings = useSettings().data;
-  const skills = useSkillLibrary().data;
-  const skill = planSkillOf(project, settings);
-  // A pasted prompt gets the suggested name for the board's MCP server.
-  return () =>
-    planTasksPrompt({
-      project,
-      tasks,
-      skill,
-      depth,
-      skillText: offSkillText(skill, skills ?? []),
-      boardUrl: boardUrl(),
-      mcpName: pastedMcpName(),
-    });
-}
+import { usePlanPrompt } from "./usePlanPrompt";
 
 /**
- * "Plan tasks…" from a lane header (useDialogs().openPlanPicker): the project's tasks a planning session can take,
- * the cards picked on the board ticked; it copies the prompt for a session the user starts themselves.
+ * "Plan tasks…" from a lane header or the card menu (useDialogs().openPlanPicker): the project's tasks a planning session
+ * can take, the cards picked on the board ticked. It then copies the prompt for a session the user starts themselves, or
+ * goes on to the window that starts one on a machine (PlanLaunch).
  */
 export function PlanTasksDialog() {
   const picker = useDialogs((s) => s.planPicker);
@@ -51,32 +31,87 @@ export function PlanTasksDialog() {
   const project = useBoardProject(picker?.projectId);
   return (
     <Dialog open={!!picker} onOpenChange={(open) => !open && close()}>
-      <DialogPopup className="max-w-lg">
-        {project && picker ? <Picker key={project.id} project={project} onDone={close} /> : null}
+      {/* As wide as the other launch windows once it is one. */}
+      <DialogPopup className="max-w-lg has-data-plan-launch:max-w-220">
+        {project && picker ? (
+          <PlanTasks key={project.id} project={project} start={picker.start} onDone={close} />
+        ) : null}
       </DialogPopup>
     </Dialog>
   );
 }
 
-function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
+/** What the picker holds, kept while the launch window is open so Back finds it as it was. */
+interface Chosen {
+  ticked: readonly string[];
+  depth: PlanDepth;
+}
+
+function PlanTasks({ project, start, onDone }: { project: Project; start: PlanStart; onDone: () => void }) {
   const boardTasks = useBoard().data?.tasks;
   // Read once, so the list doesn't reorder or lose a row under the pointer while the board changes.
   const [tasks] = useState(() => plannableTasks(boardTasks ?? [], project.id));
-  const [checked, setChecked] = useState(() => pickedAmong(useBoardPick.getState().picked, tasks));
-  const [depth, setDepth] = useState(lastPlanDepth);
-  const chosen = tasks.filter((t) => checked.includes(t.id));
-  const promptFor = usePlanPrompt(project, chosen, depth);
-  const tooMany = chosen.length > MAX_PLAN_TASKS;
-
-  const toggle = (id: string) => setChecked((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
-
-  const submit = () => {
-    if (chosen.length === 0 || tooMany) return;
-    copyPrompt(promptFor(), depth === "quick" ? "quick plan prompt" : "planning prompt");
-    usePlanDepth.getState().remember(depth);
+  const [chosen, setChosen] = useState<Chosen>(() => ({
+    ticked: pickedAmong(useBoardPick.getState().picked, tasks),
+    depth: lastPlanDepth(),
+  }));
+  const [launching, setLaunching] = useState(false);
+  const toPlan = tasks.filter((t) => chosen.ticked.includes(t.id));
+  const promptFor = usePlanPrompt(project, toPlan, chosen.depth);
+  const planned = () => {
     useBoardPick.getState().clearPicked();
     onDone();
   };
+  if (launching && start !== "copy") {
+    return (
+      <PlanLaunch
+        project={project}
+        tasks={toPlan}
+        depth={chosen.depth}
+        start={start}
+        promptFor={promptFor}
+        onBack={() => setLaunching(false)}
+        onStarted={planned}
+      />
+    );
+  }
+  return (
+    <Picker
+      tasks={tasks}
+      chosen={chosen}
+      onChange={setChosen}
+      submitLabel={start === "copy" ? "Copy prompt" : "Continue"}
+      onSubmit={() => {
+        usePlanDepth.getState().remember(chosen.depth);
+        if (start !== "copy") return setLaunching(true);
+        // A pasted prompt gets the suggested name for the board's MCP server.
+        const prompt = promptFor({ mcpName: pastedMcpName() });
+        copyPrompt(prompt, chosen.depth === "quick" ? "quick plan prompt" : "planning prompt");
+        planned();
+      }}
+      onCancel={onDone}
+    />
+  );
+}
+
+function Picker({
+  tasks,
+  chosen: { ticked, depth },
+  onChange,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: {
+  tasks: readonly TaskSummary[];
+  chosen: Chosen;
+  onChange: (chosen: Chosen) => void;
+  submitLabel: string;
+  onSubmit: () => void;
+  onCancel: () => void;
+}) {
+  const tooMany = ticked.length > MAX_PLAN_TASKS;
+  const setTicked = (next: readonly string[]) => onChange({ ticked: next, depth });
+  const toggle = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((i) => i !== id) : [...ticked, id]);
 
   return (
     <>
@@ -96,7 +131,7 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
                 value={[depth]}
                 onValueChange={(next) => {
                   const picked = PLAN_DEPTHS.find((d) => d === next[0]);
-                  if (picked) setDepth(picked);
+                  if (picked) onChange({ ticked, depth: picked });
                 }}
               >
                 {PLAN_DEPTHS.map((d) => (
@@ -109,12 +144,12 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="tabular-nums">
-                {chosen.length} of {tasks.length} ticked
+                {ticked.length} of {tasks.length} ticked
               </span>
-              <Button size="xs" variant="ghost" className="ms-auto" onClick={() => setChecked(tasks.map((t) => t.id))}>
+              <Button size="xs" variant="ghost" className="ms-auto" onClick={() => setTicked(tasks.map((t) => t.id))}>
                 Select all
               </Button>
-              <Button size="xs" variant="ghost" onClick={() => setChecked([])}>
+              <Button size="xs" variant="ghost" onClick={() => setTicked([])}>
                 Select none
               </Button>
             </div>
@@ -125,7 +160,7 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
                     <input
                       type="checkbox"
                       className="size-4 shrink-0 accent-primary"
-                      checked={checked.includes(task.id)}
+                      checked={ticked.includes(task.id)}
                       onChange={() => toggle(task.id)}
                     />
                     <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
@@ -148,11 +183,11 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
         )}
       </div>
       <DialogFooter>
-        <Button variant="ghost" onClick={onDone}>
+        <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button disabled={chosen.length === 0 || tooMany} onClick={submit}>
-          Copy prompt
+        <Button disabled={ticked.length === 0 || tooMany} onClick={onSubmit}>
+          {submitLabel}
         </Button>
       </DialogFooter>
     </>

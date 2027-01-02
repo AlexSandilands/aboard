@@ -737,9 +737,9 @@ const GROUP_LABELS: Record<RunOnGroup, string> = {
  * start tasks now and Can't be reached, each in the board's order. Empty parts are left out.
  */
 export function runOnGroups(options: readonly RunOnOption[]): Array<{ label: string | null; options: RunOnOption[] }> {
-  const groups: Array<{ label: string | null; options: RunOnOption[] }> = [
-    { label: null, options: options.filter((o) => !o.group) },
-  ];
+  const plain = options.filter((o) => !o.group);
+  const groups: Array<{ label: string | null; options: RunOnOption[] }> =
+    plain.length > 0 ? [{ label: null, options: plain }] : [];
   for (const group of ["ready", "set-up", "waiting", "offline"] as const) {
     const inGroup = options.filter((o) => o.group === group);
     if (inGroup.length > 0) groups.push({ label: GROUP_LABELS[group], options: inGroup });

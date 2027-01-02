@@ -3,6 +3,7 @@ import { customAutomationId } from "./customAutomations.ts";
 import { SAIL_FIX_PRS } from "../reviews/prReview.ts";
 import { prWaitsForLocalReview, reviewIsInProgress } from "../reviews/reviews.ts";
 import type { TaskLink, TaskSummary } from "../schemas.ts";
+import { taskLabel } from "../taskNumbers.ts";
 
 // What the board can tell about a T3 thread or terminal session a Sail run handed work to. Such a run ends once
 // its thread has started, its nudge was sent or its terminal opened, long before the agent is done, so automations
@@ -168,14 +169,15 @@ export const JUST_STARTED_MS = 2 * 60_000;
 
 /**
  * The T3 thread the board sends a task's messages to (review nudges, Fix PRs, Unstick, message_task_thread): the one
- * that did the work. Archived threads and follow-ups (what the user opened to ask about finished work) never count,
- * so a question asked in one isn't interrupted. Of the rest it takes the newest that is busy (a thread started since
+ * that did the work. Archived threads, follow-ups (what the user opened to ask about finished work) and threads that
+ * plan several tasks never count, so a question asked in one isn't interrupted and no task's work goes to a chat about
+ * all of them. Of the rest it takes the newest that is busy (a thread started since
  * then is the one working), else the newest on an open PR's branch, else the newest. Null when there is none: start
  * a new thread.
  */
 export function implementingThread(task: Pick<TaskSummary, "links">, now = Date.now()): ThreadLink | null {
   const threads = task.links.filter(
-    (l): l is ThreadLink => l.kind === "t3_thread" && !l.snapshot?.archived && l.role !== "followup",
+    (l): l is ThreadLink => l.kind === "t3_thread" && !l.snapshot?.archived && l.role !== "followup" && !l.planning,
   );
   const branches = new Set<string>();
   for (const l of task.links) {
@@ -402,6 +404,13 @@ export function leftBehind(
   if (link.kind !== "agent_session" && link.kind !== "t3_thread") return false;
   return linkMachineOf(link) !== codeAt;
 }
+
+/** Why a session `leftBehind` can't be opened again: the task moved since, or had started elsewhere when it ran. */
+export const leftBehindReason = (
+  task: Pick<TaskSummary, "number"> & Partial<Pick<TaskSummary, "numberPrefix">>,
+  ranOn: string | undefined,
+): string =>
+  `This session ran on ${ranOn ?? "this machine"}, and ${taskLabel(task)} has started and isn't there. Start a new session on it from the hand-off menu.`;
 
 /** How long Review PRs leaves a PR after its head moved, so a run of pushes settles before it is reviewed. */
 export const PR_SETTLE_MS = 2 * 60_000;

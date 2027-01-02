@@ -45,7 +45,10 @@ import {
 } from "./LaunchPrefetch";
 import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { PLAN_DEPTH_TEXT } from "./planChoice.logic";
+import { heldHandoffClis } from "./handoff.logic";
+import { noPlanMachine, planStartOff } from "./planLaunch.logic";
 import { lastPlanDepth } from "./PlanPicker";
+import { usePlanMachineFacts } from "./usePlanMachines";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
 import {
@@ -55,7 +58,8 @@ import {
   usePlannedPick,
   useSettings,
 } from "~/state/queries";
-import { useBoardPick, useDialogs, usePlanDepth } from "~/state/ui";
+import { useFleetLoaded } from "~/state/fleet";
+import { useBoardPick, useDialogs, usePlanDepth, type PlanStart } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 
 type Variant = "card" | "panel";
@@ -140,7 +144,7 @@ export function SuggestEpicsMenu({ project }: { project: Project }) {
 
 /**
  * The lane header's "Plan tasks…": one session that walks the user through a plan for each of several of the
- * project's tasks, from a prompt to paste. It opens the picker of the tasks
+ * project's tasks, on a machine or from a prompt to paste. It opens the picker of the tasks
  * (PlanTasksDialog), with the cards Ctrl/⌘-clicked in this lane ticked; their count shows on the button.
  */
 export function PlanTasksMenu({ project }: { project: Project }) {
@@ -177,13 +181,57 @@ export function PlanTasksMenu({ project }: { project: Project }) {
   );
 }
 
-/** How to start the planning session; shared by the lane button and the card menu's bulk Plan with an agent. */
+/**
+ * How to start the planning session, on a machine or from a copied prompt; shared by the lane button and the card menu's
+ * bulk Plan with an agent. Each opens the picker of the tasks.
+ */
 export function PlanTasksMenuItems({ project }: { project: Project }) {
+  const open = (start: PlanStart) => useDialogs.getState().openPlanPicker(project.id, start);
+  const settings = useSettings().data;
+  const t3 = t3InMenus(settings);
+  const facts = usePlanMachineFacts(project, t3);
+  const loaded = useFleetLoaded();
+  const hint = loaded ? noPlanMachine(project, facts) : null;
+  const t3Off = t3 ? planStartOff(project, facts, "t3-code") : null;
+  const clis = heldHandoffClis(settings, undefined).map(({ harness }) => ({
+    harness,
+    unavailable: planStartOff(project, facts, harness),
+  }));
   return (
-    <MenuItem onClick={() => useDialogs.getState().openPlanPicker(project.id)}>
-      <ClipboardCopyIcon />
-      Copy planning prompt…
-    </MenuItem>
+    <>
+      {hint ? (
+        <>
+          {t3 ? <UnavailableItem icon={<T3Icon className="size-4.5 sm:size-4" />} label="New T3 Code thread…" /> : null}
+          <UnavailableItem icon={<SquareTerminalIcon />} label="New CLI session…" />
+          <HandoffHint hint={hint} />
+        </>
+      ) : (
+        <>
+          {t3 ? (
+            <MenuItem disabled={t3Off !== null} onClick={() => open("t3-code")}>
+              <T3Icon className={cn("size-4.5 sm:size-4", t3Off && "self-start")} />
+              <span className="flex min-w-0 flex-col">
+                <span>New T3 Code thread…</span>
+                {t3Off ? (
+                  <span className="max-w-72 text-xs whitespace-normal text-muted-foreground">{t3Off}.</span>
+                ) : null}
+              </span>
+            </MenuItem>
+          ) : null}
+          <SessionLaunchItems
+            clis={clis}
+            machine={null}
+            label={(harness) => `New ${AGENT_HARNESSES[harness].label} session…`}
+            onPick={open}
+          />
+        </>
+      )}
+      <MenuSeparator />
+      <MenuItem onClick={() => open("copy")}>
+        <ClipboardCopyIcon />
+        Copy planning prompt…
+      </MenuItem>
+    </>
   );
 }
 
@@ -210,7 +258,6 @@ function HeldT3Item({ task, on }: { task: TaskSummary; on: { machineId: string; 
   );
 }
 
-/** An entry that can't be picked now, with why under it. */
 /** A thread or session that can't start yet: greyed, with why said once under them (HandoffHint). */
 function UnavailableItem({ icon, label }: { icon: ReactNode; label: string }) {
   return (

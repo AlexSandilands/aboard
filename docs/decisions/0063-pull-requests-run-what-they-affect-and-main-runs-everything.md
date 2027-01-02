@@ -1,7 +1,7 @@
 # 0063 Pull requests run what they affect, and main runs everything every hour
 
 Status: Accepted. Decided with the owner on 2027-01-01 (Alex, #624). Superseded in part by
-[0064](0064-a-merge-starts-the-full-run.md) (#638): a merge starts the full run, not an hourly schedule.
+[0065](0065-a-merge-starts-the-full-run.md) (#638): a merge starts the full run, not an hourly schedule.
 
 ## Context
 

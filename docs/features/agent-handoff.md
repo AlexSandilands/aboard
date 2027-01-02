@@ -100,15 +100,16 @@ the same, without the planning menu or a task to link
 
 #### Plan tasks (several tasks at once)
 
-The second, **Plan tasks…**, copies one prompt that plans several of the project's tasks with the user. It goes by the
+The second, **Plan tasks…**, plans several of the project's tasks in one agent session. It goes by the
 cards [picked](bulk-select.md) on the board, and the button shows how many of the lane's cards are picked. Any card
 can be picked (a task card, not an epic), since the pick also drives the card menu's bulk actions (see
 [board-layout.md](board-layout.md#the-card-menu)); only the plannable ones count here. Its menu
-has one item, **Copy planning prompt…**, which opens a picker
+has **New T3 Code thread…**, **New Claude Code session…** and the other CLIs (those that the
+[hand-off menus](#when-the-menu-appears) show), and **Copy planning prompt…**. Each opens a picker
 (`PlanTasksDialog`) listing the tasks a planning session can take, with the picked ones ticked. Those are the open
 tasks still in Backlog or without a plan, never an epic (`planTaskProblem` in contracts, which the server checks too);
 one session takes up to 50 (`isPlannable` in `boardSelection.logic.ts` filters the pick down to them, for the button's count
-and the picker's ticks). The card menu's **Plan with an agent** offers the same item (`PlanTasksMenuItems`) for the
+and the picker's ticks). The card menu's **Plan with an agent** offers the same items (`PlanTasksMenuItems`) for the
 picked cards.
 
 The prompt (`planTasksPrompt` in `packages/contracts/src/planPrompt.ts`) lists each task with its `get_task` call and
@@ -123,8 +124,33 @@ finished turn but the last.
 The picker has the same two kinds of planning (**Quick plan** and **Plan with me**), starting at the one last used. A quick
 plan's prompt puts `QUICK_PLAN_RULES` before the skill, and the built-in skill has a **Quick plan** part of its own.
 
-The picker's **Copy prompt** copies it for any harness; that agent links itself to each task. The board doesn't start
-a planning session itself: Cortex has no checkout to open a CLI in.
+After **Copy planning prompt…** the picker's button is **Copy prompt**, which copies it for any harness; that agent links
+itself to each task. Otherwise it is **Continue**, to the launch window.
+
+**The launch window** (`PlanLaunch.tsx`) is the composer of a task's own window (`LaunchComposer.tsx`) with the prompt, the
+model, the permissions and the machine. It has no worktree, branch or images: the session runs in the project's own folder,
+as planning writes no code. Back keeps the ticks.
+
+- **The machine** is for this session alone and is saved nowhere. It starts as the project's default machine if that is
+  ready, else the first that is. Only one that has the project's folder, can be reached and can start this kind of
+  session can be picked (`planLaunch.logic.ts`); the menu says why the others can't, and a kind that no machine can start is greyed in the
+  lane's menu with the reason.
+- **Nothing about the tasks changes**: not where they run, who holds them, their status or their approval
+  ([ADR 0064](../decisions/0064-a-planning-session-for-several-tasks-hands-nothing-over.md)). Tasks that a machine holds can be
+  planned on another.
+- **One thread or session is linked to every task**, as "Planning #3, #4, #5" (`planningSessionLabel`; over ten, the rest are
+  counted). Codex and Antigravity link themselves, and the prompt tells them how. When a link fails the session goes on,
+  and the toast names the tasks it isn't linked to. The thread's link says it plans several tasks
+  ([Follow-up threads](#follow-up-threads)).
+- **When the launch options don't load**, **Copy prompt instead** copies the message for a session the user starts elsewhere
+  (`pastedPlanPrompt`): that agent links itself and has the board under the name it is registered by. What the user changed in
+  the message stays.
+- **After a failed start** the window stays, with the prompt as edited and the cards still picked. A T3 Code launch that may have gone
+  through is sent again under its command id, so it starts once.
+
+The server's side is `fleet/cortex/planningLaunch.ts`, behind four routes for the owner only, under
+`/api/projects/:id/planning/`: `t3-options`, `session-options`, `t3-threads` and `sessions`. They check the tasks with
+`tasksToPlan` and send the machine an op `plan` ([fleet.md](fleet.md#interactive-work)).
 
 Agents get the same prompt from `get_handoff_prompt(tasks: ["#3", "#4"])`, with `planDepth: "quick"` for quick plans.
 
@@ -389,11 +415,16 @@ that did the work, not to one the user opened afterwards to ask about it. A thre
 launch dialog (`POST /api/tasks/:id/t3-thread` with `followUp: true`, which the web sends for neither a task's
 "Fix in →" nor an epic) while the task is in Review or Done is saved with `role: "followup"` on its
 link (stored in `ref_json` next to the ref, like an agent session's `window`, so there is no migration). Only the
-board sets it: `start_task_thread`, Fix PRs sessions, planning threads, threads started earlier in the task's life
+board sets it: `start_task_thread`, Fix PRs sessions, one task's planning thread, threads started earlier in the task's life
 and threads an agent links itself have no role, and agents can't pass one.
 
+The thread of a [planning session for several tasks](#plan-tasks-several-tasks-at-once) is marked the same way, with
+`planning: true`, as its chat is about all of them: no single task's work goes there, and its branch isn't the task's. It stays
+marked when its agent or its machine links it again. While it is busy it still counts as at work on each task, so Start
+planned waits for it.
+
 `implementingThread(task)` (`packages/contracts/src/sail/runThreads.ts`) picks the target for every sender. It ignores
-archived threads and follow-ups, then takes the newest busy thread, else the newest on an open PR's branch, else
+archived threads, follow-ups and threads that plan several tasks, then takes the newest busy thread, else the newest on an open PR's branch, else
 the newest. It returns null when none is left: `message_task_thread` refuses and points at `start_task_thread`, which
 a follow-up never blocks, and Fix PRs starts its own session. The role can't be changed in the UI yet.
 
@@ -620,6 +651,7 @@ Epics add the writes an agent can trigger, `start_task_thread` and `message_task
 | `packages/contracts/src/customHandoffs.ts` | Custom hand-offs: rendering a prompt, which a task offers (`customHandoffsFor`), the model per target and its warning; the schema is in `schemas.ts` |
 | `apps/server/src/integrations/agents/customHandoff.ts` | Starting a custom hand-off without its dialog, on the T3 or the CLI path |
 | `packages/contracts/src/planPrompt.ts` | Plan tasks: the built-in planning skill, `planTasksPrompt`, which tasks can be planned |
+| `packages/contracts/src/planningLaunch.ts`, `apps/server/src/fleet/cortex/planningLaunch.ts` | Starting one planning session for several tasks on a machine, and linking it to each |
 | `apps/server/src/services/planning.ts` | Checks a planning session's tasks (`tasksToPlan`) and resolves the project's planning skill |
 | `packages/contracts/src/providers/modelTiers.ts` | Model tiers, the task's `suggestedModel` and the tier settings |
 | `packages/contracts/src/providers/modelProfiles.ts` | Custom models, `ModelChoice` and `resolveTaskModel`, a task's own model; `operations.ts` resolves an operation's |
@@ -630,6 +662,6 @@ Epics add the writes an agent can trigger, `start_task_thread` and `message_task
 | `packages/contracts/src/taskBranches.ts` | The task's branches: `TaskBranch` and `linkBranches` (sources, order, exclusions) |
 | `apps/server/src/integrations/git/taskBranches.ts` | Sessions' branches and each branch's worktree from `git worktree list`, and a folder's branches (`readBranches`) |
 | `apps/web/src/components/handoff/CustomHandoffMenu.tsx`, `customHandoffLaunch.ts`, `customHandoffs.logic.ts` | The Custom hand-offs submenu, running one (its dialog, or the launch and its toast) and the toast's text |
-| `apps/web/src/components/handoff/` | Buttons, the dialog (for a task, a project or a set of tasks to plan) and its pickers (`BranchPicker.tsx`: the branch picker with the pinned group), `PlanTasksDialog`; pasted images (`LaunchImages.tsx`, `launchImages.logic.ts`); pure logic in `handoff.logic.ts` |
+| `apps/web/src/components/handoff/` | Buttons, the dialog (for a task, a project or a set of tasks to plan) and its pickers (`BranchPicker.tsx`: the branch picker with the pinned group), `PlanTasksDialog` and its launch window `PlanLaunch.tsx`, what the launch windows share in `LaunchComposer.tsx`; pasted images (`LaunchImages.tsx`, `launchImages.logic.ts`); pure logic in `handoff.logic.ts` |
 | `apps/web/src/components/board/boardSelection.logic.ts` | [Picking](bulk-select.md) cards, and which of them a planning session can take |
 | `apps/web/src/components/settings/agents/ModelsSection.tsx`, `modelTiers.logic.ts` | Settings → Models; which providers' rows show and the per-tier update |

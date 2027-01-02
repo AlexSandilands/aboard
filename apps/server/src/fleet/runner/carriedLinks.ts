@@ -20,7 +20,8 @@ export const RELINK_DELAYS_MS: readonly number[] = [
 /** What a machine started for a carried task, to link on it. */
 export type CarriedLinkInput =
   | { agentSession: AgentSessionRef; label?: string | undefined }
-  | { t3Thread: T3ThreadRef; label?: string | undefined };
+  /** `planning`: a thread that plans several tasks (TaskLink's own). */
+  | { t3Thread: T3ThreadRef; label?: string | undefined; planning?: true };
 
 export interface CarriedLinker {
   /** Sends the link to Cortex, now and again until it answers. Never throws. Resolves once it is linked or given up. */
@@ -49,7 +50,12 @@ export function createCarriedLinker(deps: {
     const label = input.label ? { label: input.label } : {};
     if ("t3Thread" in input) {
       const { environmentId, threadId } = input.t3Thread;
-      return { name: "link", arguments: { task: taskId, t3Thread: { environmentId, threadId }, ...label }, actor };
+      return {
+        name: "link",
+        arguments: { task: taskId, t3Thread: { environmentId, threadId }, ...label },
+        actor,
+        ...(input.planning ? { planning: true } : {}),
+      };
     }
     const { harness, sessionId, cwd, tmux } = input.agentSession;
     return {
