@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, brandEnv, RELEASE_SETTLES_MS, SERVER_CHECKSUMS } from "@repo/contracts";
+import { BRAND, brandEnv, SERVER_CHECKSUMS } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
 import { createUpdateCheck, UPDATE_CHECK_DELAY_MS, UPDATE_CHECK_TTL_MS } from "./updateCheck.ts";
@@ -123,31 +123,23 @@ describe("the check for new versions", () => {
     expect(s.make("1.6.0-rc.1").state().release?.version).toBe("1.6.0-rc.2");
   });
 
-  it("offers a release two hours after it was published, without asking again", async () => {
+  it("names a release whose files aren't all there, and asks each hour until they are", async () => {
     const s = setup();
-    s.respond = () => Response.json([release("1.6.0", { published_at: new Date(T0).toISOString() })]);
+    const building = { assets: [{ name: "a.tar.gz" }] };
+    s.respond = () => Response.json([release("1.7.0-rc.1", building), release("1.6.0", building)]);
     const check = s.make();
-    await check.refresh();
-    vi.setSystemTime(T0 + RELEASE_SETTLES_MS - 1);
-    expect(check.state()).toMatchObject({
-      release: null,
-      upcoming: { version: "1.6.0", installableAt: new Date(T0 + RELEASE_SETTLES_MS).toISOString() },
-    });
-    vi.setSystemTime(T0 + RELEASE_SETTLES_MS);
+    check.start();
+    await vi.advanceTimersByTimeAsync(UPDATE_CHECK_DELAY_MS);
+    expect(check.state()).toMatchObject({ release: null, upcoming: { version: "1.6.0" } });
+    await vi.advanceTimersByTimeAsync(3 * HOUR);
+    expect(s.calls).toHaveLength(4);
+    // Once a day again after that: the pre-release, which isn't for this Cortex, holds nothing up.
+    s.respond = () => Response.json([release("1.7.0-rc.1", building), release("1.6.0")]);
+    await vi.advanceTimersByTimeAsync(HOUR);
     expect(check.state()).toMatchObject({ release: { version: "1.6.0" }, upcoming: null });
-    expect(s.calls).toHaveLength(1);
-  });
-
-  it("passes over a release without its server files until the next day's list has them", async () => {
-    const s = setup();
-    s.respond = () => Response.json([release("1.6.0", { assets: [{ name: "a.tar.gz" }] })]);
-    const check = s.make();
-    await check.refresh();
-    expect(check.state().release).toBeNull();
-    s.respond = () => Response.json([release("1.6.0")]);
-    vi.setSystemTime(T0 + UPDATE_CHECK_TTL_MS);
-    await check.refresh();
-    expect(check.state().release?.version).toBe("1.6.0");
+    await vi.advanceTimersByTimeAsync(20 * HOUR);
+    expect(s.calls).toHaveLength(5);
+    check.stop();
   });
 
   it.each([

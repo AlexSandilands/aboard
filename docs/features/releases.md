@@ -213,9 +213,18 @@ is where the updater looks. It never uploads anything itself (`publish: "never"`
 
 `server` runs beside them on `ubuntu-latest`: it stamps the version, runs `pnpm server:package`, which builds
 the web app, bundles the server and builds one tarball per platform with a pinned Node runtime
-([Fleet](fleet.md#the-release)), and uploads them with `SHA256SUMS-server.txt`,
+([Fleet](fleet.md#the-release)), and uploads them with
 `install-runner.sh` and [the command line's files](cli.md#getting-it), which the same command writes for that version. The bundle is plain JavaScript, so one Linux
 runner builds the macOS tarball too.
+
+#### The server's checksums last
+
+`SHA256SUMS-server.txt` is the sign that a release is ready: Cortex offers one that lists it
+([who reads the releases](#who-reads-the-releases)). So the `ready` job uploads it, once both `server`, which hands it
+the file's text, and `image` have succeeded. When a release is built again, `server` takes the old file off before it replaces
+the others. When the image fails to build, no Cortex is offered the release and no machine can install it: **Re-run failed
+jobs** builds the image and then uploads the file. Until then the install scripts stop, saying that they couldn't download the
+checksums.
 
 #### Signing the Mac app
 
@@ -499,8 +508,8 @@ above every semver version (`2026.11.13` > `1.0.0`), so nothing moves from one t
 ## Who reads the releases
 
 The desktop app ([Updates](desktop.md#updates)) and Cortex ([New versions](cortex.md#new-versions)) both read them from GitHub's API
-with `packages/contracts/src/releases.ts`. Cortex offers a release once it lists `SHA256SUMS-server.txt` and is two hours
-old. So renaming or dropping that file, or changing the form of the tags, stops every Cortex from hearing of new versions.
+with `packages/contracts/src/releases.ts`. Cortex offers a release once it lists `SHA256SUMS-server.txt`, which
+goes up [last](#the-servers-checksums-last). Older versions of Cortex also wait until the release is two hours old. So renaming or dropping that file, or changing the form of the tags, stops every Cortex from hearing of new versions.
 
 ### What an update of Cortex needs of a release
 

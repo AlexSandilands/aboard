@@ -24,15 +24,6 @@ export function ago(iso: string, now: number = Date.now()): string {
 export const inTime = (iso: string, now: number = Date.now()): string =>
   `in ${span(Math.max(0, Math.round((new Date(iso).getTime() - now) / 60_000)))}`;
 
-/** "in 1 hour 25 minutes": for what is refused until then, so never less than what is left. */
-export function waitUntil(iso: string, now: number = Date.now()): string {
-  const minutes = Math.max(1, Math.ceil((new Date(iso).getTime() - now) / 60_000));
-  const hours = Math.floor(minutes / 60);
-  return ["in", hours && plural(hours, "hour"), minutes % 60 && plural(minutes % 60, "minute")]
-    .filter(Boolean)
-    .join(" ");
-}
-
 /** Rows in columns as wide as their widest cell, two spaces apart. The last column is as long as it is. */
 export function columns(rows: ReadonlyArray<ReadonlyArray<string>>): string {
   const widths = (rows[0] ?? []).map((_, i) => Math.max(...rows.map((row) => row[i]?.length ?? 0)));

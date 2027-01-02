@@ -3,7 +3,7 @@ import { AppError } from "../../errors.ts";
 import { latestLines } from "../../logging.ts";
 import type { Services } from "../../services/types.ts";
 import { cortexUpdate, startCortexUpdate } from "../../updates/ask.ts";
-import { ago, commandWord, lines, plural, waitUntil } from "../text.ts";
+import { ago, commandWord, lines, plural } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
 import { machineNamed } from "./machines.ts";
 import { serverOf } from "./server.ts";
@@ -44,7 +44,7 @@ function versionText(update: CortexUpdate, on: CommandOn): string {
       : runBy === "desktop"
         ? "It updates with the desktop app, on the computer it runs on."
         : upcoming
-          ? `v${upcoming.version} is out: ${upcoming.url}\nIt can be installed ${waitUntil(upcoming.installableAt)}.`
+          ? `v${upcoming.version} is out, but its files aren't all there yet: ${upcoming.url}`
           : checkedAt
             ? `No newer version is out. Checked ${ago(checkedAt)}.`
             : "Whether a newer version is out isn't known: Check for new versions is off, or GitHub hasn't answered yet.";

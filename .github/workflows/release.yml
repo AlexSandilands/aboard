@@ -172,6 +172,8 @@ jobs:
   server:
     needs: version
     runs-on: ubuntu-latest
+    outputs:
+      checksums: ${{ steps.attach.outputs.checksums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -186,13 +188,23 @@ jobs:
         run: node scripts/release-version.ts "$TAG"
       - run: pnpm server:package
       - name: Attach to the release
+        id: attach
         working-directory: apps/server/release
         run: |
-          cat SHA256SUMS-server.txt
+          # A release that is built again has checksums already: off first, or it looks ready with half its files replaced.
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          if grep -qxF SHA256SUMS-server.txt <<< "$assets"; then
+            gh release delete-asset "$TAG" SHA256SUMS-server.txt --yes
+          fi
           # install-runner.sh: what a machine runs to install this version by hand (the board prints the command).
           # install-cli.sh: the command line alone, and the .mjs is that as one file, for a computer with Node.
-          gh release upload "$TAG" ./*.tar.gz ./*-cli.mjs SHA256SUMS-server.txt install-runner.sh install-cli.sh \
-            --clobber
+          gh release upload "$TAG" ./*.tar.gz ./*-cli.mjs install-runner.sh install-cli.sh --clobber
+          cat SHA256SUMS-server.txt
+          {
+            echo "checksums<<END"
+            cat SHA256SUMS-server.txt
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
 
   # The cloud server's image, for amd64 and arm64, beside the repo on GitHub Container Registry.
   image:
@@ -241,6 +253,20 @@ jobs:
             --label "org.opencontainers.image.version=${{ needs.version.outputs.version }}" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.licenses=$(node -p 'require("./package.json").license')" .
+
+  # The server's checksums, last: every Cortex takes them as the sign that the release's server files and its image are
+  # there, and offers it from then on (packages/contracts/src/releases.ts). So they wait for a failed image too.
+  ready:
+    needs: [server, image]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Attach the server's checksums
+        env:
+          CHECKSUMS: ${{ needs.server.outputs.checksums }}
+        run: |
+          [ -n "$CHECKSUMS" ] || { echo "::error::The server job gave no checksums."; exit 1; }
+          printf '%s\n' "$CHECKSUMS" > "$RUNNER_TEMP/SHA256SUMS-server.txt"
+          gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS-server.txt" --clobber
 
   # Both packages of the pacman repo: <name>-insiders on every release, <name> on normal releases only.
   # The Arch packages are made of the Linux tarball alone, so they wait for neither Windows nor the Mac.

@@ -20,8 +20,8 @@ import { messageOf, type Logger } from "./util.ts";
 
 // Whether a newer version of Cortex is out (docs/features/cortex.md#new-versions): GitHub's list of releases, fetched
 // once a day for the whole server and kept on disk, as the price list is (usage/modelPrices.ts). What is offered is
-// worked out at each read, so an upgrade, a release's age and Insiders count at once. Only
-// Check now, on its page, asks sooner.
+// worked out at each read, so an upgrade and Insiders count at once. It asks each hour while the newest release's files
+// aren't all there, and Check now, on its page, at once.
 
 const RELEASES_URL = BRAND_REPOSITORY
   ? `https://api.github.com/repos/${BRAND_REPOSITORY.owner}/${BRAND_REPOSITORY.repo}/releases?per_page=100`
@@ -32,8 +32,10 @@ export const UPDATE_CHECK_DELAY_MS = 5 * 60_000;
 export const UPDATE_CHECK_TTL_MS = 24 * 60 * 60_000;
 /** At least this long after the last request, whoever asks: GitHub answers an address 60 times an hour. */
 const FLOOR_MS = 60_000;
+/** While the newest release isn't complete: less than an hour, or the timer's next look would find the list too fresh. */
+const INCOMPLETE_TTL_MS = 30 * 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
-/** How often the timer checks whether the list is a day old; hourly, so a computer waking from sleep catches up. */
+/** How often the timer checks whether the list is too old; hourly, so a computer waking from sleep catches up. */
 const CHECK_EVERY_MS = 60 * 60_000;
 
 const CacheFile = z.object({ fetchedAt: z.iso.datetime(), releases: z.array(ServerRelease) });
@@ -45,7 +47,7 @@ export type ReleaseCheck = Omit<CortexUpdate, "updatesItself" | "progress" | "ou
 export interface UpdateCheck {
   /** `insiders`: count pre-releases also when the running version isn't one. The sandbox's example is whole. */
   state(options?: { insiders?: boolean }): ReleaseCheck | CortexUpdate;
-  /** Fetches when the list is a day old and this server may ask; calls already in flight are shared. */
+  /** Fetches when the list is a day old, or sooner while the newest release isn't complete, and this server may ask; calls already in flight are shared. */
   refresh(): Promise<void>;
   /**
    * Fetches however fresh the list is, but at most once a minute, and only where this server may ask. False when GitHub
@@ -151,7 +153,9 @@ export function createUpdateCheck(deps: {
     });
     return inflight;
   };
-  const refresh = (): Promise<void> => ask(UPDATE_CHECK_TTL_MS);
+  const offeredBy = (insiders = false) => ({ current: version, prereleases: insiders || isPrereleaseVersion(version) });
+  const refresh = (): Promise<void> =>
+    ask(upcomingServerRelease(read()?.releases ?? [], offeredBy()) ? INCOMPLETE_TTL_MS : UPDATE_CHECK_TTL_MS);
 
   return {
     state({ insiders = false } = {}) {
@@ -159,7 +163,7 @@ export function createUpdateCheck(deps: {
         return deps.wanted() ? demo : { ...demo, checkedAt: null, release: null, upcoming: null, installCommand: null };
       const list = asks() ? read() : null;
       const releases = list?.releases ?? [];
-      const by = { current: version, prereleases: insiders || isPrereleaseVersion(version), now: now() };
+      const by = offeredBy(insiders);
       const release = newestServerRelease(releases, by);
       return {
         version,

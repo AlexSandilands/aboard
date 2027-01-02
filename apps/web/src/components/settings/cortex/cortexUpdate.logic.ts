@@ -13,12 +13,7 @@ export interface CortexUpdateView {
 
 export function cortexUpdateView(
   { runBy, checkedAt, release, upcoming }: CortexUpdate,
-  {
-    on,
-    checking,
-    now,
-    locale,
-  }: { /** Whether Check for new versions is on. */ on: boolean; checking: boolean; now: number; locale?: string },
+  { on, checking, now }: { /** Whether Check for new versions is on. */ on: boolean; checking: boolean; now: number },
 ): CortexUpdateView {
   if (runBy === "desktop") return { badge: null, text: "Updates with the desktop app, on the computer it runs on." };
   if (!on) return { badge: null, text: "Not checked while Check for new versions is off." };
@@ -27,11 +22,6 @@ export function cortexUpdateView(
       badge: { label: "Update available", tone: "info" },
       text: `v${release.version}, released ${agoText(Date.parse(release.publishedAt), now)}.`,
     };
-  }
-  if (upcoming) {
-    // At most two hours from now, so the time alone says when.
-    const from = new Date(upcoming.installableAt).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
-    return { badge: null, text: `v${upcoming.version} is out. You can install it from ${from}.` };
   }
   if (!checkedAt) {
     return checking
@@ -45,6 +35,7 @@ export function cortexUpdateView(
   if (now - checked > STALE_MS) {
     return { badge: null, text: `GitHub hasn't answered lately. Last checked ${agoText(checked, now)}.` };
   }
+  if (upcoming) return { badge: null, text: `v${upcoming.version} is out, but its files aren't all there yet.` };
   return { badge: { label: "Up to date", tone: "success" }, text: `Checked ${agoText(checked, now)}.` };
 }
 

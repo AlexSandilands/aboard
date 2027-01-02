@@ -43,7 +43,7 @@ const set = (s: BoardsServer, checkForUpdates: boolean) =>
 
 describe("GET /api/cortex-update", () => {
   it("asks GitHub once for every board when the setting or Check now says so, and never because a page reads it", async () => {
-    const rc = { ...newer, tag_name: "v1.7.0-rc.1", prerelease: true, published_at: new Date().toISOString() };
+    const rc = { ...newer, tag_name: "v1.7.0-rc.1", prerelease: true, assets: [] };
     // No board's own pollers, which reach for more than this: only the check may ask.
     const { s, updateFetch } = await cortex({ pollers: true }, [rc, newer]);
     const other = await s.add("Other");

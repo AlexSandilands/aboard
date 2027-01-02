@@ -181,6 +181,6 @@ runner, on a made-up machine "Workstation" that never connects.
   markdown).
 - A sandbox runs from source, so Settings → Cortex says nothing of new versions. To see that section as on each kind of
   host, name an example of `apps/server/src/dev/cortexUpdateDemo.ts` (`service`, `docker`, `railway`, `desktop`,
-  `up-to-date`, `too-new`, `no-answer`, `service-updates-itself`, `service-waiting`, `service-came-back`, `docker-waiting`, `docker-needs-image`, …; `null` for none) and reload:
+  `up-to-date`, `not-ready`, `no-answer`, `service-updates-itself`, `service-waiting`, `service-came-back`, `docker-waiting`, `docker-needs-image`, …; `null` for none) and reload:
   `curl -X PUT -H 'content-type: application/json' -d '{"example":"docker"}' http://127.0.0.1:<serverPort>/api/demo/cortex-update`.
 - One sandbox per checkout. Other worktrees' sandboxes use other ports and dirs; leave them alone.
