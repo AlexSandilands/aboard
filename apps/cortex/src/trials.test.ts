@@ -10,6 +10,9 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+/** The health check has its own test (answering.test.ts). */
+const noPort = { portWanted: () => false, answering: { start: async () => {}, stop: async () => {} } };
+
 /** Trials of a shell script, for as long as the file `$TRIAL` is there. */
 function trials({ limitMs = 20_000, betweenMs = 0, endingMs = 20_000, dataInUse = (): boolean => false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "trials-"));
@@ -24,6 +27,7 @@ function trials({ limitMs = 20_000, betweenMs = 0, endingMs = 20_000, dataInUse 
     onTrial: () => existsSync(trial),
     didntStart,
     dataInUse,
+    ...noPort,
     limitMs,
     betweenMs,
     endingMs,
@@ -108,6 +112,7 @@ describe.skipIf(process.platform === "win32")("a new version on trial", () => {
       onTrial: () => false,
       didntStart: () => {},
       dataInUse: () => false,
+      ...noPort,
       signals: new EventEmitter(),
     });
     // It would answer with its exit code.
@@ -122,6 +127,7 @@ describe.skipIf(process.platform === "win32")("a new version on trial", () => {
       onTrial: () => true,
       didntStart: () => {},
       dataInUse: () => false,
+      ...noPort,
       betweenMs: 0,
       signals: new EventEmitter(),
     });

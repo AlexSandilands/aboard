@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { BRAND, MACHINE_PROTOCOL_VERSION, type MachineDescriptor } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Config } from "../../config.ts";
-import { addressKind } from "../../http/addresses.ts";
+import { addressKind } from "../../http/peers.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { harnessHomesFrom } from "../../services/skillSync.ts";
 import { withoutProcesses } from "../../test/harness.ts";

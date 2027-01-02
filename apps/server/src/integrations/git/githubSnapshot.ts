@@ -155,7 +155,8 @@ export const GraphqlRepo = z.object({
 });
 export type GraphqlRepo = z.input<typeof GraphqlRepo>;
 
-const FAILING = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
+// GitHub marks a check STALE when it never finished within 14 days: nothing passed, and waiting wouldn't end.
+const FAILING = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"]);
 const PENDING = new Set(["PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"]);
 /** Permissions that can push to the repo, and so merge. */
 const CAN_MERGE = new Set(["ADMIN", "MAINTAIN", "WRITE"]);

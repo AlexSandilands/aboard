@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptsPeer, addressKind } from "./addresses.ts";
+import { acceptsPeer, addressKind } from "./peers.ts";
 
 describe("addressKind", () => {
   it("tells this machine, the tailnet, a LAN and the internet apart", () => {

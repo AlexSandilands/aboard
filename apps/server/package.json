@@ -9,6 +9,7 @@
     "./image-level": "./src/updates/imageLevel.ts",
     "./image-update": "./src/updates/image.ts",
     "./on-disk": "./src/boards/onDisk.ts",
+    "./peers": "./src/http/peers.ts",
     "./private-file": "./src/privateFile.ts",
     "./run": "./src/run.ts",
     "./server-move-switch": "./src/serverMoves/staged.ts",

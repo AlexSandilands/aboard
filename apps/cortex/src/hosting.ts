@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { brandEnv } from "@repo/contracts";
+import { BRAND, brandEnv, DEFAULT_CORTEX_PORT, type UpdatingHealth } from "@repo/contracts";
 import {
   boardInBucket,
   boardsBucketPath,
@@ -16,6 +16,7 @@ import {
   SERVER_DB_FILE,
   type BoardPlace,
 } from "@repo/server/on-disk";
+import type { Answers } from "./answer.ts";
 
 // What the image makes of the environment its host gives it (docs/features/cortex.md#the-image). Apart from
 // entrypoint.ts, which acts on it, so it can be tested without a container.
@@ -67,6 +68,19 @@ export function serverEnv(env: Env): Env {
     return [name, read(env, name) ?? value];
   });
   return { ...env, ...Object.fromEntries(set) };
+}
+
+/** What is answered in the server's place during an update, where the server with this `serverEnv` listens (`startServer`). */
+export function updateAnswers(env: Env): Answers {
+  const bind = env[brandEnv("BIND")];
+  const message = `${BRAND.name} is being updated. Try again in a few minutes.`;
+  return {
+    port: Number(env[brandEnv("PORT")] ?? DEFAULT_CORTEX_PORT),
+    hosts: bind === "public" || bind === "private" ? ["::", "0.0.0.0"] : ["127.0.0.1"],
+    privateOnly: bind === "private",
+    health: JSON.stringify({ ok: false, id: BRAND.id, updating: true } satisfies UpdatingHealth),
+    away: JSON.stringify({ error: { code: "UNAVAILABLE", message } }),
+  };
 }
 
 /** A database, or a folder of them that Litestream watches, and the folder in the bucket it is copied to. */

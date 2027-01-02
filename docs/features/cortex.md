@@ -533,7 +533,7 @@ The second line runs it the way a host does, with throwaway volumes and an S3 se
 taking over root's volume, copying to the bucket, coming back on an empty volume with a pasted image, going back to an
 earlier time, several boards and a bucket from before there were several, and backing up two boards over SSH to a git server that stands in for GitHub.
 At its end it runs `cortex-image-update-test.sh`, which can be run alone in the same way: it makes releases and images of this checkout
-under other versions, and [updates](#cortex-updating-itself) from one to the next, with a volume, a bucket, a connected runner, and a kill at every stage.
+under other versions, and [updates](#cortex-updating-itself) from one to the next, with a volume, a bucket, a connected runner, a slow start on a host that checks its health, and a kill at every stage.
 [The full run](checks.md#the-full-run) does both on `main` when what goes into the image changed, and at least once a day. No pull request does, so run them by hand for a risky change.
 
 The container starts `src/entrypoint.ts`, which
@@ -553,7 +553,7 @@ Litestream, which passes it on, waits for the server to close its database and s
 which Railway only gives when asked (`drainingSeconds`).
 
 `node /app/entrypoint.mjs health` is the image's health check. It says healthy while an update is under way. Railway asks `/api/health` itself, which needs no
-credential. `litestream <arguments>` as the container's command runs Litestream with the bucket's config, written to a temp
+credential, and which the entry point [answers during an update](#an-update-of-the-image). `litestream <arguments>` as the container's command runs Litestream with the bucket's config, written to a temp
 file of its own so the server's Litestream keeps its config. A list of boards it can't read doesn't stop it, as that is
 what it is there to restore: the config then has the list and the first board, and it says so.
 
@@ -1348,6 +1348,7 @@ same code for both (`updates/steps.ts`). What it writes down is in the install's
 | `mark.json` | How far the update is (`asked`, in the image only, then `copying`, `trying`, `back`), the two releases, the data folders, the boards that have to open, and why it goes back |
 | `trial` | The same in plain lines for the launcher, which adds one at each start of the new release |
 | `outcome.json` | How the last one ended, for the page, the notification and `service status` |
+| `wants-port` | Empty, in the image only: the new version is ready to listen, so the entry point lets go of [the port](#an-update-of-the-image) |
 
 **While it waits** this computer takes no new work: Sail and jobs see the machine as [waiting](fleet.md#waiting-for-a-machine)
 (`updating`), and reviews, threads and sessions the user starts there are refused with the reason. So is a
@@ -1392,6 +1393,13 @@ starts it from there, on the image's Node.
 - **On trial** the entry point stays above Litestream or the server (`apps/cortex/src/trials.ts`), ends a version that hasn't decided
   after 15 minutes, and starts the next try itself, once the one before has let go of the data. Three starts, then the way back, as
   in the service. A start that can't be counted, on a full disk say, isn't made: the way back comes at once, as it needs no room.
+- **A host's health check** of `/api/health` is answered by the entry point from the restart until the new version listens, between
+  tries and on the way back (`answering.ts`), so a host that ends what doesn't answer, as Railway does after three misses, can't end
+  an update for being slow. It does so in a thread of its own (`answer.ts`), as copying keeps the first one busy. The body is
+  `UpdatingHealth`, which `Health` refuses, so nothing takes it for a server. Everything else gets a 503 `UNAVAILABLE`.
+  `update/wants-port` hands the port over: the new version writes it right before it listens (`portComesFree` in `ServiceParts`) and
+  tries for up to 30 seconds while the port is in use. Each start that is counted removes it first. The time limit holds as before.
+  A first start after setting a newer tag has no such answer: for that deployment Railway waits `healthcheckTimeout`.
 - **`current` says which way it goes.** It points at the new version for as long as that may run. An update on trial whose `current`
   points elsewhere only goes back (`settle`), as some of the data may be the old version's already.
 - **Between tries nothing reads the data.** With a bucket an ordinary start reads the list of boards to bring back what the volume
@@ -1407,7 +1415,7 @@ starts it from there, on the image's Node.
 - **By hand in the container**, `sign-in` runs the server that is on the volume when that is the newer one, and refuses during an update.
 
 The entry point tells the server about itself in `brandEnv("IMAGE_VERSION")`, `IMAGE_LEVEL` and `IMAGE_VOLUME` (`config.image`). An
-entry point and a release of different versions read each other's `mark.json` and `trial`, so those are only added to.
+entry point and a release of different versions read each other's `mark.json`, `trial` and `wants-port`, so those are only added to.
 
 ### After a restart
 
@@ -1645,6 +1653,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/cortex/Dockerfile`, `scripts/bundle.ts`                                               | The image and what is bundled into it                                                  |
 | `apps/cortex/src/entrypoint.ts`, `hosting.ts`                                               | What the image runs, and what it makes of the host's environment                       |
 | `apps/cortex/src/trials.ts`                                                                 | The entry point above a new version on trial: its time limit and its next tries        |
+| `apps/cortex/src/answering.ts`, `answer.ts`                                                 | The answer to a host's health check during an update, and the thread that gives it     |
 | `.railway/railway.ts`                                                                       | The project on Railway                                                                 |
 | `apps/server/src/integrations/updateCheck.ts`, `http/routes/cortexUpdate.ts`                | The daily check for a new version, and its route                                       |
 | `packages/contracts/src/cortexUpdate.ts`, `releases.ts`                                     | How a Cortex is run, how far its update is, and reading GitHub's releases              |

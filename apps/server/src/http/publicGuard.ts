@@ -33,7 +33,7 @@ import { scrub } from "../logging.ts";
 import type { DevicesService } from "../services/access/devices.ts";
 import { publicOrigin, type SignInConfig } from "../signInConfig.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
-import { addressKind } from "./addresses.ts";
+import { addressKind } from "./peers.ts";
 import { readSessionCookie } from "./authCookies.ts";
 import {
   LOCAL_OWNER,

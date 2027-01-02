@@ -767,6 +767,8 @@ until it restarts.
 - **Docker, Railway and other hosts:** the new version goes onto the volume, and the image starts it from there. So the image's tag stays as
   it is, and Updates shows both versions. Your host has to start the container again when it ends: keep `restart: unless-stopped` in
   Docker Compose. Railway does it by itself. Without a volume, or with one in memory (`tmpfs`), there is no button.
+  Large boards can take some minutes. `/api/health` answers meanwhile, so a host that checks it, as Railway does, lets the update finish.
+  The image does that, so one from before it has to be changed once, as below.
 
 Now and then a version needs a new image, and Updates then says so. You can also change the image whenever you like, which brings the newest
 Node and system with it. The newer of the image and the volume runs, so after **Update now** an older tag changes nothing. But

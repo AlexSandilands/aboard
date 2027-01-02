@@ -54,4 +54,9 @@ describe("where a command goes", () => {
     delete cli.env[brandEnv("SERVER")];
     await expect(findTarget(cli)).rejects.toThrow(brandEnv("SERVER"));
   });
+
+  it("is no server that is being updated, and says so", async () => {
+    const { cli } = computer({}, { fetch: async () => Response.json({ ok: false, id: BRAND.id, updating: true }) });
+    await expect(findTarget(cli, { server: CORTEX })).rejects.toThrow("is being updated");
+  });
 });

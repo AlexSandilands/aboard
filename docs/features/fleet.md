@@ -676,7 +676,7 @@ hand** on the [Sign-in & devices page](cortex.md#the-devices-page)) and pipe its
 to join within [10 minutes](cortex.md#devices), or the credential ends. It is refused as an argument, which every user of
 the computer can read.
 
-**Addresses**: https to anywhere, plain http only to loopback or the tailnet (`addressKind`, `http/addresses.ts`). A
+**Addresses**: https to anywhere, plain http only to loopback or the tailnet (`addressKind`, `http/peers.ts`). A
 Cortex at a LAN address therefore needs https in front of it.
 
 **On the wire** (`packages/contracts/src/fleet/fleetConnection.ts`, `fleet/shared/socket.ts`). `GET /fleet/connect`
@@ -746,7 +746,7 @@ whose credential is revoked carry on there, and their calls answer `UNAVAILABLE`
 
 A Cortex with `local` sign-in listens on `127.0.0.1`, so a machine elsewhere can't connect to it.
 `brandEnv("CORTEX_BIND")=private` makes it listen (however it is started: `localCortexEnv` sets `BIND` from it) on every interface, dropping a
-connection unless both its ends are loopback, a private range or the tailnet (`acceptsPeer` in `http/addresses.ts`).
+connection unless both its ends are loopback, a private range or the tailnet (`acceptsPeer` in `http/peers.ts`).
 Another computer then gets in only with a device's credential, or to `/fleet/join` (`http/publicGuard.ts`,
 [Cortex](cortex.md#local-sign-in)).
 
@@ -1155,7 +1155,8 @@ than the machine's sends `POST /machine/update {"version": "<Cortex's>", "now": 
    asked for;
 4. moves `current` over to it in one rename, deletes releases older than the one it is leaving, and exits with
    code 75 (`restarting`). systemd (`Restart=on-failure`) and launchd (`KeepAlive` on a failed exit) start the
-   runner again, now through `current` on the new release.
+   runner again, now through `current` on the new release. It [always ends](#how-the-process-ends), whatever it was
+   reading.
 
 Steps 2 to 4 are `releaseInstall.ts`, which [Cortex's own update](cortex.md#cortex-updating-itself) uses too.
 
@@ -1172,6 +1173,25 @@ like any machine, with nothing exchanged, until the app there is updated.
 Only a runner the install script installed, running as its service, can do this: the script's layout is what gives
 it a `current` to repoint, and `brandEnv("SERVICE")=1`, which `service install` sets, is how it knows something
 will start it again. Any other answers 409, and its machine shows `selfUpdate: false`.
+
+#### How the process ends
+
+`process.exit` waits for Node's file threads, so one in a call that never returns (a dead network drive, a macOS pop-up
+nobody answers) kept a process that had closed everything, and its service couldn't start the next one. Every way out of
+`run.ts`, for Cortex as for a runner, therefore goes through `endProcess.ts`:
+
+1. everything is closed, the databases included. A process that is to start again gives that 60 seconds, then ends
+   without the rest; a stop is limited by whoever asked (launchd after 25 seconds, systemd after 90);
+2. file calls and DNS lookups still going get 2 seconds. With none left, which is nearly always so at once, it is
+   `process.exit` with the code;
+3. with one left, the log says what, with the folder when it is one `folderReads.ts` waits for. The `exit` handlers run,
+   and the process ends itself by a signal: SIGKILL for a failure or an update, which systemd and launchd start again as
+   they do for the code, SIGTERM for a stop, a clean end to systemd. The first process of a container gets
+   no signal from itself, so it becomes `sh -c "exit <code>"`.
+
+An error nobody caught ends the same way, with no wait and nothing closed, as before. To launchd any signal is a failure: a service it
+unloads (`service uninstall`, an install) stays down all the same, but one stopped with a plain `kill` while a read is stuck starts again.
+A synchronous call that never returns holds the whole process, this included.
 
 A machine **newer** than Cortex is left alone (`versionState: "newer"`): going back would run old code on a
 database the newer version has migrated. Cortex is the one to update. Every way in holds to it: the install
@@ -1200,7 +1220,7 @@ change or remove one.
 A runner listens on `127.0.0.1` and needs nothing else: it opens its connection to Cortex, and the agents on its
 machine reach it at loopback. `brandEnv("BIND")=private` is still read: the runner then listens on every interface,
 IPv4 and IPv6, and drops a connection before anything is read unless both its ends are loopback, a private range or
-the tailnet (`acceptsPeer` in `http/addresses.ts`). Another computer gets only the descriptor: everything else under
+the tailnet (`acceptsPeer` in `http/peers.ts`). Another computer gets only the descriptor: everything else under
 `/fleet/` and `/machine/` comes over the connection, and every other route is refused to a peer that isn't loopback,
 whatever `Host` it sends. `server.json` and the service still name `127.0.0.1`, so local tools and agents on the machine
 are unaffected. A proxy on the machine that forwards to it is refused the same way when it adds a forwarding header
@@ -3237,7 +3257,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `packages/contracts/src/fleet/fleet.ts`                                                           | The machine API's schemas and paths, `Machine`, `MachineRoute`, prefixes, `MACHINE_PROTOCOL_VERSION`                                               |
 | `apps/server/src/http/routes/fleetApi.ts`                                                   | The runner's machine API and its capabilities                                                                                                      |
 | `apps/server/src/http/guard.ts`                                                             | The runner's guard: the machine API only over the connection                                                                                       |
-| `apps/server/src/http/addresses.ts`                                                         | Loopback, tailnet, private or public; which connections a server listening beyond loopback takes; the join address                                 |
+| `apps/server/src/http/peers.ts`                                                             | Loopback, tailnet, private or public; which connections a server listening beyond loopback takes                                                   |
+| `apps/server/src/http/addresses.ts`                                                         | This machine's tailnet address, and the join address                                                                                               |
 | `apps/server/src/fleet/cortex/fleetClient.ts`                                               | Cortex's client: id and protocol checks over the connection                                                                                        |
 | `apps/server/src/services/machines/fleet.ts`                                                         | The machines as stored; prefixes                                                                                                                   |
 | `apps/server/src/boards/boardMachines.ts`, `db/repos/serverMachines.ts`                          | The server's list of machines, which boards each works for, and its limits (ADR 0038)                                                              |
@@ -3276,6 +3297,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/folderProjects.ts`                                      | On Cortex: a folder added as a project, and keying folder projects by their repository                                                             |
 | `apps/server/src/services/machines/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
 | `apps/server/src/fleet/runner/folderOperations.ts`                                    | On a runner: `fs.browse` and `project.icons`                                                                                                       |
+| `apps/server/src/endProcess.ts` | How the server's process ends, also with a file call that never returns |
 | `apps/server/src/fleet/runner/folderLooks.ts` | On a runner: where the configured folders are and whether they are there, with a time limit, and what was last seen of one that doesn't answer |
 | `apps/server/src/fleet/runner/folderDrives.ts` | On a runner: which network drive a folder is on, told without asking that drive, so its folders share one place while it is silent |
 | `apps/server/src/fleet/runner/folderReads.ts` | On a runner: reading folders that may never answer, one at a time and with a time limit; the ones macOS asks about |

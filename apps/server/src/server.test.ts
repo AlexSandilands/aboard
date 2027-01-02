@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { brotliCompressSync, gzipSync } from "node:zlib";
@@ -51,6 +52,21 @@ describe("startServer", { timeout: 20_000 }, () => {
     await server.close();
     await expect(ownFetch(`${server.url}/api/health`)).rejects.toThrow("ECONNREFUSED");
     // Idempotent: a second quit signal must not throw on the closed DB.
+    await server.close();
+  });
+
+  it("waits for a port that comes free in a moment, as the image's entry point answers on it until then", async () => {
+    const entryPoint = createServer();
+    await new Promise<void>((resolve) => entryPoint.listen(0, "127.0.0.1", resolve));
+    const { port } = entryPoint.address() as AddressInfo;
+    const server = await startServer(localConfig({ port }), withoutProcesses(), {
+      runner: () => null,
+      portComesFree: () => {
+        setTimeout(() => entryPoint.close(), 200);
+        return true;
+      },
+    });
+    expect((await ownFetch(`${server.url}/api/health`)).status).toBe(200);
     await server.close();
   });
 

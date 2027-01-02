@@ -79,6 +79,7 @@ describe("mapPrSnapshot", () => {
     ["pending status context", [statusContext("PENDING")], "pending"],
     ["failure beats pending", [checkRun("IN_PROGRESS", ""), checkRun("COMPLETED", "FAILURE")], "failing"],
     ["timed out", [checkRun("COMPLETED", "TIMED_OUT")], "failing"],
+    ["stale", [checkRun("COMPLETED", "STALE")], "failing"],
     ["status context error", [checkRun("COMPLETED", "SUCCESS"), statusContext("ERROR")], "failing"],
   ] as const)("checks: %s", (_name, items, expected) => {
     expect(mapPrSnapshot(fakePr({ commits: rollup(...items) }), repo).checks).toBe(expected);
@@ -96,6 +97,9 @@ describe("required checks", () => {
     const failed = snapshot(required(checkRun("COMPLETED", "SUCCESS")), optional(checkRun("COMPLETED", "FAILURE")));
     expect(failed.checks).toBe("passing");
     expect(failed.optionalChecks).toEqual({ pending: 0, failing: 1 });
+    const stale = snapshot(required(checkRun("COMPLETED", "SUCCESS")), optional(checkRun("COMPLETED", "STALE")));
+    expect(stale.checks).toBe("passing");
+    expect(stale.optionalChecks).toEqual({ pending: 0, failing: 1 });
   });
 
   it("is pending while a required status context is expected, and failing when a required check fails", () => {
@@ -154,6 +158,8 @@ describe("the verdict on a head whose checks ran more than once", () => {
     ["the same, listed the other way round", [run(2, "SUCCESS"), run(1, "CANCELLED")], "passing"],
     ["a green run replaced by a failed one", [run(1, "SUCCESS"), run(2, "FAILURE")], "failing"],
     ["a green run replaced by one still going", [run(1, "SUCCESS"), run(2, "")], "pending"],
+    ["a run that went stale", [run(1, "STALE")], "failing"],
+    ["a stale run replaced by a green one", [run(1, "STALE"), run(2, "SUCCESS")], "passing"],
     [
       "a newer green job of that name in another workflow",
       [run(3, "FAILURE", { workflow: 2 }), run(5, "SUCCESS")],
