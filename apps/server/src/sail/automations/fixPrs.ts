@@ -635,7 +635,7 @@ function fixPrompt({
     switch (trigger.kind) {
       case "checks":
         lines.push(
-          `- **Failing checks.** See which with \`${hints.checks}\` and read a failed run's log with \`${hints.runLog}\`. Fix the cause in the code, not the check.`,
+          `- **Failing checks.** See which with \`${hints.checks}\` and read a failed run's log with \`${hints.runLog}\`. Fix the cause in the code, not the check. A check marked stale never finished, so there is nothing in the code to fix for it: rerun it, unless a push of yours runs it again.`,
         );
         break;
       case "conflict":
