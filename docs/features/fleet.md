@@ -676,7 +676,7 @@ hand** on the [Sign-in & devices page](cortex.md#the-devices-page)) and pipe its
 to join within [10 minutes](cortex.md#devices), or the credential ends. It is refused as an argument, which every user of
 the computer can read.
 
-**Addresses**: https to anywhere, plain http only to loopback or the tailnet (`addressKind`, `http/addresses.ts`). A
+**Addresses**: https to anywhere, plain http only to loopback or the tailnet (`addressKind`, `http/peers.ts`). A
 Cortex at a LAN address therefore needs https in front of it.
 
 **On the wire** (`packages/contracts/src/fleet/fleetConnection.ts`, `fleet/shared/socket.ts`). `GET /fleet/connect`
@@ -746,7 +746,7 @@ whose credential is revoked carry on there, and their calls answer `UNAVAILABLE`
 
 A Cortex with `local` sign-in listens on `127.0.0.1`, so a machine elsewhere can't connect to it.
 `brandEnv("CORTEX_BIND")=private` makes it listen (however it is started: `localCortexEnv` sets `BIND` from it) on every interface, dropping a
-connection unless both its ends are loopback, a private range or the tailnet (`acceptsPeer` in `http/addresses.ts`).
+connection unless both its ends are loopback, a private range or the tailnet (`acceptsPeer` in `http/peers.ts`).
 Another computer then gets in only with a device's credential, or to `/fleet/join` (`http/publicGuard.ts`,
 [Cortex](cortex.md#local-sign-in)).
 
@@ -1200,7 +1200,7 @@ change or remove one.
 A runner listens on `127.0.0.1` and needs nothing else: it opens its connection to Cortex, and the agents on its
 machine reach it at loopback. `brandEnv("BIND")=private` is still read: the runner then listens on every interface,
 IPv4 and IPv6, and drops a connection before anything is read unless both its ends are loopback, a private range or
-the tailnet (`acceptsPeer` in `http/addresses.ts`). Another computer gets only the descriptor: everything else under
+the tailnet (`acceptsPeer` in `http/peers.ts`). Another computer gets only the descriptor: everything else under
 `/fleet/` and `/machine/` comes over the connection, and every other route is refused to a peer that isn't loopback,
 whatever `Host` it sends. `server.json` and the service still name `127.0.0.1`, so local tools and agents on the machine
 are unaffected. A proxy on the machine that forwards to it is refused the same way when it adds a forwarding header
@@ -3237,7 +3237,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `packages/contracts/src/fleet/fleet.ts`                                                           | The machine API's schemas and paths, `Machine`, `MachineRoute`, prefixes, `MACHINE_PROTOCOL_VERSION`                                               |
 | `apps/server/src/http/routes/fleetApi.ts`                                                   | The runner's machine API and its capabilities                                                                                                      |
 | `apps/server/src/http/guard.ts`                                                             | The runner's guard: the machine API only over the connection                                                                                       |
-| `apps/server/src/http/addresses.ts`                                                         | Loopback, tailnet, private or public; which connections a server listening beyond loopback takes; the join address                                 |
+| `apps/server/src/http/peers.ts`                                                             | Loopback, tailnet, private or public; which connections a server listening beyond loopback takes                                                   |
+| `apps/server/src/http/addresses.ts`                                                         | This machine's tailnet address, and the join address                                                                                               |
 | `apps/server/src/fleet/cortex/fleetClient.ts`                                               | Cortex's client: id and protocol checks over the connection                                                                                        |
 | `apps/server/src/services/machines/fleet.ts`                                                         | The machines as stored; prefixes                                                                                                                   |
 | `apps/server/src/boards/boardMachines.ts`, `db/repos/serverMachines.ts`                          | The server's list of machines, which boards each works for, and its limits (ADR 0038)                                                              |

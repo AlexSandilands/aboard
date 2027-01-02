@@ -128,6 +128,11 @@ function imageParts(update: ImageUpdate, server: () => RunningServer): ServicePa
     opened: (boards) => {
       if (update.onTrial()) update.checkBoards(boards.all());
     },
+    portComesFree: () => {
+      if (!update.onTrial()) return false;
+      update.askForPort();
+      return true;
+    },
     started: () => {
       if (update.onTrial()) update.succeeded();
     },

@@ -91,6 +91,8 @@ export interface ImageUpdate extends OwnUpdate {
   ask: (version: string, boards: readonly BoardSummary[]) => void;
   /** Whether this server is the new version, on trial. */
   onTrial: () => boolean;
+  /** Has the entry point let go of the port, in a moment. One from before it answered there has nothing to let go of. */
+  askForPort: () => void;
 }
 
 export function createImageUpdate(deps: ImageDeps): ImageUpdate {
@@ -100,6 +102,7 @@ export function createImageUpdate(deps: ImageDeps): ImageUpdate {
   const running = steps.own.install.nameOf(deps.version ?? BRAND.version);
   return {
     ...steps.own,
+    askForPort: () => steps.files.askForPort(),
     ask: (version, boards) => steps.begin("asked", version, boards),
     onTrial() {
       try {
@@ -140,6 +143,8 @@ export interface ImageLauncher {
   onTrial: () => boolean;
   /** Why this start of the new version was ended. */
   didntStart: (why: string) => void;
+  /** Whether the version started last wants the port the entry point answers on. */
+  portWanted: () => boolean;
   /** Whether a server still has the data, such as one that was ended and takes its time. */
   dataInUse: () => boolean;
 }
@@ -313,6 +318,7 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
     },
     onTrial: () => files.onTrial(),
     didntStart: steps.own.didntStart,
+    portWanted: () => files.portWanted(),
     dataInUse: () => dataFolderInUse(dataDir),
   };
 }

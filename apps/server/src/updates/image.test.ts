@@ -282,6 +282,10 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
       const launcher = v.image(OLD);
       expect(await launcher.settle()).toBe("try");
       launcher.countStart();
+      // Each asks for the port itself: what the one before asked for would give it away too soon.
+      expect(launcher.portWanted()).toBe(false);
+      v.server(NEW).askForPort();
+      expect(launcher.portWanted()).toBe(true);
     }
     expect(await v.image(OLD).settle()).toBe("none");
     expect(v.server(OLD).outcome()!.why).toBe("1.1.0 ended 3 times while it was starting");

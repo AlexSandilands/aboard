@@ -305,8 +305,8 @@ start: server answered 926 ms, signed in 934 ms, page loaded 1311 ms, boards 139
 - A start that ends on one of the app's own pages says so instead: it couldn't reach the server, asked to sign in, or the
   server didn't start.
 - **Few requests in a row.** `askCortex` (`boardServers.ts`) asks `GET /api/session`, whose answer also says the server is
-  up. Only when that isn't a clear yes does it ask `/api/health`, to tell a server that can't be reached, or isn't a
-  Cortex, from one that wants a sign-in. The page then asks for its tasks before its script has loaded
+  up. Only when that isn't a clear yes does it ask `/api/health`, to tell a server that can't be reached, is being updated
+  or isn't a Cortex from one that wants a sign-in. The page then asks for its tasks before its script has loaded
   ([live sync](live-sync.md#the-first-load)).
 - `Server-Timing` on `/api/board` and `/api/boards` says how long the server took to read them, in the browser's
   network tools.
