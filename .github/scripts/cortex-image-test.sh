@@ -216,14 +216,18 @@ copied() {
 }
 
 step "Doesn't have Litestream wait for a first board that was deleted, and goes on copying the others"
-start "${several[@]}"
+without=("${bucket[@]}" "${inside[@]}" -e "${prefix}_BUCKET_PATH=without")
+new_volume without
+start "${without[@]}"
 healthy
+work=$(api POST /api/boards '{"name":"Work","color":200}' | field id)
 [ "$(copied)" = "/data/server.sqlite /data/data.sqlite /data/boards" ] || fail "Litestream should copy the first board: $(copied)"
 main=$(api GET /api/boards | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).boards.find((b) => b.name === "Main").id')
 api POST "/api/boards/$main/archive" > /dev/null
 api DELETE "/api/boards/$main" '{"name":"Main"}' > /dev/null
-stop
-start "${several[@]}"
+# Not with stop: Litestream ends with 1, as what it kept beside the deleted board's database went with the board.
+docker stop -t 30 "$server" > /dev/null
+start "${without[@]}"
 healthy
 [ "$(copied)" = "/data/server.sqlite /data/boards" ] || fail "Litestream shouldn't be told of the deleted first board: $(copied)"
 write without-first "$work"
@@ -231,8 +235,8 @@ write without-first "$work"
 sleep 40
 grep -qF "timeout waiting for db initialization" <<< "$(docker logs "$server" 2>&1)" && fail "Litestream waits for a database that isn't there"
 stop
-new_volume withoutfirst
-start "${several[@]}"
+new_volume withoutback
+start "${without[@]}"
 healthy
 holds without-first "$work"
 [ "$(copied)" = "/data/server.sqlite /data/boards" ] || fail "Litestream shouldn't be told of a first board on the new volume: $(copied)"
