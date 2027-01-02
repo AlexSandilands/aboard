@@ -610,6 +610,29 @@ works, then **Project Settings → Generate Template from Project**. In the temp
 required and empty, and `ABOARD_COOKIE_SECRET` is `${{secret(48)}}`, never the project's own. Check that the volume, its
 daily backups and the bucket came along: Railway's docs don't say that they do. Publish it, and add the button back to the guide and the README with its address.
 
+#### A server too busy to answer
+
+Railway [goes on asking](https://docs.railway.com/deployments/healthchecks#continuous-healthchecks) for the health check's
+path after a deployment is live. It marks a replica that repeatedly fails **Unresponsive** and restarts it by the service's
+restart policy, `ALWAYS` in `.railway/railway.ts`. That isn't the image's own `HEALTHCHECK`, and it is no new deployment or crash: the
+deployment says in the service's **Deployments** tab how many times its replicas were restarted.
+
+On 2 January 2027 it stopped a Cortex three times that was up, but too busy to answer. Open windows asked for more reads than it
+could do, `GET /api/tasks/:id/machine-pick` for each Planned card. What Railway's network flow log showed of the address
+that checks:
+
+- It connected every 30 s, also at rest, and gave up after 10 s.
+- Each stop (03:03:23, 03:06:53 and 03:09:23 UTC) came as the third check in a row ran out of time. Litestream logged `signal=terminated`, so the
+  server closed its databases and sent its last changes.
+- The first check after a restart came about 50 s later.
+- After the third restart the checks failed for minutes more without another stop. There may be a limit on restarts; that is a guess.
+- The same had happened on 31 December 2026, at 06:57, 07:01 and 07:03 UTC.
+
+A restart helps a server that hangs and not one that is asked too much, as the windows go on asking. So Cortex
+[answers the health check before reads](../architecture.md#too-many-reads) and leaves out those nobody waits for any more. That holds for
+a window on an older version too, which still asks for each card. What it doesn't help with is one job that keeps the thread for over 10 s
+([event-loop stalls](../architecture.md#event-loop-stalls)).
+
 ### Backup to a GitHub repository
 
 [Cortex's backup](backup.md#the-backup-to-github) of every board to a GitHub repository is the same in the cloud as on a
@@ -1638,6 +1661,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/server/src/signInConfig.ts`                                                           | The sign-in variables and what is refused                                              |
 | `apps/server/src/http/publicGuard.ts`                                                       | The guard, `ownerOnly`, `asInternal`                                                   |
 | `apps/server/src/http/managePaths.ts` | What only a device that can manage Cortex may do |
+| `apps/server/src/http/readQueue.ts` | Reads one at a time, behind everything else |
 | `apps/server/src/http/caller.ts`                                                            | `deviceOf`: whose credential a request came with                                       |
 | `apps/server/src/http/routes/fleetConnect.ts`                                               | Where a machine connects                                                               |
 | `apps/server/src/bucketConfig.ts`                                                           | The bucket's variables and its folders, for the image and the server                   |

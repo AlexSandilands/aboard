@@ -158,6 +158,9 @@ variables under **Variables** (the WorkOS ones can then stay empty), and redeplo
   [bucket variables](#backups), each as a reference to the bucket's own (`${{<bucket>.ACCESS_KEY_ID}}`). Set
   `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to `30`, so that the last changes reach the bucket when the server stops.
 
+Railway asks the server for `/api/health` every 30 seconds or so, and restarts it when it repeatedly gets no answer. If the server
+restarts and you didn't deploy anything, look in the service's **Deployments** tab: the active deployment says how often that happened.
+
 With a domain of your own, set `ABOARD_PUBLIC_URL` to `https://<your domain>` yourself (or, with WorkOS set up before it,
 `ABOARD_WORKOS_REDIRECT_URL` to `https://<your domain>/auth/callback`). The server answers at one address only.
 

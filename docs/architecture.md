@@ -439,6 +439,27 @@ What the server does by itself must not grow faster than the board. On a board o
 - `sail/idlePass.test.ts` counts the queries and rows of a pass on two sizes of board, and `services/summaries.test.ts`
   holds the kept summaries against a fresh read after random changes.
 
+### Too many reads
+
+Asked for more reads than it can do, a server on one thread answers nothing else either: a health check waits behind all of them,
+those whose client has gone included, and the host [restarts it](features/cortex.md#a-server-too-busy-to-answer). So on
+Cortex every read (`GET /api/…`) goes through one queue, `http/readQueue.ts`, which all boards share as they share the thread:
+
+- **One read starts at a time, after everything else that has come in.** The queue gives the loop turns (`setImmediate`)
+  until one brings no new connection or request, and only then starts the next read. One turn between two reads
+  isn't enough: Node takes one new connection in a turn, so a health check would still wait behind every connection of
+  the flood. It gives turns for at most 250 ms, so that reads go on however much else there is.
+- **A read whose client has gone is left out** when its turn comes.
+- **Only the start waits for a turn.** A long poll, or a read that asks GitHub, holds nobody up while it waits.
+- **Everything else goes straight through:** the health check, `/api/session`, the sign-in pages, `/events`, `/mcp`, machines'
+  connections and what they ask, and every change, which is carried out even when its client has gone. So are the few `GET`s
+  that change something (`isStraight`): add a new one there. A change that waits for something itself, such as its body, may let one
+  read go first each time.
+- **It is behind the guard**, so nobody without a credential gets into it. Keep anything that waits out of the way
+  between the queue and a route: other reads would get their turn in it.
+
+A runner has none: its listener answers the agents on its computer alone.
+
 ### Measuring
 
 Never on a live server. `pnpm sandbox:measure` prints a running sandbox's memory, heap, processor time, file reads and
@@ -458,6 +479,15 @@ data folder of its own. 50 take about 5 GB of memory.
 pnpm sandbox:measure --windows 2                            # with two windows open
 pnpm sandbox:measure --windows 2 --planned 26 --reconnect    # Planned tasks on two machines, and all back at once
 ```
+
+```sh
+pnpm sandbox:measure --planned 47 --flood 1600              # four times the reads a fast computer can do
+```
+
+`--flood` asks that many times a second where a Planned task would go, one task at a time, and gives up after a second, as the
+windows of an older version did. It shows something only once there are more than the server can do: below that, everything is answered. Most
+computers are far faster than a cloud host; on Linux, a systemd unit with `CPUQuota=` makes the server as slow. The health check of every measuring
+opens a new connection each time, as a host does: one that is kept open is answered in time even by a server that lets nobody new in.
 
 `--reconnect` stops every runner for 50 seconds and lets them go on together, as after an update, and counts from there.
 

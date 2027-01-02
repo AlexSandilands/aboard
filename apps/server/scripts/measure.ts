@@ -8,6 +8,8 @@
  *   pnpm sandbox:measure --busy             the same while five agents work: a step, a note or a look at their task every 2 s
  *   pnpm sandbox:measure --windows 2        with that many windows open on the board
  *   pnpm sandbox:measure --planned 26       after adding that many Planned tasks that may run on two of the machines
+ *   pnpm sandbox:measure --flood 100        while that many reads come in a second, each given up on after 1 s: where each Planned
+ *                                           task would go, asked one at a time, as the windows of an older version do
  *   pnpm sandbox:measure --reconnect        stops the sandbox's `--machines` for 50 s and lets them all come back at once,
  *                                           then measures from there: how long until each is connected again (not on Windows)
  *   pnpm sandbox:measure --profile <file>   also writes a CPU profile of the same time, to open in DevTools
@@ -23,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { CONNECTION_PATH } from "@repo/contracts";
 import { WebSocket } from "ws";
+import { startFlood, timeOf } from "../src/test/flood.ts";
 import { pauseProcesses } from "./pauseProcesses.ts";
 
 const EVERY_MS = 1_000;
@@ -34,6 +37,7 @@ const { values } = parseArgs({
     busy: { type: "boolean", default: false },
     windows: { type: "string", default: "0" },
     planned: { type: "string", default: "0" },
+    flood: { type: "string", default: "0" },
     reconnect: { type: "boolean", default: false },
     profile: { type: "string" },
     heap: { type: "string" },
@@ -42,6 +46,7 @@ const { values } = parseArgs({
 const seconds = Number(values.seconds);
 const windows = Number(values.windows);
 const planned = Number(values.planned);
+const flood = Number(values.flood);
 /** pnpm runs this in the server's folder; a file is named from where it was called. */
 const fileAt = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
 
@@ -50,7 +55,7 @@ function fail(message: string): never {
   process.exit(1);
 }
 if (!(seconds > 0)) fail("--seconds takes a number");
-if (!(windows >= 0) || !(planned >= 0)) fail("--windows and --planned take a number");
+if (!(windows >= 0) || !(planned >= 0) || !(flood >= 0)) fail("--windows, --planned and --flood take a number");
 if (values.reconnect && process.platform === "win32") fail("--reconnect stops processes with a signal Windows has not");
 
 /** The running sandbox, which has an inspector: asked of the sandbox itself, so nothing else can be measured. */
@@ -141,28 +146,70 @@ async function openWindows(url: string, count: number): Promise<() => Promise<vo
   return () => browser.close();
 }
 
-const STOPPED_MS = 50_000;
-const HEALTH_EVERY_MS = 250;
+const FLOOD_GIVES_UP_MS = 1_000;
 
-/** Asks for `/api/health` as a host does, until stopped, and says how long the slowest answer took in ms. */
-function watchHealth(serverPort: number): () => Promise<number> {
+/** Floods the Cortex with `perSecond` reads, one for each Planned task in turn. */
+async function floodPicks(call: Call, port: number, perSecond: number) {
+  const { tasks } = await call<{ tasks: { id: string; kind: string; status: string }[] }>("GET", "/board");
+  const paths = tasks
+    .filter((task) => task.kind !== "epic" && task.status === "planned")
+    .map((task) => `/api/tasks/${task.id}/machine-pick`);
+  if (paths.length === 0) fail("--flood needs Planned tasks: add some with --planned <n>");
+  return startFlood({ port, paths, perSecond, giveUpMs: FLOOD_GIVES_UP_MS });
+}
+
+/** Asks each runner whether it is connected, until stopped, and says how many of them weren't at some point. */
+function watchConnections(machines: Sandbox["machines"]): () => Promise<number> {
   const stopped = new AbortController();
-  let slowest = 0;
+  const lost = new Set<number>();
   const done = (async () => {
     while (!stopped.signal.aborted) {
-      const from = performance.now();
-      // One it dropped took as long as it took: a server too busy to answer is what this is to show.
-      await fetch(`http://127.0.0.1:${serverPort}/api/health`)
-        .then((res) => res.text())
-        .catch(() => {});
-      slowest = Math.max(slowest, performance.now() - from);
+      await Promise.all(
+        machines.map(async ({ port }) => {
+          if ((await connectionOf(port)) !== "connected") lost.add(port);
+        }),
+      );
       await sleep(HEALTH_EVERY_MS);
     }
   })();
   return async () => {
     stopped.abort();
     await done;
-    return slowest;
+    return lost.size;
+  };
+}
+
+/** What a runner says of its connection to Cortex. Asked of it, as Cortex's own answers would be part of what is measured. */
+const connectionOf = async (port: number): Promise<string | null> => {
+  const said = (await fetch(`http://127.0.0.1:${port}${CONNECTION_PATH}`)
+    .then((res) => res.json())
+    .catch(() => null)) as { state?: string } | null;
+  return said?.state ?? null;
+};
+
+const STOPPED_MS = 50_000;
+const HEALTH_EVERY_MS = 250;
+
+/**
+ * Asks for `/api/health` as a host does, on a new connection each time, until stopped, and says how long each answer took
+ * in ms, the slowest last.
+ */
+function watchHealth(serverPort: number): () => Promise<number[]> {
+  const stopped = new AbortController();
+  const took: number[] = [];
+  const done = (async () => {
+    while (!stopped.signal.aborted) {
+      const from = performance.now();
+      // One it dropped took as long as it took: a server too busy to answer is what this is to show.
+      await timeOf(serverPort, "/api/health").catch(() => {});
+      took.push(performance.now() - from);
+      await sleep(HEALTH_EVERY_MS);
+    }
+  })();
+  return async () => {
+    stopped.abort();
+    await done;
+    return took.toSorted((a, b) => a - b);
   };
 }
 
@@ -310,6 +357,8 @@ if (values.reconnect) {
 }
 await inspector.evaluate(START);
 const healthTook = watchHealth(sandbox.serverPort);
+const connectionsLost = flood > 0 && sandbox.machines.length > 0 ? watchConnections(sandbox.machines) : null;
+const flooding = flood > 0 ? await floodPicks(call, sandbox.serverPort, flood) : null;
 if (values.profile) {
   await inspector.call("Profiler.enable");
   await inspector.call("Profiler.start");
@@ -318,16 +367,12 @@ if (letGoOn) {
   letGoOn();
   const wentOn = performance.now();
   backAfter = (async () => {
-    // Asked of the runners, not of Cortex, whose own answers would be part of what is measured.
     const waiting = new Set(sandbox.machines.map((m) => m.port));
     // A runner that hasn't noticed yet still says it is connected: ask once they have had time to.
     await sleep(500);
     while (waiting.size > 0 && performance.now() - wentOn < seconds * 1000) {
       for (const port of waiting) {
-        const said = (await fetch(`http://127.0.0.1:${port}${CONNECTION_PATH}`)
-          .then((res) => res.json())
-          .catch(() => null)) as { state?: string } | null;
-        if (said?.state === "connected") waiting.delete(port);
+        if ((await connectionOf(port)) === "connected") waiting.delete(port);
       }
       if (waiting.size > 0) await sleep(250);
     }
@@ -350,7 +395,9 @@ const final = samples.at(-1)!;
 const readAfter = bytesRead(first.pid);
 await stopAgents?.();
 const back = await backAfter;
-const slowestHealth = await healthTook();
+const lost = await connectionsLost?.();
+const health = await healthTook();
+const flooded = await flooding?.stop();
 const requests = await inspector.evaluate<Record<string, { count: number; givenUp: number }>>(REQUESTS);
 if (values.profile) {
   const { profile } = await inspector.call<{ profile: object }>("Profiler.stop");
@@ -384,7 +431,14 @@ const rows: [string, string][] = [
   ],
   ["Event loop, longest wait", `${final.longest.toFixed(0)} ms`],
   ["Event loop, 99th percentile", `${final.p99.toFixed(0)} ms`],
-  ["/api/health, slowest answer", `${slowestHealth.toFixed(0)} ms`],
+  ["/api/health, median answer", `${health[Math.floor(health.length / 2)]!.toFixed(0)} ms`],
+  ["/api/health, slowest answer", `${health.at(-1)!.toFixed(0)} ms`],
+  ...(flooded
+    ? [["Reads of the flood answered", `${flooded.answered} of ${flooded.asked}`] satisfies [string, string]]
+    : []),
+  ...(lost === undefined
+    ? []
+    : [["Machines that lost their connection", `${lost} of ${sandbox.machines.length}`] satisfies [string, string]]),
   ...(back ? [["Machines connected again", back] as [string, string]] : []),
 ];
 const conditions = [
@@ -392,6 +446,7 @@ const conditions = [
   ...(sandbox.machines.length > 0 ? [`${sandbox.machines.length} machines`] : []),
   ...(windows > 0 ? [`${windows} windows`] : []),
   ...(planned > 0 ? [`${planned} Planned tasks on two machines`] : []),
+  ...(flood > 0 ? [`${flood} reads a second given up on after ${FLOOD_GIVES_UP_MS / 1000} s`] : []),
   ...(values.reconnect ? ["all back at once"] : []),
 ];
 console.log(`\n| ${[`Over ${Math.round(took)} s`, ...conditions].join(", ")} | |\n| --- | --- |`);
