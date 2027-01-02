@@ -13,6 +13,7 @@ import {
 } from "@repo/contracts";
 import {
   machineOffline,
+  machineUsable,
   placeOptions,
   runsOnMachines,
   type CheckoutOf,
@@ -72,9 +73,12 @@ export function firstPlanMachine(options: readonly RunOnOption[], projectRunOn: 
  * machine has the project, or may have.
  */
 export function noPlanMachine(project: PlanProject, facts: PlanMachineFacts): string | null {
+  // First: nothing says where such a project is, so no machine is known to lack it.
+  if (!runsOnMachines(project)) {
+    return facts.machines.some(machineUsable) ? "Give the project its repository first" : "Connect a machine first";
+  }
   const places = placesOf(project, facts);
   if (places.some((o) => !o.disabled || o.checking)) return null;
-  if (!runsOnMachines(project)) return "Give the project its repository first";
   const home = project.onMachine && facts.machines.find((m) => m.id === project.onMachine?.machineId);
   if (home && machineOffline(home)) return `${home.name}, where its folder is, can't be reached`;
   return places.some((o) => o.group === "set-up")
@@ -86,9 +90,10 @@ export function noPlanMachine(project: PlanProject, facts: PlanMachineFacts): st
 export function planStartOff(project: PlanProject, facts: PlanMachineFacts, start: MachinePlanStart): string | null {
   const options = planMachineOptions(project, facts, start);
   if (options.some((o) => !o.disabled || o.checking)) return null;
-  // Of those with the project there, the one its tasks would run on says it best.
+  // Of those with the project there, the one with its folder, or that its tasks would run on, says it best.
+  const home = project.onMachine?.machineId ?? project.runOn;
   const near = options.filter((o) => o.group === "waiting");
-  const said = near.find((o) => o.value === project.runOn) ?? near[0];
+  const said = near.find((o) => o.value === home) ?? near[0];
   if (!said) return null;
   return said.detail.includes(said.label) ? said.detail : `${said.label}: ${said.detail}`;
 }

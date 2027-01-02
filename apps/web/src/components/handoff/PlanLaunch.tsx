@@ -69,11 +69,21 @@ export function PlanLaunch({
   onBack,
   ...launch
 }: LaunchProps & { depth: PlanDepth; start: MachinePlanStart; onBack: () => void }) {
+  // Kept here for Back: going back while one starts would lose its result, and a second could be started.
+  const thread = useStartPlanningThread(launch.project.id, { silent: true });
+  const session = useStartPlanningSession(launch.project.id, { silent: true });
   return (
     <>
       <DialogHeader data-plan-launch>
         <DialogTitle className="flex items-center gap-2">
-          <Button variant="ghost" size="icon-xs" aria-label="Back to the tasks" className="-ms-1.5" onClick={onBack}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Back to the tasks"
+            className="-ms-1.5"
+            disabled={thread.isPending || session.isPending}
+            onClick={onBack}
+          >
             <ArrowLeftIcon />
           </Button>
           {start === "t3-code" ? <T3Icon className="size-4" /> : <HarnessIcon harness={start} className="size-4" />}
@@ -84,7 +94,11 @@ export function PlanLaunch({
         </DialogDescription>
       </DialogHeader>
       <div className="px-6 pb-6">
-        {start === "t3-code" ? <ThreadLaunch {...launch} /> : <CliLaunch {...launch} harness={start} />}
+        {start === "t3-code" ? (
+          <ThreadLaunch {...launch} start={thread} />
+        ) : (
+          <CliLaunch {...launch} harness={start} start={session} />
+        )}
       </div>
     </>
   );
@@ -170,7 +184,13 @@ const failureOf = (query: {
     ? { message: query.error?.message ?? "", onRetry: () => void query.refetch() }
     : null;
 
-function ThreadLaunch({ project, tasks, promptFor, onStarted }: LaunchProps) {
+function ThreadLaunch({
+  project,
+  tasks,
+  promptFor,
+  onStarted,
+  start,
+}: LaunchProps & { start: ReturnType<typeof useStartPlanningThread> }) {
   const machine = usePlanMachine(project, "t3-code");
   const query = usePlanningT3Options(project.id, machine.off ? null : machine.id);
   const options = query.data;
@@ -184,7 +204,6 @@ function ThreadLaunch({ project, tasks, promptFor, onStarted }: LaunchProps) {
   const picks = options ? synced.picks : null;
   // Kept or reset together: a retry with the same pair returns the same thread.
   const [launchIds, setLaunchIds] = useState(newLaunchIds);
-  const start = useStartPlanningThread(project.id, { silent: true });
 
   const selection = picks?.selection ?? null;
   const providerOf = (instanceId: string | undefined) => options?.providers.find((p) => p.instanceId === instanceId);
@@ -273,7 +292,14 @@ function ThreadLaunch({ project, tasks, promptFor, onStarted }: LaunchProps) {
   );
 }
 
-function CliLaunch({ project, tasks, promptFor, onStarted, harness }: LaunchProps & { harness: AgentHarness }) {
+function CliLaunch({
+  project,
+  tasks,
+  promptFor,
+  onStarted,
+  harness,
+  start,
+}: LaunchProps & { harness: AgentHarness; start: ReturnType<typeof useStartPlanningSession> }) {
   const machine = usePlanMachine(project, harness);
   const query = usePlanningSessionOptions(project.id, machine.off ? null : machine.id);
   const options = query.data;
@@ -288,7 +314,6 @@ function CliLaunch({ project, tasks, promptFor, onStarted, harness }: LaunchProp
   const picks = options ? synced.picks : null;
   const [permissions, setPermissions] = usePickedPermissions(harness);
   const scanned = useAgentModels(true);
-  const start = useStartPlanningSession(project.id, { silent: true });
 
   const cli = options?.clis.find((c) => c.harness === harness);
   const model = picks?.model.trim() ?? "";

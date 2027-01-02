@@ -222,13 +222,13 @@ describe("a planning session for several tasks, started on a machine", () => {
     });
     const refused = await open(tasks[2]!);
     expect(refused.status).toBe(409);
-    expect(await errorOf(refused)).toContain("has started since without it");
+    expect(await errorOf(refused)).toContain("has started and isn't there");
   });
 });
 
 describe("the chat of a planning session, linked to several Backlog tasks", () => {
   it("notifies once when it waits, and lets Sail start a task planned in it once it is done", async () => {
-    const { board, runner, machine, tasks, startThread } = await setup();
+    const { board, runner, machine, tasks, linksOf, startThread } = await setup();
     await startThread();
     const says = vi.spyOn(runner.integrations, "linkStatus");
     const read = async (status: "working" | "input" | "done") => {
@@ -245,7 +245,14 @@ describe("the chat of a planning session, linked to several Backlog tasks", () =
       await board.integrations.fleetSync.handBackFinished(machine.id);
     };
     const waiting = () => board.services.notifications.list({ kind: "thread_waiting" }).items;
+    // One that has started elsewhere is read there too, as nothing was heard of its chat yet.
+    const begun = tasks[2]!.id;
+    asOwner(() => {
+      board.services.plans.setPlan(begun, PLAN, "user");
+      board.services.tasks.move(begun, { status: "in_progress" }, "user");
+    });
     await read("working");
+    expect(linksOf(begun)).toMatchObject([{ kind: "t3_thread", snapshot: { status: "working" } }]);
     await read("input");
     expect(waiting()).toHaveLength(1);
     expect(waiting()[0]!.body).toContain("+1 more");

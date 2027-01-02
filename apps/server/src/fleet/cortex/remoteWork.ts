@@ -1430,7 +1430,7 @@ export function createRemoteWork(deps: {
     if (leftBehind(task, link, holderInstance)) {
       throw new AppError(
         "CONFLICT",
-        `This session ran on ${on.name}, and ${taskLabel(task)} has started since without it there. Start a new session on it from the hand-off menu.`,
+        `This session ran on ${on.name}, and ${taskLabel(task)} has started and isn't there. Start a new session on it from the hand-off menu.`,
       );
     }
     const machine = s.fleet.byInstance(on.id);

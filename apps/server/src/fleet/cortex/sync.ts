@@ -761,7 +761,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * they were asked about (`ReadLinks`), without those whose T3 Code threads it couldn't read. Null when the machine
    * couldn't be asked: nothing is judged then.
    *
-   * The sessions and threads there of epics, which no machine holds, and of Planned tasks it doesn't hold are asked
+   * The sessions and threads there of epics, which no machine holds, and of tasks it doesn't hold are asked
    * about too, by the machine their links name (`links.namingMachine`): a planning chat the user opened holds Start
    * planned back until it is known to be done. There is nothing to let go of for those, so they aren't in the answer.
    */

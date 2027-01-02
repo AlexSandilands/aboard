@@ -1278,7 +1278,8 @@ While a machine holds a task, Cortex still has the task and does everything to i
   `unknown` (`links.readFailed`), so [Start planned](sail.md#start-planned-tasks-which-agents-count) waits for the next read that can. Those of epics and of Backlog and Planned
   tasks are asked about too, by the machine their links name (`links.namingMachine`): no machine holds an epic, and such a
   task's agent may plan it on another machine than it will run on, or before any has it. An archived
-  epic's, and those of a task that left these columns, only until they read quiet. Once a machine is removed or replaced by a new install, nothing reads the old install's links again, so those of
+  epic's, and those of a task that left these columns, only until they read quiet; one of an open task that was never read
+  is asked about too, as a started task without a plan can be planned with others. Once a machine is removed or replaced by a new install, nothing reads the old install's links again, so those of
   epics, Planned and held tasks that said an agent works become `unknown`, or `idle` for a thread (`holds.forgetInstall`).
   That `idle` is stored as heard from nobody (no `syncedAt`), as when a task leaves its machine, so Start planned goes on
   waiting for the thread until the machine, asked again as the task is Planned, says it is quiet. Its give-up report alone

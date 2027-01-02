@@ -62,6 +62,10 @@ describe("the machine a planning session for several tasks starts on", () => {
     expect(planStartOff(app, f, "codex")).toBe("bridge: Needs an update");
     expect(planStartOff({ ...app, runOn: null }, f, "codex")).toBe("codex isn't installed on engine");
     expect(planStartOff(app, f, "claude-code")).toBeNull();
+    // A folder project's is the one with the folder, never another that only says the folder isn't there.
+    const folderOnly = { ...app, runOn: null, repository: null, onMachine: { machineId: "engine" } as never };
+    const old = facts([machine("bridge"), machine("engine", { plansSeveralTasks: false })]);
+    expect(planStartOff(folderOnly, old, "codex")).toBe("engine: Needs an update");
   });
 });
 
@@ -71,6 +75,11 @@ describe("why no planning session can start anywhere", () => {
     expect(noPlanMachine(app, facts([]))).toBe("Connect a machine first");
     const nowhere = facts([machine("engine")], { checkoutOf: () => ({ state: "not-set-up", path: null }) });
     expect(noPlanMachine(app, nowhere)).toContain("Choose the project's folder");
+    // The General lane: no folder and no repository, so no machine says it lacks it.
+    const general = { ...app, runOn: null, repository: null };
+    const unknown = { checkoutOf: () => undefined };
+    expect(noPlanMachine(general, facts([machine("engine")], unknown))).toBe("Give the project its repository first");
+    expect(noPlanMachine(general, facts([], unknown))).toBe("Connect a machine first");
     const folderOnly = { ...app, repository: null, onMachine: { machineId: "engine" } as never };
     expect(
       noPlanMachine(folderOnly, facts([machine("engine", { connection: "unreachable" }), machine("bridge")])),
