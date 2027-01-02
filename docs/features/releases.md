@@ -19,9 +19,10 @@ never publishes.
 By hand:
 
 1. Pick the commit: the newest on `main` whose **full run** status is green (the mark beside it in the commit list).
-   When the newest has none yet, wait for the run its merge started. If **Actions → Full run** shows none for it, start
-   one there with **Run workflow** and its full sha. Red: fix that first. Publish nothing before it is green. GitHub
-   shows a release to everyone the moment it is published, so the workflow's own check can only stop what comes after.
+   When the newest has none yet, wait for the run its merge started. If **Actions → Full run** shows none for it, or
+   that run ended and left no status, as `main` had moved on, start one there with **Run workflow** and its full sha.
+   Red: fix that first. Publish nothing before it is green. GitHub shows a release to everyone the moment it is
+   published, so the workflow's own check can only stop what comes after.
 2. On GitHub, **Releases → Draft a new release**.
 3. **Choose a tag** and type the next version, `vMAJOR.MINOR.PATCH`: `v1.4.2`. As **Target**, pick that
    commit under **Recent Commits**, not `main`, which may move before you publish. Which number to raise, by the

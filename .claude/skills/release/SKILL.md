@@ -79,8 +79,9 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    - **`failure`:** stop. Name what failed (the description and the run at the URL say): it has to be fixed on `main`
      first. Never draft a release of this commit.
    - **Nothing:** no full run has judged it yet. Its merge started one, which may still run or wait: look with
-     `gh run list --workflow full-run.yml --commit <sha>`. Only when none is there, start one (`gh workflow run
-     full-run.yml --ref main -f commit=<sha>`). It takes some minutes, so write the notes meanwhile. Step 9 waits for it.
+     `gh run list --workflow full-run.yml --commit <sha>`. When none is there, or it ended and the commit still has no
+     status (`main` moved on while it waited), start one: `gh workflow run full-run.yml --ref main -f commit=<sha>`. It
+     takes some minutes, so write the notes meanwhile. Step 9 waits for it, and goes by the status, not by the run.
 
 4. **List what is in it**: the commits between the last release and the one you picked, each with its PR's number in
    its title, which follows Conventional Commits. Go by these, never by when a PR merged: one that merged after the
