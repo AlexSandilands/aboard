@@ -25,6 +25,7 @@ import { useTasksView } from "~/components/list/useTasksView";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { OnlyForProjects, useOnlyForProjects } from "~/components/views/OnlyForProjects";
 import { activeView, canAddView, viewNameError } from "~/components/views/views.logic";
 import { cn } from "~/lib/utils";
 import { useHoldsDraft } from "~/lib/drafts";
@@ -434,8 +435,13 @@ function PanelFooter({ field, onDone, onNamed }: { field: FilterField; onDone?: 
   );
 }
 
-const Foot = ({ children }: { children: ReactNode }) => (
-  <div className="flex min-h-11 shrink-0 items-center gap-1.5 border-t border-border/65 px-3 py-1.5 max-md:min-h-15 max-md:pb-[calc(env(safe-area-inset-bottom)+--spacing(2))]">
+const Foot = ({ children, className }: { children: ReactNode; className?: string | undefined }) => (
+  <div
+    className={cn(
+      "flex min-h-11 shrink-0 items-center gap-1.5 border-t border-border/65 px-3 py-1.5 max-md:min-h-15 max-md:pb-[calc(env(safe-area-inset-bottom)+--spacing(2))]",
+      className,
+    )}
+  >
     {children}
   </div>
 );
@@ -444,12 +450,15 @@ function SaveView({ onDone }: { onDone: () => void }) {
   const views = useSavedViews();
   const params = useBoardFilterParams();
   const actions = useViewActions();
+  const choice = useOnlyForProjects(params, false);
   const [name, setName] = useState("");
   useHoldsDraft(name.trim() !== "");
   const error = name.trim() ? viewNameError(views, name) : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!actions.pending && viewNameError(views, name) === null) actions.save(name, params, onDone);
+    // The filters can still be changed while the name is typed, down to none.
+    if (!actions.pending && !choice.empty && viewNameError(views, name) === null)
+      actions.save(name, choice.filters, onDone);
   };
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape, wherever the focus is in it
@@ -464,7 +473,10 @@ function SaveView({ onDone }: { onDone: () => void }) {
       }}
     >
       {error ? <p className="px-3 pt-1.5 text-xs text-destructive-foreground">{error}</p> : null}
-      <Foot>
+      <div className="border-t border-border/65 px-3 pt-2 empty:hidden">
+        <OnlyForProjects choice={choice} />
+      </div>
+      <Foot className={choice.offered ? "border-t-0" : undefined}>
         <div className="min-w-0 flex-1">
           <Input
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- the field takes the place of the button that was pressed
@@ -481,7 +493,12 @@ function SaveView({ onDone }: { onDone: () => void }) {
         <Button variant="ghost" size="xs" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" size="xs" busy={actions.pending} disabled={!name.trim() || error !== null}>
+        <Button
+          type="submit"
+          size="xs"
+          busy={actions.pending}
+          disabled={choice.empty || !name.trim() || error !== null}
+        >
           Save
         </Button>
       </Foot>

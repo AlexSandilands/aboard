@@ -17,6 +17,7 @@ import {
   FILTER_PARAM_KEYS,
   filterParams,
   readFilters,
+  withView,
   type FilterState,
 } from "./boardFilters.logic";
 
@@ -197,15 +198,11 @@ export function useResetFilters() {
   );
 }
 
-/** Replaces the board's filters, the project scope included, with a saved view's. The open task stays. */
+/** Replaces the board's filters with a saved view's, and the project scope when the view has one. The open task stays. */
 export function useApplyFilterParams() {
   const navigate = useNavigate();
   return useCallback(
-    (params: BoardFilterParams) =>
-      navigate({
-        to: "/",
-        search: (prev) => ({ ...boardSearchFrom(prev), ...clearedParams(), project: undefined, ...params }),
-      }),
+    (params: BoardFilterParams) => navigate({ to: "/", search: (prev) => withView(boardSearchFrom(prev), params) }),
     [navigate],
   );
 }

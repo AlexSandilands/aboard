@@ -152,7 +152,7 @@ function RailViews() {
   if (views.length === 0) return null;
   return (
     <RailPanel label={active ? `Views: ${active.name}` : "Views"} icon={<BookmarkIcon />} active={active !== null}>
-      {(close) => <ViewsList views={views} active={active} onPick={close} onRename={close} />}
+      {(close) => <ViewsList views={views} active={active} onPick={close} onEdit={close} />}
     </RailPanel>
   );
 }

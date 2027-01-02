@@ -152,8 +152,8 @@ projects first. The palette's go-to-project still means "show only this project"
 
 ### Saved views
 
-A view is a name and the filter params as they were (`SavedView`: `id`, `name`, `filters`), the project scope included.
-The open task isn't part of it.
+A view is a name and the filter params as they were (`SavedView`: `id`, `name`, `filters`). The project scope is
+part of it only when the user says so, and the open task never is.
 
 - **Where they live.** The `savedViews` app setting, one list in the order the user keeps (`SavedViews`, at most 50,
   names up to 60 characters). It is on the server, so every browser sees the same views, and it is in the **backup
@@ -165,12 +165,18 @@ The open task isn't part of it.
 - **Saving.** **Save view…** in the filter panel asks for a name in its place, and in the palette opens `ViewDialog` (`viewDialog`
   in `useDialogs`). Names are unique ignoring case. It is disabled with nothing to save. Filters are stored normalised
   (`normalizeParams`).
-- **Switching.** The sidebar's **Views** section (hidden until there is one) applies a view on click; rename and delete
-  show on hover (a delete shows a toast with **Undo**). The filter panel's views and the palette's **Views** group do the same. Applying replaces every
-  filter, the project scope included, and leaves the open task.
+- **Projects.** With projects selected, both ask **Only for …** (`OnlyForProjects`), off at first. Ticked, the view has a
+  `project` and goes to those projects; otherwise it has none and keeps the ones the board shows
+  when it is applied, so one view serves every project. With no other filter on, it is ticked and can't be changed, as the
+  projects are all there is to save. Editing keeps the view's own projects, deleted ones too (**Only for deleted projects**),
+  until it is unticked. A view from before the choice has the projects it was saved with.
+- **Switching.** The sidebar's **Views** section (hidden until there is one) applies a view on click; edit (`ViewDialog`: the name, and **Only for …**) and delete
+  show on hover (a delete shows a toast with **Undo**). The filter panel's views and the palette's **Views** group do the same. Applying (`withView`) replaces every
+  filter, the project scope only when the view has one, and leaves the open task.
 - **Active view.** The view whose filters equal the board's now (`activeView`, order- and blank-insensitive) is marked
-  in the sidebar, the filter panel and the palette, and on a phone named in the row of chips. Nothing tracks "the view you came from": change a
-  filter and it is simply no longer that view. Saving again under the same name is refused; rename or delete first.
+  in the sidebar, the filter panel and the palette, and on a phone named in the row of chips. A view without projects
+  matches whichever are shown, and one that names them comes before it. Nothing tracks "the view you came from": change a
+  filter and it is simply no longer that view. Saving again under the same name is refused; edit or delete first.
 
 ## Decisions
 
@@ -191,6 +197,9 @@ The open task isn't part of it.
   Views are work a person builds up and wants on every machine and in a backup, unlike a column's collapse state.
 - **One list, replaced whole.** Views are few and ordered, so a setting holding the list is simpler than a table with
   positions; the cost is that two browsers saving at the same moment, the last write wins.
+- **A view keeps the projects by default.** It used to take the project scope with it always, so "No backlog" saved in one
+  project went back there, and saved with none went to all of them. An absent `project` now means "as they are", which
+  needed no new field; "always every project" is no longer something a view can say.
 
 ## Code map
 
@@ -209,7 +218,8 @@ The open task isn't part of it.
 | `apps/web/src/components/filter/FilterResults.tsx`                   | Nothing found, the strip for mistakes, "Looking in descriptions"      |
 | `apps/web/src/components/filter/useDescriptionSearch.ts`, `DescriptionExcerpt.tsx` | Asking the server, and the text on the card             |
 | `apps/server/src/services/descriptionSearch.ts`                      | The search in descriptions                                            |
-| `apps/web/src/components/views/views.logic.ts`, `ViewDialog.tsx`     | Names, add, rename, remove, the active view; the dialog      |
+| `apps/web/src/components/views/views.logic.ts`, `ViewDialog.tsx`     | Names, add, edit, remove, the active view; the dialog |
+| `apps/web/src/components/views/OnlyForProjects.tsx` | The choice to tie a view to projects |
 | `apps/web/src/state/views.ts`                                        | `useSavedViews`, `useViewActions` over the settings query             |
 | `apps/web/src/components/sidebar/ViewsSection.tsx`                   | The sidebar list                                                      |
 | `apps/server/src/services/settings.ts`                               | Storing `savedViews`, the backup allow-list                           |

@@ -368,7 +368,9 @@ Every filter is part of the page's address, so you can bookmark or share a filte
 button undoes a filter.
 
 To keep a search or a set of filters, choose **Save view…** in the panel (or the command palette) and name it. Saved views
-list under **Views** in the sidebar: click one to apply it, hover to rename or delete it. The command palette and the
+list under **Views** in the sidebar: click one to apply it, hover to edit or delete it. A view keeps the projects
+you are looking at, so the same one works in any of them. To make one that also goes to certain projects, select them and
+tick **Only for …** as you save it, or later when you edit it. The command palette and the
 filter panel switch views too. Views are saved on the server, so they follow you to another browser, and they are
 included in backups.
 
