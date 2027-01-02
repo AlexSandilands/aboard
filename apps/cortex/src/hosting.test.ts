@@ -7,6 +7,14 @@ import { loadBucket } from "@repo/server/bucket";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boardsToRestore, inMemory, replicateConfig, restoreConfig, serverEnv, type Env } from "./hosting.ts";
 
+/** The server's list of boards in `dir`, with these rows: id, name, when it was made and archived, and whether it is the first. */
+function writeList(dir: string, rows: readonly string[]): void {
+  const db = new DatabaseSync(join(dir, "server.sqlite"));
+  db.exec("CREATE TABLE boards (id TEXT, name TEXT, created_at TEXT, archived_at TEXT, is_first INTEGER)");
+  if (rows.length > 0) db.exec(`INSERT INTO boards VALUES ${rows.join(", ")}`);
+  db.close();
+}
+
 const branded = (values: Env): Env =>
   Object.fromEntries(Object.entries(values).map(([key, value]) => [brandEnv(key), value]));
 
@@ -45,16 +53,53 @@ describe("Litestream's config", () => {
   type Entry = { path?: string; dir?: string; replica: Record<string, unknown> };
   const entries = (text: string) => (JSON.parse(text) as { dbs: Entry[] }).dbs;
   const places = (text: string) => entries(text).map((entry) => [entry.path ?? entry.dir, entry.replica.path]);
-  const replica = (values: Env) => entries(replicateConfig(bucket(values), "/data"))[0]!.replica;
+  const replica = (values: Env) => entries(replicateConfig(bucket(values), "/data", false))[0]!.replica;
 
   it("copies the list, the first board and every other one, also those made later", () => {
-    const text = replicateConfig(bucket({ BUCKET_PATH: "mine" }), "/data");
+    const text = replicateConfig(bucket({ BUCKET_PATH: "mine" }), "/data", false);
     expect(places(text)).toEqual([
       [join("/data", "server.sqlite"), "mine-server"],
       [join("/data", "data.sqlite"), "mine"],
       [join("/data", "boards"), "mine-boards"],
     ]);
     expect(entries(text)[2]).toMatchObject({ pattern: "data.sqlite", recursive: true, watch: true });
+  });
+
+  describe("for a data dir", () => {
+    let root: string;
+    beforeEach(() => {
+      root = mkdtempSync(join(tmpdir(), "cortex-replicate-"));
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it("leaves the first board out only when the server surely has none", () => {
+      const first = "('aaaaaaaa', 'Main', '2026-01-03', NULL, 1)";
+      const archivedFirst = "('aaaaaaaa', 'Main', '2026-01-03', '2026-03-01', 1)";
+      const other = "('bbbbbbbb', 'Work', '2026-01-02', NULL, 0)";
+      const file = (name: string, text: string) => (dir: string) => writeFileSync(join(dir, name), text);
+      const list = (rows: string[]) => (dir: string) => writeList(dir, rows);
+      const cases: Array<{ what: string; make: Array<(dir: string) => void>; onTrial?: boolean; copied: boolean }> = [
+        { what: "no list", make: [], copied: true },
+        { what: "an empty list", make: [list([])], copied: true },
+        { what: "the first board", make: [list([first, other])], copied: true },
+        { what: "an archived first board", make: [list([archivedFirst, other])], copied: true },
+        { what: "no first board", make: [list([other])], copied: false },
+        {
+          what: "no first board, but a file the server will take in",
+          make: [list([other]), file("data.sqlite", "")],
+          copied: true,
+        },
+        { what: "an unreadable list", make: [file("server.sqlite", "not a database at all")], copied: true },
+        { what: "no first board, on trial", make: [list([other])], onTrial: true, copied: true },
+      ];
+      for (const { what, make, onTrial = false, copied } of cases) {
+        const dir = mkdtempSync(join(root, "case-"));
+        for (const step of make) step(dir);
+        const paths = places(replicateConfig(bucket({}), dir, onTrial)).map(([at]) => at);
+        const all = [join(dir, "server.sqlite"), join(dir, "data.sqlite"), join(dir, "boards")];
+        expect(paths, `with ${what}`).toEqual(copied ? all : [all[0], all[2]]);
+      }
+    });
   });
 
   it("brings each board back from where the watched folder's copy of it goes", () => {
@@ -76,7 +121,7 @@ describe("Litestream's config", () => {
   });
 
   it("hides a $ from Litestream, which would read a variable's name after it", () => {
-    const text = replicateConfig(bucket({ BUCKET_SECRET_ACCESS_KEY: "se$cret" }), "/data");
+    const text = replicateConfig(bucket({ BUCKET_SECRET_ACCESS_KEY: "se$cret" }), "/data", false);
     expect(text).not.toContain("$");
     expect(text).toContain(String.raw`se\x24cret`);
   });
@@ -113,12 +158,7 @@ describe("boardsToRestore", () => {
     ];
     for (const { what, boards, back } of rows) {
       const dir = mkdtempSync(join(dataDir, "row-"));
-      if (boards) {
-        const db = new DatabaseSync(join(dir, "server.sqlite"));
-        db.exec(`CREATE TABLE boards (id TEXT, name TEXT, created_at TEXT, archived_at TEXT, is_first INTEGER);
-          INSERT INTO boards VALUES ${boards.join(", ")}`);
-        db.close();
-      }
+      if (boards) writeList(dir, boards);
       expect(boardsToRestore(dir), `with ${what}`).toEqual(back);
     }
   });

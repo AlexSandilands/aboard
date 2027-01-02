@@ -139,7 +139,7 @@ function prepareData(bucket: BucketConfig | null, dataDir: string, env: NodeJS.P
   }
   // Litestream watches it from the start, so it has to be there.
   mkdirSync(join(dataDir, BOARDS_FOLDER), { recursive: true });
-  configure(replicateConfig(bucket, dataDir));
+  configure(replicateConfig(bucket, dataDir, onTrial));
 }
 
 const orFail = <T>(work: () => T): T => {
