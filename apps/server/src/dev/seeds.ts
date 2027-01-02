@@ -1,5 +1,7 @@
 import {
+  CHECK_FAILED_KEY_PREFIX,
   checkFlags,
+  customAutomationKey,
   DEFAULT_REVIEWER_SLOT,
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
@@ -1756,7 +1758,7 @@ const huge: Scenario = (s) => {
  * The showcase board with Sail set up, for Settings → Automations: the agent automations in Preview (so the
  * sandbox never starts an agent) with a few "would" runs this week, Auto-archive on, a failed run to retry, an agent's
  * proposed automation to say yes to, a custom automation whose tool slot is empty and one with a check script, an agent's proposed
- * change to that one, and recurring rules in three projects.
+ * change to that one, one paused by three checks that couldn't reach GitHub, and recurring rules in three projects.
  */
 const sail: Scenario = (s, opts) => {
   showcase(s, opts);
@@ -1943,6 +1945,34 @@ const sail: Scenario = (s, opts) => {
       slots: [{ name: "tracker", label: "Issue tracker search", description: "Finds issues by text." }],
     },
   });
+  // Failed checks that say why: three in a row for a network failure pause it in one project until it resumes by itself,
+  // and one for a lasting cause in another is still counting.
+  const redMain = s.customAutomations.create({
+    name: "Main is red",
+    trigger: { kind: "schedule", schedule: { kind: "minutes", everyMinutes: 15 } },
+    action: {
+      kind: "agent",
+      prompt: "Find out why {{item.key}} failed on main and open a task with the fix.",
+      check: { language: "node", body: "// Reads main's last full run; prints nothing in the sandbox.\n" },
+    },
+  });
+  const failedCheck = (projectId: string, n: number, exit: number, reason: string, output: string) => {
+    const run = s.sail.record({
+      automation: customAutomationKey(redMain.id),
+      candidate: {
+        dedupeKey: `${CHECK_FAILED_KEY_PREFIX}${projectId}:seed-${n}:${redMain.updatedAt}`,
+        summary: `run the check of "${redMain.name}"`,
+        projectId,
+      },
+      dryRun: false,
+    });
+    if (!run) return;
+    s.sail.start(run.id);
+    s.sail.finish(run.id, { status: "failed", error: `The check exited with ${exit}: ${reason}`, detail: output });
+  };
+  const noHost = "fatal: unable to access 'https://github.com/acme/storefront/': Could not resolve host: github.com";
+  if (first) for (const n of [1, 2, 3]) failedCheck(first.id, n, 128, noHost, `${noHost}\n`);
+  if (second) failedCheck(second.id, 1, 1, "gh: Bad credentials (HTTP 401)", "gh: Bad credentials (HTTP 401)\n");
   // A task trigger, so its Where step has labels and Tasks in epics: only in the first project, skipping epics.
   const firstProject = s.projects.list()[0];
   s.customAutomations.create({

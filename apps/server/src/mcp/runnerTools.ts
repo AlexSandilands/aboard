@@ -3,10 +3,17 @@ import type { CarriedFile, T3ThreadRef } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ZodRawShape } from "zod";
-import { CortexUnreachableError, beforeTheCall, unanswered, type CortexLink } from "../fleet/runner/cortexLink.ts";
+import type { AppContext } from "../app.ts";
+import {
+  CallNotSentError,
+  CortexUnreachableError,
+  beforeTheCall,
+  unanswered,
+  type CortexLink,
+} from "../fleet/runner/cortexLink.ts";
 import type { AgentBoards } from "../fleet/runner/agentBoards.ts";
 import { askHeld, askInTime, callSignal } from "../fleet/runner/heldAsk.ts";
-import { namedFolder } from "../fleet/runner/namedFolder.ts";
+import { FOLDER_ARGUMENTS, type FolderArgument, namedFolder, withHomeFolders } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../imageFile.ts";
 import { READ_TOOLS, boardField, endedWith } from "./boardRouting.ts";
@@ -73,16 +80,29 @@ interface Prepared {
   origins: Record<string, string>;
 }
 
-/** The arguments that name a folder on this machine, and what each becomes on Cortex. */
-interface FolderArgument {
-  folder: string;
-  projectId: string;
-  repository: string;
+/**
+ * A run's call with each folder it names that is a project set up here as that project on the board, whose server can't
+ * look up this machine's folders. Any other folder goes as it was, for the server to answer that it knows none: a run on
+ * text anyone can write is told nothing of other folders here, and names no project it couldn't before.
+ */
+export async function withBoardProjects(app: AppContext, args: Args): Promise<Args> {
+  const { services, runner } = app;
+  let out = withHomeFolders(args);
+  for (const ids of FOLDER_ARGUMENTS) {
+    const path = out[ids.folder];
+    if (typeof path !== "string") continue;
+    const named = await namedFolder(path, callSignal(), runner?.runGit, runner?.folderGate).catch((error: unknown) => {
+      if (error instanceof CallNotSentError) throw error;
+      return null;
+    });
+    const project = named && findProject(services, { workspacePath: path }, undefined, named.gitTop);
+    const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
+    if (!boardId) continue;
+    const { [ids.folder]: _folder, ...rest } = out;
+    out = { ...rest, [ids.projectId]: boardId };
+  }
+  return out;
 }
-const FOLDER_ARGUMENTS: readonly FolderArgument[] = [
-  { folder: "workspacePath", projectId: "projectId", repository: "repository" },
-  { folder: "moveToWorkspacePath", projectId: "moveToProjectId", repository: "moveToRepository" },
-];
 
 /**
  * Wraps every tool registered on `server` after this call, for a runner: each call is passed on to the Cortex it works
@@ -173,7 +193,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
 
   /** The call as Cortex runs it, with the files it names on this machine and, for a link, the session's terminal. */
   const prepare = async (name: string, args: Args): Promise<Prepared> => {
-    let out: Args = { ...args };
+    let out: Args = withHomeFolders(args);
     const origins: Record<string, string> = {};
     for (const ids of FOLDER_ARGUMENTS) {
       const path = out[ids.folder];

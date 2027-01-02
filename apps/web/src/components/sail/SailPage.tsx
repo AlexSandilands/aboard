@@ -42,7 +42,7 @@ import { TurnOnFirst } from "./TurnOn";
 import { needsYouCounts } from "./sail.logic";
 import { AutomationsSplit, customOf, type ListedAutomation } from "./AutomationsSplit";
 import { HINT_ICONS, useApplyHint, type HintTarget } from "./HealthSections";
-import { pausedForRun } from "./health.logic";
+import { pauseDetail, pausedForRun } from "./health.logic";
 import { pauseDeliveryText } from "./fleet.logic";
 import type { SettingId } from "~/components/settings/shell/settingsIndex.logic";
 
@@ -192,7 +192,7 @@ function NeedsYou({
               {titleOf(pause.automation)} paused itself in {pause.projectTitle}
             </NeedTitle>
           }
-          description={`${pause.reason} · ${formatRelativeTimeLabel(pause.pausedAt)}`}
+          description={pauseDetail(pause)}
           control={
             <>
               <EditingControls>

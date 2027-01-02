@@ -13,6 +13,8 @@ export interface AutoPauseRow {
   runId: string | null;
   /** When it lifts itself, for a pause made only by passing errors; null when only the user can lift it. */
   resumeAt: string | null;
+  /** Failed checks up to this don't count towards the next pause: the check script has ended cleanly since. */
+  checkPassedAt: string | null;
 }
 
 interface Row {
@@ -23,6 +25,7 @@ interface Row {
   counted_from: string | null;
   run_id: string | null;
   resume_at: string | null;
+  check_passed_at: string | null;
 }
 
 const toPause = (r: Row): AutoPauseRow => ({
@@ -33,6 +36,7 @@ const toPause = (r: Row): AutoPauseRow => ({
   countedFrom: r.counted_from,
   runId: r.run_id,
   resumeAt: r.resume_at,
+  checkPassedAt: r.check_passed_at,
 });
 
 /** Typed access to sail_auto_pauses: automations that paused themselves in a project. */
@@ -80,6 +84,16 @@ export function createSailAutoPausesRepo(sql: Sql) {
          WHERE automation = ? AND project_id = ?`,
         automation,
         projectId,
+      );
+    },
+    /** Counts failed checks again only from `at`; a pause standing now stays as it is. */
+    checkPassed(automation: string, projectId: string, at: string): void {
+      sql.run(
+        `INSERT INTO sail_auto_pauses (automation, project_id, check_passed_at) VALUES (?, ?, ?)
+         ON CONFLICT (automation, project_id) DO UPDATE SET check_passed_at = excluded.check_passed_at`,
+        automation,
+        projectId,
+        at,
       );
     },
     /** Lifts the pause, and counts failures again only from `at`. */

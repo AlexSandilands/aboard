@@ -284,6 +284,37 @@ describe("reassigning a task", { timeout: 30_000 }, () => {
     expect(t.originHead(t.worktree.branch)).toBe(last);
     expect(t.ran.filter((args) => args[0] === "push")).toHaveLength(1);
     expect(t.board.services.holds.toGiveUp(t.machine.id)).toEqual([]);
+    // The answer that arrived says what the lost one did.
+    expect(t.gaveUp()).toMatchObject([
+      {
+        machine: "engine",
+        stopped: ["a command"],
+        pushed: [{ branch: t.worktree.branch, count: 1, commits: [{ sha: last }] }],
+      },
+    ]);
+  });
+
+  it("answers a loss it is asked about again with what both tries pushed to a branch, newest first", async () => {
+    const t = await setup();
+    const remote = "github.com/acme/app";
+    const carried = {
+      task: t.board.services.tasks.summary(t.task.id),
+      project: { id: t.project.id, title: "App", remote, remoteUrl: `https://${remote}` },
+    };
+    const giveUp = () => t.engine.integrations.runnerHost.release.giveUp(t.task.id, carried, 2);
+    const commits = (count: number, name: string) =>
+      Array.from({ length: count }, (_, i) => {
+        git(t.worktree.path, "commit", "--quiet", "--allow-empty", "-m", `${name} ${i}`);
+        return git(t.worktree.path, "rev-parse", "HEAD");
+      }).toReversed();
+    const first = commits(2, "first");
+    expect((await giveUp()).pushed).toMatchObject([{ count: 2, commits: first.map((sha) => ({ sha })) }]);
+    // Until that one is over: asked before, the board would join it.
+    await new Promise((done) => setImmediate(done));
+    const second = commits(19, "second");
+    // 20 are named, the rest counted.
+    const named = [...second, first[0]].map((sha) => ({ sha }));
+    expect((await giveUp()).pushed).toMatchObject([{ branch: t.worktree.branch, count: 21, commits: named }]);
   });
 });
 

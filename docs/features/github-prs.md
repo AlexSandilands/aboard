@@ -520,7 +520,8 @@ each opening its launch dialog with `fixLinkId` set (`useDialogs().openT3Launch(
 
 When a task in Review has every polled PR finished and at least one merged, it moves to Done as actor
 `github`. This happens when a poll (or a merge) sees the last PR finish, and when a task enters Review
-with its PRs already finished. PRs that aren't polled and were never fetched (other sites, or GitHub hosts the board isn't signed in
+with its PRs already finished. A task that was reopened needs a PR merged since (`mergedAt`, or one seen merging just now): the
+older ones don't finish it again. PRs that aren't polled and were never fetched (other sites, or GitHub hosts the board isn't signed in
 to) never hold it back, except on github.com, which always counts (`holdsTasks`): while the login's status is
 still unknown, one merge mustn't finish a task whose other PR is open.
 

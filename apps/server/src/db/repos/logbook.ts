@@ -95,6 +95,16 @@ export function createLogbookRepo(sql: Sql) {
         )?.at ?? null
       );
     },
+    /** When a task was last moved out of Done, or null when it never was. */
+    lastReopenedAt(taskId: string): string | null {
+      return (
+        sql.get<{ at: string }>(
+          `SELECT at FROM logbook_entries WHERE task_id = ? AND type = 'status_changed'
+           AND json_extract(payload_json, '$.from') = 'done' ORDER BY id DESC LIMIT 1`,
+          taskId,
+        )?.at ?? null
+      );
+    },
     /** The most recent `limit` events for a task, oldest first. */
     recent(taskId: string, limit: number): LogbookEntry[] {
       return sql

@@ -75,6 +75,8 @@ interface Alarm {
   commit?: string;
   firstRed?: string;
   spell?: string;
+  judged?: string | null;
+  urls?: string[];
   left?: number;
 }
 
@@ -122,10 +124,12 @@ it("calls one red spell the same whatever fails in it, and looks again at a new 
   expect(others).toEqual([]);
   const spell = `red since ${runs[0]!.at}`;
   expect(first).toMatchObject({ spell, kind: "red", commit: bad, firstRed: bad, failures: failed.failures });
+  expect(first!.judged).toBe(runs[0]!.at);
 
   const next = merge(2);
-  publish(run(next, 1, failed), ...runs);
-  expect(alarms()).toMatchObject([{ key: first!.key, commit: next, firstRed: bad }]);
+  const newer = run(next, 1, failed);
+  publish(newer, ...runs);
+  expect(alarms()).toMatchObject([{ key: first!.key, commit: next, firstRed: bad, judged: newer.at }]);
   publish(run(next, 1, { ok: false, failures: ["image: failure"] }), ...runs);
   expect(alarms()).toMatchObject([{ spell }]);
   expect(alarms()[0]!.key).not.toBe(first!.key);
@@ -183,8 +187,18 @@ it("is red from the start, before any run was green", () => {
 it("says when the runs stop: main moved hours ago and nothing has judged it", () => {
   const seen = merge(20);
   merge(4);
-  publish(run(seen, 19));
-  expect(alarms()).toMatchObject([{ kind: "silent" }]);
+  const last = run(seen, 19);
+  publish(last);
+  const spell = `silent since ${last.at}`;
+  expect(alarms()).toMatchObject([{ kind: "silent", spell, key: expect.stringMatching(/:0$/) }]);
+});
+
+it("looks again every day while the runs stay stopped, as the same spell", () => {
+  const seen = merge(90);
+  merge(50);
+  const last = run(seen, 89);
+  publish(last);
+  expect(alarms()).toMatchObject([{ spell: `silent since ${last.at}`, key: expect.stringMatching(/:2$/) }]);
 });
 
 it("says when no run has left a result hours after the workflow came", () => {
@@ -194,7 +208,10 @@ it("says when no run has left a result hours after the workflow came", () => {
   expect(alarms()).toEqual([]);
   git(origin, "reset", "-q", "--hard", "HEAD~1");
   merge(4, workflow);
-  expect(alarms()).toMatchObject([{ kind: "silent", key: "silent:never" }]);
+  expect(alarms()).toMatchObject([{ kind: "silent", key: "silent:never:0", spell: "silent from the start" }]);
+  git(origin, "reset", "-q", "--hard", "HEAD~1");
+  merge(30, workflow);
+  expect(alarms()).toMatchObject([{ kind: "silent", key: "silent:never:1", spell: "silent from the start" }]);
 });
 
 it("names a test that keeps failing and then passing", () => {
@@ -203,8 +220,10 @@ it("names a test that keeps failing and then passing", () => {
   const runs = [run(now, 0, unsteady), run(now, 0, unsteady), run(now, 0)];
   publish(...runs);
   expect(alarms()).toEqual([]);
-  publish(run(now, 0, unsteady), ...runs);
-  expect(alarms()).toMatchObject([{ kind: "unsteady", failures: ["apps/a.test.ts"] }]);
+  const third = run(now, 0, { ...unsteady, url: "https://ci.example/third" });
+  publish(third, ...runs);
+  const urls = [third.url, runs[0]!.url, runs[1]!.url];
+  expect(alarms()).toMatchObject([{ kind: "unsteady", failures: ["apps/a.test.ts"], urls }]);
 });
 
 it("fails, rather than staying quiet, when it can't reach the repository", () => {

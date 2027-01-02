@@ -71,6 +71,48 @@ describe("moving Review tasks to Done when their PR merges", () => {
     expect(status()).toBe("done");
   });
 
+  it("isn't finished again by what merged before it was reopened, only by a newer merge", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-10-01T12:00:00.500Z") });
+    try {
+      const { s, task, links, status } = setup("review", [1]);
+      const merged = (mergedAt?: string): PrSnapshot => ({ ...pr("merged"), ...(mergedAt ? { mergedAt } : {}) });
+      const through = (...statuses: TaskStatus[]) => {
+        for (const to of statuses) s.tasks.move(task.id, { status: to }, "agent");
+      };
+      s.links.setSnapshot(links[0]!.id, merged("2026-10-01T11:00:00Z"));
+      expect(status()).toBe("done");
+      vi.setSystemTime(Date.parse("2026-10-02T12:00:00.500Z"));
+      through("planned", "in_progress", "review");
+      expect(status()).toBe("review");
+      const link = (n: number) => s.links.add(task.id, { value: `https://github.com/acme/app/pull/${n}` }, "agent").id;
+      // One linked late that had merged before, and one closed, bring nothing new either.
+      s.links.setSnapshot(link(2), merged("2026-10-01T11:30:00Z"));
+      s.links.setSnapshot(link(3), pr("closed"));
+      through("in_progress", "review");
+      expect(status()).toBe("review");
+      expect(s.tasks.detail(task.id).events.filter((e) => e.type === "note")).toEqual([]);
+
+      const fix = link(4);
+      s.links.setSnapshot(fix, pr("open"));
+      s.links.setSnapshot(fix, merged("2026-10-02T12:30:00Z"));
+      expect(status()).toBe("done");
+      expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({ payload: { mergedPr: "acme/app#4" } });
+
+      // GitHub needn't say when: one seen merging now is new.
+      through("in_progress", "review");
+      s.links.setSnapshot(link(5), merged());
+      expect(status()).toBe("done");
+      // And once it was seen while the task was in progress, a merge after the reopening finishes it in Review.
+      vi.setSystemTime(Date.parse("2026-10-03T12:00:00.500Z"));
+      through("in_progress");
+      s.links.setSnapshot(link(6), merged("2026-10-03T12:30:00Z"));
+      through("review");
+      expect(status()).toBe("done");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("with a target branch", () => {
     const into = (baseRef: string | undefined): PrSnapshot => ({ ...pr("merged"), baseRef, defaultBranch: "main" });
     const targeted = (prNumbers = [1]) => {

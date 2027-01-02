@@ -150,6 +150,26 @@ describe("epics", () => {
     expect(s.tasks.summary(epic.id).rollup).toMatchObject({ total: 2, done: 2 });
   });
 
+  it("brings an archived task back when it is moved out of Done, and its archived epic with it", () => {
+    const { s, epic, child } = setup();
+    const a = child("A");
+    const b = child("B");
+    for (const t of [a, b]) s.tasks.move(t.id, { status: "done" }, "user");
+    s.tasks.update(epic.id, { archived: true }, "user");
+    const moved = s.tasks.move(a.id, { status: "planned" }, "agent");
+    expect(moved).toMatchObject({ status: "planned", archivedAt: null });
+    expect(s.tasks.detail(a.id).events.slice(-2)).toMatchObject([
+      { type: "status_changed", payload: { from: "done", to: "planned" } },
+      { type: "unarchived", actor: "agent" },
+    ]);
+    expect(s.tasks.summary(epic.id)).toMatchObject({ archivedAt: null, status: "planned" });
+    expect(s.tasks.summary(b.id).archivedAt).not.toBeNull();
+
+    // Out of any other column it stays archived.
+    s.tasks.update(a.id, { archived: true }, "user");
+    expect(s.tasks.move(a.id, { status: "backlog" }, "agent").archivedAt).not.toBeNull();
+  });
+
   it("creates an epic with its tasks all or nothing", () => {
     const { s, project, other } = setup();
     const a = s.tasks.create({ projectId: project.id, title: "A", plan: plan("a") });

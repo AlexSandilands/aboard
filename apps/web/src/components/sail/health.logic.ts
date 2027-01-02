@@ -1,4 +1,5 @@
-import type { AutomationWeek, SailAutoPause, SailHint, SailRun } from "@repo/contracts";
+import { type AutomationWeek, clockTime, type SailAutoPause, type SailHint, type SailRun } from "@repo/contracts";
+import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 
 /** One day's bar in This week: its height out of 1 (the busiest day is 1), and the failed part of it. */
 export interface WeekBar {
@@ -40,6 +41,12 @@ export function pausedText(pauses: readonly SailAutoPause[]): string | null {
   if (pauses.length === 0) return null;
   return pauses.length === 1 ? `Paused in ${pauses[0]!.projectTitle}` : `Paused in ${pauses.length} projects`;
 }
+
+/** Why an automation paused itself in a project and when, and when it resumes by itself if nobody has to. */
+export const pauseDetail = ({ reason, pausedAt, resumeAt }: SailAutoPause): string =>
+  [reason, formatRelativeTimeLabel(pausedAt), resumeAt ? `resumes by itself at ${clockTime(resumeAt)}` : null]
+    .filter(Boolean)
+    .join(" · ");
 
 /**
  * Whether the run's automation has paused itself in the run's project. A retry there would only wait for Resume, so

@@ -9,6 +9,7 @@ const passing = [
   `Couldn't fetch origin: error: cannot lock ref 'refs/remotes/origin/t3/server-freeze': is at ${A} but expected ${B}`,
   "fatal: Unable to create '/w/app/.git/index.lock': File exists.",
   "ssh: connect to host github.com port 22: Connection timed out",
+  "fatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 503",
 ];
 
 /** What looks like a lock or the network, and would be tried again for ever if it were taken for one. */
@@ -21,6 +22,8 @@ const lasting = [
   `error: cannot lock ref 'refs/remotes/origin/a': is at ${A} but expected ${B}\nerror: cannot lock ref 'refs/remotes/origin/b': 'refs/remotes/origin/b/c' exists; cannot create 'refs/remotes/origin/b'`,
   "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
   "fatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 403",
+  "fatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 500",
+  "The requested URL returned error: 503",
   "fatal: unable to access 'https://github.com/a/b/': SSL certificate problem: self-signed certificate",
   "connect ECONNREFUSED 127.0.0.1:5432",
   "Claude Code stopped: timed out after 60 minutes",

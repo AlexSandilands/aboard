@@ -255,7 +255,16 @@ export function createLinksService(
     if (task.status !== "review" || task.archivedAt !== null || task.kind === "epic") return;
     const links = repos.links.forTasks([task.id]).map(toLink);
     if (!prsCompleteTask(links, deps.polls)) return;
-    const allMerged = polledPrs(links, deps.polls).filter((l) => l.snapshot?.state === "merged");
+    const reopenedAt = repos.logbook.lastReopenedAt(task.id);
+    // What merged before the task was reopened wasn't enough, so it finishes nothing now. One seen merging just now
+    // counts when GitHub didn't say when that was.
+    const isNew = (l: PolledPr) => {
+      if (reopenedAt === null) return true;
+      const mergedAt = l.snapshot?.mergedAt;
+      return mergedAt ? Date.parse(mergedAt) >= Date.parse(reopenedAt) : l.id === creditLinkId;
+    };
+    const allMerged = polledPrs(links, deps.polls).filter((l) => l.snapshot?.state === "merged" && isNew(l));
+    if (allMerged.length === 0) return;
     const merged = allMerged.filter((l) => reachedTarget(task.id, l.ref, l.snapshot));
     if (merged.length === 0) return noteOtherBase(task.id, allMerged);
     const pr = merged.find((l) => l.id === creditLinkId) ?? merged[0]!;

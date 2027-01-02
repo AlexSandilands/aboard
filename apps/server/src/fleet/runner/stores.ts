@@ -31,7 +31,7 @@ import type { MachinePairing } from "./outward.ts";
 import { ASK_WITHIN_MS, CortexUnreachableError, beforeTheCall, unanswered, type CortexLink } from "./cortexLink.ts";
 import { asAgentCall, askHeld, callSignal, untilReady } from "./heldAsk.ts";
 import { severalBoards } from "./agentBoards.ts";
-import { namedFolder } from "./namedFolder.ts";
+import { namedFolder, withHomeFolders } from "./namedFolder.ts";
 import { FolderSilentError, openProjectFolder } from "./projectFolders.ts";
 import { createSessionSharingFile } from "./sessionSharing.ts";
 import type { InFlight, RunnerScope } from "./types.ts";
@@ -460,7 +460,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     call: ToolCall,
     names: CallNames,
   ): Promise<StoreRoute & { line?: string | undefined }> {
-    const { projectId, workspacePath, repository } = placeOf(call.args);
+    const { projectId, workspacePath, repository } = placeOf(withHomeFolders(call.args));
     const machine = first.services.settings.get().machineName;
     const wanted = boardNamedBy(call);
     try {
@@ -531,7 +531,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     const away = await stillAway(cortex);
     if (away !== null) return refusedCall(call.id, away);
     if (cortex.choosesBoard() === false) return refusedCall(call.id, cantTakeBoard(cortex.board.name));
-    const route = await chosenByCortex(cortex, call, callNames(call.args));
+    const route = await chosenByCortex(cortex, call, callNames(withHomeFolders(call.args)));
     if (route.to !== "store") return refusedCall(call.id, route.message);
     if (route.boardId === boardId) return null;
     return refusedCall(call.id, `CONFLICT: This connection is for one board alone, so it can't reach "${wanted}".`);
@@ -578,7 +578,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     // Each call in a batch may be for another board, and the first store's answer would guess, as the board server's would.
     if (call === "batch") return refusedBatch();
     const refused = (text: string): Response => refusedCall(call.id, text);
-    const names = callNames(call.args);
+    const names = callNames(withHomeFolders(call.args));
     const route: StoreRoute & { line?: string | undefined } = chooses
       ? await chosenByCortex(cortex, call, names)
       : await routeAmongStores(names, routedStores(), overrides.runnerHost?.folderLooks);

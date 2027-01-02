@@ -200,7 +200,7 @@ A script that prints a key it printed before, in the same run, counts it once.
 
 **When it goes wrong.** A check that exits non-zero, times out, has no interpreter, prints more than the limit, or
 prints a line that isn't a JSON object with a key (a stray `Done!` is enough) fails as a whole: no agent starts, and one
-failed run is recorded with the error and the end of the script's output. Nothing is flagged on a task, since a
+failed run is recorded with the error, which says why when the script printed that to stderr, and the end of the script's output. Nothing is flagged on a task, since a
 schedule has none: look at the automation's **Run history**. That run also keeps the check from running again until the
 next slot (or until you edit the automation), so a broken script doesn't run every minute.
 

@@ -427,6 +427,8 @@ export const TASK_CHANGING_COMMANDS = [
           : "Moving a task no machine holds to in_progress or review puts it on the machine you call from; one the user set to run on another machine is refused. ") +
         "With auto-review on, moving to review opens a local review round and the result tells you how to run " +
         "the review loop; finish it before opening the PR (a PR opened earlier is reviewed on GitHub too), then always open the PR and link it, even if findings are still open at the round limit (list them in the PR description), or push to the PR already linked. Otherwise link the PR before moving to review. " +
+        "Moving a task out of Done reopens it: an archived one is unarchived, and pull requests merged before then don't " +
+        "finish it again, only one merged later does. " +
         "beforeTask/afterTask optionally position it within the column. An epic's status follows its tasks, so it " +
         "isn't moved, with two exceptions. An integration epic stays in Review once its tasks are done, until its PR " +
         "from its branch merges into the default branch; when it merged some other way, move_task(epic, done) marks " +

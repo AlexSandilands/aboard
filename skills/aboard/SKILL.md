@@ -301,7 +301,8 @@ number from before the move is answered with where the task is now and its uuid.
 7. **Status transitions.** `in_progress` while implementing → `review` when the work is done → `done`
    when merged or verified. If `move_task` returns `PLAN_REQUIRED`, call `set_plan` first. If the move to
    `review` says a local review round is open, run the review loop (below) **before** opening the PR, and
-   open it when the loop ends; otherwise open and link the PR, then move to `review`.
+   open it when the loop ends; otherwise open and link the PR, then move to `review`. Moving a task out of Done reopens
+   it: an archived one is unarchived, and only a PR merged after that finishes it, so leave its old PRs linked.
 8. **Close what's already handled.** If a task was delivered by another task, duplicates one, or is no
    longer wanted, `close_task` it with resolution `completed` / `duplicate` (plus `byTask: "#N"`) or
    `wont_do`. It moves to Done without a plan and the other task shows it also resolved this one. Don't

@@ -38,6 +38,7 @@ describe("the verdict", () => {
   it.each<[string, Needs, PartResult[], string]>([
     ["a job failed", { static: { result: "failure" } }, results, "static: failure"],
     ["a job was cancelled", { windows: { result: "cancelled" } }, results, "windows: cancelled"],
+    ["GitHub had no machine for the Mac app", { mac: { result: "abandoned" } }, results, "mac: abandoned"],
     ["a job that had to run was skipped", { static: { result: "skipped" } }, results, "static: skipped"],
     ["the image was planned and skipped", { image: { result: "skipped" } }, results, "image: skipped"],
     ["the Mac app ran unplanned and failed", { mac: { result: "failure" } }, results, "mac: failure"],
@@ -195,6 +196,11 @@ describe("the plan", () => {
     expect(plan({ green: true, state: recovered })).toMatchObject({ run: true, mac: true });
     expect(plan({ state: { ...recovered, runs: [red, ...recovered.runs] } }).run).toBe(true);
     expect(plan({ state: { ...recovered, runs: [red, red, ...recovered.runs] } }).run).toBe(false);
+    // A run that only lacked a machine found nothing wrong with the commit, so it isn't a try. One that also failed is.
+    const noMac = { ...red, failures: ["mac: abandoned"] };
+    expect(plan({ state: { ...EMPTY, runs: [noMac, red, noMac, noMac] } })).toMatchObject({ run: true, mac: true });
+    const both = { ...red, failures: ["mac: abandoned", "static: failure"] };
+    expect(plan({ state: { ...state, runs: [both, both] } }).run).toBe(false);
     for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: twice, event }).run).toBe(true);
   });
 
@@ -205,6 +211,12 @@ describe("the plan", () => {
     };
     expect(plan({ state: ended(0.5) }).run).toBe(false);
     expect(plan({ state: ended(0.75) }).run).toBe(true);
+    // One that only lacked a machine isn't a try, but the next start waits for a machine as long as after any other.
+    const noMac = (hours: number): State => {
+      const [run] = ended(hours, "new").runs;
+      return { ...state, runs: [{ ...run!, ok: false, failures: ["mac: abandoned"] }] };
+    };
+    expect([plan({ state: noMac(0.5) }).run, plan({ state: noMac(0.75) }).run]).toEqual([false, true]);
     // Neither a run of a branch nor a release's of an older commit holds main back.
     for (const commit of ["branch", "old"]) expect(plan({ state: ended(0, commit) }).run).toBe(true);
     for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: ended(0), event }).run).toBe(true);

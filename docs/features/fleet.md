@@ -1761,15 +1761,18 @@ machine pushed ([above](#reassigning-a-task)), and the Logbook's `branch_forked`
 
 A machine that loses a task (taken back, pulled back, reassigned, or deleted meanwhile) is told with
 `POST /fleet/tasks/:id/give-up`, carrying the task: at once when it is connected, else in the hand-back pass after
-Cortex next reads its log (`holds.toGiveUp`). Asked twice it answers the same (`GaveUp`, by its id), so a lost answer
-costs nothing. A machine that refuses is asked again after `HAND_BACK_RETRY_MS`. Each give-up answers one loss, by its
-fence count (`fence`, [the dispatch fence](#the-dispatch-fence)): a late reply to an earlier one leaves a later loss of
-the same task waiting for its own, and on the machine a later loss waits for the one being given up, then stops again,
-as what started since is its to stop. A task no longer on the board (deleted, or gone with a whole-board restore,
-`gone_holds`, kept in the database until it answers) is given up by its id alone: what works on it there stops, and
-nothing is pushed. A task restored on its own replaces the one its machine held, which is told the same way as a
-take-back. After a restore the give-up also carries the task's links from before it (`links`), which the machine stops
-beside the task's own: the backup's copy may not name a session that runs there.
+Cortex next reads its log (`holds.toGiveUp`). Asked again for the same loss, because its answer was lost, it stops and
+pushes again and answers with what both tries did (`GaveUp`, by the same id), so a lost answer costs nothing. It keeps
+that report in memory (`reports` in `runnerRelease.ts`): a later loss doesn't repeat one already answered, and a runner
+restarted between the two asks no longer has it, so the Logbook then misses what the first try did. A machine that
+refuses is asked again after `HAND_BACK_RETRY_MS`. Each give-up answers one loss, by its fence count (`fence`,
+[the dispatch fence](#the-dispatch-fence)): a late reply to an earlier one leaves a later loss of the same task waiting
+for its own, and on the machine a later loss waits for the one being given up, then stops again, as what started since
+is its to stop. A task no longer on the board (deleted, or gone with a whole-board restore, `gone_holds`, kept in the
+database until it answers) is given up by its id alone: what works on it there stops, nothing is pushed, and no report
+is kept, as it has no Logbook. A task restored on its own replaces the one its machine held, which is told the same way
+as a take-back. After a restore the give-up also carries the task's links from before it (`links`), which the machine
+stops beside the task's own: the backup's copy may not name a session that runs there.
 
 1. **What is going is [stopped](#stopping-a-running-task)** there.
 2. **What wasn't pushed is** (`fleet/runner/leftovers.ts`): in each worktree made for the task, uncommitted work is
@@ -2905,7 +2908,8 @@ way:
   `moveToRepository`): the project whose folder the user chose here, else the repository `origin` names, else a project
   of its own for that folder on this machine. The `origin` read for each folder goes beside the arguments too
   (`origins` on `CallToolParams`), so Cortex can tell the folder's own remote from a `repository` the agent named
-  ([adding a folder](cortex.md#adding-a-folder)).
+  ([adding a folder](cortex.md#adding-a-folder)). `~` stands for this machine's home folder (`withHomeFolders`), for the board's choice
+  too: an automation's prompt names a checkout as `~/…`.
 - `images` on `update_step` are read here and carried along (`files`); Cortex stores them from what came, and refuses a
   path that didn't. `get_task`'s images are fetched here ([images](#images)).
 - `link`: the runner drops a `tmux` the agent gave and sends the terminal it found for the session beside the
@@ -2976,7 +2980,8 @@ wakes Cortex's open read of the change log when an entry is appended.
 
 An agent of a run Cortex sent (Orchestrate's look over a project, a custom automation) asks this way too. Its run tools
 on the machine pass each board tool on with the run's id (`callRunTool`, `findRunPr`), and Cortex answers only for a run
-it sent to that machine itself and that is still going ([Cortex](cortex.md#work-without-a-task)).
+it sent to that machine itself and that is still going ([Cortex](cortex.md#work-without-a-task)). A folder such a call
+names goes as the board's project when it is one set up on the machine (`withBoardProjects`); any other goes as it was.
 
 ### Numbers given by a machine
 

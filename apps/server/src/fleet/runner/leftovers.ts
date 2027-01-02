@@ -12,7 +12,7 @@ import { messageOf } from "../../integrations/util.ts";
 const PUSH_TRIES = 3;
 const PUSH_RETRY_MS = 5_000;
 /** Commits named in the Logbook; the rest are counted. */
-const COMMITS_SHOWN = 20;
+export const COMMITS_SHOWN = 20;
 /** A new file past this isn't work an agent wrote: a build, a download. It stays where it is. */
 const MAX_NEW_FILE_BYTES = 5 * 1024 * 1024;
 

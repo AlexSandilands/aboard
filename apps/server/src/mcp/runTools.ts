@@ -13,7 +13,7 @@ import { TASK_SESSION_NOTE_MAX, TASK_SESSION_REQUEST_TTL_MS } from "../services/
 import { registerHostSlice } from "./hostTools.ts";
 import { registerResultTool } from "./resultTool.ts";
 import { registerWorkspaceTools } from "./workspaceTools.ts";
-import { guardRunnerTools, isRepeatable } from "./runnerTools.ts";
+import { guardRunnerTools, isRepeatable, withBoardProjects } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
 import { CallNotSentError, CortexUnreachableError, unanswered } from "../fleet/runner/cortexLink.ts";
 import { errorResult, run, textResult, type ToolContext } from "./shared.ts";
@@ -535,6 +535,7 @@ const unansweredOn =
 /**
  * Sends every call of the tools registered on `server` after this to the cloud server the run came from, naming only
  * the run: what it may call, on which project, and whether it is still going are the server's to judge (ADR 0032).
+ * Only the folders a call names are this machine's to read (`withBoardProjects`).
  */
 function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void {
   const { bridge } = app.integrations.runnerHost;
@@ -542,7 +543,7 @@ function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void
   server.registerTool = ((name: string, config: unknown) =>
     register(name, config, async (args: Record<string, unknown>) => {
       try {
-        const asked = { runId: grant.runId, name, arguments: args ?? {} };
+        const asked = { runId: grant.runId, name, arguments: await withBoardProjects(app, args ?? {}) };
         const reply = CallToolReply.parse(
           await bridge.requestHeld("callRunTool", asked, { repeat: name === MACHINE_STATUS || isRepeatable(name) }),
         );

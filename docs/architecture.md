@@ -285,7 +285,7 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `sail_settings` | A Sail automation's mode and config for one project or epic; the row for every project is the server's ([sail](features/sail.md))               |
 | `sail_recurring` | Recurring-task rules: project, the task's title, details and labels, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
 | `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, whether it started an agent, runner details, the machine it was sent to and ran on, cost, error, needs attention |
-| `sail_auto_pauses` | An automation paused in one project after failing there several times in a row, until the user resumes it or, when only passing errors caused it, `resume_at` |
+| `sail_auto_pauses` | An automation paused in one project after failing there several times in a row, until the user resumes it or, when only passing errors caused it, `resume_at`; and when its check script last passed after failing |
 | `repo_pr_reviews` | What Sail last did on each other person's pull request it reviews that no task links to. Not part of a backup |
 | `task_session_requests` | Orchestrate's requests for a new agent session on a task, kept once taken up or dropped. Not part of a backup |
 | `session_usage`, `session_usage_cursor`, `session_usage_thread` | Tokens agents spent, per session, day and model, with how far each source file was read and the sessions behind a T3 thread ([token usage](features/token-usage.md)) |
