@@ -209,6 +209,40 @@ healthy
 holds later "$work"
 stop
 
+# copied: the files and folders the running Litestream is told of. Only those, as its config has the bucket's keys.
+copied() {
+  docker exec "$server" node -p '
+    JSON.parse(require("node:fs").readFileSync("/tmp/litestream.yml", "utf8").replaceAll("\\x24", "$")).dbs.map((db) => db.path ?? db.dir).join(" ")'
+}
+
+step "Doesn't have Litestream wait for a first board that was deleted, and goes on copying the others"
+without=("${bucket[@]}" "${inside[@]}" -e "${prefix}_BUCKET_PATH=without")
+new_volume without
+start "${without[@]}"
+healthy
+work=$(api POST /api/boards '{"name":"Work","color":200}' | field id)
+[ "$(copied)" = "/data/server.sqlite /data/data.sqlite /data/boards" ] || fail "Litestream should copy the first board: $(copied)"
+main=$(api GET /api/boards | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).boards.find((b) => b.name === "Main").id')
+api POST "/api/boards/$main/archive" > /dev/null
+api DELETE "/api/boards/$main" '{"name":"Main"}' > /dev/null
+# Not with stop: Litestream ends with 1, as what it kept beside the deleted board's database went with the board.
+docker stop -t 30 "$server" > /dev/null
+start "${without[@]}"
+healthy
+[ "$(copied)" = "/data/server.sqlite /data/boards" ] || fail "Litestream shouldn't be told of the deleted first board: $(copied)"
+write without-first "$work"
+# It gives up on a database that isn't there after 30 seconds.
+sleep 40
+grep -qF "timeout waiting for db initialization" <<< "$(docker logs "$server" 2>&1)" && fail "Litestream waits for a database that isn't there"
+stop
+new_volume withoutback
+start "${without[@]}"
+healthy
+holds without-first "$work"
+[ "$(copied)" = "/data/server.sqlite /data/boards" ] || fail "Litestream shouldn't be told of a first board on the new volume: $(copied)"
+docker exec "$server" test ! -e /data/data.sqlite || fail "the deleted first board came back"
+stop
+
 step "Brings the one board back from a bucket from before there were several"
 docker exec "$bucket_server" rm -rf /buckets/boards/several-server /buckets/boards/several-boards
 # It remembers what a folder had.

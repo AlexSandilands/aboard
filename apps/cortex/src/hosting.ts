@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { brandEnv } from "@repo/contracts";
 import {
@@ -112,14 +113,31 @@ const boardEntry = (bucket: BucketConfig, dataDir: string, board: BoardPlace): E
 });
 
 /**
- * Litestream's config for copying every database in `dataDir` to the bucket. It watches the boards' folder, so a board
- * made while the server runs is copied too, to the place `restoreConfig` looks for it in.
+ * Whether Litestream is told of the first board's database, for which it otherwise waits forever, warning every minute.
+ * Only left out when the list has boards, none of them the first, and no such file is there either: the server makes or
+ * takes in a first board only as it starts, with an empty list or from that file. When unsure it stays, as a needless
+ * warning is better than a board without a backup.
  */
-export function replicateConfig(bucket: BucketConfig, dataDir: string): string {
+export function copiesFirstBoard(dataDir: string): boolean {
+  if (existsSync(boardDatabase(dataDir, FIRST))) return true;
+  try {
+    const boards = boardsOnDisk(dataDir) ?? [];
+    return boards.length === 0 || boards.some((board) => board.first);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Litestream's config for copying every database in `dataDir` to the bucket. It watches the boards' folder, so a board
+ * made while the server runs is copied too, to the place `restoreConfig` looks for it in. A version on trial may have left
+ * a list that can't be read here, so `onTrial` keeps the first board without looking.
+ */
+export function replicateConfig(bucket: BucketConfig, dataDir: string, onTrial: boolean): string {
   const watched = { dir: join(dataDir, BOARDS_FOLDER), pattern: BOARD_DB_FILE, recursive: true, watch: true };
   return litestreamConfig(bucket, [
     listEntry(bucket, dataDir),
-    boardEntry(bucket, dataDir, FIRST),
+    ...(onTrial || copiesFirstBoard(dataDir) ? [boardEntry(bucket, dataDir, FIRST)] : []),
     { at: watched, to: boardsBucketPath(bucket) },
   ]);
 }

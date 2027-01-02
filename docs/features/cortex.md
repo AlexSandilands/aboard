@@ -579,7 +579,11 @@ A server with [several boards](boards.md) has each of them in the bucket, and th
 
 - **Copying.** Litestream watches the `boards` folder (`replicateConfig`), so a board made while the server runs is copied
   without a restart. Litestream gives up on a new database that is locked as it appears, until its file is written again, so
-  the server writes the file of one Litestream hasn't got once a minute (`offerToLitestream`).
+  the server writes the file of one Litestream hasn't got once a minute (`offerToLitestream`). The first board is named in
+  the config by its file, and Litestream warns every minute about a file that isn't there. So the entry point leaves it out
+  when the list has boards, none of them the first, and there is no `data.sqlite` in the data dir (`copiesFirstBoard`). When
+  unsure it stays in, as for a new server, a list that can't be read or a version on trial, whose list isn't looked at. The warning
+  can therefore go on until the next start after an update, and after the first board is deleted.
 - **Bringing back.** The list comes first, then each board on it, archived ones too (`restoreConfig`, as Litestream only
   restores what its config names). One whose copy can't be read stops the start, and the log says which. One the bucket has no copy
   of is a warning, and the Boards page shows that it couldn't be opened. Without a list in the bucket, the bucket is from
