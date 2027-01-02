@@ -31,7 +31,7 @@ export function OnlyForProjects({
 }) {
   if (names.length === 0) return null;
   return (
-    <label className="flex w-fit max-w-full cursor-pointer items-center gap-2 text-sm has-disabled:cursor-default max-md:min-h-11 max-md:text-base">
+    <label className="flex w-fit max-w-full cursor-pointer items-center gap-2 text-sm has-disabled:cursor-default has-disabled:text-muted-foreground max-md:min-h-11 max-md:text-base">
       <input
         type="checkbox"
         className="size-4 shrink-0 accent-primary"

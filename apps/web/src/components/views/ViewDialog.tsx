@@ -1,3 +1,4 @@
+import { parseProjectScope } from "@repo/contracts";
 import { useEffect, useState, type FormEvent } from "react";
 import { useBoardFilterParams } from "~/components/board/boardNavigation";
 import { Button } from "~/components/ui/button";
@@ -12,6 +13,7 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
+import { useProjectIds } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { useSavedViews, useViewActions } from "~/state/views";
 import { OnlyForProjects, useOnlyForProjects } from "./OnlyForProjects";
@@ -44,9 +46,14 @@ function ViewForm({
   useEffect(() => {
     if (dialog.kind === "edit" && !editing) onDone();
   }, [dialog.kind, editing, onDone]);
-  // A view's own projects, or the board's to tie it to.
-  const project = editing?.filters.project ?? params.project;
-  const choice = useOnlyForProjects({ ...(editing?.filters ?? params), project }, Boolean(editing?.filters.project));
+  const order = useProjectIds();
+  // A view's own projects, or the board's to tie it to, also when none of its own exist any more. Kept from the start, as
+  // the saved view changes in the cache before the dialog closes.
+  const [start] = useState(() => {
+    const own = parseProjectScope(editing?.filters.project, order).length > 0 ? editing?.filters.project : undefined;
+    return { filters: { ...(editing?.filters ?? params), project: own ?? params.project }, tied: own !== undefined };
+  });
+  const choice = useOnlyForProjects(start.filters, start.tied);
   const error = name.trim() ? viewNameError(views, name, editing?.id) : null;
 
   const submit = (event: FormEvent) => {
