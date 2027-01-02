@@ -1,5 +1,5 @@
 import { SAVED_VIEW_NAME_MAX, SAVED_VIEWS_MAX, type BoardFilterParams, type SavedView } from "@repo/contracts";
-import { normalizeParams, sameFilters } from "~/components/board/boardFilters.logic";
+import { isEmptyView, normalizeParams, sameFilters } from "~/components/board/boardFilters.logic";
 
 /** Why a view can't have this name, or null when it can. `ignoreId` is the view being renamed. */
 export function viewNameError(views: ReadonlyArray<SavedView>, name: string, ignoreId?: string): string | null {
@@ -60,7 +60,27 @@ export function activeView(views: ReadonlyArray<SavedView>, params: BoardFilterP
   );
 }
 
-/** What the choice to tie a view to these projects is called. */
+/**
+ * What a view is saved or edited from: its filters with the projects it could be tied to, and whether it is tied now. A
+ * view keeps its own projects, deleted ones too, so a new name changes only the name; any other can be tied to the board's.
+ */
+export function viewToSave(saved: BoardFilterParams | undefined, board: BoardFilterParams) {
+  const filters = saved ?? board;
+  return { filters: { ...filters, project: saved?.project || board.project }, tied: Boolean(saved?.project) };
+}
+
+/** What saving gives with the choice to tie the view `chosen` or not. */
+export function withProjectChoice(filters: BoardFilterParams, chosen: boolean) {
+  const free = { ...filters, project: undefined };
+  // With no other filter, the projects are all there is to save.
+  const must = Boolean(filters.project) && isEmptyView(free);
+  const checked = chosen || must;
+  const result = checked ? filters : free;
+  return { must, checked, filters: result, empty: isEmptyView(result) };
+}
+
+/** What the choice to tie a view to these projects is called. None are left when they were all deleted. */
 export function onlyForText(projects: ReadonlyArray<string>): string {
+  if (projects.length === 0) return "Only for deleted projects";
   return `Only for ${projects.length > 2 ? `these ${projects.length} projects` : projects.join(" and ")}`;
 }

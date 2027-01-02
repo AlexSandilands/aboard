@@ -1,6 +1,4 @@
-import { parseProjectScope } from "@repo/contracts";
 import { useEffect, useState, type FormEvent } from "react";
-import { isEmptyView } from "~/components/board/boardFilters.logic";
 import { useBoardFilterParams } from "~/components/board/boardNavigation";
 import { Button } from "~/components/ui/button";
 import {
@@ -14,11 +12,10 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
-import { useProjectIds } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { useSavedViews, useViewActions } from "~/state/views";
 import { OnlyForProjects, useOnlyForProjects } from "./OnlyForProjects";
-import { viewNameError } from "./views.logic";
+import { viewNameError, viewToSave } from "./views.logic";
 
 /** Names a new saved view (the board's filters as they are now), or edits one's name and projects. Opened by `useDialogs`. */
 export function ViewDialog() {
@@ -47,23 +44,15 @@ function ViewForm({
   useEffect(() => {
     if (dialog.kind === "edit" && !editing) onDone();
   }, [dialog.kind, editing, onDone]);
-  const order = useProjectIds();
-  // A view's own projects, or the board's to tie it to, also when none of its own exist any more. A view of nothing but
-  // such projects keeps them, so that changing its name changes only that. Kept from the start, as the saved view changes
-  // in the cache before the dialog closes.
-  const [start] = useState(() => {
-    const saved = editing?.filters;
-    const keeps =
-      parseProjectScope(saved?.project, order).length > 0 || (saved && isEmptyView({ ...saved, project: undefined }));
-    const own = keeps ? saved?.project : undefined;
-    return { filters: { ...(editing?.filters ?? params), project: own ?? params.project }, tied: own !== undefined };
-  });
+  // Kept from the start, as the saved view changes in the cache before the dialog closes.
+  const [start] = useState(() => viewToSave(editing?.filters, params));
   const choice = useOnlyForProjects(start.filters, start.tied);
+  const nothing = !editing && choice.empty;
   const error = name.trim() ? viewNameError(views, name, editing?.id) : null;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (viewNameError(views, name, editing?.id)) return;
+    if (nothing || viewNameError(views, name, editing?.id)) return;
     const done = () => {
       onDone();
       toastManager.add({ type: "success", title: "View saved" });
@@ -94,7 +83,11 @@ function ViewForm({
       </DialogPanel>
       <DialogFooter>
         <DialogClose render={<Button variant="ghost" type="button" />}>Cancel</DialogClose>
-        <Button type="submit" busy={actions.pending} disabled={actions.pending || !name.trim() || error !== null}>
+        <Button
+          type="submit"
+          busy={actions.pending}
+          disabled={actions.pending || nothing || !name.trim() || error !== null}
+        >
           Save
         </Button>
       </DialogFooter>

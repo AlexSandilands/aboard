@@ -168,7 +168,8 @@ part of it only when the user says so, and the open task never is.
 - **Projects.** With projects selected, both ask **Only for …** (`OnlyForProjects`), off at first. Ticked, the view has a
   `project` and goes to those projects; otherwise it has none and keeps the ones the board shows
   when it is applied, so one view serves every project. With no other filter on, it is ticked and can't be changed, as the
-  projects are all there is to save. A view from before the choice has the projects it was saved with.
+  projects are all there is to save. Editing keeps the view's own projects, deleted ones too (**Only for deleted projects**),
+  until it is unticked. A view from before the choice has the projects it was saved with.
 - **Switching.** The sidebar's **Views** section (hidden until there is one) applies a view on click; edit (`ViewDialog`: the name, and **Only for …**) and delete
   show on hover (a delete shows a toast with **Undo**). The filter panel's views and the palette's **Views** group do the same. Applying (`withView`) replaces every
   filter, the project scope only when the view has one, and leaves the open task.

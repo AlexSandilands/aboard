@@ -456,7 +456,9 @@ function SaveView({ onDone }: { onDone: () => void }) {
   const error = name.trim() ? viewNameError(views, name) : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!actions.pending && viewNameError(views, name) === null) actions.save(name, choice.filters, onDone);
+    // The filters can still be changed while the name is typed, down to none.
+    if (!actions.pending && !choice.empty && viewNameError(views, name) === null)
+      actions.save(name, choice.filters, onDone);
   };
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape, wherever the focus is in it
@@ -474,7 +476,7 @@ function SaveView({ onDone }: { onDone: () => void }) {
       <div className="border-t border-border/65 px-3 pt-2 empty:hidden">
         <OnlyForProjects choice={choice} />
       </div>
-      <Foot className={choice.names.length > 0 ? "border-t-0" : undefined}>
+      <Foot className={choice.offered ? "border-t-0" : undefined}>
         <div className="min-w-0 flex-1">
           <Input
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- the field takes the place of the button that was pressed
@@ -491,7 +493,12 @@ function SaveView({ onDone }: { onDone: () => void }) {
         <Button variant="ghost" size="xs" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" size="xs" busy={actions.pending} disabled={!name.trim() || error !== null}>
+        <Button
+          type="submit"
+          size="xs"
+          busy={actions.pending}
+          disabled={choice.empty || !name.trim() || error !== null}
+        >
           Save
         </Button>
       </Foot>
