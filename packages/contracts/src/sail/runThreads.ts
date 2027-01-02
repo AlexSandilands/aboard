@@ -3,6 +3,7 @@ import { customAutomationId } from "./customAutomations.ts";
 import { SAIL_FIX_PRS } from "../reviews/prReview.ts";
 import { prWaitsForLocalReview, reviewIsInProgress } from "../reviews/reviews.ts";
 import type { TaskLink, TaskSummary } from "../schemas.ts";
+import { taskLabel } from "../taskNumbers.ts";
 
 // What the board can tell about a T3 thread or terminal session a Sail run handed work to. Such a run ends once
 // its thread has started, its nudge was sent or its terminal opened, long before the agent is done, so automations
@@ -402,6 +403,13 @@ export function leftBehind(
   if (link.kind !== "agent_session" && link.kind !== "t3_thread") return false;
   return linkMachineOf(link) !== codeAt;
 }
+
+/** Why a session `leftBehind` can't be opened again: the task moved since, or had started elsewhere when it ran. */
+export const leftBehindReason = (
+  task: Pick<TaskSummary, "number"> & Partial<Pick<TaskSummary, "numberPrefix">>,
+  ranOn: string | undefined,
+): string =>
+  `This session ran on ${ranOn ?? "this machine"}, and ${taskLabel(task)} has started and isn't there. Start a new session on it from the hand-off menu.`;
 
 /** How long Review PRs leaves a PR after its head moved, so a run of pushes settles before it is reviewed. */
 export const PR_SETTLE_MS = 2 * 60_000;

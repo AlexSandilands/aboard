@@ -28,6 +28,7 @@ import {
   sessionWritesCode,
   isFollowUpThread,
   leftBehind,
+  leftBehindReason,
   type T3LaunchOptions,
   type TaskLink,
   remoteRepo,
@@ -362,7 +363,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
    */
   const movedT3Options = (taskId: string, options: T3LaunchOptions): T3LaunchOptions =>
     withMovedT3Branches(deps.services().tasks.summary(taskId), options);
-  /** Why a started task's session can't be opened again: the task has moved to another machine since. */
+  /** Why a started task's session can't be opened again: the task isn't where it ran. */
   const sessionMovedAway = (link: Extract<TaskLink, { kind: "agent_session" }>): string | null => {
     if (!link.taskId) return null;
     const s = deps.services();
@@ -376,9 +377,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // A machine the board no longer has can't be told apart: left as it is.
     if (task.hold && !holder) return null;
     if (!leftBehind(task, link, holder?.instanceId ?? null)) return null;
-    const was = link.ref.machine?.name ?? "this machine";
-    const now = holder?.name ?? "this machine";
-    return `This session ran on ${was}, and ${taskLabel(task)} has moved to ${now} since: its code is there now. Start a new session on it from the hand-off menu.`;
+    return leftBehindReason(task, link.ref.machine?.name);
   };
   const sessions = createAgentSessionsIntegration({
     services: deps.services,

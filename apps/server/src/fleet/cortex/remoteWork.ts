@@ -59,6 +59,7 @@ import {
   taskTarget,
   heldForUpdateReason,
   leftBehind,
+  leftBehindReason,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, notingHeadless, readRunnerOptions } from "../../sail/runnerOptions.ts";
@@ -1428,10 +1429,7 @@ export function createRemoteWork(deps: {
     if (!on || on.id === holderInstance) return null;
     const task = s.tasks.summary(taskId);
     if (leftBehind(task, link, holderInstance)) {
-      throw new AppError(
-        "CONFLICT",
-        `This session ran on ${on.name}, and ${taskLabel(task)} has started and isn't there. Start a new session on it from the hand-off menu.`,
-      );
+      throw new AppError("CONFLICT", leftBehindReason(task, on.name));
     }
     const machine = s.fleet.byInstance(on.id);
     if (!machine)

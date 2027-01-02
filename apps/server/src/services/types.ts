@@ -620,7 +620,7 @@ export interface LinksService {
   /**
    * The session and thread links that name this machine (its instance id) and are read there whoever holds their task:
    * those of epics, which no machine holds, and of Backlog and Planned tasks, whose planning chats run wherever the user
-   * opened them, may wait for an answer, and hold Start planned back until they are done. Any other task's only while the last word is that an agent works.
+   * opened them, may wait for an answer, and hold Start planned back until they are done. Another open task's also when it was never read, and any other's only while the last word is that an agent works.
    */
   namingMachine(instanceId: string): TaskLink[];
   /** Session and thread links with no status yet, those of archived tasks too: what a bring or a restore leaves. */

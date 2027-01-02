@@ -136,7 +136,7 @@ export function createLinksRepo(sql: Sql) {
     /**
      * The session and thread links that name the machine and are read there whoever holds their task: those of epics and
      * of Backlog and Planned tasks, whose planning sessions run where the user started them. Of another open task, one
-     * never read yet: a started task without a plan can be planned with others. Of any other, an archived one too, only
+     * never read yet: it was planned and started before its chat was read. Of any other, an archived one too, only
      * while the last word is not a quiet one: read once more, it isn't left saying that an agent works.
      */
     namingMachine(instanceId: string): LinkRow[] {
