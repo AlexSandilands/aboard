@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { folderKey } from "../../sail/worktrees.ts";
 import { silentFolders } from "../../test/silentFolders.ts";
 import { createFolderLooks, ownFolder } from "./folderLooks.ts";
-import { createTurns } from "./folderReads.ts";
+import { createTurns, foldersBeingRead } from "./folderReads.ts";
 
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), `${BRAND.id}-looks-`)));
 const at = (...parts: string[]) => join(home, ...parts);
@@ -35,6 +35,10 @@ describe("looking folders up", () => {
     expect(looks.last(at("notes"))).toBeNull();
     expect(looks.place(`${at("notes")}/`).key).toBe(folderKey(at("notes")));
     expect([looks.silent(at("nas")), looks.silent(at("notes"))]).toEqual([true, false]);
+    // Named for as long as the read is out, not only while it is waited for.
+    expect(foldersBeingRead()).toEqual([at("nas")]);
+    await drive.release();
+    expect(foldersBeingRead()).toEqual([]);
   });
 });
 

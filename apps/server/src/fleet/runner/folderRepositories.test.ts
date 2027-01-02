@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { browseDirectory } from "../../fs.ts";
-import { createTurns, type InTurn } from "./folderReads.ts";
+import { createTurns, foldersBeingRead, type InTurn } from "./folderReads.ts";
 import { withRepositories } from "./folderRepositories.ts";
 
 const dirs: string[] = [];
@@ -38,8 +38,11 @@ describe("the folders of a listing", () => {
     // A link that doesn't answer takes nothing from the folders themselves.
     const stuck = createTurns();
     let reads = 0;
-    const turn: InTurn = (ask, deadline) => stuck(() => (++reads > 2 ? new Promise<never>(() => {}) : ask()), deadline);
-    const listed = await withRepositories(browseDirectory(root), { turn, ms: 50 });
+    const turn: InTurn = (ask, deadline, folder) =>
+      stuck(() => (++reads > 2 ? new Promise<never>(() => {}) : ask()), deadline, folder);
+    const listing = browseDirectory(root);
+    const listed = await withRepositories(listing, { turn, ms: 50 });
     expect(listed.map((e) => e.name)).toEqual(["app", "zoo"]);
+    expect(foldersBeingRead()).toEqual([listing.links[0]!.fullPath]);
   });
 });

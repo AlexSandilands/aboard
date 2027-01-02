@@ -77,11 +77,11 @@ function run(
   });
 }
 
-const END = JSON.stringify(new URL("./endProcess.ts", import.meta.url).href);
+const source = (path: string) => JSON.stringify(new URL(path, import.meta.url).href);
 let scripts = 0;
 function script(body: string): string {
   const file = join(home, `script-${++scripts}.mjs`);
-  writeFileSync(file, `import { closeAndEnd } from ${END};\n${body}`);
+  writeFileSync(file, `import { closeAndEnd } from ${source("./endProcess.ts")};\n${body}`);
   return file;
 }
 
@@ -101,12 +101,18 @@ describe.concurrent("ending the process", () => {
     "ends as a failure with a read that never returns, once closed and with the exit handlers run",
     async () => {
       const ended = await run(
-        script(`${STUCK}
+        script(`import { open } from "node:fs/promises";
+          import { createFolderLooks } from ${source("./fleet/runner/folderLooks.ts")};
+          import { createFolderGate, foldersBeingRead } from ${source("./fleet/runner/folderReads.ts")};
+          const stuck = () => open(${JSON.stringify(pipe)}, "r");
+          // Both are given up on first, as a runner's are long before it ends.
+          await createFolderGate({ open: stuck, ms: 50, drive: async (folder) => folder })("/nas/app");
+          await createFolderLooks().read("/nas/other", stuck, Date.now() + 50);
           process.on("exit", (code) => console.log("exit", code));
-          await closeAndEnd(async () => console.log("closed"), 75, { folders: () => ["/nas/app"] });`),
+          await closeAndEnd(async () => console.log("closed"), 75, { folders: foldersBeingRead });`),
       );
       expect(ended).toMatchObject({ code: null, signal: "SIGKILL" });
-      expect(ended.out).toMatch(/^closed\n.*FSReqPromise, reading \/nas\/app\nexit 75\n$/);
+      expect(ended.out).toMatch(/^closed\n.*FSReqPromise, reading \/nas\/app, \/nas\/other\nexit 75\n$/);
     },
     PROCESS_TEST_TIMEOUT,
   );
