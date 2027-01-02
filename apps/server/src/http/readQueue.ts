@@ -1,7 +1,8 @@
 import type { IncomingMessage } from "node:http";
 import { setImmediate } from "node:timers/promises";
-import { GITHUB_APP_PATH, SERVER_MOVE_ALLOWED_PATH, SESSION_PATH } from "@repo/contracts";
+import { BRAND, GITHUB_APP_PATH, SERVER_MOVE_ALLOWED_PATH, SESSION_PATH } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
+import { leaveOut } from "./caller.ts";
 
 // What keeps a Cortex answering while it is asked for more reads than it can do (docs/architecture.md#too-many-reads).
 // Everything runs on one thread, so reads that came first would keep a health check, a machine's connection and a change
@@ -11,12 +12,19 @@ import type { Context, MiddlewareHandler } from "hono";
 /** The longest that what comes in meanwhile keeps the next read waiting, so that reads go on whatever else there is. */
 const TAKE_IN_MS = 250;
 
+/**
+ * How many reads wait at most; more are refused. Each holds a connection and some memory, so without an end to it, clients that
+ * ask faster than they are answered and don't give up would use up both, and then nothing gets in any more. Twenty windows of an
+ * older version that each ask for 47 Planned cards at once still fit.
+ */
+const MOST_WAITING = 1_000;
+
 export interface ReadQueue {
   /** Something new came in: a connection, or a request on one. */
   arrived(): void;
   /**
-   * Goes behind the guard: has a read wait for its turn, and leaves it out once its client has gone. `refusedSince` is the
-   * guard's answer to one it wouldn't let in any more: that can be a long time after it did.
+   * Goes behind the guard: has a read wait for its turn, leaves it out once its client has gone, and refuses it when too many
+   * wait. `refusedSince` is the guard's answer to one it wouldn't let in any more: that can be a long time after it did.
    */
   behind(refusedSince: (c: Context) => Response | null): MiddlewareHandler;
 }
@@ -42,9 +50,19 @@ const isStraight = (path: string): boolean =>
   path === SERVER_MOVE_ALLOWED_PATH ||
   path.startsWith(`${GITHUB_APP_PATH}/`);
 
+/** Nobody gets this: 499 is what proxies log for a client that closed its request. */
+const nobodyWaits = (): Response => new Response(null, { status: 499 });
+
+const tooMany = (): Response =>
+  Response.json(
+    { error: { code: "UNAVAILABLE", message: `${BRAND.name} has too much to do. Try again in a moment.` } },
+    { status: 503, headers: { "retry-after": "5" } },
+  );
+
 /** One for a server, whatever boards it has: they share the thread. */
-export function createReadQueue(): ReadQueue {
-  const waiting: Waiting[] = [];
+export function createReadQueue(most = MOST_WAITING): ReadQueue {
+  /** In the order they came. */
+  const waiting = new Set<Waiting>();
   let arrivals = 0;
   let running = false;
 
@@ -65,15 +83,14 @@ export function createReadQueue(): ReadQueue {
 
   const run = async () => {
     running = true;
-    while (waiting.length > 0) {
+    while (waiting.size > 0) {
       await takeIn();
-      let next = waiting.shift();
-      while (next && isGone(next)) {
-        next.start(false);
-        next = waiting.shift();
+      for (const next of waiting) {
+        const wanted = !isGone(next);
+        // Its work follows at once, before the next turn. One that then waits for something holds nobody up.
+        next.start(wanted);
+        if (wanted) break;
       }
-      // Its work follows at once, before the next turn. One that then waits for something holds nobody up.
-      next?.start(true);
     }
     running = false;
   };
@@ -85,13 +102,30 @@ export function createReadQueue(): ReadQueue {
       // None for a call this process makes to itself, such as what a machine asks over its connection.
       const incoming = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming;
       if ((method !== "GET" && method !== "HEAD") || !incoming || isStraight(path)) return next();
-      const wanted = await new Promise<boolean>((start) => {
-        waiting.push({ incoming, start });
+      const leave = (answer: Response) => {
+        leaveOut(c);
+        return answer;
+      };
+      // Gone while the guard looked at it, so its `close` has been.
+      if (incoming.destroyed) return leave(nobodyWaits());
+      if (waiting.size >= most) return leave(tooMany());
+      const wanted = await new Promise<boolean>((done) => {
+        // Not only when its turn comes: until then it would take the place of one that is still wanted.
+        const gone = () => one.start(false);
+        const one: Waiting = {
+          incoming,
+          start(isWanted) {
+            waiting.delete(one);
+            incoming.off("close", gone);
+            done(isWanted);
+          },
+        };
+        waiting.add(one);
+        incoming.once("close", gone);
         if (!running) void run();
       });
-      // Nobody gets this: 499 is what proxies log for a client that closed its request.
-      if (!wanted) return new Response(null, { status: 499 });
-      return refusedSince(c) ?? next();
+      const refusal = wanted ? refusedSince(c) : nobodyWaits();
+      return refusal ? leave(refusal) : next();
     },
   };
 }

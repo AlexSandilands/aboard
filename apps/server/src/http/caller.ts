@@ -11,6 +11,8 @@ export interface Caller {
   managesNow?: () => boolean;
   /** The guard let the request through as one from a device that can manage Cortex (managePaths.ts). */
   asManager?: boolean;
+  /** No route has seen the request: it was answered while it waited for its turn (readQueue.ts). */
+  leftOut?: boolean;
 }
 
 /**
@@ -77,6 +79,15 @@ export function passedAsManager(c: Context): void {
  * as it likes, so whoever reads one asks again once it is here.
  */
 export const lostManage = (c: Context): boolean => callers.get(c)?.asManager === true && !canManage(c);
+
+/** Says that no route sees this request. */
+export function leaveOut(c: Context): void {
+  const caller = callers.get(c);
+  if (caller) callers.set(c, { ...caller, leftOut: true });
+}
+
+/** Whether the request was answered before any route saw it, so its credential hasn't been used for anything. */
+export const wasLeftOut = (c: Context): boolean => callers.get(c)?.leftOut === true;
 
 /** The device whose credential the guard accepted for this request; null for one that needed none. */
 export const deviceOf = (c: Context): Device | null => callers.get(c)?.device ?? null;

@@ -45,6 +45,7 @@ import {
   ownerAtBrowser,
   passedAsManager,
   setCaller,
+  wasLeftOut,
 } from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
 import { cameThroughServe } from "../integrations/signIn/serveSocket.ts";
@@ -380,10 +381,11 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     const refused = refusedToManage(c, path, reading);
     if (refused) return refused;
     await withHeaders(c, next, origin);
-    // An agent's first request, unless the route refused it: some have a check of their own, such as `ownerOnly`. A
+    // An agent's first request, unless the route refused it: some have a check of their own, such as `ownerOnly`. Nor one
+    // that no route saw: its credential may have run out while it waited, and would never end if it were kept then. A
     // machine's credential is in use once it has joined, which the Fleet says.
     const agent = accepted.kind === "client" || accepted.kind === "connector";
-    if (agent && accepted.expiresAt !== null && c.res.status !== 403) devices.keep(accepted.id);
+    if (agent && accepted.expiresAt !== null && c.res.status !== 403 && !wasLeftOut(c)) devices.keep(accepted.id);
   };
 }
 

@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { request } from "node:http";
 import { DEVICES_PATH } from "@repo/contracts";
 import { Hono, type Context } from "hono";
@@ -38,14 +39,28 @@ const PICK = "/api/tasks/1/machine-pick";
 
 describe("reads on a Cortex with more of them than it can do", () => {
   it("answers health checks meanwhile", async () => {
-    const { server, headers } = await slowCortex(40);
+    const { server, pick, headers } = await slowCortex(40);
     // Four times what it can do, on a connection each, from a browser that is signed in.
     const flood = { port: server.port, paths: [PICK], headers, perSecond: 100, giveUpMs: 300 };
-    const { answered, health } = await floodFromOutside(flood, 2_500);
+    const { answered, failed, health } = await floodFromOutside(flood, 2_500);
     // Without the queue the slowest takes 7 s here, and a host gives up after ten or so and restarts the server. With it they
     // take some 30 ms; the limit is far above that because one took just over a second, once in some 200 runs.
     expect(Math.max(...health)).toBeLessThan(2_500);
     expect(answered).toBeGreaterThan(0);
+    expect(failed).toBe(0);
+    // It was the slow read that was asked for, and its answers that were counted.
+    expect(pick.mock.calls.length).toBeGreaterThanOrEqual(answered);
+  });
+
+  it("refuses some once too many wait, and answers health checks meanwhile, when no client gives up", async () => {
+    const { server, pick, headers } = await slowCortex(10);
+    const flood = { port: server.port, paths: [PICK], headers, perSecond: 800, giveUpMs: 60_000 };
+    const { answered, refused, failed, health } = await floodFromOutside(flood, 2_500);
+    expect(Math.max(...health)).toBeLessThan(2_500);
+    expect(refused).toBeGreaterThan(0);
+    expect(answered).toBeGreaterThan(0);
+    expect(failed).toBe(0);
+    expect(pick.mock.calls.length).toBeGreaterThanOrEqual(answered);
   });
 
   it("skips those whose client has gone, never a change, which goes first, and a read that waits holds up no other", async () => {
@@ -143,14 +158,82 @@ describe("reads on a Cortex with more of them than it can do", () => {
     expect(failed).not.toHaveBeenCalled();
   });
 
-  it("skips one whose connection the server dropped, before Node has marked its request", async () => {
-    const app = new Hono();
-    const read = vi.fn<(c: Context) => Response>((c) => c.text("read"));
-    app.use(createReadQueue().behind(() => null)).get("/api/board", read);
-    const ask = (dropped: boolean) =>
-      app.request("/api/board", {}, { incoming: { destroyed: false, socket: { destroyed: dropped } } });
-    expect((await ask(true)).status).toBe(499);
-    expect(read).not.toHaveBeenCalled();
-    expect((await ask(false)).status).toBe(200);
+  it("keeps no unused credential that ran out, or whose client went, while its first read waited", async () => {
+    const { server, pick, headers } = await slowCortex(0);
+    const { devices } = server.ctx.services;
+    const add = (name: string) => devices.add({ kind: "client", name });
+    const [ranOut, went, used] = [add("Ran out"), add("Went"), add("Used")];
+    const read = (token: string, signal?: AbortSignal) =>
+      ownFetch(`${server.url}${PICK}`, {
+        headers: { authorization: `Bearer ${token}` },
+        ...(signal ? { signal } : {}),
+      }).then(
+        (res) => res.status,
+        () => "gone",
+      );
+    const given = new AbortController();
+    let waiting: Promise<(number | string)[]> | null = null;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    pick.mockImplementation(() => {
+      // By the third, the two are in the queue.
+      if (pick.mock.calls.length === 3) {
+        given.abort();
+        vi.setSystemTime(new Date(new Date(ranOut.device.expiresAt!).getTime() + 1000));
+      }
+      busyFor(20);
+      return null;
+    });
+    try {
+      const first = Array.from({ length: 3 }, () => ownFetch(`${server.url}${PICK}`, { headers }));
+      waiting = Promise.all([read(ranOut.token), read(went.token, given.signal)]);
+      await Promise.all(first);
+      expect(await waiting).toEqual([401, "gone"]);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await read(used.token)).toBe(200);
+    const expiry = (id: string) => devices.list().find((device) => device.id === id)?.expiresAt;
+    expect(expiry(used.device.id)).toBeNull();
+    expect(expiry(ranOut.device.id)).toBe(ranOut.device.expiresAt);
+    expect(expiry(went.device.id)).toBe(went.device.expiresAt);
+  });
+
+  describe("by itself", () => {
+    /** An app with a queue for two reads, and a request to it whose client can go. */
+    const queued = () => {
+      const app = new Hono();
+      const read = vi.fn<(c: Context) => Response>((c) => c.text("read"));
+      app
+        .use(createReadQueue(2).behind(() => null))
+        .get("/api/board", read)
+        .post("/api/tasks", (c) => c.text("changed"));
+      const ask = (path = "/api/board", method = "GET") => {
+        const incoming = Object.assign(new EventEmitter(), { destroyed: false, socket: { destroyed: false } });
+        const status = Promise.resolve(app.request(path, { method }, { incoming })).then((res) => res.status);
+        return { incoming, status };
+      };
+      return { read, ask };
+    };
+
+    it("skips one whose connection the server dropped, before Node has marked its request", async () => {
+      const { read, ask } = queued();
+      const dropped = ask();
+      dropped.incoming.socket.destroyed = true;
+      expect(await dropped.status).toBe(499);
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it("refuses reads while it is full, never a change or a health check, and has room again once a client goes", async () => {
+      const { read, ask } = queued();
+      const [first, second, third] = [ask(), ask(), ask()];
+      const others = [ask("/api/tasks", "POST"), ask("/api/health")];
+      expect(await third.status).toBe(503);
+      expect(await Promise.all(others.map((one) => one.status))).toEqual([200, 404]);
+      second.incoming.destroyed = true;
+      second.incoming.emit("close");
+      const fourth = ask();
+      expect(await Promise.all([first, second, fourth].map((one) => one.status))).toEqual([200, 499, 200]);
+      expect(read).toHaveBeenCalledTimes(2);
+    });
   });
 });

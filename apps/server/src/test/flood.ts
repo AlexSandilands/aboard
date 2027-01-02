@@ -1,4 +1,4 @@
-import { request } from "node:http";
+import { request, type RequestOptions } from "node:http";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 
 // A flood of reads that their client gives up on, as windows of a board did on 2 January 2027
@@ -18,37 +18,44 @@ export interface Flood {
 
 export interface FloodTally {
   asked: number;
+  /** With a 200, whole. */
   answered: number;
+  /** Refused because too many wait (503). */
+  refused: number;
+  /** Any other answer, and a connection the server dropped. */
+  failed: number;
   givenUp: number;
 }
 
 const TICK_MS = 5;
 
-/** Floods until `stop`, which waits for the last of them and says how they ended. */
+/** The status of a whole answer, on a connection of its own; rejects when there is none, or it breaks off. */
+const answerOf = (options: RequestOptions): Promise<number> =>
+  new Promise((done, reject) => {
+    const req = request({ ...options, agent: false }, (res) => {
+      res.on("error", reject);
+      res.on("end", () => done(res.statusCode!));
+      res.resume();
+    });
+    req.on("error", reject);
+    req.end();
+  });
+
+/** Floods until `stop`, which gives up those still open and says how they all ended. */
 export function startFlood({ port, paths, headers = {}, perSecond, giveUpMs }: Flood): {
   stop: () => Promise<FloodTally>;
 } {
-  const tally: FloodTally = { asked: 0, answered: 0, givenUp: 0 };
+  const tally: FloodTally = { asked: 0, answered: 0, refused: 0, failed: 0, givenUp: 0 };
+  const stopped = new AbortController();
   const open = new Set<Promise<void>>();
   const ask = () => {
     const path = paths[tally.asked % paths.length]!;
     tally.asked += 1;
-    const one = new Promise<void>((done) => {
-      const req = request(
-        { host: "127.0.0.1", port, path, headers, agent: false, signal: AbortSignal.timeout(giveUpMs) },
-        (res) => {
-          res.on("error", () => {});
-          res.on("end", () => (tally.answered += 1));
-          res.on("close", done);
-          res.resume();
-        },
-      );
-      req.on("error", () => {
-        tally.givenUp += 1;
-        done();
-      });
-      req.end();
-    });
+    const signal = AbortSignal.any([AbortSignal.timeout(giveUpMs), stopped.signal]);
+    const one = answerOf({ host: "127.0.0.1", port, path, headers, signal }).then(
+      (status) => void (tally[status === 200 ? "answered" : status === 503 ? "refused" : "failed"] += 1),
+      () => void (tally[signal.aborted ? "givenUp" : "failed"] += 1),
+    );
     open.add(one);
     void one.then(() => open.delete(one));
   };
@@ -60,23 +67,24 @@ export function startFlood({ port, paths, headers = {}, perSecond, giveUpMs }: F
   return {
     async stop() {
       clearInterval(timer);
+      stopped.abort();
       await Promise.all(open);
       return tally;
     },
   };
 }
 
-/** How long one answer took, on a connection of its own; rejects when there was none. */
-export const timeOf = (port: number, path: string): Promise<number> =>
-  new Promise((done, reject) => {
-    const from = performance.now();
-    const req = request({ host: "127.0.0.1", port, path, agent: false }, (res) => {
-      res.on("end", () => done(performance.now() - from));
-      res.resume();
-    });
-    req.on("error", reject);
-    req.end();
-  });
+/** How long a health check waits, far over a host's ten seconds: how late an answer comes is worth knowing. */
+const HEALTH_GIVES_UP_MS = 30_000;
+
+/** How long `/api/health` took, on a connection of its own; rejects when it didn't answer, or not with a 200. */
+export async function timeOfHealth(port: number): Promise<number> {
+  const from = performance.now();
+  const signal = AbortSignal.timeout(HEALTH_GIVES_UP_MS);
+  const status = await answerOf({ host: "127.0.0.1", port, path: "/api/health", signal });
+  if (status !== 200) throw new Error(`/api/health answered ${status}`);
+  return performance.now() - from;
+}
 
 export interface FloodResult extends FloodTally {
   /** How long each answer of `/api/health` took meanwhile, in ms. */
@@ -101,7 +109,7 @@ if (!isMainThread && parentPort && (workerData as Partial<Given> | null)?.flood)
   const health: number[] = [];
   while (performance.now() < until) {
     await new Promise((next) => setTimeout(next, 100));
-    health.push(await timeOf(flood.port, "/api/health"));
+    health.push(await timeOfHealth(flood.port));
   }
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a thread's port, not a window
   parentPort.postMessage({ ...(await stop()), health } satisfies FloodResult);

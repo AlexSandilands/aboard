@@ -454,7 +454,9 @@ Cortex every read (`GET /api/…`) goes through one queue, `http/readQueue.ts`, 
   until one brings no new connection or request, and only then starts the next read. One turn between two reads
   isn't enough: Node takes one new connection in a turn, so a health check would still wait behind every connection of
   the flood. It gives turns for at most 250 ms, so that reads go on however much else there is.
-- **A read whose client has gone is left out** when its turn comes.
+- **A read whose client has gone is left out**, and makes room for another at once.
+- **At most 1,000 wait** (`MOST_WAITING`); more get a 503 with `Retry-After`. Each holds a connection and memory, so clients that don't
+  give up would otherwise use up both. Changes and what goes straight through aren't counted.
 - **The oldest goes first**, so nobody who keeps waiting is passed over. The price is that in a lasting flood whose clients give
   up, most reads that are carried out are for a client about to leave: in the flood of `readQueue.test.ts` some 55 are, and 8 answered,
   as without the queue. It keeps the server answering the rest; it doesn't make the board usable meanwhile.
@@ -464,8 +466,12 @@ Cortex every read (`GET /api/…`) goes through one queue, `http/readQueue.ts`, 
   that change something (`isStraight`): add a new one there. A change that waits for something itself, such as its body, may let one
   read go first each time.
 - **It is behind the guard**, so nobody without a credential gets into it. The credential is looked at again when a read's turn
-  comes, as a device can have been signed out, or have lost its right to manage Cortex, while it waited (`refusedSince`).
+  comes, as a device can have been signed out, or have lost its right to manage Cortex, while it waited (`refusedSince`). A
+  read the queue answers itself says so (`leaveOut`), as the guard must not take it for the first use of a credential and keep that for good.
   Keep anything that waits out of the way between the queue and a route: other reads would get their turn in it.
+
+It is no promise. Accepting and refusing a flood takes the thread's time too: on a tenth of a core, 120 reads a second left half the
+health checks answered within 50 ms in most runs, but the slowest in 45 s took 3 to 17 s.
 
 A runner has none: its listener answers the agents on its computer alone.
 

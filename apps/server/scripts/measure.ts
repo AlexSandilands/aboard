@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { CONNECTION_PATH } from "@repo/contracts";
 import { WebSocket } from "ws";
-import { startFlood, timeOf } from "../src/test/flood.ts";
+import { startFlood, timeOfHealth } from "../src/test/flood.ts";
 import { pauseProcesses } from "./pauseProcesses.ts";
 
 const EVERY_MS = 1_000;
@@ -191,25 +191,26 @@ const STOPPED_MS = 50_000;
 const HEALTH_EVERY_MS = 250;
 
 /**
- * Asks for `/api/health` as a host does, on a new connection each time, until stopped, and says how long each answer took
- * in ms, the slowest last.
+ * Asks for `/api/health` as a host does, on a new connection each time, until stopped. Says how long each answer took in ms, the
+ * slowest last, and how often there was none: refused, dropped or not in time.
  */
-function watchHealth(serverPort: number): () => Promise<number[]> {
+function watchHealth(serverPort: number): () => Promise<{ took: number[]; failed: number }> {
   const stopped = new AbortController();
   const took: number[] = [];
+  let failed = 0;
   const done = (async () => {
     while (!stopped.signal.aborted) {
-      const from = performance.now();
-      // One it dropped took as long as it took: a server too busy to answer is what this is to show.
-      await timeOf(serverPort, "/api/health").catch(() => {});
-      took.push(performance.now() - from);
+      await timeOfHealth(serverPort).then(
+        (ms) => void took.push(ms),
+        () => void (failed += 1),
+      );
       await sleep(HEALTH_EVERY_MS);
     }
   })();
   return async () => {
     stopped.abort();
     await done;
-    return took.toSorted((a, b) => a - b);
+    return { took: took.toSorted((a, b) => a - b), failed };
   };
 }
 
@@ -417,6 +418,7 @@ inspector.close();
 await closeWindows?.();
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const inMs = (value: number | undefined) => (value === undefined ? "none" : `${value.toFixed(0)} ms`);
 const average = (of: (sample: Sample) => number) => samples.reduce((sum, s) => sum + of(s), 0) / samples.length;
 const rows: [string, string][] = [
   ["Memory, average", mb(average((s) => s.rss))],
@@ -431,10 +433,15 @@ const rows: [string, string][] = [
   ],
   ["Event loop, longest wait", `${final.longest.toFixed(0)} ms`],
   ["Event loop, 99th percentile", `${final.p99.toFixed(0)} ms`],
-  ["/api/health, median answer", `${health[Math.floor(health.length / 2)]!.toFixed(0)} ms`],
-  ["/api/health, slowest answer", `${health.at(-1)!.toFixed(0)} ms`],
+  ["/api/health, median answer", inMs(health.took[Math.floor(health.took.length / 2)])],
+  ["/api/health, slowest answer", inMs(health.took.at(-1))],
+  ["/api/health, no answer", `${health.failed} of ${health.failed + health.took.length}`],
   ...(flooded
-    ? [["Reads of the flood answered", `${flooded.answered} of ${flooded.asked}`] satisfies [string, string]]
+    ? ([
+        ["Reads of the flood answered", `${flooded.answered} of ${flooded.asked}`],
+        ["Reads of the flood refused, as too many wait", `${flooded.refused}`],
+        ["Reads of the flood that failed otherwise", `${flooded.failed}`],
+      ] satisfies [string, string][])
     : []),
   ...(lost === undefined
     ? []
