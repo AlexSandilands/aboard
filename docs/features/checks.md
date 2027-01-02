@@ -4,9 +4,9 @@ Board task: #624.
 
 A change is checked twice. Before it is pushed, and again on its pull request, it runs **the checks it can affect**:
 everything that only reads the code, then the tests that run the functions it changed. After it is merged, **the full
-run** runs everything on `main` every hour, on Linux and on Windows, and a release is built only from a commit where
-that was green. So a pull request answers in a minute or two, and what its smaller set missed is found within the
-hour, with somebody told.
+run** runs everything on `main`, on Linux and on Windows, and a release is built only from a commit where that was
+green. So a pull request answers in a minute or two, and what its smaller set missed is found minutes after the merge,
+with somebody told.
 
 ## How it works
 
@@ -73,23 +73,22 @@ and the other machines did too, or there was nothing for them to do. A cancelled
 
 ### The full run
 
-`.github/workflows/full-run.yml` is scheduled four times an hour and runs about once: a start ends at once when the
-commit `main` is at passed already or failed twice (both below), or when the last full run of `main` ended less than
-40 minutes ago (`REST_MS` in `scripts/full-run/planning.ts`). The extra starts are there because GitHub starts
-scheduled runs late and drops some when it is busy ([its documentation](https://docs.github.com/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
-With one an hour, the first came 8 hours after the workflow was merged (#634). Four make a long gap less likely, not
-impossible: **Actions → Full run → Run workflow** starts one by hand. A run does, side by side:
+A merge to `main` starts `.github/workflows/full-run.yml`. One run goes at a time. Merges that land meanwhile share the
+next one: each has a run that waits, and when its turn comes, one that `main` has moved past ends in its first job
+(`scripts/full-run/planning.ts`). So does one whose commit passed already. Nothing runs while `main` stands still.
+**Actions → Full run → Run workflow** starts one by hand, for the newest commit or the one whose sha you give. A run
+does, side by side:
 
 - every test on Linux (4 machines) and on Windows (6), split by how long each file took the last time;
 - all static checks and builds, and the desktop build on Windows;
 - [Cortex's image](cortex.md#the-image), for both platforms and run as a host would, when one of its files changed
   since it was last built (`IMAGE_FILES` in `scripts/full-run/planning.ts`) or a day went by;
-- the Mac app once a day, signed ad hoc and not published.
+- the Mac app when its last build is a day old, signed ad hoc and not published.
 
 It is never cancelled: a commit whose run was cut short would have no answer. Runs that wait for another are all kept
-(`queue: max`), so a scheduled start can't push out one started by hand.
+(`queue: max`), so a merge can't push out one started by hand.
 
-Its last job, the **verdict**, is the only one that says green. It asks that every job the plan wanted succeeded, and
+The job after them, the **verdict**, is the only one that says green. It asks that every job the plan wanted succeeded, and
 that every part of the tests left its result with every file in it. Anything skipped, cancelled, missing or silent is
 red (`scripts/full-run/judging.ts`), and so is an error outside the tests, whatever the tests beside it did, or a run
 that recorded no map. It then
@@ -102,12 +101,14 @@ that recorded no map. It then
    one is written before the rest.
 
 A test file that fails runs once more by itself. If it passes then, the run stays green, and the file is listed as
-**unsteady** in the run's summary and the state. A commit that failed twice since it last passed isn't run again until
-`main` moves; **Actions → Full run → Run workflow** still does, for the newest commit or the one whose sha you give. A
-run that failed only because GitHub had no machine for a build, a static check or the image (`mac: abandoned`) isn't
-counted: it is red, but the schedule tries again, after the same 40 minutes. A part of the tests without a machine is counted, as it also left no
-result. A green commit runs again only when `main` stood still for a day, or a release's run made it green: the Mac app
-or the image is due then, and what they stand on changes by itself.
+**unsteady** in the run's summary and the state. A red commit isn't run again by itself: the next merge's run judges
+its changes too, and one can be started by hand.
+
+The exception is a run that failed only because GitHub had no machine for a build, a static check or the image
+(`mac: abandoned`). It is red, but says nothing about the commit, so a last job, `retry`, starts the run again, at most twice
+for a commit (`retriesRun` in `scripts/full-run/judging.ts`). It does so only for the commit `main` is at, and never
+for a release. The new run is told which commit it is for, and ends in its first job when `main` has moved on or that
+commit has had an answer since. A part of the tests without a machine is a failure like any other, as it also left no result.
 
 ### When `main` is red
 
@@ -117,7 +118,7 @@ The board's automation **Main is red** looks at the state every 10 minutes and a
 | What                | When                                                                      |
 | ------------------- | ------------------------------------------------------------------------- |
 | Red                 | A full run of `main` failed, and none of that commit or a later one has passed since |
-| Silence             | `main` moved three hours ago or more, and no full run has judged it: the runs themselves have stopped |
+| Silence             | `main` moved three hours ago or more, and no full run has judged it: the runs have stopped, or the merge started none (`[skip ci]`) |
 | An unsteady test    | It failed and then passed in 3 of the last 20 runs                        |
 
 An agent then makes one task with what failed, the runs and the commits since the last green one, flags it for Sail
@@ -125,7 +126,7 @@ and for you. **One red spell is one task**, found by the `spell` the script give
 that until the newest red commit, or a later one, passes. So it stays the same whatever fails meanwhile, and a commit that
 fails again after it passed starts another. Other failures start another look (and so does every six hours), which puts them on that task
 as a note. A silence has its `spell` too, which lasts until a full run ends, and another look every day. If the task was finished and `main` is still red, the look opens that task again rather than making another. Until the automation is switched on, GitHub's own mail about a
-failed scheduled run is all there is.
+failed run is all there is.
 
 The script tries a git command that talks to GitHub again after 10 and after 30 seconds, unless trying again can't help.
 When it still fails the check fails, and three of those in a row pause the automation: for 30 minutes when it was only the network,
@@ -181,7 +182,8 @@ add one, ask **what breaks for a user if this code is wrong, and what would tell
 
 ## Decisions
 
-Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-and-main-runs-everything.md).
+Cross-cutting: ADRs [0063](../decisions/0063-pull-requests-run-what-they-affect-and-main-runs-everything.md) and
+[0065](../decisions/0065-a-merge-starts-the-full-run.md).
 
 - **Six tests for a function, two of them slow.** With the key tests and the edited ones, the 40 pull requests before this would have run 22% of all test time in the middle and 42% at the third
   quarter; 5 of them would have run everything. Every test that ran a function would be most of them, for code
@@ -190,11 +192,11 @@ Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-a
 - **A ref, not an artifact or a cache.** An artifact can only be downloaded signed in, and runs out; a ref comes with
   the access you have to the repository, works offline once fetched, and is replaced in one step.
 - **Green is said last, red first.** Releases and the next run go by the commit's status alone, so it may be green only
-  once the map and the state are kept. When keeping them fails, the commit has no answer: the next start tries again, and
-  the alarm's silence rule tells. Nothing that goes wrong later can hide a red one.
+  once the map and the state are kept. When keeping them fails, the commit has no answer: the next merge's run gives
+  one, and the alarm's silence rule tells. Nothing that goes wrong later can hide a red one.
 - **The required jobs are named in the code**, not read from the workflow, so dropping one from the verdict's `needs` is
   red rather than one check fewer.
-- **A second try, out loud.** Without one, a single unsteady test among thousands would turn the hour red; kept quiet,
+- **A second try, out loud.** Without one, a single unsteady test among thousands would turn `main` red; kept quiet,
   it would hide real races.
 
 ## Alternatives considered
@@ -204,7 +206,8 @@ Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-a
 | `vitest --changed`, following imports           | Picked 86 to 96% of the server's test time: most tests import the whole app                      |
 | Picking by package                              | 138 of 184 merges touched the shared package, which everything uses                              |
 | Every test on every pull request, on more machines | Starting machines is a minute by itself on Windows, and failed there mostly by chance         |
-| The full run after every merge                  | A busy hour would queue runs for commits nobody asks about; a release runs its own when it needs one |
+| The full run on GitHub's schedule               | It started twice in 19 hours (#634, #638)                                                        |
+| A full run for each merge, the overtaken ones too | A busy hour would run commits nobody asks about                                                |
 | A merge queue                                   | Built for many people merging at once, and it puts the full run's minutes back in front of each merge |
 
 ## Code map
@@ -224,4 +227,4 @@ Cross-cutting: [ADR 0063](../decisions/0063-pull-requests-run-what-they-affect-a
 | `scripts/full-run/run.ts`            | One part of its tests, with the second try                                            |
 | `scripts/full-run/verdict.ts`, `judging.ts`, `state.ts`, `github.ts` | Green or red, the status, the state                   |
 | `scripts/full-run/alarm.cjs`         | The automation's check script                                                         |
-| `.github/workflows/ci.yml`, `full-run.yml`, `release.yml` | The pull request, the hour, the release                          |
+| `.github/workflows/ci.yml`, `full-run.yml`, `release.yml` | The pull request, the merge, the release                         |

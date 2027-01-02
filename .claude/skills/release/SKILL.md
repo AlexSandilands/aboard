@@ -78,8 +78,10 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    - **`success`:** carry on, and say so in step 8.
    - **`failure`:** stop. Name what failed (the description and the run at the URL say): it has to be fixed on `main`
      first. Never draft a release of this commit.
-   - **Nothing:** no full run has judged it yet. Start one for it (`gh workflow run full-run.yml --ref main -f
-     commit=<sha>`; it takes some minutes) and write the notes meanwhile. Step 9 waits for it.
+   - **Nothing:** no full run has judged it yet. Its merge started one, which may still run or wait: look with
+     `gh run list --workflow full-run.yml --commit <sha>`. When none is there, or it ended and the commit still has no
+     status (`main` moved on while it waited), start one: `gh workflow run full-run.yml --ref main -f commit=<sha>`. It
+     takes some minutes, so write the notes meanwhile. Step 9 waits for it, and goes by the status, not by the run.
 
 4. **List what is in it**: the commits between the last release and the one you picked, each with its PR's number in
    its title, which follows Conventional Commits. Go by these, never by when a PR merged: one that merged after the
@@ -148,9 +150,9 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    The title follows the earlier releases ("Aboard v0.11.0"), with the name from step 1.
 
 10. **Hand over** the draft's URL (`gh release view v<next> --json url -q .url`) and what's left to the user: read it
-   on GitHub, tick **Set as the latest release**, run `pnpm release:ready v<next>` (or ask you to), and
-   only when that says it can be published, **Publish release**. Say why the check comes last: a commit is tested again
-   every day `main` stands still, so one that was green when you drafted it can be red by then, and GitHub shows the
+   on GitHub, tick **Set as the latest release**, run `pnpm release:ready v<next>` (or ask you to), and only when that
+   says it can be published, **Publish release**. Say why the check comes last: a second run of the same commit can
+   have ended red since you drafted, or the draft or its tag can have moved to another commit, and GitHub shows the
    release to everyone at once. Publishing creates the tag and starts the build. Say which commit the draft is of: what
    `main` gets after it isn't in the release. When the user comes back later to publish, run the check again yourself,
    and when it refuses, say what it said and stop: a red commit is fixed on `main`, and the draft starts again from

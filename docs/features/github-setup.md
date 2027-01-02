@@ -77,9 +77,10 @@ commitlint checks every commit in the PR, not only its title.
   - `tests (1)` to `tests (4)`: the tests, when it isn't;
   - `check (ubuntu-latest)`: the required check. It always runs, and passes only when everything the change needed
     passed. The work behind it can be split another way without a required check changing its name.
-- `.github/workflows/full-run.yml` runs everything on `main` every hour, on Linux and Windows. No PR waits for it; releases do
-  ([checks](checks.md#the-full-run)). It is the only workflow on a schedule, and its last job the only one that may write
-  commit statuses and `refs/full-run/latest`.
+- `.github/workflows/full-run.yml` runs everything on `main` after a merge, on Linux and Windows. No PR waits for it; releases do
+  ([checks](checks.md#the-full-run)). Its `verdict` job is the only one that may write commit statuses and
+  `refs/full-run/latest`, and its `retry` job the only one that may start a workflow (`actions: write`). `release.yml`
+  calls it, so its `full-run` job has to allow both: GitHub refuses the whole workflow otherwise.
 - `.github/workflows/commitlint.yml` lints the PR's commits and its title: the `commitlint` check. The title is
   what lands on `main`. It's a workflow of its own so that editing a PR's title re-runs it (the `edited` event)
   without re-running CI.
@@ -178,7 +179,7 @@ back on. The same goes for deleting a release tag.
 | `.github/rulesets/release-tags.json` | The release tags ruleset                                                      |
 | `scripts/github-setup.ts`            | Applies the rulesets and repo options; `--check` checks required check names |
 | `.github/workflows/ci.yml`           | The checks a change can affect, and the `check (…)` jobs that gate on them    |
-| `.github/workflows/full-run.yml`     | Everything, every hour that `main` moved ([checks](checks.md#the-full-run))   |
+| `.github/workflows/full-run.yml`     | Everything, after a merge to `main` ([checks](checks.md#the-full-run))        |
 | `.github/workflows/commitlint.yml`   | The `commitlint` job: commits and PR title                                    |
 | `.github/dependabot.yml`             | Dependabot version updates                                                    |
 | `commitlint.config.js`               | Commit rules, and skipping Dependabot's commits                               |

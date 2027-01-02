@@ -1,5 +1,5 @@
 import type { PartResult } from "./run.ts";
-import { failedRuns, KEEP_RUNS, type Red, type State } from "./state.ts";
+import { failedRuns, KEEP_RUNS, type Red, type Run, type State } from "./state.ts";
 
 /** How each job of the workflow ended, by its id: what `toJSON(needs)` gives. */
 export type Needs = Record<string, { result: string; outputs?: Record<string, string> }>;
@@ -60,6 +60,31 @@ export function conclude(ok: boolean, { keep, setStatus }: { keep: () => void; s
   if (ok) setStatus();
 }
 
+/** How often a commit is tried again by itself when GitHub had no machine for a job. */
+const RETRIES = 2;
+
+/**
+ * Whether all that a run lacked was a machine: GitHub ends a job as abandoned when it found none for it. That is red
+ * like the rest, but says nothing about the commit. A part of the tests that was abandoned also left no result, which
+ * could have other causes, so that run failed like any other.
+ */
+const lackedOnlyMachines = ({ failures }: Run) =>
+  failures.length > 0 && failures.every((failure) => /^[\w-]+: abandoned$/.test(failure));
+
+/**
+ * Whether a commit is to be tried again after its last run. Only the one main is at: the run of a later one judges its
+ * changes too, and a release's run is the release's to repeat. Asked when that run ends, and again when the new one
+ * starts, as main can move in between.
+ */
+export function retriesRun(
+  state: State,
+  { commit, event, main }: { commit: string; event: string; main: string | null },
+): boolean {
+  const [last] = failedRuns(state, commit);
+  if (!last || event === "release" || commit !== main || !lackedOnlyMachines(last)) return false;
+  return failedRuns(state, commit).filter(lackedOnlyMachines).length <= RETRIES;
+}
+
 export interface Ended {
   commit: string;
   at: string;
@@ -111,8 +136,8 @@ export function nextState(state: State, ended: Ended): State {
   const here = { commit, at };
   const { ok, failures } = verdict;
   const ahead = takesOver(commit, state.green?.commit ?? null, history);
-  // Red and then green on the same commit is luck too, even when the rerun within a run didn't help. Said once: the
-  // daily run goes over the commit again.
+  // Red and then green on the same commit is luck too, even when the rerun within a run didn't help. Said once: a
+  // release's run beside main's can go over the commit again.
   const before = ok ? failedRuns(state, commit).flatMap((run) => run.failures) : [];
   const lucky = before.flatMap((failure) => /^(?:linux|windows): (\S+\.test\.tsx?)/.exec(failure)?.[1] ?? []);
   const unsteady = [...new Set([...verdict.unsteady, ...lucky])].sort();

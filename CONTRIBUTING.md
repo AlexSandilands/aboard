@@ -70,7 +70,7 @@ pnpm format      # apply formatting
 ```
 
 The git hooks (lefthook) format, lint and check the commit message on commit. CI runs `pnpm check` on
-every PR, and every test on Linux and Windows on `main` once an hour. How that works, and when a test is worth adding:
+every PR, and every test on Linux and Windows on `main` after a merge. How that works, and when a test is worth adding:
 [docs/features/checks.md](docs/features/checks.md). Commits and PR titles follow Conventional Commits:
 `feat(web): add favicon options`.
 

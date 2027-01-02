@@ -1,9 +1,10 @@
-import { type History, takesOver } from "./judging.ts";
-import { failedRuns, type Run, type State } from "./state.ts";
+import { retriesRun } from "./judging.ts";
+import type { State } from "./state.ts";
 
 /**
  * What the Cortex image and its tests are made of: a change to one of these builds it again. A path ending in `/` is a
- * folder. The daily build catches what this list misses, and a new version of what the image is based on.
+ * folder. The next run after a day builds it anyway, which catches what this list misses, and a new version of
+ * what the image is based on.
  */
 export const IMAGE_FILES = [
   "apps/cli/",
@@ -45,30 +46,24 @@ export const IMAGE_FILES = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** A commit that failed twice stays red: a third run of the same code would only hide that. */
-const TRIES = 2;
-/** The schedule asks four times an hour, as GitHub drops some: this long after a run ended, it may start another. */
-const REST_MS = 40 * 60 * 1000;
-
-/**
- * Whether all that a run lacked was a machine: GitHub ends a job as abandoned when it found none for it. That is red
- * like the rest, but says nothing about the commit, so it isn't one of its tries. A part of the tests that was
- * abandoned also left no result, which could have other causes, so that run does count.
- */
-const lackedOnlyMachines = ({ failures }: Run) =>
-  failures.length > 0 && failures.every((failure) => /^[\w-]+: abandoned$/.test(failure));
 
 export interface PlanInput {
   commit: string;
-  /** What started the run: the schedule is the only one that may leave a red commit alone. */
+  /**
+   * What started the run: `push`, `workflow_dispatch` for a person, `retry` for a run that lacked a machine, or
+   * `release` for a commit that was asked for.
+   */
   event: string;
+  /** The commit a `retry` is for. */
+  retryOf?: string;
   state: State;
   /** Whether the commit has the full run's green status already. */
   green: boolean;
+  /** The commit main is at now, or null when that can't be told. */
+  main: string | null;
   now: Date;
   /** The files that changed since a commit, or null when that can't be told. */
   changedSince: (commit: string) => string[] | null;
-  isBehind: History["isBehind"];
 }
 
 export interface Plan {
@@ -78,29 +73,23 @@ export interface Plan {
   mac: boolean;
 }
 
-export function planRun({ commit, event, state, green, now, changedSince, isBehind }: PlanInput): Plan {
+export function planRun({ commit, event, retryOf, state, green, main, now, changedSince }: PlanInput): Plan {
   const nothing = { run: false, image: false, mac: false };
+  if (green) return { ...nothing, why: "this commit passed the full run already" };
+  // It waited while main moved on. The merge that moved it started a run too, which waits behind this one and answers
+  // for both. Only a merge marked to skip CI starts none, and then the alarm tells.
+  if (event === "push" && main && main !== commit) {
+    return { ...nothing, why: `main has moved on to ${main.slice(0, 9)}, whose run answers for this commit too` };
+  }
+  // Main can move before the retry is started, or while it waits: then a merge's own run is the one that counts.
+  if (event === "retry" && (retryOf !== commit || !retriesRun(state, { commit, event, main }))) {
+    return { ...nothing, why: "the commit to try again isn't main's newest any more, or has had its answer" };
+  }
   const stale = (built: { at: string } | null) => !built || now.getTime() - Date.parse(built.at) >= DAY_MS;
-  // Once a day the schedule goes over a green commit again: what the image and the Mac app stand on changes by itself,
-  // and a release's run, which builds no Mac app, may have been the one that made it green.
-  const due = event === "schedule" && (stale(state.image) || stale(state.mac));
-  if (green && !due) return { ...nothing, why: "this commit passed the full run already" };
-  // A run of a branch, or of an older commit for a release, says nothing about main, so main doesn't wait after it.
-  const ofMain = (run: { commit: string }) =>
-    takesOver(run.commit, state.green?.commit ?? null, { main: commit, isBehind });
-  const last = state.runs.find(ofMain);
-  if (event === "schedule" && last && now.getTime() - Date.parse(last.at) < REST_MS) {
-    return { ...nothing, why: "the last full run of main ended less than 40 minutes ago" };
-  }
-  // A green run in between starts the count again, or the daily builds would stop for good.
-  const failed = failedRuns(state, commit).filter((run) => !lackedOnlyMachines(run)).length;
-  if (event === "schedule" && failed >= TRIES) {
-    return { ...nothing, why: `this commit failed ${failed} full runs, and main hasn't moved since` };
-  }
   const since = state.image && changedSince(state.image.commit);
   const isImageFile = (path: string) => IMAGE_FILES.some((f) => (f.endsWith("/") ? path.startsWith(f) : path === f));
   const image = stale(state.image) || !since || since.some(isImageFile);
   // A release builds the Mac app itself.
   const mac = event !== "release" && stale(state.mac);
-  return { run: true, why: green ? "the daily builds are due" : "no green full run of this commit yet", image, mac };
+  return { run: true, why: "no green full run of this commit yet", image, mac };
 }

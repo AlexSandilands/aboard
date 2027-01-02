@@ -1,7 +1,7 @@
 name: CI
 
 # What a pull request has to pass: the checks its change can affect (`pnpm check`, docs/features/checks.md). Main gets
-# everything, on Linux and Windows, from the full run every hour (full-run.yml).
+# everything, on Linux and Windows, from the full run after the merge (full-run.yml).
 
 on:
   pull_request:

@@ -1,7 +1,8 @@
 /**
- * The full run's last job: judges it, writes the commit's status, and publishes the state and the test map
+ * The full run's verdict: judges it, writes the commit's status, and publishes the state and the test map
  * (docs/features/checks.md): `node scripts/full-run/verdict.ts <folder of the parts' results>`.
- * Needs NEEDS (`toJSON(needs)`), RUN_URL, GH_TOKEN and GH_REPO. Ends with 1 when the run is red.
+ * Needs NEEDS (`toJSON(needs)`), EVENT, RUN_URL, GH_TOKEN and GH_REPO. Ends with 1 when the run is red. Its output
+ * `retry` is the commit when it is to be tried again, and else empty.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,7 +12,7 @@ import { git, ROOT, tryGit } from "../check/git.ts";
 import { fetchStore, MAP_FILE, readStored, STATE_FILE, STORE_REF } from "../check/store.ts";
 import { buildMap, packMap, type Recorded } from "../check/testMap.ts";
 import { setStatus } from "./github.ts";
-import { conclude, judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
+import { conclude, judgeRun, type Needs, nextState, retriesRun, takesOver } from "./judging.ts";
 import type { PartResult } from "./run.ts";
 import { readState } from "./state.ts";
 
@@ -43,6 +44,7 @@ if (verdict.ok && recorded.length === 0) {
   verdict.failures.push("linux: no test map was recorded");
 }
 
+let retry = false;
 const summary = verdict.ok
   ? `${verdict.tests} tests on Linux and Windows passed`
   : `${verdict.failures.length} failed: ${verdict.failures[0]}`;
@@ -54,11 +56,14 @@ conclude(verdict.ok, {
   setStatus: () => setStatus(commit, verdict.ok, summary, url),
 });
 
+if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `retry=${retry ? commit : ""}\n`);
+
 const lines = [
   `## Full run ${verdict.ok ? "passed" : "failed"}`,
   "",
   `\`${commit.slice(0, 9)}\`: ${summary}`,
   ...(verdict.failures.length > 0 ? ["", "Failed:", ...verdict.failures.map((failure) => `- ${failure}`)] : []),
+  ...(retry ? ["", "GitHub had no machine for it, so it starts again."] : []),
   ...(verdict.unsteady.length > 0 ? ["", "Failed, then passed:", ...verdict.unsteady.map((file) => `- ${file}`)] : []),
 ];
 console.log(lines.join("\n"));
@@ -75,6 +80,7 @@ function store(): boolean {
     isBehind: (one: string, other: string) => tryGit("merge-base", "--is-ancestor", one, other) !== null,
   };
   const next = nextState(state, { commit, at, url, verdict, needs, results, history });
+  retry = retriesRun(next, { commit, event: process.env.EVENT ?? "push", main: git("rev-parse", MAIN_REF).trim() });
   const isNewest = takesOver(commit, state.green?.commit ?? null, history);
   const map =
     verdict.ok && isNewest ? packMap(buildMap(recorded, next.seconds.linux, { commit, at })) : readStored(MAP_FILE);
