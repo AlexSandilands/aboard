@@ -83,7 +83,7 @@ import { startOfDay, type OthersOnMachine } from "../sail/limits.ts";
 import { agentDefaultsFor } from "../sail/runnerOptions.ts";
 import type { ActionResult, Automation, AutomationConfig, Candidate, RunPatch } from "../sail/types.ts";
 import type { Repos } from "../db/repos/index.ts";
-import type { AgentRun, RunDeleteFacts } from "../db/repos/sailRuns.ts";
+import type { AgentRun, RunDeleteFacts, WeekRun } from "../db/repos/sailRuns.ts";
 import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import {
@@ -995,8 +995,8 @@ export function createSailService(
 
   const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => ({
     // A run a runner keeps for its board is an agent's, whatever automation sent it (`adopt`).
-    started: repos.sailRuns.startedSince(agentAutomations, since, machineId, ADOPTED_PREFIX),
-    spendUsd: repos.sailRuns.spendSince(since, machineId),
+    started: repos.sailRuns.startedSince(agentAutomations, since, [machineId], ADOPTED_PREFIX),
+    spendUsd: repos.sailRuns.spendSince(since, [machineId]),
     active: agentsGoing(agentAutomations, machineId),
   });
 
@@ -1082,7 +1082,8 @@ export function createSailService(
   const localDate = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-  const week = (automation: string): AutomationWeek => {
+  /** An automation's week, and the real runs of it that acted, newest first. */
+  const weekOf = (automation: string): { week: AutomationWeek; acted: WeekRun[] } => {
     const now = core.now();
     const days = Array.from({ length: AUTOMATION_WEEK_DAYS }, (_, i) => dayStart(now, AUTOMATION_WEEK_DAYS - 1 - i));
     const since = days[0]!.toISOString();
@@ -1096,7 +1097,7 @@ export function createSailService(
         return k.startsWith(FIX_GAVE_UP_KEY_PREFIX) && k.endsWith(`:${budget}`);
       });
     const gaveUp = (budget: string) => new Set(gaveUpRuns(budget).map((r) => unretiredKey(r.dedupeKey))).size;
-    return {
+    const week = {
       automation,
       since,
       runs: acted.length,
@@ -1118,6 +1119,7 @@ export function createSailService(
       }),
       lastRuns: repos.sailRuns.latestFinishedOf(automation, AUTOMATION_WEEK_LAST_RUNS),
     };
+    return { week, acted };
   };
 
   /** When the automation's setting last changed at the board, or at the board or the project when one is given. */
@@ -1178,15 +1180,13 @@ export function createSailService(
           unflagged: ready.filter((t) => t.sail === null).map((t) => ({ id: t.id, number: t.number })),
         };
       }
-      const thisWeek = week(automation.key);
+      const { week, acted } = weekOf(automation.key);
       const changedAt = settingChangedAt(automation.key);
-      const runsSinceConfigChange = repos.sailRuns
-        .automationSince(automation.key, changedAt && changedAt > thisWeek.since ? changedAt : thisWeek.since)
-        .filter((r) => !r.dryRun && r.status !== "skipped").length;
+      const runsSinceConfigChange = acted.filter((r) => !changedAt || r.createdAt >= changedAt).length;
       all.push(
         ...automationHints({
           automation,
-          week: thisWeek,
+          week,
           runsSinceConfigChange,
           boardConfig: parsed.success ? parsed.data : automation.defaults,
           planned,
@@ -1330,17 +1330,16 @@ export function createSailService(
         .filter((a) => a.needsAgent)
         .map((a) => a.key);
       // Cortex starts none itself, so what it says of today is what its machines did (a runner has none).
-      const everywhere = [null, ...repos.fleet.all().map((m) => m.id)].map((id) =>
-        usage(agents, startOfDay(core.now()), id),
-      );
+      const everywhere = [null, ...repos.fleet.all().map((m) => m.id)];
+      const startedToday = startOfDay(core.now());
       return {
         paused: loadSailStatus(repos).paused,
         engine,
         automations,
         parts,
         today: {
-          agentRuns: everywhere.reduce((sum, u) => sum + u.started, 0),
-          spendUsd: everywhere.reduce((sum, u) => sum + u.spendUsd, 0),
+          agentRuns: repos.sailRuns.startedSince(agents, startedToday, everywhere, ADOPTED_PREFIX),
+          spendUsd: repos.sailRuns.spendSince(startedToday, everywhere),
         },
         needsYou: needsYou(automations),
         autoPaused: autoPaused(),
@@ -1511,7 +1510,7 @@ export function createSailService(
       repos.sailRuns.forProjectAutomation(projectId, automation, limit),
     week(key) {
       automationOf(key);
-      return week(key);
+      return weekOf(key).week;
     },
     dismissHint(id) {
       const kept = dismissedHints().filter((d) => d !== id);
