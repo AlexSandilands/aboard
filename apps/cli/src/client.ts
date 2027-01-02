@@ -65,13 +65,18 @@ export function whyOf(error: unknown): string {
   }
 }
 
+/** Our server is there, and can't answer until its update is done. */
+export class BeingUpdatedError extends Error {
+  constructor() {
+    super("it is being updated. Try again in a few minutes");
+  }
+}
+
 /** Who answers at an address; null when it isn't one of our servers. Throws when nobody does, or not before its update is done. */
 export async function healthOf(cli: Cli, url: string, withinMs = HEALTH_WITHIN_MS): Promise<Health | null> {
   const res = await cli.fetch(`${url}/api/health`, { redirect: "manual", signal: AbortSignal.timeout(withinMs) });
   const body: unknown = await res.json().catch(() => null);
-  if (UpdatingHealth.safeParse(body).data?.id === BRAND.id) {
-    throw new Error("it is being updated. Try again in a few minutes");
-  }
+  if (UpdatingHealth.safeParse(body).data?.id === BRAND.id) throw new BeingUpdatedError();
   const read = Health.safeParse(body);
   return read.success && read.data.id === BRAND.id ? read.data : null;
 }

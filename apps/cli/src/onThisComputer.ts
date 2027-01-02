@@ -7,7 +7,7 @@ import {
   type CommandArgs,
 } from "@repo/contracts";
 import { CliError, EXIT, usageError, type Cli, type ExitCode } from "./cli.ts";
-import { createClient, healthOf, unreachable, whyOf } from "./client.ts";
+import { BeingUpdatedError, createClient, healthOf, unreachable, whyOf } from "./client.ts";
 import { completionScript } from "./completion.ts";
 import { appHere, appStatus, askApp, checkThemeArgs, lookText, themeText, updateAnswer } from "./desktopApp.ts";
 import { follow } from "./follow.ts";
@@ -228,9 +228,14 @@ export const OWN: Own = {
           ? ", this computer's runner"
           : "";
       checks.push({ name: "Server", ok: true, says: `${target.url}${from}` });
+      let fix: string | undefined =
+        "Check the address, and that this computer is online. A Cortex at home may need Tailscale.";
       const health = await healthOf(cli, target.url).then(
         (found) => found ?? `that isn't ${BRAND.name}`,
-        (error: unknown) => whyOf(error),
+        (error: unknown) => {
+          if (error instanceof BeingUpdatedError) fix = undefined;
+          return whyOf(error);
+        },
       );
       checks.push(
         typeof health === "string"
@@ -238,7 +243,7 @@ export const OWN: Own = {
               name: "Reached",
               ok: false,
               says: health,
-              fix: "Check the address, and that this computer is online. A Cortex at home may need Tailscale.",
+              ...(fix ? { fix } : {}),
             }
           : health.version === BRAND.version
             ? { name: "Reached", ok: true, says: `v${health.version}, as this command line` }

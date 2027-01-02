@@ -39,13 +39,14 @@ const ask = (port: number, path = "/api/health", init: RequestInit = {}) =>
  */
 const VERSION = `
   const { rmSync, writeFileSync } = require("node:fs");
-  const [trial, wanted, port, slowMs, hangs] = process.argv.slice(1);
+  const [trial, wanted, port, slowMs, hangs, had] = process.argv.slice(1);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(slowMs));
   writeFileSync(wanted, "");
   const server = require("node:http").createServer((_, res) => res.end("the new version"));
   const listen = () => server.listen(Number(port), "127.0.0.1");
   server.on("error", () => setTimeout(listen, 20));
   server.on("listening", () => {
+    writeFileSync(had, "");
     if (hangs === "yes") return Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
     rmSync(trial);
   });
@@ -53,15 +54,7 @@ const VERSION = `
   process.on("SIGTERM", () => process.exit(0));`;
 
 /** An update on trial, with the entry point's answer on its port. */
-async function onTrial({
-  slowMs,
-  hangs = false,
-  limitMs = 20_000,
-}: {
-  slowMs: number;
-  hangs?: boolean;
-  limitMs?: number;
-}) {
+async function onTrial(limitMs = 20_000) {
   const dir = mkdtempSync(join(tmpdir(), "answering-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const [trial, wanted] = [join(dir, "trial"), join(dir, "wants-port")];
@@ -85,13 +78,14 @@ async function onTrial({
     signals,
   });
   await answering.start();
-  const run = () =>
+  const had = join(dir, "had-port");
+  const run = ({ hangs, slowMs }: { hangs: boolean; slowMs: number }) =>
     trials.run({
       file: process.execPath,
-      args: ["-e", VERSION, trial, wanted, String(port), String(slowMs), hangs ? "yes" : "no"],
+      args: ["-e", VERSION, trial, wanted, String(port), String(slowMs), hangs ? "yes" : "no", had],
       env: process.env,
     });
-  return { run, port, signals, didntStart, works: () => !existsSync(trial) };
+  return { run, port, signals, didntStart, works: () => !existsSync(trial), hadPort: () => existsSync(had) };
 }
 
 /** A host that stops the container after three health checks in a row without an answer, as Railway does, only sooner. */
@@ -118,9 +112,9 @@ function host(port: number, signals: EventEmitter) {
 // Not on Windows, as the image is always Linux.
 describe.skipIf(process.platform === "win32")("the health check during an update", { timeout: 20_000 }, () => {
   it("is answered for as long as a slow new version takes, which then has the port", async () => {
-    const { run, port, signals, works } = await onTrial({ slowMs: 1_500 });
+    const { run, port, signals, works } = await onTrial();
     const asked = host(port, signals);
-    const ended = run();
+    const ended = run({ hangs: false, slowMs: 1_500 });
     await vi.waitFor(() => expect(works() || asked.stopped).toBe(true), { timeout: 15_000 });
     expect(asked.stopped).toBe(false);
     expect(asked.checks()).toBeGreaterThan(5);
@@ -130,16 +124,22 @@ describe.skipIf(process.platform === "win32")("the health check during an update
   });
 
   it("has a version that hangs ended after its time, and is answered again for the next try", async () => {
-    // One that hangs before it wants the port, and one that hangs once it has it.
-    for (const slowMs of [60_000, 0]) {
-      const { run, port, didntStart } = await onTrial({ slowMs, hangs: true, limitMs: 1_000 });
-      expect(await run()).toBe("again");
-      expect(didntStart).toHaveBeenCalledOnce();
-      await vi.waitFor(async () => expect((await ask(port)).status).toBe(200), { timeout: 5_000 });
-      // The next try gets the port too.
-      expect(await run()).toBe("again");
-      expect(didntStart).toHaveBeenCalledTimes(2);
-    }
+    const { run, port, signals, didntStart, works, hadPort } = await onTrial(1_500);
+    const answered = () =>
+      vi.waitFor(async () => UpdatingHealth.parse(await (await ask(port)).json()), { timeout: 5_000 });
+    expect(await run({ hangs: true, slowMs: 60_000 })).toBe("again");
+    expect(hadPort()).toBe(false);
+    await answered();
+    expect(await run({ hangs: true, slowMs: 0 })).toBe("again");
+    expect(hadPort()).toBe(true);
+    await answered();
+    expect(didntStart).toHaveBeenCalledTimes(2);
+
+    const ended = run({ hangs: false, slowMs: 0 });
+    await vi.waitFor(() => expect(works()).toBe(true), { timeout: 5_000 });
+    expect(await (await ask(port)).text()).toBe("the new version");
+    signals.emit("SIGTERM");
+    expect(await ended).toBe(0);
   });
 });
 
