@@ -1,7 +1,7 @@
 import { BRAND, brandEnv } from "@repo/contracts";
 import { boardUrlOf, listeningOn, loadConfig, serviceConfigs } from "./config.ts";
 import { refuseNewerData } from "./dataFolder.ts";
-import { closeAndEnd, endProcess } from "./endProcess.ts";
+import { closeAndEnd, endThisProcess } from "./endProcess.ts";
 import { linkCommandLine } from "./osService/commandLine.ts";
 import { releaseInstall } from "./releaseInstall.ts";
 import { messageOf } from "./integrations/util.ts";
@@ -31,7 +31,7 @@ const ENDING = { folders: foldersBeingRead };
 function endOnCrash(): void {
   process.on("uncaughtException", (error) => {
     console.error(`[${BRAND.id}] ended by an error nobody caught:`, error);
-    void endProcess(1, { ...ENDING, waitMs: 0 });
+    void endThisProcess(1, { ...ENDING, waitMs: 0 });
   });
 }
 
@@ -66,7 +66,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
     // Its entry point starts it again, or puts the version before back (ADR 0060).
     update.didntStart(messageOf(error));
     console.error(`[${BRAND.id}] this new version didn't start:`, error);
-    return endProcess(1, ENDING);
+    return endThisProcess(1, ENDING);
   }
   console.log(
     `[${BRAND.id}] listening on ${listeningOn(config, server.port)} in the ${config.role} role  (data: ${config.homeDir})`,
@@ -110,7 +110,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
           console.log(`[${BRAND.id}] started again on the server move's copy, on ${listeningOn(config, server.port)}`);
         })().catch((error: unknown) => {
           console.error(`[${BRAND.id}] couldn't start again on the server move's copy:`, error);
-          void endProcess(1, ENDING);
+          void endThisProcess(1, ENDING);
         });
       },
       stopHere: (url) => {

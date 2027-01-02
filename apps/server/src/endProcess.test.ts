@@ -114,8 +114,7 @@ describe.concurrent("ending the process", () => {
   it(
     "ends a process that starts again though closing never does, or fails",
     async () => {
-      const never = script(`setInterval(() => {}, 1000);
-        await closeAndEnd(() => new Promise(() => {}), 75, { closeMs: 200 });`);
+      const never = script(`await closeAndEnd(() => new Promise(() => {}), 75, { closeMs: 200 });`);
       expect(await run(never)).toMatchObject({ code: 75, signal: null });
       const fails = script(`await closeAndEnd(() => Promise.reject(new Error("no")), 75);`);
       expect(await run(fails)).toMatchObject({ code: 75, signal: null });

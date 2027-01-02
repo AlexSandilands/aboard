@@ -12,7 +12,7 @@ const LOOK_MS = 50;
 const TERM_MS = 1_000;
 
 /** File calls and DNS lookups: what `process.exit` waits for that may not end in any time worth waiting. */
-const ON_A_THREAD = /^(?:FSReq|FileHandleCloseReq|GetAddrInfoReq|GetNameInfoReq)/;
+const ON_A_THREAD = /^(?:FSReq|CloseReq|GetAddrInfoReq|GetNameInfoReq)/;
 const stillGoing = (): string[] => process.getActiveResourcesInfo().filter((name) => ON_A_THREAD.test(name));
 
 export interface EndOptions {
@@ -30,7 +30,7 @@ let ending: Promise<void> | null = null;
  * failure by SIGKILL, for which systemd and launchd start the service again as they do for the code, and a stop that was
  * asked for (0) by SIGTERM, which systemd takes for a clean end.
  */
-export function endProcess(code: number, options: EndOptions = {}): Promise<void> {
+export function endThisProcess(code: number, options: EndOptions = {}): Promise<void> {
   ending ??= end(code, options);
   return ending;
 }
@@ -50,7 +50,11 @@ async function end(code: number, { waitMs = WAIT_MS, folders = () => [] }: EndOp
       (read.length > 0 ? `, reading ${read.join(", ")}` : ""),
   );
   // A signal runs none of these handlers, and one of them ends the child processes.
-  process.emit("exit", code);
+  try {
+    process.emit("exit", code);
+  } catch (error) {
+    console.error(`[${BRAND.id}] an exit handler failed:`, error);
+  }
   if (code === 0) {
     process.removeAllListeners("SIGTERM");
     process.kill(process.pid, "SIGTERM");
@@ -77,13 +81,13 @@ export async function closeAndEnd(
   if (code !== 0) {
     setTimeout(() => {
       console.warn(`[${BRAND.id}] not everything closed in ${closeMs / 1000} seconds: ending without it`);
-      void endProcess(code, options);
-    }, closeMs).unref();
+      void endThisProcess(code, options);
+    }, closeMs);
   }
   try {
     await close();
   } catch (error) {
     console.error(`[${BRAND.id}] couldn't close all of it before ending:`, error);
   }
-  await endProcess(code, options);
+  await endThisProcess(code, options);
 }
