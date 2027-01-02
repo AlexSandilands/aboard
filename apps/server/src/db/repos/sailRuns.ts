@@ -223,11 +223,12 @@ function filterClause(filter: SailRunFilter): { where: string; params: SQLInputV
  * That no later run has succeeded at what the flagged run `r` was about, so its flag still stands: no later success of
  * the same automation on the task. Review PRs makes several runs on a task that don't answer each other, which only
  * their keys tell apart, so its runs all pass here (the one binding is its key) and `unanswered` checks them.
+ * The + keeps SQLite to the task's few runs: by `sail_runs_finished` it would read all the automation's since.
  */
 const NOT_ANSWERED = `(r.automation = ? OR NOT EXISTS (
   SELECT 1 FROM sail_runs s
   WHERE s.task_id = r.task_id AND s.automation = r.automation AND s.status = 'succeeded' AND s.dry_run = 0
-    AND s.finished_at > r.updated_at
+    AND +s.finished_at > r.updated_at
 ))`;
 
 /** That a run was made at one of the places bound with `placeList`. No id is empty, so '' stands for this server. */
@@ -244,10 +245,11 @@ export function createSailRunsRepo(sql: Sql) {
     // Asked for every board summary: most boards have no flagged review, and then nothing more is read.
     if (reviewed.size === 0) return rows;
     const successes = new Map<string, { dedupe_key: string; finished_at: string }[]>();
+    // The + is as in NOT_ANSWERED.
     for (const s of sql.all<{ task_id: string; dedupe_key: string; finished_at: string }>(
       `SELECT task_id, dedupe_key, finished_at FROM sail_runs
        WHERE task_id IN (SELECT value FROM json_each(?)) AND automation = ? AND status = 'succeeded' AND dry_run = 0
-         AND finished_at IS NOT NULL`,
+         AND +finished_at IS NOT NULL`,
       jsonList([...reviewed]),
       SAIL_REVIEW_PRS,
     )) {
@@ -625,7 +627,8 @@ export function createSailRunsRepo(sql: Sql) {
     between(from: string, to: string, except: readonly string[], machineId: string | null = null): SailRun[] {
       return sql
         .all<RunRow>(
-          `SELECT * FROM sail_runs WHERE dry_run = 0 AND finished_at >= ? AND finished_at < ?
+          // No index has these, and the + keeps SQLite from looking up each run there is through one that doesn't help.
+          `SELECT * FROM sail_runs WHERE +dry_run = 0 AND finished_at >= ? AND finished_at < ?
            AND automation NOT IN (SELECT value FROM json_each(?))
            AND (? IS NULL OR COALESCE(machine_id, sent_to_id, ran_on_id) = ?) ORDER BY finished_at, id`,
           from,

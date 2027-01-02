@@ -11,7 +11,10 @@ import { asRequester, requesterOf } from "./requester.ts";
 // Every open window asks for the overview again after most live events, and it once read every run there ever was, several
 // times over: a quarter of a second in which the server answered nothing else (#729).
 
-afterEach(() => void vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 function board() {
   const h = createTestHarness();
@@ -24,6 +27,17 @@ function board() {
 describe("Sail's overview", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("reads runs by when they were or by the newest few, never an automation's whole history", () => {
     const h = board();
+    const repo = createRepos(h.db).sailRuns;
+    // Flagged failures, one of them a review: whether a later run answered them is asked too.
+    const tasks = ["fix_prs", "review_prs"].map((automation) => {
+      const { id, taskId } = h.db
+        .prepare("SELECT id, task_id AS taskId FROM sail_runs WHERE automation = ? ORDER BY finished_at DESC LIMIT 1")
+        .get(automation) as { id: string; taskId: string };
+      h.db
+        .prepare("UPDATE sail_runs SET status = 'failed', needs_attention = 1, updated_at = '9999' WHERE id = ?")
+        .run(id);
+      return taskId;
+    });
     const asked = new Set<string>();
     // oxlint-disable-next-line typescript/unbound-method -- called with its statement below
     const { all, get } = StatementSync.prototype;
@@ -35,7 +49,8 @@ describe("Sail's overview", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       asked.add(this.sourceSQL);
       return get.apply(this, params);
     });
-    h.services.sail.overview();
+    expect(h.services.sail.overview().needsYou.filter((n) => n.kind === "failed_run")).not.toEqual([]);
+    expect(repo.attentionFor(tasks).size).toBeGreaterThan(0);
     vi.restoreAllMocks();
 
     const steps = [...asked]
@@ -49,15 +64,18 @@ describe("Sail's overview", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const bounded = [
       // From a time on.
       /\((automation=\? AND )?(created_at|started_at)>\?\)/,
-      // The newest finished ones, in the index's order: a LIMIT, or a MIN, stops after as many.
-      /^SEARCH .* INDEX sail_runs_finished\b/,
       // The ones going now, and the failed ones, of which there are few; one run; and those of one task.
       /\((status|id|rowid|task_id)=\?/,
     ];
-    expect(steps.filter(({ detail }) => !bounded.some((ok) => ok.test(detail)))).toEqual([]);
+    // The newest finished ones, in the index's order: a LIMIT, or a MIN, stops after as many. Nothing else may use it.
+    const newest = ({ sql, detail }: (typeof steps)[number]) =>
+      /^SEARCH .* INDEX sail_runs_finished\b/.test(detail) && /finished_at DESC, (l\.)?rowid DESC LIMIT/.test(sql);
+    expect(steps.filter((step) => !newest(step) && !bounded.some((ok) => ok.test(step.detail)))).toEqual([]);
   });
 
   it("says what reading every run said", () => {
+    // Midday: what was made in the last hours is today's.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 12) });
     const h = board();
     const { db } = h;
     const machines = h.services.fleet.list().map((m) => m.id);
