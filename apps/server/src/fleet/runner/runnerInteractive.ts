@@ -76,11 +76,15 @@ export interface RunnerInteractive {
    */
   connectT3(request: unknown): Promise<ConnectMachineT3Result>;
   session(request: unknown): Promise<MachineSessionResult>;
-  /** `POST /fleet/sessions/detached`: a cloud board's launch dialog options here, and opening a session again. */
-  detached(request: unknown): Promise<MachineSessionOptions | MachineSessionOpened>;
+  /**
+   * `POST /fleet/sessions/detached`: a cloud board's launch dialog options here, opening a session again, and starting a
+   * planning session for several tasks.
+   */
+  detached(request: unknown): Promise<MachineSessionOptions | MachineSessionOpened | MachineSessionResult>;
   /**
    * The tmux session the board opened for a session that links itself (Codex picks its own id), so the link it makes
-   * here records it. By the launch token its prompt gave it when it passes one: single use, for the same task and CLI.
+   * here records it. By the launch token its prompt gave it when it passes one: for the same CLI, and once for each task
+   * it was opened for (a planning session has several).
    * Without one, guessed only when exactly one terminal for that CLI and folder is waiting, opened lately, and the
    * session isn't linked here yet. Null otherwise: opening the link then resumes the session by its id. With `keep`
    * the terminal stays waiting, for a link that is passed on to Cortex and may still be refused there.
@@ -109,7 +113,10 @@ const SELF_LINK_GUESS_MS = 10 * 60_000;
 interface AwaitingTerminal {
   tmux: string;
   at: number;
-  taskId: string;
+  /** The tasks it was opened for that the session hasn't linked itself to yet. */
+  taskIds: Set<string>;
+  /** The session that linked itself first; only that one links itself to the rest. */
+  sessionId: string | null;
   harness: AgentHarness;
   cwd: string;
   launch: string | null;
@@ -141,6 +148,7 @@ export function createRunnerInteractive(deps: {
     | "startThread"
     | "launchTaskThread"
     | "startCarriedThread"
+    | "startProjectThread"
     | "launchCarriedThread"
     | "sendToThread"
     | "status"
@@ -221,6 +229,54 @@ export function createRunnerInteractive(deps: {
     return found.get("tmux")!;
   };
 
+  /** Starts a CLI in its tmux session here; a session that links itself has its terminal wait for that meanwhile. */
+  const startCli = async (input: {
+    harness: AgentHarness;
+    sessionId: string | null;
+    label: string;
+    tmux: string;
+    tmuxPath: string;
+    cwd: string;
+    start: NonNullable<MachineSessionRequest["start"]>;
+    beforeStart?: () => Promise<void>;
+  }): Promise<void> => {
+    const { harness, cwd, tmux, start } = input;
+    const argv = newSessionArgv({
+      harness,
+      sessionId: input.sessionId,
+      model: start.model,
+      effort: start.effort,
+      permissions: start.permissions,
+      name: input.label,
+      prompt: start.prompt,
+    });
+    try {
+      await startDetached(detachedHost(), {
+        tmux,
+        cwd,
+        tmuxPath: input.tmuxPath,
+        ...(input.beforeStart ? { beforeStart: input.beforeStart } : {}),
+        script: detachedSessionScript({
+          cwd,
+          argv,
+          mcpUrl: deps.mcpUrl!(),
+          mcpToken: deps.mcpToken?.() ?? null,
+          hidden: await otherBoardsIn(harness, homedir(), cwd, deps.mcpUrl!()),
+        }),
+      });
+    } catch (error) {
+      awaiting.delete(tmux);
+      throw error;
+    }
+  };
+
+  /** Gives a waiting terminal to the session for one of its tasks; it stops waiting once it has none left. */
+  const take = (terminal: AwaitingTerminal, session: SelfLinkingSession): void => {
+    terminal.sessionId = session.sessionId.toLowerCase();
+    terminal.taskIds.delete(session.taskId);
+    if (terminal.taskIds.size === 0) awaiting.delete(terminal.tmux);
+  };
+
   const t3Status = (): MachineT3Status => {
     const settings = deps.services().settings;
     return machineT3Status(deps.t3.status(), settings.t3Token() !== null, settings.t3Access());
@@ -237,6 +293,8 @@ export function createRunnerInteractive(deps: {
     if (sent?.folder && sent.id === projectId && sent.remote === null) return s.workingCopies.folderProject(sent);
     return s.workingCopies.boardProjects().find((p) => p.boardId === projectId)?.project ?? null;
   };
+
+  const notSetUp = () => new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
 
   /** Leased starts under way, by task: clean-up of the task is refused meanwhile (`startingFor`). */
   const starting = new Map<string, number>();
@@ -293,6 +351,37 @@ export function createRunnerInteractive(deps: {
     await deps.readyTarget?.(task, true);
   };
 
+  /**
+   * A planning session for several of a project's tasks (ADR 0064): in the project's own folder, as it writes no code.
+   * Under no start lease: nothing is handed over, so no task can have moved from here meanwhile.
+   */
+  const planHere = async (
+    request: Extract<MachineDetachedSessionRequest, { op: "plan" }>,
+  ): Promise<MachineSessionResult> => {
+    const { harness, sessionId, tmux, label } = request;
+    const tmuxPath = await readyToStart(harness);
+    const cwd = (await projectHere(request.projectId, request.project))?.workspaceRoot;
+    if (!cwd) throw notSetUp();
+    await openProjectFolder(cwd, { gate: deps.folderGate });
+    if (!existsSync(cwd)) throw new AppError("VALIDATION", `The project's folder no longer exists: ${cwd}`);
+    if (!sessionId) {
+      const taskIds = new Set(request.taskIds);
+      const launch = request.launch ?? null;
+      awaiting.set(tmux, { tmux, at: now(), taskIds, sessionId: null, harness, cwd, launch });
+    }
+    await startCli({ harness, sessionId, label, tmux, tmuxPath, cwd, start: request.start });
+    logInfo(console, "sessions", `started ${harness} to plan ${request.taskIds.length} task(s) in tmux ${tmux}`);
+    const session: AgentSessionRef | null = sessionId
+      ? { harness, sessionId, cwd, machine: deps.machine(), tmux }
+      : null;
+    if (session) {
+      for (const taskId of request.taskIds) {
+        void deps.linker?.link(taskId, { agentSession: session, label }, request.actor);
+      }
+    }
+    return { cwd, branch: null, linkId: null, session };
+  };
+
   return {
     async t3(raw) {
       const request = MachineT3Request.parse(raw);
@@ -301,13 +390,20 @@ export function createRunnerInteractive(deps: {
       if (request.op === "projectOptions") {
         // A task the board hands over only once a session starts from these (ADR 0020): by its project here.
         const project = await projectHere(request.projectId, request.project);
-        if (!project?.workspaceRoot) {
-          throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
-        }
+        if (!project?.workspaceRoot) throw notSetUp();
         return deps.t3.projectLaunchOptions(project.id, {
           task: request.task,
           ...(request.choice ? { choice: request.choice } : {}),
         });
+      }
+      if (request.op === "plan") {
+        const project = await projectHere(request.projectId, request.project);
+        if (!project?.workspaceRoot) throw notSetUp();
+        const thread = await deps.t3.startProjectThread(project.id, request.input);
+        for (const taskId of request.taskIds) {
+          void deps.linker?.link(taskId, { t3Thread: thread, label: request.input.title }, request.actor);
+        }
+        return { thread };
       }
       const task = await taskFor(request.carried);
       // A start Cortex sent with the task's count goes only under a start lease at it (ADR 0048): asked first, which
@@ -443,38 +539,26 @@ export function createRunnerInteractive(deps: {
           awaiting.set(request.tmux, {
             tmux: request.tmux,
             at: now(),
-            taskId: task.id,
+            taskIds: new Set([task.id]),
+            sessionId: null,
             harness: request.harness,
             cwd,
             launch: request.launch ?? null,
           });
         }
         if (start && tmuxPath && request.tmux) {
-          const argv = newSessionArgv({
-            harness: request.harness,
-            sessionId: request.sessionId,
-            model: start.model,
-            effort: start.effort,
-            permissions: start.permissions,
-            name: request.label,
-            prompt: start.prompt,
-          });
           try {
-            await startDetached(detachedHost(), {
+            await startCli({
+              harness: request.harness,
+              sessionId: request.sessionId,
+              label: request.label,
               tmux: request.tmux,
-              cwd,
               tmuxPath,
+              cwd,
+              start,
               ...(lease ? { beforeStart: () => lease.check() } : {}),
-              script: detachedSessionScript({
-                cwd,
-                argv,
-                mcpUrl: deps.mcpUrl!(),
-                mcpToken: deps.mcpToken?.() ?? null,
-                hidden: await otherBoardsIn(request.harness, homedir(), cwd, deps.mcpUrl!()),
-              }),
             });
           } catch (error) {
-            awaiting.delete(request.tmux);
             // Refused by its lease, nothing started, nor may on this machine: the worktree made for it goes. Otherwise
             // it stays, for a second try to find.
             if (lease?.refused && branch !== null) {
@@ -502,7 +586,7 @@ export function createRunnerInteractive(deps: {
       const host = detachedHost();
       if (request.op === "options") {
         const root = (await projectHere(request.projectId, request.project))?.workspaceRoot;
-        if (!root) throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
+        if (!root) throw notSetUp();
         await openProjectFolder(root, { gate: deps.folderGate });
         const [found, { isRepo, branches, defaultBranch }] = await Promise.all([
           findCommands(host),
@@ -516,6 +600,7 @@ export function createRunnerInteractive(deps: {
           clis: cliStatuses(host, found),
         };
       }
+      if (request.op === "plan") return planHere(request);
       const task = await taskFor(request.carried);
       const link = linkOf(request.linkId, request.carried);
       // Resuming an ended session is a start: under a start lease at the count Cortex sent it with (ADR 0048).
@@ -562,10 +647,12 @@ export function createRunnerInteractive(deps: {
     terminalFor(session, opts) {
       forgetStale();
       if (session.launch) {
-        // Exact: the token the board gave this terminal, for the task and CLI it opened it for, used once.
+        // Exact: the token the board gave this terminal, for the tasks and CLI it opened it for, used once for each task
+        // and by one session.
         const found = [...awaiting.values()].find((t) => t.launch === session.launch);
-        if (!found || found.taskId !== session.taskId || found.harness !== session.harness) return null;
-        if (!opts?.keep) awaiting.delete(found.tmux);
+        if (!found?.taskIds.has(session.taskId) || found.harness !== session.harness) return null;
+        if (found.sessionId && found.sessionId !== session.sessionId.toLowerCase()) return null;
+        if (!opts?.keep) take(found, session);
         return found.tmux;
       }
       // The marked fallback, for a session that passed no token (a board or prompt from before them): only when it

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   SAIL_START_PLANNED,
@@ -215,8 +216,11 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(await ask(runner, fence())).toEqual({ granted: true });
     await link(false);
     await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    const machine = { id: laptop.app.instanceId, name: "laptop" };
+    const session = { harness: "claude-code", sessionId: randomUUID(), cwd: "/work", machine } as const;
+    const ended = board.services.links.add(task.id, { agentSession: session }, "claude");
     // Reopening an ended session there starts its CLI again: it waits as a new one would.
-    await expect(board.integrations.remoteWork.openSession(task.id, "link-1")).rejects.toThrow(
+    await expect(board.integrations.remoteWork.openSession(task.id, ended.id)).rejects.toThrow(
       "is moving to laptop once engine has let it go",
     );
   });

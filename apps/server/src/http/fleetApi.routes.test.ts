@@ -88,6 +88,7 @@ describe("machine descriptor", () => {
         "targetBranch",
         "logs",
         "commandClaims",
+        "planningSessions",
         "checkouts",
         "t3Projects",
       ],

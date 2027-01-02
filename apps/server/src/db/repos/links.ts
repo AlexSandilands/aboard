@@ -135,7 +135,7 @@ export function createLinksRepo(sql: Sql) {
     },
     /**
      * The session and thread links that name the machine and are read there whoever holds their task: those of epics and
-     * of Planned tasks. Of any other task, an archived one too, only while the last word is not a quiet one: read once
+     * of Backlog and Planned tasks, whose planning sessions run where the user started them. Of any other task, an archived one too, only while the last word is not a quiet one: read once
      * more, it isn't left saying that an agent works.
      */
     namingMachine(instanceId: string): LinkRow[] {
@@ -143,7 +143,7 @@ export function createLinksRepo(sql: Sql) {
         `SELECT l.* FROM tasks t CROSS JOIN task_links l ON l.task_id = t.id
          WHERE t.deleted_at IS NULL AND l.kind IN ('agent_session', 't3_thread')
            AND json_extract(l.ref_json, '$.machine.id') = ?
-           AND ((t.archived_at IS NULL AND (t.kind = 'epic' OR t.status = 'planned'))
+           AND ((t.archived_at IS NULL AND (t.kind = 'epic' OR t.status IN ('backlog', 'planned')))
              OR json_extract(l.snapshot_json, '$.status')
                IN ('working', 'waiting', 'input', 'approval', 'busy', 'running'))
          ORDER BY l.created_at, l.rowid`,

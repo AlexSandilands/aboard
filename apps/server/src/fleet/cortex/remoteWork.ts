@@ -58,6 +58,7 @@ import {
   needsUpdateForTarget,
   taskTarget,
   heldForUpdateReason,
+  leftBehind,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, notingHeadless, readRunnerOptions } from "../../sail/runnerOptions.ts";
@@ -187,7 +188,20 @@ export interface RemoteWork {
    * there, by the board's project, also for a task it doesn't hold yet.
    */
   sessionOptions(machine: { id: string; name: string }, projectId: string): Promise<MachineSessionOptions>;
-  /** Opens a session the machine holding its task started by itself again: still running, or resumed there. */
+  /** Starts a planning thread for several of a project's tasks in the machine's T3 Code (ADR 0064); links nothing. */
+  planInT3(
+    machine: { id: string; name: string },
+    request: Omit<Extract<MachineT3Request, { op: "plan" }>, "project">,
+  ): Promise<T3ThreadRef>;
+  /** The same as a CLI session, which the machine starts by itself. */
+  planInSession(
+    machine: { id: string; name: string },
+    request: Omit<Extract<MachineDetachedSessionRequest, { op: "plan" }>, "project">,
+  ): Promise<MachineSessionResult>;
+  /**
+   * Opens a session a machine started by itself again: still running, or resumed there. On the machine holding its task,
+   * else on the one its link names.
+   */
   openSession(
     taskId: string,
     linkId: string,
@@ -1385,6 +1399,46 @@ export function createRemoteWork(deps: {
     };
   };
 
+  /** A planning start: about no held task, so under no start lease (ADR 0064). */
+  const plan = (machine: { id: string; name: string }, path: string, request: { projectId: string }) => {
+    notUpdating(machine);
+    return askNow(
+      machine,
+      "planningSessions",
+      "start a planning session for several tasks",
+      path,
+      { ...request, ...folderTarget(services().projects.get(request.projectId), machine.id) },
+      `${machine.name} can't be reached`,
+    );
+  };
+
+  /**
+   * The machine a session opens on again where it isn't the one holding its task: the one its link names, as a planning
+   * session runs where the user started it. Null when the holder has it. Refused for one a started task left behind.
+   */
+  const besideHolder = (
+    taskId: string,
+    linkId: string,
+    holder: { id: string; name: string } | null,
+  ): { id: string; name: string } | null => {
+    const s = services();
+    const link = s.links.get(linkId);
+    const on = link.kind === "agent_session" ? link.ref.machine : undefined;
+    const holderInstance = holder ? s.fleet.get(holder.id).instanceId : null;
+    if (!on || on.id === holderInstance) return null;
+    const task = s.tasks.summary(taskId);
+    if (leftBehind(task, link, holderInstance)) {
+      throw new AppError(
+        "CONFLICT",
+        `This session ran on ${on.name}, and ${taskLabel(task)} has started since without it there. Start a new session on it from the hand-off menu.`,
+      );
+    }
+    const machine = s.fleet.byInstance(on.id);
+    if (!machine)
+      throw new AppError("CONFLICT", `${on.name}, where this session ran, isn't one of the board's machines`);
+    return { id: machine.id, name: machine.name };
+  };
+
   return {
     holder: holderOf,
     can: (machineId, capability) => deps.fleet.can(machineId, capability),
@@ -1494,8 +1548,16 @@ export function createRemoteWork(deps: {
       );
       return MachineSessionOptions.parse(answer);
     },
+    async planInT3(machine, request) {
+      return CarriedThread.parse(await plan(machine, FLEET_T3_PATH, request)).thread;
+    },
+    async planInSession(machine, request) {
+      return MachineSessionResult.parse(await plan(machine, FLEET_DETACHED_SESSIONS_PATH, request));
+    },
     async openSession(taskId, linkId) {
-      const machine = holderOf(taskId);
+      const holder = holderOf(taskId);
+      const beside = besideHolder(taskId, linkId, holder);
+      const machine = beside ?? holder;
       if (!machine) {
         throw new AppError(
           "CONFLICT",
@@ -1504,15 +1566,16 @@ export function createRemoteWork(deps: {
       }
       // Reopening resumes an ended session: a start like any other the user asks for.
       notUpdating(machine);
-      notMoving(taskId, machine);
-      const bound = userStart(machine, taskId);
+      if (!beside) notMoving(taskId, machine);
+      // Only the holder's is a start on the task, under its lease (ADR 0048).
+      const bound = beside ? null : userStart(machine, taskId);
       const carried = await carriedOf(machine, taskId);
       const request: MachineDetachedSessionRequest = {
         op: "open",
         taskId,
         linkId,
         carried,
-        fence: await bound.fence(),
+        ...(bound ? { fence: await bound.fence() } : {}),
       };
       const answer = await askNow(
         machine,
@@ -1520,6 +1583,7 @@ export function createRemoteWork(deps: {
         "open a session by itself",
         FLEET_DETACHED_SESSIONS_PATH,
         request,
+        ...(beside ? [`${machine.name} can't be reached`] : []),
       );
       return { ...MachineSessionOpened.parse(answer), machine };
     },

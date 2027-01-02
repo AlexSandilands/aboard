@@ -57,7 +57,7 @@ export interface SessionLaunchIntegration {
 type SessionServices = Pick<Services, "tasks" | "settings">;
 
 /** The effort a launch asked for, when the harness's CLI takes it. Refused otherwise: it would only fail in the terminal. */
-function launchEffort(harness: AgentHarness, effort: CliEffort | null | undefined): CliEffort | null {
+export function launchEffort(harness: AgentHarness, effort: CliEffort | null | undefined): CliEffort | null {
   if (!effort) return null;
   const level = cliEffortFor(harness, effort);
   if (!level) throw new AppError("VALIDATION", `${AGENT_HARNESSES[harness].label} has no effort ${effort}`);

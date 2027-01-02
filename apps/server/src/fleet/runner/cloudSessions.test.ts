@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { asRequester } from "../../services/requester.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
-import type { ProcessAnswer } from "./detachedSessions.ts";
+import { machineProcesses, startedSessions } from "../../test/machineProcesses.ts";
 import { leaveUnplaced } from "../../test/unplaced.ts";
 
 // CLI sessions on a cloud board's task (docs/features/agent-sessions.md#started-by-a-cloud-board): the board has no
@@ -14,39 +14,7 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-const ALL_FOUND = ["tmux", ...LAUNCHABLE_HARNESSES.map((h) => AGENT_HARNESSES[h].cli)]
-  .map((c) => `${c}\t/usr/bin/${c}`)
-  .join("\n");
-
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-
-/** The machine's processes: a login shell that finds `found`, and tmux with no session until one starts. */
-function machineProcesses(found = ALL_FOUND) {
-  const ran: Array<{ file: string; args: readonly string[] }> = [];
-  const sessions = new Map<string, "running" | "ended">();
-  const run = (file: string, args: readonly string[]): Promise<ProcessAnswer> => {
-    ran.push({ file, args });
-    const ok = (stdout = ""): Promise<ProcessAnswer> => Promise.resolve({ code: 0, stdout, stderr: "" });
-    if (file === "sh") return ok(found);
-    const tmux = file === "systemd-run" ? args.slice(args.indexOf("/usr/bin/tmux") + 1) : args;
-    const name = (target: string | undefined) => target?.replace(/^=/, "") ?? "";
-    switch (tmux[0]) {
-      case "has-session":
-        return sessions.has(name(tmux[2])) ? ok() : Promise.resolve({ code: 1, stdout: "", stderr: "no session" });
-      case "show-options":
-        return ok(sessions.get(name(tmux[3])) === "ended" ? "1\n" : "");
-      case "kill-session":
-        sessions.delete(name(tmux[2]));
-        return ok();
-      case "new-session":
-        sessions.set(tmux[tmux.indexOf("-s") + 1]!, "running");
-        return ok();
-      default:
-        return ok();
-    }
-  };
-  return { ran, sessions, run };
-}
 
 async function setup(found?: string) {
   const machineSide = machineProcesses(found);
@@ -89,9 +57,6 @@ async function setup(found?: string) {
   return { ...pair, ...machineSide, project, task, input, start };
 }
 
-const started = (ran: Array<{ file: string; args: readonly string[] }>) =>
-  ran.filter((r) => r.args.includes("new-session"));
-
 describe("a CLI session on a cloud board's task", () => {
   it("starts on the machine holding it, in a scope of its own, for every offered CLI", async () => {
     const { board, runner, task, ran, start, sync } = await setup();
@@ -100,7 +65,7 @@ describe("a CLI session on a cloud board's task", () => {
       const tmux = result.detached.tmux;
       expect(result).toMatchObject({ detached: { machine: "engine" } });
       expect(result.command).toBe(`tmux attach -t ${tmux}`);
-      const last = started(ran).at(-1)!;
+      const last = startedSessions(ran).at(-1)!;
       expect(last.file).toBe("systemd-run");
       expect(last.args).toEqual(expect.arrayContaining(["--user", "--scope", "-d", "-s", tmux]));
       // A CLI that takes the board's id is linked by the machine; one that picks its own links itself.
@@ -144,11 +109,11 @@ describe("a CLI session on a cloud board's task", () => {
       command: `tmux attach -t ${tmux}`,
       detached: { machine: "engine", tmux, state: "running" },
     });
-    expect(started(ran).length).toBe(1);
+    expect(startedSessions(ran).length).toBe(1);
 
     sessions.set(tmux, "ended");
     await expect(open()).resolves.toMatchObject({ detached: { state: "resumed" } });
-    const resumed = started(ran).at(-1)!;
+    const resumed = startedSessions(ran).at(-1)!;
     expect(resumed.args).toEqual(expect.arrayContaining(["-s", tmux]));
     expect(ran.some((r) => r.args.includes("kill-session"))).toBe(true);
 

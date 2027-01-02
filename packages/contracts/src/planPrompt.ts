@@ -4,6 +4,7 @@ import { BRAND } from "./brand.ts";
 import { onBoardServer, RUN_MCP_NAME } from "./access/connectors.ts";
 import { checkPlanLine, type CheckFields } from "./checkWithUser.ts";
 import { QUICK_PLAN_RULES, type PlanDepth } from "./planDepth.ts";
+import { startedSessionLine, type AgentHarness } from "./providers/agentSessions.ts";
 import type { PlanSkillRef } from "./reviews/reviews.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
 import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.ts";
@@ -164,6 +165,11 @@ export interface PlanTasksPromptInput {
   boardUrl: string;
   /** What the agent calls the board's MCP server, RUN_MCP_NAME by default (docs/features/mcp.md#connector-names). */
   mcpName?: string;
+  /**
+   * What the board starts with the prompt, which it then links to every task itself: a T3 Code thread, or a session of
+   * this CLI (one that picks its own session id is told to link itself). Absent for a prompt the user pastes.
+   */
+  startedIn?: "t3-code" | AgentHarness | undefined;
 }
 
 /** "#3, #4 and #7". */
@@ -172,19 +178,34 @@ export const taskNumberList = (tasks: ReadonlyArray<Pick<TaskSummary, "number" |
   return refs.length <= 1 ? (refs[0] ?? "") : `${refs.slice(0, -1).join(", ")} and ${refs.at(-1)}`;
 };
 
-/** The label a planning session is linked under: "Planning #3, #4, #7". */
-export const planningSessionLabel = (tasks: ReadonlyArray<Pick<TaskSummary, "number" | "numberPrefix">>): string =>
-  `Planning ${tasks.map((task) => taskLabel(task)).join(", ")}`;
+/** The most task numbers a planning session's label lists; the rest are counted. */
+const MAX_LABEL_TASKS = 10;
+
+/** The label a planning session is linked under: "Planning #3, #4, #7", or "Planning #1, … #10 and 5 more". */
+export const planningSessionLabel = (tasks: ReadonlyArray<Pick<TaskSummary, "number" | "numberPrefix">>): string => {
+  const more = tasks.length - MAX_LABEL_TASKS;
+  const named = tasks.slice(0, MAX_LABEL_TASKS).map((task) => taskLabel(task));
+  return `Planning ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+};
 
 const planSkillLines = (skill: PlanSkillRef, text: string | null | undefined): string[] =>
   skill.source === "builtin" || text
     ? ["How to plan:", "", (text || BUILTIN_PLAN_SKILL_BODY).trim()]
     : [`How to plan: read the skill "${skill.name}" at ${skill.path} and follow it.`];
 
+/** How the session gets linked to every task: by the board, by itself, or, inside T3 Code, the thread by one and its CLI by the other. */
+function planLinkLine(label: string, startedIn: PlanTasksPromptInput["startedIn"]): string {
+  if (startedIn && startedIn !== "t3-code") return startedSessionLine(startedIn, label, "every task");
+  const thread = startedIn
+    ? "This thread is already linked to every task; don't link it again."
+    : t3ThreadLinkLine("to every task", true);
+  return `${thread} ${sessionLinkLine({ label, everyTask: true, also: !!startedIn })} ${SELF_LINK_RULES}`;
+}
+
 /**
  * The bulk planning hand-off: an agent walks the user through writing a plan for each of several tasks, or writes them
- * by itself (`depth`). Copied from a
- * lane's Plan tasks, or returned by get_handoff_prompt; the agent links itself to every task.
+ * by itself (`depth`). Copied from a lane's Plan tasks, or returned by get_handoff_prompt: the agent then links itself to
+ * every task. Or sent with a session the board starts on a machine (`startedIn`).
  */
 export function planTasksPrompt({
   project,
@@ -194,6 +215,7 @@ export function planTasksPrompt({
   skillText,
   boardUrl,
   mcpName = RUN_MCP_NAME,
+  startedIn,
 }: PlanTasksPromptInput): string {
   const origin = boardUrl.replace(/\/+$/, "");
   const label = planningSessionLabel(tasks);
@@ -224,7 +246,7 @@ export function planTasksPrompt({
         ]
       : [`${read}, then shape a plan for each with me and save it. Don't implement anything.`]),
     "",
-    `${t3ThreadLinkLine("to every task", true)} ${sessionLinkLine({ label, everyTask: true })} ${SELF_LINK_RULES}`,
+    planLinkLine(label, startedIn),
     "",
     ...planSkillLines(skill, skillText),
   ].join("\n");

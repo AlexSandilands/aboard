@@ -622,7 +622,15 @@ export interface T3Integration {
     input: StartT3ThreadInput,
     opts?: { beforeLaunch?: () => Promise<void> },
   ): Promise<CarriedThread>;
-  /** The same for `launchTaskThread`. */
+  /**
+   * Starts a thread about a whole project, in its current checkout: a planning session for several of its tasks (ADR
+   * 0064). Links nothing: answers the thread. A retry with the same `commandId` gets the same one.
+   */
+  startProjectThread(
+    projectId: string,
+    input: Omit<StartT3ThreadInput, "workspace" | "title"> & { title: string },
+  ): Promise<T3ThreadRef>;
+  /** The same as `startCarriedThread` for `launchTaskThread`. */
   launchCarriedThread(task: TaskSummary, input: TaskThreadInput): Promise<CarriedThreadLaunch>;
   /**
    * Posts a message into a linked thread, as if the user had typed it: T3 starts a turn, or queues it behind
@@ -1180,6 +1188,13 @@ export function createT3Integration(deps: {
     return result.threadId;
   };
 
+  /** A thread just started here, as its link names it. */
+  const refOf = (ctx: { environmentId: string }, threadId: string): T3ThreadRef => ({
+    environmentId: ctx.environmentId,
+    threadId,
+    ...(deps.machine ? { machine: deps.machine() } : {}),
+  });
+
   const startThread = async (
     taskId: string,
     input: StartT3ThreadInput,
@@ -1200,18 +1215,9 @@ export function createT3Integration(deps: {
     // A thread the user opens on finished work is to ask about it: the board must not hand it review messages meant
     // for the thread that did the work (see implementingThread).
     const followUp = isFollowUpThread(ctx.task!.status, followUpAsked);
-    const link = deps.services().links.add(
-      taskId,
-      {
-        t3Thread: {
-          environmentId: ctx.environmentId,
-          threadId,
-          ...(deps.machine ? { machine: deps.machine() } : {}),
-        },
-      },
-      actor,
-      followUp ? { role: "followup" } : {},
-    );
+    const link = deps
+      .services()
+      .links.add(taskId, { t3Thread: refOf(ctx, threadId) }, actor, followUp ? { role: "followup" } : {});
     // The images now belong to the task: backed up and deleted with it, and listed by get_task. After the link, so a
     // failure here can't leave a started thread unlinked; T3 has its own copy either way.
     if (input.attachmentIds?.length) {
@@ -1236,14 +1242,14 @@ export function createT3Integration(deps: {
     const ctx = await launchContext({ projectId: task.projectId, task });
     const threadId = await launch(ctx, input, title ?? `${taskLabel(task)} ${task.title}`, task.id, beforeLaunch);
     void pollLive();
-    return {
-      thread: {
-        environmentId: ctx.environmentId,
-        threadId,
-        ...(deps.machine ? { machine: deps.machine() } : {}),
-      },
-      followUp: isFollowUpThread(task.status, followUpAsked),
-    };
+    return { thread: refOf(ctx, threadId), followUp: isFollowUpThread(task.status, followUpAsked) };
+  };
+
+  const startProjectThread: T3Integration["startProjectThread"] = async (projectId, input) => {
+    const ctx = await launchContext({ projectId });
+    const threadId = await launch(ctx, { ...input, workspace: { mode: "current" } }, input.title, null);
+    void pollLive();
+    return refOf(ctx, threadId);
   };
 
   /** What a launch without the dialog starts with, from the options for `target`, or why it can't. */
@@ -1504,6 +1510,7 @@ export function createT3Integration(deps: {
     launchTaskThread,
     startCarriedThread: (task, input, opts) =>
       startCarried(task, input, input.title, input.followUp === true, opts?.beforeLaunch),
+    startProjectThread,
     launchCarriedThread,
     sendToThread,
     threadWorkspace,

@@ -93,6 +93,7 @@ import type { InFlight } from "../fleet/runner/types.ts";
 import { createMachineJobs } from "../fleet/runner/jobs.ts";
 import { createReattacher } from "../fleet/cortex/reattach.ts";
 import { createMachineFixes } from "../fleet/cortex/fixes.ts";
+import { createPlanningLaunch } from "../fleet/cortex/planningLaunch.ts";
 import { createFolderProjects } from "../fleet/cortex/folderProjects.ts";
 import { createMachineProjects } from "../fleet/cortex/projects.ts";
 import { createProjectChecks } from "../fleet/cortex/projectChecks.ts";
@@ -878,6 +879,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  const planning = createPlanningLaunch({
+    services: deps.services,
+    fleet,
+    work: remoteWork,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   const machineFixes = createMachineFixes({
     services: deps.services,
     fleet,
@@ -1299,6 +1306,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     machineProviders,
     machineProjects,
     folderProjects,
+    planning,
     projectChecks,
     skillSyncs,
     boardAccess,
