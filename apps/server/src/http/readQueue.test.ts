@@ -41,9 +41,10 @@ describe("reads on a Cortex with more of them than it can do", () => {
     const { server, headers } = await slowCortex(40);
     // Four times what it can do, on a connection each, from a browser that is signed in.
     const flood = { port: server.port, paths: [PICK], headers, perSecond: 100, giveUpMs: 300 };
-    const { answered, health } = await floodFromOutside(flood, 2_000);
-    // Without the queue the slowest took 5 s here. A host gives up after ten or so, and restarts the server.
-    expect(Math.max(...health)).toBeLessThan(1_000);
+    const { answered, health } = await floodFromOutside(flood, 2_500);
+    // Without the queue the slowest takes 7 s here, and a host gives up after ten or so and restarts the server. With it they
+    // take some 30 ms; the limit is far above that because one took just over a second, once in some 200 runs.
+    expect(Math.max(...health)).toBeLessThan(2_500);
     expect(answered).toBeGreaterThan(0);
   });
 

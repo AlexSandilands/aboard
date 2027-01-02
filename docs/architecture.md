@@ -450,6 +450,9 @@ Cortex every read (`GET /api/…`) goes through one queue, `http/readQueue.ts`, 
   isn't enough: Node takes one new connection in a turn, so a health check would still wait behind every connection of
   the flood. It gives turns for at most 250 ms, so that reads go on however much else there is.
 - **A read whose client has gone is left out** when its turn comes.
+- **The oldest goes first**, so nobody who keeps waiting is passed over. The price is that in a lasting flood whose clients give
+  up, most reads that are carried out are for a client about to leave: in the flood of `readQueue.test.ts` some 55 are, and 8 answered,
+  as without the queue. It keeps the server answering the rest; it doesn't make the board usable meanwhile.
 - **Only the start waits for a turn.** A long poll, or a read that asks GitHub, holds nobody up while it waits.
 - **Everything else goes straight through:** the health check, `/api/session`, the sign-in pages, `/events`, `/mcp`, machines'
   connections and what they ask, and every change, which is carried out even when its client has gone. So are the few `GET`s
