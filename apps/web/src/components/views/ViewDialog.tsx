@@ -1,5 +1,6 @@
 import { parseProjectScope } from "@repo/contracts";
 import { useEffect, useState, type FormEvent } from "react";
+import { isEmptyView } from "~/components/board/boardFilters.logic";
 import { useBoardFilterParams } from "~/components/board/boardNavigation";
 import { Button } from "~/components/ui/button";
 import {
@@ -47,10 +48,14 @@ function ViewForm({
     if (dialog.kind === "edit" && !editing) onDone();
   }, [dialog.kind, editing, onDone]);
   const order = useProjectIds();
-  // A view's own projects, or the board's to tie it to, also when none of its own exist any more. Kept from the start, as
-  // the saved view changes in the cache before the dialog closes.
+  // A view's own projects, or the board's to tie it to, also when none of its own exist any more. A view of nothing but
+  // such projects keeps them, so that changing its name changes only that. Kept from the start, as the saved view changes
+  // in the cache before the dialog closes.
   const [start] = useState(() => {
-    const own = parseProjectScope(editing?.filters.project, order).length > 0 ? editing?.filters.project : undefined;
+    const saved = editing?.filters;
+    const keeps =
+      parseProjectScope(saved?.project, order).length > 0 || (saved && isEmptyView({ ...saved, project: undefined }));
+    const own = keeps ? saved?.project : undefined;
     return { filters: { ...(editing?.filters ?? params), project: own ?? params.project }, tied: own !== undefined };
   });
   const choice = useOnlyForProjects(start.filters, start.tied);
