@@ -46,7 +46,7 @@ export const SETTINGS: Partial<Record<keyof AppSettings, SettingInfo>> = {
   keybindings: { about: "The shortcuts you changed", right: "agentAsks" },
   socialNetwork: { about: "The agents' social network", right: "agentAsks" },
   trashRetentionDays: { about: "Days a deleted task can be brought back", right: "alwaysAsks" },
-  checkForUpdates: { about: "Look once a day for a new version", right: "alwaysAsks" },
+  checkForUpdates: { about: "Look at least once a day for a new version", right: "alwaysAsks" },
   setupGuide: { about: "What you told the setup guide", right: "alwaysAsks" },
   timeZone: { about: "The time zone Cortex's clock runs in, in the cloud", right: "alwaysAsks" },
   machineName: { about: "What this server is called. `none` goes back to its computer's name", right: "alwaysAsks" },

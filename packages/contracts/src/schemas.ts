@@ -1433,7 +1433,7 @@ export const AppSettings = z.object({
   socialNetwork: z.boolean(),
   /** Days a deleted task stays in the trash, restorable, before the purge removes it for good. */
   trashRetentionDays: TrashRetentionDays,
-  /** Cortex asks GitHub once a day whether a newer version is out (docs/features/cortex.md#new-versions). */
+  /** Cortex asks GitHub at least once a day whether a newer version is out (docs/features/cortex.md#new-versions). */
   checkForUpdates: z.boolean(),
   /** What the user said to the setup guide: their path, and what not to remind them of. */
   setupGuide: SetupGuide,

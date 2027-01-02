@@ -44,7 +44,7 @@ function versionText(update: CortexUpdate, on: CommandOn): string {
       : runBy === "desktop"
         ? "It updates with the desktop app, on the computer it runs on."
         : upcoming
-          ? `v${upcoming.version} is out, but its files aren't all there yet: ${upcoming.url}`
+          ? `v${upcoming.version} is out, but its files aren't all there yet: ${upcoming.url}${checkedAt ? `\nChecked ${ago(checkedAt)}.` : ""}`
           : checkedAt
             ? `No newer version is out. Checked ${ago(checkedAt)}.`
             : "Whether a newer version is out isn't known: Check for new versions is off, or GitHub hasn't answered yet.";

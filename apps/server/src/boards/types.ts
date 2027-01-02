@@ -123,7 +123,7 @@ export interface BoardScope extends ServerData {
   bringing: () => BoardBringing | null;
   /** A Cortex's: the backup of every board to one GitHub repository. */
   backup: () => CortexBackup | null;
-  /** A Cortex's: whether a newer version of it is out, asked once a day for the whole server. */
+  /** A Cortex's: whether a newer version of it is out, asked at least once a day for the whole server. */
   updates: () => UpdateCheck | null;
   /** A Cortex's: its update of itself, where it can (ADR 0057). */
   updater: () => CortexUpdater | null;

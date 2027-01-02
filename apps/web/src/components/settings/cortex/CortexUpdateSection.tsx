@@ -190,7 +190,7 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
             <SettingsRow
               id="server.updates.check"
               title="Check for new versions"
-              description="Cortex asks GitHub once a day. The request says nothing about you or your boards, and nothing is installed by itself."
+              description="Cortex asks GitHub at least once a day. The request says nothing about you or your boards, and nothing is installed by itself."
               control={
                 <Switch
                   aria-label="Check for new versions"

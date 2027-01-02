@@ -226,6 +226,9 @@ the others. When the image fails to build, no Cortex is offered the release and 
 jobs** builds the image and then uploads the file. Until then the install scripts stop, saying that they couldn't download the
 checksums.
 
+The image is public a moment before the file is. A Cortex whose host takes `latest` by itself can start in between, and its
+machines then fail to update, as there are no checksums yet: update each again from its page.
+
 #### Signing the Mac app
 
 There is no Apple developer account yet, so the Mac app is signed ad hoc and macOS has each user

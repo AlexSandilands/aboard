@@ -2,7 +2,7 @@
 import { type CortexUpdate, type DesktopUpdateState, isReleaseVersion } from "@repo/contracts";
 import { agoText } from "~/components/desktop/desktopUpdate.logic";
 
-/** Cortex asks once a day, so an older answer than this means that GitHub hasn't answered since. */
+/** Cortex asks at least once a day, so an older answer than this means that GitHub hasn't answered since. */
 const STALE_MS = 2 * 24 * 60 * 60_000;
 
 export interface CortexUpdateView {
