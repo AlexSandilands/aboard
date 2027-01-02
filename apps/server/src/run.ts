@@ -1,9 +1,11 @@
 import { BRAND, brandEnv } from "@repo/contracts";
 import { boardUrlOf, listeningOn, loadConfig, serviceConfigs } from "./config.ts";
 import { refuseNewerData } from "./dataFolder.ts";
+import { closeAndEnd, endThisProcess } from "./endProcess.ts";
 import { linkCommandLine } from "./osService/commandLine.ts";
 import { releaseInstall } from "./releaseInstall.ts";
 import { messageOf } from "./integrations/util.ts";
+import { foldersBeingRead } from "./fleet/runner/folderReads.ts";
 import { takeUserPath } from "./fleet/runner/readiness.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer, type RunningServer, type ServiceParts } from "./server.ts";
@@ -19,6 +21,20 @@ interface ParentPort {
 }
 const parentPort = (process as { parentPort?: ParentPort }).parentPort;
 
+/** What names a folder that never answered in the log, of every way this process ends. */
+const ENDING = { folders: foldersBeingRead };
+
+/**
+ * An error nobody caught ends the process, as Node does by itself: by `process.exit`, which a stuck read would hold up
+ * (endProcess.ts). Nothing is waited for, as what is left of the process can't be trusted to go on.
+ */
+function endOnCrash(): void {
+  process.on("uncaughtException", (error) => {
+    console.error(`[${BRAND.id}] ended by an error nobody caught:`, error);
+    void endThisProcess(1, { ...ENDING, waitMs: 0 });
+  });
+}
+
 /**
  * Runs the server as this process until it is told to stop, in the role the environment and `args` name. Both
  * entrypoints use it: main.ts (a board or a runner) and apps/cortex.
@@ -31,6 +47,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   process.on("unhandledRejection", (reason) => {
     console.error(`[${BRAND.id}] unhandled rejection in background work:`, reason);
   });
+  endOnCrash();
   const config = loadConfig(env, args);
   if (parentPort) {
     refuseNewerData(config);
@@ -49,7 +66,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
     // Its entry point starts it again, or puts the version before back (ADR 0060).
     update.didntStart(messageOf(error));
     console.error(`[${BRAND.id}] this new version didn't start:`, error);
-    process.exit(1);
+    return endThisProcess(1, ENDING);
   }
   console.log(
     `[${BRAND.id}] listening on ${listeningOn(config, server.port)} in the ${config.role} role  (data: ${config.homeDir})`,
@@ -67,10 +84,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   } else if (config.signIn) console.log(`[${BRAND.id}] sign in at ${address} (${config.signIn.provider.kind})`);
   console.log(`[${BRAND.id}] MCP endpoint: ${address}/mcp`);
 
-  async function shutdown(code = 0) {
-    await server.close();
-    process.exit(code);
-  }
+  const shutdown = (code = 0) => closeAndEnd(() => server.close(), code, ENDING);
   // A runner that has put a new release in place exits with a failure code, which is what makes its service start
   // it again, now on that release.
   server.onRestart(() => void shutdown(RESTART_EXIT_CODE));
@@ -82,13 +96,13 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
       relaunch: () => {
         void (async () => {
           const { port } = server;
-          await server.close();
           if (config.bucket) {
             // Litestream, above this process, watches the files the copy replaces: the image's entrypoint puts the copy
             // in before it starts it again, once the host has started the container again on this exit.
             console.log(`[${BRAND.id}] stopping to start again on the server move's copy, with its backups`);
-            process.exit(RESTART_EXIT_CODE);
+            return shutdown(RESTART_EXIT_CODE);
           }
+          await server.close();
           // On the port it had: the old Cortex finds it there.
           server = await startServer({ ...config, port }, undefined, parts);
           server.onRestart(() => void shutdown(RESTART_EXIT_CODE));
@@ -96,7 +110,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
           console.log(`[${BRAND.id}] started again on the server move's copy, on ${listeningOn(config, server.port)}`);
         })().catch((error: unknown) => {
           console.error(`[${BRAND.id}] couldn't start again on the server move's copy:`, error);
-          process.exit(1);
+          void endThisProcess(1, ENDING);
         });
       },
       stopHere: (url) => {
@@ -116,9 +130,6 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Electron MessagePortMain, not window.postMessage
   parentPort?.postMessage({ type: "ready", url: server.url });
 }
-
-/** How long a Cortex about to be updated may take to close. */
-const CLOSE_MS = 60_000;
 
 /** What a Cortex in the image does about its own update; the entry point does the rest, between two servers (ADR 0060). */
 function imageParts(update: ImageUpdate, server: () => RunningServer): ServiceParts {
@@ -141,16 +152,8 @@ function imageParts(update: ImageUpdate, server: () => RunningServer): ServicePa
       // oxlint-disable-next-line typescript/require-await -- asking may throw, which its caller waits for as a rejection
       async apply(version) {
         update.ask(version, server().boards!.all());
-        // The host starts the container again after a failure, and the entry point goes on from what was asked. What can't be
-        // closed ends with the process.
-        const restart = () => process.exit(RESTART_EXIT_CODE);
-        setTimeout(restart, CLOSE_MS);
-        server()
-          .close()
-          .then(restart, (error: unknown) => {
-            console.error(`[${BRAND.id}] couldn't close all of it before the update:`, error);
-            restart();
-          });
+        // The host starts the container again after a failure, and the entry point goes on from what was asked.
+        void closeAndEnd(() => server().close(), RESTART_EXIT_CODE, ENDING);
       },
     },
   };
@@ -162,6 +165,7 @@ function imageParts(update: ImageUpdate, server: () => RunningServer): ServicePa
  */
 export async function runService(env: NodeJS.ProcessEnv): Promise<void> {
   installLogStamp();
+  endOnCrash();
   const configs = serviceConfigs(env);
   const install = releaseInstall({ env });
   if (install) linkCommandLine(install.root);
@@ -184,10 +188,9 @@ export async function runService(env: NodeJS.ProcessEnv): Promise<void> {
     // As in runServer: a failure code is what makes systemd start it again, now on the new release.
     onRestart: () => void shutdown(RESTART_EXIT_CODE),
   });
-  async function shutdown(code = 0) {
+  function shutdown(code = 0) {
     stopping = true;
-    await supervisor.close();
-    process.exit(code);
+    return closeAndEnd(() => supervisor.close(), code, ENDING);
   }
   process.on("SIGINT", () => void shutdown());
   process.on("SIGTERM", () => void shutdown());

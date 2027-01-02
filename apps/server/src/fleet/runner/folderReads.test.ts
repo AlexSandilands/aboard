@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterAll, describe, expect, it } from "vitest";
-import { createFolderGate } from "./folderReads.ts";
+import { createFolderGate, foldersBeingRead } from "./folderReads.ts";
+import { suggestCheckouts } from "./projectFolders.ts";
 
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), `${BRAND.id}-reads-`)));
 for (const name of ["Desktop", "Projects"]) mkdirSync(join(home, name, ".git"), { recursive: true });
@@ -43,6 +44,7 @@ describe("opening a folder the user chose", () => {
       const asked = [documents, `${documents}/app`, "/Users/me/documents/other", desktop, "/Volumes/Work/app"];
       expect(await Promise.all(asked.map(opens))).toEqual([asked[0], asked[1], asked[2], documents, documents]);
       expect(opened).toEqual([documents]);
+      expect(foldersBeingRead()).toContain(documents);
       expect(await opens("/Users/me/Projects")).toBeNull();
       expect(await opens("/Users/me")).toBeNull();
       release();
@@ -56,6 +58,23 @@ describe("opening a folder the user chose", () => {
         "/Volumes/Work/b",
       ]);
       expect(opened.filter((folder) => folder.startsWith("/Volumes"))).toEqual(["/Volumes/Work/a"]);
+      release();
+      await new Promise((done) => setTimeout(done));
+      expect(foldersBeingRead()).not.toContain(documents);
+      expect(foldersBeingRead()).not.toContain("/Volumes/Work/a");
     },
   );
+});
+
+describe("searching for clones", () => {
+  it("names the folder that never answered for as long as its read is out", async () => {
+    let release!: () => void;
+    const readDir = () => new Promise<never[]>((done) => (release = () => done([])));
+    const limits = { depth: 1, folders: 10, results: 1, ms: 50 };
+    expect(await suggestCheckouts("github.com/me/app", { home, forbidden: [] }, limits, { readDir })).toEqual([]);
+    expect(foldersBeingRead()).toContain(home);
+    release();
+    await new Promise((done) => setTimeout(done));
+    expect(foldersBeingRead()).not.toContain(home);
+  });
 });

@@ -65,26 +65,39 @@ export async function settlesBy(work: Promise<unknown>, deadline: number): Promi
   }
 }
 
+/** The folders being read now, one entry a read. */
+const beingRead = new Set<{ folder: string }>();
+
+/** Names what may never answer, for the log of a process that ends without it (endProcess.ts). */
+export const foldersBeingRead = (): string[] => [...new Set([...beingRead].map(({ folder }) => folder))];
+
+/** `work`, a read of `folder`, named by `foldersBeingRead` until it settles. */
+function whileRead<T>(folder: string, work: Promise<T>): Promise<T> {
+  const one = { folder };
+  beingRead.add(one);
+  return work.finally(() => beingRead.delete(one));
+}
+
 /** What a read that didn't answer in time gives. */
 export const NO_ANSWER = Symbol("no answer");
 
 /**
  * Reads one at a time, each given up at its caller's deadline. A read that never returns keeps its place, as it keeps one
  * of Node's few file threads: those after it give up too, at once while one given up on is still out, instead of taking
- * the other threads.
+ * the other threads. `folder` is what the read is of, for the log.
  */
 export function createTurns() {
   let reading: Promise<unknown> | null = null;
   /** The one reading now was given up on: waiting for it again would only take time. */
   let overdue = false;
-  return async <T>(read: () => Promise<T>, deadline: number): Promise<T | typeof NO_ANSWER> => {
+  return async <T>(read: () => Promise<T>, deadline: number, folder?: string): Promise<T | typeof NO_ANSWER> => {
     for (;;) {
       // Looked at again after each wait: another caller may have taken the turn first.
       const before = reading;
       if (!before) break;
       if (overdue || !(await settlesBy(before, deadline))) return NO_ANSWER;
     }
-    const own = read();
+    const own = folder === undefined ? read() : whileRead(folder, read());
     const free = () => {
       reading = null;
       overdue = false;
@@ -158,7 +171,7 @@ export function createFolderGate({
       return null;
     };
     opening.add(one);
-    one.done = work().finally(() => opening.delete(one));
+    one.done = whileRead(folder, work()).finally(() => opening.delete(one));
     return one;
   };
 

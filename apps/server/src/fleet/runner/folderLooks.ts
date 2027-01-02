@@ -106,10 +106,14 @@ export function createFolderLooks({
   const read: FolderLooks["read"] = async (path, work, deadline) => {
     if (Date.now() > deadline) return NO_ANSWER;
     let began = false;
-    const found = await turn(() => {
-      began = true;
-      return work();
-    }, deadline);
+    const found = await turn(
+      () => {
+        began = true;
+        return work();
+      },
+      deadline,
+      path,
+    );
     if (found !== NO_ANSWER) slow.delete(path);
     else if (began) slow.add(path);
     return found;

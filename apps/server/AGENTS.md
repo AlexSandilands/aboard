@@ -38,7 +38,8 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
 
 The root holds the boot path (`main.ts`, `run.ts`, `server.ts`, `app.ts`, `context.ts`, `config.ts`) and small
 modules everything uses (`errors.ts`, `bus.ts`, `sse.ts`, `logging.ts`, `privateFile.ts`, `durableFile.ts` for files a power cut may
-not lose, `dataFolder.ts` for the lock a server has on its data folder, `releaseInstall.ts` for putting a release in place, and `pieces.ts` for work too long to do in one go).
+not lose, `dataFolder.ts` for the lock a server has on its data folder, `releaseInstall.ts` for putting a release in place, `endProcess.ts` for ending the process (never `process.exit` in a
+running server: a stuck read holds it up), and `pieces.ts` for work too long to do in one go).
 
 ## Rules
 
