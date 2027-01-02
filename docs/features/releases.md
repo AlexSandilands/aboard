@@ -58,7 +58,8 @@ Publishing starts `.github/workflows/release.yml`. When it finishes, the release
 | `Aboard-Setup-<version>.exe.blockmap`            | Lets the Windows updater fetch only changed blocks  |
 | `latest.yml`, `latest-mac.yml`, `latest-linux.yml` | The update feed the installed app reads             |
 
-and the pacman repo serves the new version, so `pacman -Syu` picks it up.
+and the pacman repo serves the new version, so `pacman -Syu` picks it up. The files arrive as each job finishes, and the
+pacman repo is updated as soon as the Linux package is attached, without waiting for the Windows or Mac build.
 
 ### Release notes
 
@@ -188,11 +189,16 @@ again.
 ([Insiders pre-releases](#insiders-pre-releases)). Everything else waits on it, so a mismatch builds nothing. It
 passes the version and the pre-release flag on to the later jobs.
 
-`package` runs on `windows-latest`, `macos-latest` and `ubuntu-latest` side by side. Each checks out the tag, stamps the
-version, runs `pnpm desktop:package` (which builds the targets for the runner's OS, see
-`apps/desktop/scripts/package.ts`) and uploads the results with `gh release upload --clobber`. Ubuntu
-installs `rpm` first, for rpmbuild. The Mac's job runs in the `release` environment, whose secrets
-[sign the app](#signing-the-mac-app).
+`linux`, `windows` and `mac` then build the desktop app side by side, each on that OS's GitHub runner. Each checks out
+the tag, stamps the version, runs `pnpm desktop:package` (which builds the targets for the runner's OS, see
+`apps/desktop/scripts/package.ts`) and uploads the results with `gh release upload --clobber`. `linux` installs `rpm`
+first, for rpmbuild. `mac` runs in the `release` environment, whose secrets [sign the app](#signing-the-mac-app); the
+other two never see them. The shared steps are written once, in `linux`, as YAML anchors, and each job's `env` names its
+files.
+
+A job of its own means a late or failed Mac build holds nothing else up: GitHub has kept a release waiting ten minutes
+for a Mac runner. A failed one still turns the run red and leaves only the Mac files missing. **Re-run failed jobs** on
+the run then builds the Mac app again and nothing else (the same goes for Windows).
 
 Each job uploads in two steps: the installers, the Windows blockmap and the checksums first, then the update
 feed (`latest.yml` on Windows, `latest-mac.yml` on macOS, `latest-linux.yml` on Linux). An installed app that reads the feed mid-upload
@@ -230,13 +236,13 @@ next release is signed and notarized. Nothing in the repo has to change:
 
 #### The other jobs
 
-Once `package` has finished, `pacman` and `aur` update the Arch packages from the release's Linux tarball, each
+Once `linux` has finished, `pacman` and `aur` update the Arch packages from the release's Linux tarball, each
 skipping with a notice when its secret is missing. `aur` doesn't run for a pre-release. The release itself is unaffected either way. They download that
 tarball by its full name, `aboard-<version>-linux-x64.tar.gz`: the server's tarball for the same platform ends the
 same way.
 
-To rebuild a release's files, for example after a runner failure: **Actions → Release → Run workflow** with
-its tag. Uploads replace files of the same name. The pacman job won't move either package back to an older
+To rebuild all of a release's files: **Actions → Release → Run workflow** with its tag (after one failed job,
+re-running that job is enough). Uploads replace files of the same name. The pacman job won't move either package back to an older
 version, and leaves the repo alone for a tag from before the Insiders package (its scripts build one package, and an
 older release has nothing to add). The AUR step does nothing when the package already has that version and checksum.
 
@@ -418,6 +424,8 @@ above every semver version (`2026.11.13` > `1.0.0`), so nothing moves from one t
 - **Releases start from GitHub's release page.** Writing the notes, choosing the tag and publishing happen in
   one place, and the notes come from GitHub's generator. The cost is that the release is visible for a few
   minutes before its files are attached.
+- **A job per OS for the desktop app.** Linux machines take a release as soon as their own package is there, whatever
+  the Mac's runner queue or build does. All in one workflow, so the full run and the tag check guard the Mac app too.
 - **Semver versions, three numbers.** `vMAJOR.MINOR.PATCH` allows any number of releases a day, so an
   urgent fix is a patch release rather than a wait for tomorrow's tag, and electron-builder requires semver
   anyway. The cost is that the version no longer says when a build is from.
@@ -470,6 +478,8 @@ above every semver version (`2026.11.13` > `1.0.0`), so nothing moves from one t
 | Option                                            | Why not chosen                                                                                        |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Release on pushing a tag, with a draft made by CI | Two steps (tag, then edit the draft) instead of one page                                              |
+| A workflow of its own for the Mac app             | It would have to repeat the full run's guard and the tag check                                        |
+| Our own Mac machine as a runner, to skip the queue | The repository is public, so a pull request could run code on it                                     |
 | Building Windows on Linux with Wine               | Saves a runner but needs Wine for the executable's icon and version info, and isn't tested on Windows |
 | Date versions, `vYYYY.M.D` (the first releases, renamed `v0.1.0` to `v0.8.0`) | Says when a build is from, but only one release a day                                             |
 | `vYYYY.M.N`, a counter within the month           | Any number of releases a day, but the version no longer says the date, and it isn't semver's meaning either |
