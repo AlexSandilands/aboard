@@ -43,6 +43,8 @@ jobs:
     permissions:
       contents: write
       statuses: write
+      # Only its job that tries main again uses this, never in a release. Without it GitHub refuses the whole workflow.
+      actions: write
 
   # Checks the tag before anything is built, and that it agrees with the release's pre-release box: an rc published
   # as a normal release would become the latest release, which every install updates to.

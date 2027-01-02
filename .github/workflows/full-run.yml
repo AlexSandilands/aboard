@@ -1,17 +1,14 @@
 name: Full run
 
-# Everything, on main, every hour that main moved: all tests on Linux and Windows, all static checks, the builds, the
-# Cortex image when its files changed, and the Mac app once a day. It writes the `full run` status on the commit, which
+# Everything, on main, after every merge: all tests on Linux and Windows, all static checks, the builds, the Cortex
+# image when its files changed, and the Mac app at most once a day. Merges that land during a run share the next one. It writes the `full run` status on the commit, which
 # a release waits for (release.yml calls this for its tag), and records the test map that `pnpm check` picks a change's
 # tests with. Pull requests run only what their change can affect (ci.yml). How it fits together, and what happens when
 # it fails: docs/features/checks.md.
 
 on:
-  schedule:
-    # GitHub starts scheduled runs late and drops some, so each hour has four chances, away from its start, which
-    # GitHub says is busiest, and from the other round times. The plan ends a start at once when the last run is recent,
-    # so main still gets about one an hour.
-    - cron: "7,22,37,52 * * * *"
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       commit:
@@ -25,7 +22,7 @@ on:
         required: true
 
 # Never cancelled: a run that is stopped halfway leaves its commit without an answer. All that wait keep their place, or
-# the next scheduled start would push out a run started by hand.
+# the next merge would push out a run started by hand. A merge's run that main has moved past ends in its plan.
 concurrency:
   group: full-run-${{ inputs.commit || 'main' }}
   cancel-in-progress: false
@@ -217,7 +214,7 @@ jobs:
       - run: pnpm desktop:package
 
   # Runs whatever happened before it, and is the only job that says green (scripts/full-run/judging.ts). It writes the
-  # commit's status and the store that `pnpm check` and the next run read, which is why it alone may write.
+  # commit's status and the store that `pnpm check` and the next run read, which is why it alone may write those.
   verdict:
     if: always() && needs.plan.outputs.run != 'false'
     needs: [plan, static, linux, windows, windows-build, image, mac]
@@ -226,6 +223,8 @@ jobs:
     permissions:
       contents: write
       statuses: write
+    outputs:
+      retry: ${{ steps.judge.outputs.retry }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -240,9 +239,29 @@ jobs:
           pattern: result-*
           path: results
       - name: Judge the run
+        id: judge
         env:
+          EVENT: ${{ inputs.commit && 'release' || github.event_name }}
           NEEDS: ${{ toJSON(needs) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: node scripts/full-run/verdict.ts results
+
+  # GitHub had no machine for a job, which says nothing about the commit (retriesRun in scripts/full-run/judging.ts). The
+  # new run waits for this one to end. A release's run never gets here, but GitHub still asks release.yml to allow what
+  # this job may do.
+  retry:
+    name: try again
+    needs: verdict
+    # The verdict of a red run fails, and its outputs still count.
+    if: "!cancelled() && needs.verdict.outputs.retry == 'true'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run full-run.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

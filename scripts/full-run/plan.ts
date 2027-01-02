@@ -23,15 +23,16 @@ const state = readState(readStored(STATE_FILE)?.toString("utf8") ?? null);
 
 const plan = planRun({
   commit,
-  event: process.env.EVENT ?? "schedule",
+  event: process.env.EVENT ?? "push",
   state,
   green: hasGreenStatus(commit),
+  // Asked now rather than read from the event: the run may have waited since.
+  main: tryGit("ls-remote", "origin", "HEAD")?.split("\t")[0] || null,
   now: new Date(),
   changedSince: (since) => {
     if (tryGit("cat-file", "-e", `${since}^{commit}`) === null) return null;
     return git("diff", "--name-only", "--no-renames", "-z", since, commit).split("\0").filter(Boolean);
   },
-  isBehind: (one, other) => tryGit("merge-base", "--is-ancestor", one, other) !== null,
 });
 
 const tests = git("ls-files", "-z").split("\0").filter(isTest);

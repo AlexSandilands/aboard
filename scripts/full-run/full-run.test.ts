@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isGreen, STATUS } from "./github.ts";
-import { conclude, type History, judgeRun, type Needs, nextState, takesOver } from "./judging.ts";
+import { conclude, type History, judgeRun, type Needs, nextState, retriesRun, takesOver } from "./judging.ts";
 import { planRun } from "./planning.ts";
 import { notReady } from "./readiness.ts";
 import type { PartResult } from "./run.ts";
@@ -145,7 +145,7 @@ describe("what the run remembers", () => {
     const red = end(EMPTY, "one", { windows: { result: "failure" } }, [...results.slice(0, 2), failure]);
     const passed = end(red, "one");
     expect(passed.runs[0]).toMatchObject({ ok: true, unsteady: ["src/a.test.ts"] });
-    // The next day's run of that commit saw nothing fail.
+    // A later run of that commit saw nothing fail.
     expect(end(passed, "one").runs[0]).toMatchObject({ ok: true, unsteady: [] });
   });
 });
@@ -158,68 +158,66 @@ describe("the plan", () => {
     image: { commit: "old", at: hoursAgo(2) },
     mac: { commit: "old", at: hoursAgo(2) },
   };
-  const mainLine = ["old", "before", "new"];
   const plan = (change: Partial<Parameters<typeof planRun>[0]>) =>
     planRun({
       commit: "new",
-      event: "schedule",
+      event: "push",
       state,
       green: false,
+      main: "new",
       now,
       changedSince: () => ["notes/x.md"],
-      isBehind: (one, other) => mainLine.indexOf(one) <= mainLine.indexOf(other) && mainLine.includes(one),
       ...change,
     });
 
   it("runs a commit without a green run, and the slow builds only when they are due", () => {
     expect(plan({})).toMatchObject({ run: true, image: false, mac: false });
-    expect(plan({ green: true }).run).toBe(false);
     expect(plan({ changedSince: () => ["apps/cortex/Dockerfile"] }).image).toBe(true);
     // What changed can't be told, so it may have been the image.
     expect(plan({ changedSince: () => null }).image).toBe(true);
     const day = { ...state, image: { commit: "old", at: hoursAgo(25) }, mac: { commit: "old", at: hoursAgo(25) } };
     expect(plan({ state: day })).toMatchObject({ image: true, mac: true });
     expect(plan({ state: EMPTY })).toMatchObject({ image: true, mac: true });
-    // A release's run made the commit green without a Mac app, or main stood still: the day's builds still come.
-    expect(plan({ green: true, state: { ...state, mac: day.mac } })).toMatchObject({ run: true, mac: true });
-    expect(plan({ green: true, state: day, event: "release" }).run).toBe(false);
+    expect(plan({ state: day, event: "release" })).toMatchObject({ run: true, image: true, mac: false });
+    // Builds that are due start no run of their own.
+    for (const event of ["push", "workflow_dispatch", "release"]) {
+      expect(plan({ green: true, state: day, event })).toMatchObject({ run: false, image: false, mac: false });
+    }
   });
 
-  it("tries a red commit twice on schedule, and again whenever a person or a release asks", () => {
-    const red = { commit: "new", at: hoursAgo(1), ok: false, url: "", failures: ["x"], unsteady: [] };
-    expect(plan({ state: { ...state, runs: [red] } }).run).toBe(true);
-    const twice = { ...state, runs: [red, red] };
-    expect(plan({ state: twice }).run).toBe(false);
-    // A green run in between starts the count again, so the daily builds go on.
-    const passed = { ...red, ok: true };
-    const recovered = { ...EMPTY, runs: [passed, red, red] };
-    expect(plan({ green: true, state: recovered })).toMatchObject({ run: true, mac: true });
-    expect(plan({ state: { ...recovered, runs: [red, ...recovered.runs] } }).run).toBe(true);
-    expect(plan({ state: { ...recovered, runs: [red, red, ...recovered.runs] } }).run).toBe(false);
-    // A run that only lacked a machine found nothing wrong with the commit, so it isn't a try. One that also failed is.
-    const noMac = { ...red, failures: ["mac: abandoned"] };
-    expect(plan({ state: { ...EMPTY, runs: [noMac, red, noMac, noMac] } })).toMatchObject({ run: true, mac: true });
-    const both = { ...red, failures: ["mac: abandoned", "static: failure"] };
-    expect(plan({ state: { ...state, runs: [both, both] } }).run).toBe(false);
-    for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: twice, event }).run).toBe(true);
+  it("ends a merge's run that main has moved past, and no other", () => {
+    expect(plan({ main: "newer" }).run).toBe(false);
+    for (const event of ["workflow_dispatch", "release"]) expect(plan({ main: "newer", event }).run).toBe(true);
+    // Where main is can't be told, so this may be its newest commit.
+    expect(plan({ main: null }).run).toBe(true);
+  });
+});
+
+describe("trying again", () => {
+  const noMac: Needs = { mac: { result: "abandoned" } };
+  const short = (state: State) => end(state, "four", noMac);
+  const retries = (state: State, event = "push") => retriesRun(state, { event, main: "four" });
+
+  it("starts main's run again twice when GitHub had no machine for a build", () => {
+    const first = short(EMPTY);
+    const second = short(first);
+    const third = short(second);
+    expect([first, second, third].map((state) => retries(state))).toEqual([true, true, false]);
+    // The second try is started as by hand.
+    expect(retries(second, "workflow_dispatch")).toBe(true);
+    // A green run in between starts the count again.
+    expect(retries(short(end(third, "four")))).toBe(true);
   });
 
-  it("leaves time between scheduled runs, as the schedule asks more often than it should run", () => {
-    const ended = (hours: number, commit = "before"): State => {
-      const run = { commit, at: hoursAgo(hours), ok: true, url: "", failures: [], unsteady: [] };
-      return { ...state, green: { commit: "before", at: hoursAgo(5) }, runs: [run] };
-    };
-    expect(plan({ state: ended(0.5) }).run).toBe(false);
-    expect(plan({ state: ended(0.75) }).run).toBe(true);
-    // One that only lacked a machine isn't a try, but the next start waits for a machine as long as after any other.
-    const noMac = (hours: number): State => {
-      const [run] = ended(hours, "new").runs;
-      return { ...state, runs: [{ ...run!, ok: false, failures: ["mac: abandoned"] }] };
-    };
-    expect([plan({ state: noMac(0.5) }).run, plan({ state: noMac(0.75) }).run]).toEqual([false, true]);
-    // Neither a run of a branch nor a release's of an older commit holds main back.
-    for (const commit of ["branch", "old"]) expect(plan({ state: ended(0, commit) }).run).toBe(true);
-    for (const event of ["workflow_dispatch", "release"]) expect(plan({ state: ended(0), event }).run).toBe(true);
+  it("leaves everything else alone", () => {
+    expect(retries(end(EMPTY, "four"))).toBe(false);
+    expect(retries(end(EMPTY, "four", { ...noMac, static: { result: "failure" } }))).toBe(false);
+    // Nor does a shortage before it make a real failure one.
+    expect(retries(end(short(EMPTY), "four", { static: { result: "failure" } }))).toBe(false);
+    expect(retries(end(EMPTY, "four", { linux: { result: "abandoned" } }, results.slice(1)))).toBe(false);
+    expect(retries(short(EMPTY), "release")).toBe(false);
+    // Main has moved on, or this was a branch's run.
+    expect(retries(end(EMPTY, "three", noMac))).toBe(false);
   });
 });
 
