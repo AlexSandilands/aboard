@@ -1,10 +1,10 @@
 name: Full run
 
 # Everything, on main, after every merge: all tests on Linux and Windows, all static checks, the builds, the Cortex
-# image when its files changed, and the Mac app at most once a day. Merges that land during a run share the next one. It writes the `full run` status on the commit, which
-# a release waits for (release.yml calls this for its tag), and records the test map that `pnpm check` picks a change's
-# tests with. Pull requests run only what their change can affect (ci.yml). How it fits together, and what happens when
-# it fails: docs/features/checks.md.
+# image when its files changed, and the Mac app at most once a day. Merges that land during a run share the next one.
+# It writes the `full run` status on the commit, which a release waits for (release.yml calls this for its tag), and
+# records the test map that `pnpm check` picks a change's tests with. Pull requests run only what their change can
+# affect (ci.yml). How it fits together, and what happens when it fails: docs/features/checks.md.
 
 on:
   push:

@@ -76,8 +76,8 @@ and the other machines did too, or there was nothing for them to do. A cancelled
 A merge to `main` starts `.github/workflows/full-run.yml`. One run goes at a time. Merges that land meanwhile share the
 next one: each has a run that waits, and when its turn comes, one that `main` has moved past ends in its first job
 (`scripts/full-run/planning.ts`). So does one whose commit passed already. Nothing runs while `main` stands still.
-**Actions → Full run → Run workflow** starts one by hand, for the newest commit or the one whose sha
-you give. A run does, side by side:
+**Actions → Full run → Run workflow** starts one by hand, for the newest commit or the one whose sha you give. A run
+does, side by side:
 
 - every test on Linux (4 machines) and on Windows (6), split by how long each file took the last time;
 - all static checks and builds, and the desktop build on Windows;
@@ -101,13 +101,13 @@ that recorded no map. It then
    one is written before the rest.
 
 A test file that fails runs once more by itself. If it passes then, the run stays green, and the file is listed as
-**unsteady** in the run's summary and the state. A red commit isn't run again by itself: the
-next merge's run judges its changes too, and one can be started by hand.
+**unsteady** in the run's summary and the state. A red commit isn't run again by itself: the next merge's run judges
+its changes too, and one can be started by hand.
 
 The exception is a run that failed only because GitHub had no machine for a build, a static check or the image
-(`mac: abandoned`). It is red, but says nothing about the commit, so a last job, `retry`, starts the run again, at most
-twice for a commit (`retriesRun` in `scripts/full-run/judging.ts`). It does so only for the commit `main` is at, and never for a
-release. A part of the tests without a machine is a failure like any other, as it also left no result.
+(`mac: abandoned`). It is red, but says nothing about the commit, so a last job, `retry`, starts the run again, at most twice
+for a commit (`retriesRun` in `scripts/full-run/judging.ts`). It does so only for the commit `main` is at, and never
+for a release. A part of the tests without a machine is a failure like any other, as it also left no result.
 
 ### When `main` is red
 

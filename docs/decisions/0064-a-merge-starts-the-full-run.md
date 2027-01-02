@@ -16,7 +16,8 @@ queue runs for commits nobody asks about.
 
 - **A merge to `main` starts a full run.** There is no schedule. One can still be started by hand.
 - **Merges that land during a run share one**, of the newest commit: a merge's run that `main` has moved past when its
-  turn comes ends at once. So at most one run does work at a time, and none is for a commit nobody asks about.
+  turn comes ends at once. So at most one of these does work at a time, and none is for a commit nobody asks about. A
+  run of a commit that was asked for, as a release's is, goes beside them.
 - **A run underway is never cancelled**, as before.
 - **No merges, no runs.** The image and the Mac app are still built when their last build is a day old, but only in a run
   that a merge, a person or a release started.
@@ -29,8 +30,8 @@ working.
 ## Consequences
 
 - `main` has an answer a few minutes after a merge, or after the run that was underway.
-- A commit that starts no run, such as one with `[skip ci]` in its message, has no answer until the next merge. The
-  alarm calls that silence after three hours.
+- A commit that starts no run, such as one with `[skip ci]` in its message, has no answer until the next merge. Nor
+  has a merge whose run was still waiting when that one landed. The alarm calls that silence after three hours.
 - While `main` stands still, nothing notices that what the builds stand on has changed. The next run does.
 - One job of the full run may start workflows. `release.yml` has to allow that too, as GitHub asks it of whoever calls
   the full run, though a release never uses it.

@@ -1,7 +1,8 @@
 /**
  * Whether a draft release may be published now: `pnpm release:ready v1.4.2`, run just before publishing it
- * (docs/features/releases.md). GitHub shows a release to everyone at once, and the commit of a draft that waited can
- * have failed a later full run. Says what is wrong and ends with 1, or names the commit.
+ * (docs/features/releases.md). GitHub shows a release to everyone at once, and while a draft waited, a second full run
+ * of its commit can have ended red, or its tag been put on another one. Says what is wrong and ends with 1, or names the
+ * commit.
  */
 import { execFileSync } from "node:child_process";
 import { git } from "../check/git.ts";

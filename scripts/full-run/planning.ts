@@ -70,9 +70,10 @@ export interface Plan {
 export function planRun({ commit, event, state, green, main, now, changedSince }: PlanInput): Plan {
   const nothing = { run: false, image: false, mac: false };
   if (green) return { ...nothing, why: "this commit passed the full run already" };
-  // It waited while main moved on. The newest commit's own run waits behind it, and answers for both.
+  // It waited while main moved on. The merge that moved it started a run too, which waits behind this one and answers
+  // for both. Only a merge marked to skip CI starts none, and then the alarm tells.
   if (event === "push" && main && main !== commit) {
-    return { ...nothing, why: `main has moved on to ${main.slice(0, 9)}, which has a run of its own` };
+    return { ...nothing, why: `main has moved on to ${main.slice(0, 9)}, whose run answers for this commit too` };
   }
   const stale = (built: { at: string } | null) => !built || now.getTime() - Date.parse(built.at) >= DAY_MS;
   const since = state.image && changedSince(state.image.commit);
