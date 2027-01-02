@@ -25,6 +25,9 @@ import { jsonList, type Sql } from "./sql.ts";
 /** A run, with whether its automation started an agent when it was recorded: null for one from before that was kept. */
 export type AgentRun = SailRun & { startsAgent: boolean | null };
 
+/** What an automation's week is counted from: a run without its output, which is long. */
+export type WeekRun = Pick<SailRun, "id" | "dedupeKey" | "status" | "dryRun" | "deferred" | "costUsd" | "createdAt">;
+
 interface RunRow {
   id: string;
   automation: string;
@@ -226,6 +229,10 @@ const NOT_ANSWERED = `(r.automation = ? OR NOT EXISTS (
   WHERE s.task_id = r.task_id AND s.automation = r.automation AND s.status = 'succeeded' AND s.dry_run = 0
     AND s.finished_at > r.updated_at
 ))`;
+
+/** That a run was made at one of the places bound with `placeList`. No id is empty, so '' stands for this server. */
+const MADE_AT = "COALESCE(machine_id, sent_to_id, ran_on_id, '') IN (SELECT value FROM json_each(?))";
+const placeList = (places: readonly (string | null)[]): string => jsonList(places.map((id) => id ?? ""));
 
 /** Typed access to sail_runs, the engine's history. */
 export function createSailRunsRepo(sql: Sql) {
@@ -524,14 +531,23 @@ export function createSailRunsRepo(sql: Sql) {
         .map(toRun);
     },
     /** One automation's runs made at or after `since`, real and dry, newest first: its week. */
-    automationSince(automation: string, since: string): SailRun[] {
+    automationSince(automation: string, since: string): WeekRun[] {
       return sql
-        .all<RunRow>(
-          "SELECT * FROM sail_runs WHERE automation = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC",
+        .all<Pick<RunRow, "id" | "dedupe_key" | "status" | "dry_run" | "deferred" | "cost_usd" | "created_at">>(
+          `SELECT id, dedupe_key, status, dry_run, deferred, cost_usd, created_at FROM sail_runs
+           WHERE automation = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC`,
           automation,
           since,
         )
-        .map(toRun);
+        .map((r) => ({
+          id: r.id,
+          dedupeKey: r.dedupe_key,
+          status: r.status,
+          dryRun: r.dry_run === 1,
+          deferred: r.deferred as SailRun["deferred"],
+          costUsd: r.cost_usd,
+          createdAt: r.created_at,
+        }));
     },
     /** One automation's newest real finished runs, newest first, as many as `limit`. */
     latestFinishedOf(automation: string, limit: number): SailRun[] {
@@ -623,15 +639,15 @@ export function createSailRunsRepo(sql: Sql) {
     /**
      * Real runs of these automations that started at or after `since`, leaving out the ones that start no agent: Fix
      * PRs give-ups, thread resolving and no-action records, failed check scripts and Start planned's hand-overs to a
-     * machine, retried or not. Only the runs made where
-     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it, sent to it or, on a
+     * machine, retried or not. Only the runs made at one of
+     * `places`: null for this server's own, a machine's id for the runs replayed from it, sent to it or, on a
      * cloud server, that ran there (`ran_on_id`).
      */
     /** `agentKeyPrefix`: a key prefix whose runs count whatever their automation (a runner's adopted runs). */
     startedSince(
       automations: readonly string[],
       since: string,
-      machineId: string | null = null,
+      places: readonly (string | null)[] = [null],
       agentKeyPrefix: string | null = null,
     ): number {
       // A retried run's key is `retried:<id>:<key>`, and an id has no colon.
@@ -645,11 +661,11 @@ export function createSailRunsRepo(sql: Sql) {
       return (
         sql.get<{ n: number }>(
           `SELECT COUNT(*) AS n FROM sail_runs WHERE dry_run = 0 AND started_at >= ?
-           AND COALESCE(machine_id, sent_to_id, ran_on_id) IS ?
+           AND ${MADE_AT}
            AND (automation IN (SELECT value FROM json_each(?)) OR dedupe_key LIKE ?)
            ${noAgent.map(() => "AND dedupe_key NOT LIKE ?").join(" ")}`,
           since,
-          machineId,
+          placeList(places),
           jsonList(automations),
           agentKeyPrefix === null ? null : `${agentKeyPrefix}%`,
           ...noAgent,
@@ -657,33 +673,45 @@ export function createSailRunsRepo(sql: Sql) {
       );
     },
     /**
-     * What real runs created at or after `since` cost, in USD. Like `startedSince`, only the runs made where
-     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it or sent to it.
+     * What real runs created at or after `since` cost, in USD. Like `startedSince`, only the runs made at
+     * one of `places`: null for this server's own, a machine's id for the runs replayed from it or sent to it.
      */
-    spendSince(since: string, machineId: string | null = null): number {
+    spendSince(since: string, places: readonly (string | null)[] = [null]): number {
       return (
         sql.get<{ total: number | null }>(
-          "SELECT SUM(cost_usd) AS total FROM sail_runs WHERE dry_run = 0 AND created_at >= ? AND COALESCE(machine_id, sent_to_id, ran_on_id) IS ?",
+          `SELECT SUM(cost_usd) AS total FROM sail_runs WHERE dry_run = 0 AND created_at >= ? AND ${MADE_AT}`,
           since,
-          machineId,
+          placeList(places),
         )?.total ?? 0
       );
     },
     /** Each automation's latest real finished run: its status and when it finished. */
     latestFinished(): { automation: string; status: SailRunStatus; at: string }[] {
+      // One step in the index to each automation there is, and one to its latest run: a GROUP BY or a window function
+      // reads every finished run for the same answer.
       return sql.all<{ automation: string; status: SailRunStatus; at: string }>(
-        `SELECT automation, status, finished_at AS at FROM (
-           SELECT automation, status, finished_at,
-             ROW_NUMBER() OVER (PARTITION BY automation ORDER BY finished_at DESC, rowid DESC) AS n
-           FROM sail_runs WHERE dry_run = 0 AND finished_at IS NOT NULL
-         ) WHERE n = 1`,
+        `WITH RECURSIVE ran(automation) AS (
+           SELECT MIN(automation) FROM sail_runs WHERE dry_run = 0 AND finished_at IS NOT NULL
+           UNION ALL
+           SELECT (SELECT MIN(s.automation) FROM sail_runs s
+                   WHERE s.dry_run = 0 AND s.finished_at IS NOT NULL AND s.automation > ran.automation)
+           FROM ran WHERE ran.automation IS NOT NULL
+         )
+         SELECT r.automation, r.status, r.finished_at AS at
+         FROM ran JOIN sail_runs r ON r.rowid = (
+           SELECT l.rowid FROM sail_runs l
+           WHERE l.automation = ran.automation AND l.dry_run = 0 AND l.finished_at IS NOT NULL
+           ORDER BY l.finished_at DESC, l.rowid DESC LIMIT 1
+         )
+         ORDER BY r.automation`,
       );
     },
     /** Dry runs ("would …") per automation made since `since`, for the Preview hint. */
     dryRunCountsSince(since: string): { automation: string; count: number }[] {
       return sql.all<{ automation: string; count: number }>(
+        // The + keeps SQLite from reading every run there is through an index that has them by automation already.
         `SELECT automation, COUNT(*) AS count FROM sail_runs
-         WHERE dry_run = 1 AND created_at >= ? GROUP BY automation ORDER BY automation`,
+         WHERE dry_run = 1 AND created_at >= ? GROUP BY +automation ORDER BY automation`,
         since,
       );
     },
