@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { boardBasePath, splitBoardPath } from "@repo/contracts";
-import { addressKind } from "../../http/addresses.ts";
+import { addressKind } from "../../http/peers.ts";
 
 // Which addresses of a board or machine a credential may be sent to (docs/features/fleet.md#the-boards-client): both
 // ends use them, the board to reach a machine and a machine to join and connect to its board.

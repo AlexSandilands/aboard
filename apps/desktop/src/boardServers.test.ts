@@ -54,6 +54,10 @@ describe("asking Cortex as the app starts", () => {
       state: "unreachable",
       error: expect.stringContaining("machine that runs tasks"),
     });
+    expect((await at(() => json({ ok: false, id: BRAND.id, updating: true }))).said).toEqual({
+      state: "unreachable",
+      error: expect.stringContaining("being updated"),
+    });
     expect((await at(() => new Response("<html>"))).said).toEqual({
       state: "unreachable",
       error: expect.stringContaining("isn't a"),
