@@ -505,8 +505,8 @@ launcher doesn't try to find the id afterwards: Codex's rollout files would have
 which two sessions in one folder would get wrong, and the agent's own link is the one the other harnesses rely on too.
 So a Codex session shows on the card once its agent has linked it.
 
-A lane's **Plan tasks…** only copies its prompt ([agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)):
-a planning session works in the project's checkout, which no one machine holding a task has.
+A lane's **Plan tasks…** starts one session for several tasks, on a machine picked for it
+([agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)). It hands none of them over, and is linked to each.
 
 A [custom hand-off](agent-handoff.md#custom-hand-offs) starts a session the same way, from its dialog or without it.
 Its session is labelled "<hand-off> on #N" (`StartSessionInput.label`, which replaces the mode's label). A session that links itself (Codex)
@@ -529,7 +529,8 @@ Every session the board starts runs on a connected machine, in tmux there, so it
 - **A session that links itself** is found by a launch token: the board makes one per terminal (`LaunchToken`), sends
   it with `POST /fleet/sessions` (`launch`), and puts it in the prompt's link call (`selfLinkLine`, or
   `withLaunchToken` in a prompt the user rewrote). The `link` tool takes it as `agentSession.launch`, and the machine
-  gives the link that terminal: once, and only for the same task and CLI. A machine without the `launchTokens`
+  gives the link that terminal: once, and only for the same task and CLI. A session that plans several tasks gets it once for
+  each of them, and only the session that used the token first. A machine without the `launchTokens`
   capability is sent none. A link with no token is matched only as a marked fallback: exactly one terminal waiting for
   that CLI and folder, opened in the last 10 minutes, for a session id the machine has no link for yet (so a session
   linking itself again can't take a new one's terminal). Otherwise the link names no terminal, and opening it resumes
@@ -589,7 +590,8 @@ the board says where it is (`startDetachedOnMachine` in `sessionLaunch.ts`, `fle
 - **Opening it again** (**Open on <machine>**, `openSession`, `POST /fleet/sessions/detached` with `open`): one still
   running in tmux is left as it is (`state: running`); one whose CLI ended is closed and resumed in the same tmux name,
   also after a runner restart. One running outside tmux (a headless run, or one started on the machine) is a
-  `CONFLICT`, which opens the running-session warning. Only the owner opens one again. Fork is refused with
+  `CONFLICT`, which opens the running-session warning. A session whose task has no machine, or has one but isn't started (one
+  that [planned several](agent-handoff.md#plan-tasks-several-tasks-at-once), say), opens on the machine its link names. Only the owner opens one again. Fork is refused with
   `NEEDS_RUNNER`: it stays a command to paste on the machine. **Copy resume command** gives the `tmux attach` line.
 - **A second start** of the same tmux name is a `CONFLICT`, "already running".
 
