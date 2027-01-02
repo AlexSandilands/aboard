@@ -455,8 +455,9 @@ Cortex every read (`GET /api/…`) goes through one queue, `http/readQueue.ts`, 
   connections and what they ask, and every change, which is carried out even when its client has gone. So are the few `GET`s
   that change something (`isStraight`): add a new one there. A change that waits for something itself, such as its body, may let one
   read go first each time.
-- **It is behind the guard**, so nobody without a credential gets into it. Keep anything that waits out of the way
-  between the queue and a route: other reads would get their turn in it.
+- **It is behind the guard**, so nobody without a credential gets into it. The credential is looked at again when a read's turn
+  comes, as a device can have been signed out, or have lost its right to manage Cortex, while it waited (`refusedSince`).
+  Keep anything that waits out of the way between the queue and a route: other reads would get their turn in it.
 
 A runner has none: its listener answers the agents on its computer alone.
 

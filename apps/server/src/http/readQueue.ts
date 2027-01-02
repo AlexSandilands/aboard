@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { setImmediate } from "node:timers/promises";
 import { GITHUB_APP_PATH, SERVER_MOVE_ALLOWED_PATH, SESSION_PATH } from "@repo/contracts";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 
 // What keeps a Cortex answering while it is asked for more reads than it can do (docs/architecture.md#too-many-reads).
 // Everything runs on one thread, so reads that came first would keep a health check, a machine's connection and a change
@@ -14,8 +14,11 @@ const TAKE_IN_MS = 250;
 export interface ReadQueue {
   /** Something new came in: a connection, or a request on one. */
   arrived(): void;
-  /** Behind the guard: has a read wait for its turn, and leaves it out once its client has gone. */
-  middleware: MiddlewareHandler;
+  /**
+   * Goes behind the guard: has a read wait for its turn, and leaves it out once its client has gone. `refusedSince` is the
+   * guard's answer to one it wouldn't let in any more: that can be a long time after it did.
+   */
+  behind(refusedSince: (c: Context) => Response | null): MiddlewareHandler;
 }
 
 interface Waiting {
@@ -25,7 +28,7 @@ interface Waiting {
 
 /**
  * Whether nobody waits for a request any more. Node marks the request as soon as its client ends the connection, and the
- * connection as soon as this server drops it: as it stops, the databases are closed before the request is marked.
+ * connection as soon as this server drops it, which can be before the request: as it stops, its databases are closed next.
  */
 const isGone = ({ incoming }: Waiting): boolean => incoming.destroyed || incoming.socket.destroyed;
 
@@ -77,7 +80,7 @@ export function createReadQueue(): ReadQueue {
 
   return {
     arrived: () => void (arrivals += 1),
-    middleware: async (c, next) => {
+    behind: (refusedSince) => async (c, next) => {
       const { method, path } = c.req;
       // None for a call this process makes to itself, such as what a machine asks over its connection.
       const incoming = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming;
@@ -87,7 +90,8 @@ export function createReadQueue(): ReadQueue {
         if (!running) void run();
       });
       // Nobody gets this: 499 is what proxies log for a client that closed its request.
-      return wanted ? next() : new Response(null, { status: 499 });
+      if (!wanted) return new Response(null, { status: 499 });
+      return refusedSince(c) ?? next();
     },
   };
 }

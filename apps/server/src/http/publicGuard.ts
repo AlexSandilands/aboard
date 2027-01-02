@@ -41,6 +41,7 @@ import {
   deviceOf,
   fromPage,
   isLocalOwner,
+  lostManage,
   ownerAtBrowser,
   passedAsManager,
   setCaller,
@@ -384,6 +385,18 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     const agent = accepted.kind === "client" || accepted.kind === "connector";
     if (agent && accepted.expiresAt !== null && c.res.status !== 403) devices.keep(accepted.id);
   };
+}
+
+/** Whether the device the guard let in hasn't been signed out since. */
+export function stillSignedIn(c: Context, devices: Pick<DevicesService, "active">): boolean {
+  const device = deviceOf(c);
+  return device === null || isLocalOwner(device) || devices.active(device.id);
+}
+
+/** What the guard would answer now to a request it let in before that one waited; null while it would let it in. */
+export function refusedSince(c: Context, devices: Pick<DevicesService, "active">): Response | null {
+  if (!stillSignedIn(c, devices)) return unauthorized(c);
+  return lostManage(c) ? forbidden(c, CANT_MANAGE) : null;
 }
 
 /** What a browser on another computer is told by a server with `local` sign-in: the providers that would let it in. */

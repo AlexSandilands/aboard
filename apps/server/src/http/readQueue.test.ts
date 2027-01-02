@@ -1,9 +1,12 @@
 import { request } from "node:http";
+import { DEVICES_PATH } from "@repo/contracts";
+import { Hono, type Context } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stopServers } from "../test/boards.ts";
 import { floodFromOutside } from "../test/flood.ts";
 import { computer, ownerBrowserAt } from "../test/moves.ts";
 import { ownFetch } from "../test/ownFetch.ts";
+import { createReadQueue } from "./readQueue.ts";
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -34,18 +37,17 @@ async function slowCortex(ms: number) {
 const PICK = "/api/tasks/1/machine-pick";
 
 describe("reads on a Cortex with more of them than it can do", () => {
-  it("answers health checks meanwhile, and skips the reads whose client has gone", async () => {
-    const { server, pick, headers } = await slowCortex(40);
+  it("answers health checks meanwhile", async () => {
+    const { server, headers } = await slowCortex(40);
     // Four times what it can do, on a connection each, from a browser that is signed in.
     const flood = { port: server.port, paths: [PICK], headers, perSecond: 100, giveUpMs: 300 };
-    const { asked, answered, health } = await floodFromOutside(flood, 2_000);
+    const { answered, health } = await floodFromOutside(flood, 2_000);
     // Without the queue the slowest took 5 s here. A host gives up after ten or so, and restarts the server.
     expect(Math.max(...health)).toBeLessThan(1_000);
     expect(answered).toBeGreaterThan(0);
-    expect(pick.mock.calls.length).toBeLessThan(asked / 2);
   });
 
-  it("lets a change go first, whose client has gone too, and isn't held up by a read that waits", async () => {
+  it("skips those whose client has gone, never a change, which goes first, and a read that waits holds up no other", async () => {
     const { server, browser, pick, headers } = await slowCortex(0);
     const { integrations, services } = server.ctx;
     const order: string[] = [];
@@ -87,10 +89,67 @@ describe("reads on a Cortex with more of them than it can do", () => {
     const unread = Array.from({ length: 3 }, () => read(given.signal).catch(() => "gone"));
     expect((await Promise.all(wanted)).map((res) => res.status)).toEqual(wanted.map(() => 200));
     expect(await Promise.all(unread)).toEqual(["gone", "gone", "gone"]);
-    expect(order.filter((one) => one === "read")).toHaveLength(12);
+    // The queue is in order, so once one more is answered, the turns of those three have passed.
+    expect((await read()).status).toBe(200);
+    expect(order.filter((one) => one === "read")).toHaveLength(13);
     expect(order.indexOf("change")).toBeGreaterThan(0);
     expect(order.indexOf("change")).toBeLessThan(6);
     letGo();
     expect((await waits).status).toBe(200);
+  });
+
+  it("answers none to a device that was signed out, or lost its right to manage Cortex, while they waited", async () => {
+    const { server, pick } = await slowCortex(0);
+    const { devices } = server.ctx.services;
+    const { device: agent, token } = devices.add({ kind: "client", name: "Agent" });
+    const cookies = new Map<string, string>();
+    await ownerBrowserAt(server.url, cookies);
+    const second = devices.list().find((device) => device.kind === "browser" && !device.canManage)!;
+    devices.setCanManage(second.id, true);
+    pick.mockImplementationOnce(() => {
+      devices.revoke(agent.id);
+      devices.setCanManage(second.id, false);
+      return null;
+    });
+    const asAgent = { authorization: `Bearer ${token}` };
+    const asSecond = { cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join("; ") };
+    const first = ownFetch(`${server.url}${PICK}`, { headers: asAgent });
+    const waiting = [
+      ...Array.from({ length: 4 }, () => ownFetch(`${server.url}${PICK}`, { headers: asAgent })),
+      ownFetch(`${server.url}${DEVICES_PATH}`, { headers: asSecond }),
+    ];
+    const statuses = (await Promise.all([first, ...waiting])).map((res) => res.status);
+    expect(statuses.slice(0, 5).toSorted((a, b) => a - b)).toEqual([200, 401, 401, 401, 401]);
+    expect(statuses[5]).toBe(403);
+    expect(pick).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts none any more once the server stops, whose databases are closed then", async () => {
+    const { server, pick, headers } = await slowCortex(0);
+    const failed = vi.spyOn(console, "error").mockImplementation(() => {});
+    let stopped = Promise.resolve();
+    pick.mockImplementation(() => {
+      // By the fifth all the others are in the queue, past the guard, which would fail on a closed database as well.
+      if (pick.mock.calls.length === 5) stopped = server.close();
+      busyFor(5);
+      return null;
+    });
+    const reads = Array.from({ length: 30 }, () => ownFetch(`${server.url}${PICK}`, { headers }).catch(() => "gone"));
+    expect(await Promise.all(reads)).toContain("gone");
+    await stopped;
+    // Any that was still to come has had its turn by then.
+    for (let turn = 0; turn < 50; turn += 1) await new Promise((next) => setImmediate(next));
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("skips one whose connection the server dropped, before Node has marked its request", async () => {
+    const app = new Hono();
+    const read = vi.fn<(c: Context) => Response>((c) => c.text("read"));
+    app.use(createReadQueue().behind(() => null)).get("/api/board", read);
+    const ask = (dropped: boolean) =>
+      app.request("/api/board", {}, { incoming: { destroyed: false, socket: { destroyed: dropped } } });
+    expect((await ask(true)).status).toBe(499);
+    expect(read).not.toHaveBeenCalled();
+    expect((await ask(false)).status).toBe(200);
   });
 });

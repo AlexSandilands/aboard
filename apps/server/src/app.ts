@@ -17,9 +17,9 @@ import { createRunCaller } from "./mcp/sentRunTools.ts";
 import { compressAnswers } from "./http/compressAnswers.ts";
 import { guard } from "./http/guard.ts";
 import type { ReadQueue } from "./http/readQueue.ts";
-import { deviceOf, isLocalOwner } from "./http/caller.ts";
+import { deviceOf } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
-import { internalRequester, publicGuard } from "./http/publicGuard.ts";
+import { internalRequester, publicGuard, refusedSince, stillSignedIn } from "./http/publicGuard.ts";
 import { createSignInFlow, registerAuthRoutes } from "./http/routes/auth.ts";
 import { registerPasskeyRoutes } from "./http/routes/passkey.ts";
 import type { PasskeysService } from "./services/access/passkeys.ts";
@@ -125,7 +125,11 @@ export function guardedApp({ config, devices, connectorAccess, reads }: GuardedB
   }
   // Behind the guard: nobody without a credential gets into the queue, and a read's work follows its turn at once, with no
   // wait between them such as the check of a browser's cookie, in which other reads would get theirs.
-  if (reads) app.use("/api/*", reads.middleware);
+  if (reads)
+    app.use(
+      "/api/*",
+      reads.behind((c) => refusedSince(c, devices)),
+    );
   // Names the request in an event-loop stall line (integrations/loopMonitor.ts).
   app.use("*", (c, next) => {
     const label = requestLabel(c.req.method, c.req.path);
@@ -250,10 +254,7 @@ export function createApp(ctx: AppContext, reads?: ReadQueue): Hono {
     registerFleetJoinRoutes(app, ctx);
   }
   // A stream outlives the check at its start, so it asks again before it sends.
-  registerSse(app, ctx.bus, (c) => {
-    const device = deviceOf(c);
-    return device === null || isLocalOwner(device) || ctx.services.devices.active(device.id);
-  });
+  registerSse(app, ctx.bus, (c) => stillSignedIn(c, ctx.services.devices));
   registerRunnerCommandRoutes(app, ctx);
   registerFleetApiRoutes(app, ctx);
   registerServerMoveHostingRoutes(app, ctx);
